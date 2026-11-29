@@ -1,0 +1,91 @@
+"""Static guard: every TurboMCP tool declares an Unreal 5.9 access mode.
+
+Unreal 5.9 bakes `meta=(AIAccessMode="Read"|"Write"|"Execute")` into each tool
+schema as `annotations.accessMode`. A tool without the key defaults to Execute,
+so MCP hosts can ask for approval on every read. Unreal 5.8.4 ignores the key.
+
+Rules checked here:
+- every AICallable declaration has exactly one valid AIAccessMode;
+- Read*, Look* and Preview* tools are Read, except the listed Write readers;
+- Edit* tools are Write, except the listed Execute tools;
+- the Execute and Write-reader lists name tools that exist.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HEADER = ROOT / "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h"
+
+# Tools that run game or UI logic chosen by the caller.
+EXECUTE = {"EditTurboMCPPlayInvoke", "EditTurboMCPPlayInput", "EditTurboMCPMenuActivate"}
+# Readers that write a report file or can dirty assets through package loads.
+WRITE_READERS = {"ReadTurboMCPBulkExport"}
+VALID = {"Read", "Write", "Execute"}
+
+DECL_RE = re.compile(r"UFUNCTION\s*\(\s*meta\s*=\s*\(([^)]*)\)\s*\)\s*static\s+\w+\s+(\w+)\s*\(")
+MODE_RE = re.compile(r'AIAccessMode\s*=\s*"(\w+)"')
+
+failures = []
+
+
+def check(label, condition):
+    print("  %s %s" % ("ok  " if condition else "FAIL", label))
+    if not condition:
+        failures.append(label)
+
+
+def expected_mode(name):
+    if name in EXECUTE:
+        return "Execute"
+    if name in WRITE_READERS:
+        return "Write"
+    if name.startswith(("Read", "Look", "Preview")):
+        return "Read"
+    if name.startswith("Edit"):
+        return "Write"
+    return None
+
+
+def main():
+    text = HEADER.read_text(encoding="utf-8")
+    tools = {}
+    for meta, name in DECL_RE.findall(text):
+        if "AICallable" not in meta:
+            continue
+        tools[name] = MODE_RE.findall(meta)
+
+    total_markers = len(re.findall(r"UFUNCTION\s*\(\s*meta\s*=\s*\(\s*AICallable", text))
+    check("parser finds every AICallable declaration (%d)" % total_markers,
+          len(tools) == total_markers and total_markers > 0)
+
+    missing = sorted(n for n, modes in tools.items() if len(modes) != 1)
+    check("every tool declares exactly one AIAccessMode", not missing)
+    for name in missing[:10]:
+        print("       missing or duplicate: %s" % name)
+
+    invalid = sorted(n for n, modes in tools.items() if modes and modes[0] not in VALID)
+    check("every AIAccessMode is Read, Write or Execute", not invalid)
+
+    wrong = []
+    for name, modes in sorted(tools.items()):
+        want = expected_mode(name)
+        if want is None or (modes and modes[0] != want):
+            wrong.append("%s=%s (expected %s)" % (name, modes[0] if modes else "-", want))
+    check("every mode matches the naming rule and the exception lists", not wrong)
+    for line in wrong[:10]:
+        print("       %s" % line)
+
+    check("every Execute and Write-reader exception names an existing tool",
+          (EXECUTE | WRITE_READERS) <= set(tools))
+
+    if failures:
+        print("FAIL: %d check(s)" % len(failures))
+        return 1
+    print("PASS: %d tools declare an access mode" % len(tools))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

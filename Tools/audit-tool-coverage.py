@@ -97,7 +97,7 @@ def read_declarations(header_path=HEADER):
     tools = {}
     # A declaration is `UFUNCTION(meta = (AICallable))` then a `static FString Name(args);`.
     for match in re.finditer(
-            r"UFUNCTION\(meta = \(AICallable\)\)\s*\n\s*static FString (\w+)\(([^;]*?)\);",
+            r"UFUNCTION\(meta = \(AICallable(?:\s*,[^)]*)?\)\)\s*\n\s*static FString (\w+)\(([^;]*?)\);",
             text, re.DOTALL):
         name = match.group(1)
         params_text = match.group(2)

@@ -93,7 +93,7 @@ def declared_tool_counts():
                re.finditer(r"^class (UTurboMCP\w+Toolset)", text, re.MULTILINE)]
     counts = {}
     for match in re.finditer(
-            r"UFUNCTION\(meta = \(AICallable\)\)\s*\n\s*static FString (\w+)\(", text, re.DOTALL):
+            r"UFUNCTION\(meta = \(AICallable(?:\s*,[^)]*)?\)\)\s*\n\s*static FString (\w+)\(", text, re.DOTALL):
         owner = None
         for start, class_name in classes:
             if start < match.start():

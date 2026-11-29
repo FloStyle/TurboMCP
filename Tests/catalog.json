@@ -1059,6 +1059,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-tool-access-mode",
+      "path": "Tools/test-tool-access-mode.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-traps-plugin-identity",
       "path": "Tools/test-traps-plugin-identity.py",
       "tier": "offline",

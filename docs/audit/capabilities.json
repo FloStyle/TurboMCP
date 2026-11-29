@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "233320cd76bc7ca324374438da2b8139bff5a347",
+  "plugin_tree": "19a08248a3c032cf1157eca1aaf89ba79950c02c",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 196,
@@ -1328,6 +1328,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-tool-access-mode.py",
         "Tools/test-vision-workflow.py"
       ],
       "static_call_evidence": "name_reference_only",
@@ -1469,8 +1470,10 @@
           "line": 439
         }
       ],
-      "test_references": [],
-      "static_call_evidence": "missing",
+      "test_references": [
+        "Tools/test-tool-access-mode.py"
+      ],
+      "static_call_evidence": "name_reference_only",
       "implementation_evidence": "definition_located",
       "runtime_evidence": "not_certified",
       "release_disposition": "experimental_pending_acceptance",
@@ -1493,8 +1496,10 @@
           "line": 213
         }
       ],
-      "test_references": [],
-      "static_call_evidence": "missing",
+      "test_references": [
+        "Tools/test-tool-access-mode.py"
+      ],
+      "static_call_evidence": "name_reference_only",
       "implementation_evidence": "definition_located",
       "runtime_evidence": "not_certified",
       "release_disposition": "experimental_pending_acceptance",
@@ -3920,7 +3925,8 @@
         }
       ],
       "test_references": [
-        "Tools/test-bulk-export.py"
+        "Tools/test-bulk-export.py",
+        "Tools/test-tool-access-mode.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
