@@ -10,12 +10,13 @@ Date: 2026-11-29. Target: tag `5.9.0-preview-2`. This review covers item B5 and 
 
 | # | 5.9 system | Effect on TurboMCP | State |
 | --- | --- | --- | --- |
-| S1 | Undo capture. A host can put a `UTransactor` in `FToolCallContext::CaptureBuffer`. `ObjectFunctionToolCall.cpp` then starts `FTransactionBufferOverride` around the tool function. The override sets `GEditor->Trans` to the capture buffer and opens a transaction on it. | If `GEditor->IsTransactionActive()` is true, TurboMCP edit tools refuse to run. The plugin code outside the tests has 63 of these guards. During a captured call the check is true, so the edit tools refuse every call. The 5.9 AI Assistant sets a capture buffer (`AIAssistantWebApplication.cpp`). The MCP server does not set one, so MCP clients are not affected. | Open. Decision necessary. |
+| S1 | Undo capture. A host can put a `UTransactor` in `FToolCallContext::CaptureBuffer`. `ObjectFunctionToolCall.cpp` then calls `BeginCaptureStep` around the tool function. The `AsyncFunctionResultEditor` module answers that call with an `FTransactionBufferOverride`. If that module is not loaded, no capture occurs. The override sets `GEditor->Trans` to the capture buffer and opens a transaction on it. | If `GEditor->IsTransactionActive()` is true, TurboMCP edit tools refuse to run. The plugin code outside the tests has 63 of these guards. During a captured call the check is true, so the edit tools refuse every call. The 5.9 AI Assistant sets a capture buffer (`AIAssistantWebApplication.cpp`). The MCP server does not set one, so MCP clients are not affected. | Open. Decision necessary. |
 | S2 | Name filters. `AddBlockedName` and `SetNameFilters` work as in 5.8. | 5.9 moves the native data table and Blueprint tools from Python to C++ with new names. The old TurboMCP filters did not match the new names. | Fixed. `TurboMCPModule.cpp` also blocks `DataTableToolset.AddRows`, `SetRows`, `RenameRows` and `BlueprintToolset.SetPinValue`, `CompileBlueprint`. |
 | S3 | Script tools. 5.9 removes `ProgrammaticToolset.execute_tool_script`. `PythonScriptingTools.execute_python` runs Python, and its runner can call other tools. | TurboMCP blocked the 5.8 script tool, because a script can call native write tools and go around the per-tool filters. On 5.9, `execute_python` gives the same access. | Open. Decision necessary. |
 | S4 | Permission provider `IToolsetPermissionProvider`. A host gives roles. Only some Epic toolsets read them, for example CheatsToolset and EditorAppToolset. | TurboMCP does not read roles, and the registry does not hide TurboMCP tools because of roles. There is no conflict. | No change. |
 | S5 | `IUndoCaptureParticipant`. A toolset can keep derived editor state out of a capture, and rebuild it after a rollback. | TurboMCP refreshes asset editors after some edits. If S1 is solved, a captured TurboMCP edit can record editor preview state. A participant is then necessary. | Depends on S1. |
 | S6 | `IsValid` and `AnswersUnattributedCalls` on `FToolset`. | The recorder wrapper forwards both to the inner toolset. | Fixed on branch `feat/ue59-adapters`. |
+| S7 | Live Coding reinstancing. `FToolsetRegistry::ReplaceReinstancedToolsets` replaces a registered toolset that is not valid with a new `FFunctionLibraryToolset`. 5.8.4 does not have this function. | After a Live Coding reload of a TurboMCP toolset class, the inner toolset is not valid, so the wrapper is not valid. The engine then registers a toolset without the wrapper. Call recording, parameter aliases, the tool policy and the save result capture stop, and no message shows it. | Open. A fix must install the wrapper again after the replacement. Test it on 5.9. |
 
 ### Options for S1
 
@@ -55,6 +56,7 @@ These are proposals. The maintainer chooses one decision for each row. The words
 
 ## Next steps
 
-1. The maintainer decides S1, S3 and each overlap row.
-2. Run the 5.9 runtime tests. Confirm S1 with a captured call, and confirm S2 with discovery on 5.9.
-3. Update the tool help and the trap data for the decisions.
+1. The maintainer decides S1, S3 and each overlap row. The native Blueprint write tools that TurboMCP does not block yet are also a decision, for example `ConnectPins`, `DisconnectPins`, `AddNodePin` and `AddFunctionParam`.
+2. Fix S7 and test it with a Live Coding reload on 5.9.
+3. Run the 5.9 runtime tests. Confirm S1 with a captured call, and confirm S2 with discovery on 5.9.
+4. Update the tool help and the trap data for the decisions.
