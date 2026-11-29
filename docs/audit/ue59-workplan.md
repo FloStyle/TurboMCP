@@ -13,7 +13,7 @@ Do these changes on the 5.8.4 baseline. They do not need a 5.9 engine. For each 
 | 1 | B1: add `AIAccessMode` to all 196 tools. `Read*`, `Look*` and `Preview*` tools are `Read`. `Edit*` tools are `Write`. Decide `Execute` for the play, console and asset removal tools. Add a test that every tool has a mode. | Users see this change. Without it, 5.9 clients ask for approval on every read. |
 | 2 | C8: write the MCP configuration under both section names, in the test project and in `Tools/package_consumer.py`. | Without it, 5.9 ignores the port and auto-start values and shows no error. |
 | 3 | C1: the call recorder matches toolsets by name, not by `GetToolsetClass`. | The 5.9 compile fails without it. This is the core of R14. |
-| 4 | C3 and C9: remove the `GetToolsetVersion` overrides and the `SemanticSearchToolset` entry. | Small removals. |
+| 4 | C9: remove the `SemanticSearchToolset` entry. C3 needs no change (see the audit). | Small removal. |
 
 Item 1 gets its own pull request. Items 2 to 4 can share one pull request.
 

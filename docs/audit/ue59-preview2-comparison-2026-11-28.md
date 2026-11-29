@@ -31,7 +31,7 @@ Each item below breaks the 5.9 compile or changes behavior. "Both" means one cha
 | --- | --- | --- | --- | --- |
 | C1 | `FToolset::GetToolsetClass()` removed. The replacement `GetManifestEntry()` returns a struct from a private header. | `TurboMCPCallRecorder.cpp` overrides and calls it (4 lines). | Match toolsets by `GetToolsetName()` against `TurboMCPToolsets::GetToolsetName(Class)`. Both engines build the name with the same `GetToolsetClassName` body. Remove the override. | Both |
 | C2 | `FToolset::ExecuteToolInternal` takes a new `FToolCallContext` argument. `GetJsonSchemaInternal` returns `FToolsetJsonSchema` instead of `FString`. | The recorder overrides both. | Two override signatures behind a version macro. Pass the context through to the inner toolset. | Adapter |
-| C3 | `UToolsetDefinition::GetToolsetVersion()` removed. | 2 uses. | Remove the overrides. Keep the plugin version in the `.uplugin` and the status tool. | Both |
+| C3 | `UToolsetDefinition::GetToolsetVersion()` removed. `FToolset::GetToolsetVersion()` stays. | 2 uses, both on `FToolset` in the call recorder. | No change. Correction of 2026-11-29: the first version of this audit asked to remove the overrides, but they are on `FToolset`. | None |
 | C4 | `ToolCallAsyncResultString.h` removed. The result classes moved to the new runtime module `AsyncFunctionResult` (`UAsyncFunctionResultString`, `Void`, `FutureHandler`). `UToolsetRegistry::ExecuteTool` now returns `UAsyncFunctionResultString*`. | 2 includes, 9 lines, 3 `ExecuteTool` calls. The editor panel holds a `TStrongObjectPtr` to the result. | One header with an include switch and a type alias. Add the `AsyncFunctionResult` module for 5.9. | Adapter |
 | C5 | `ToolsetRegistrySubsystem.h`, `ToolsetLibrary.h` and `SandboxLibrary.h` moved to the new module `ToolsetRegistryEditor`. `UToolsetDefinition` now implements `IToolsetProvider` from the new runtime module `ToolsetCore`. | 7 subsystem includes, 1 library include. | For engine 5.9 or later, add `ToolsetRegistryEditor` and `ToolsetCore` to `TurboMCP.Build.cs`. The include paths do not change. | Adapter (Build.cs only) |
 | C6 | `UToolsetRegistry::RegisterToolsetClass`, `UnregisterToolsetClass`, `IsToolsetClassRegistered` and `GetToolsetJsonSchema` take `TSubclassOf<UObject>` instead of `TSubclassOf<UToolsetDefinition>`. | 8 calls. | No change expected, because the old type converts. Make sure that it compiles. | Both |
@@ -108,7 +108,7 @@ The repository rule applies to every row: choose adopt, adapter, retain or defer
 
 ## Work order for full 5.9 compatibility
 
-1. Make the "Both" changes on the 5.8.4 baseline first (C1, C3, C8, C9, B1). Do the 5.8.4 test suites. These changes reduce the 5.9 work without risk to the pin.
+1. Make the "Both" changes on the 5.8.4 baseline first (C1, C8, C9, B1). Do the 5.8.4 test suites. These changes reduce the 5.9 work without risk to the pin.
 2. Add the version adapters (C2, C4, C5) behind one engine version macro.
 3. Make a separate 5.9.0-preview-2 source checkout under C:/Dev and compile the plugin. Fix the breaks that this audit did not find.
 4. Do the recorder lifecycle, discovery, media and null, and undo and dirty-state fixtures on both engines (B2, B3, B4).
