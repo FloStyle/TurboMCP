@@ -431,8 +431,8 @@ void FTurboMCPPanelToolRunner::ReadResultIfComplete()
 		// The fallback matters as much as the fix. A result that is not an object, or an object with
 		// no `returnValue`, is shown RAW rather than as an empty pane: a caller must be able to see
 		// that something came back even when it is not a shape this code anticipated.
-		const FString RawValue = Cast<UToolCallAsyncResultString>(AsyncResult.Get()) != nullptr
-			? CastChecked<UToolCallAsyncResultString>(AsyncResult.Get())->Value
+		const FString RawValue = Cast<UTurboMCPAsyncResultString>(AsyncResult.Get()) != nullptr
+			? CastChecked<UTurboMCPAsyncResultString>(AsyncResult.Get())->Value
 			: AsyncResult->GetValueAsJsonString();
 
 		FString Extracted;

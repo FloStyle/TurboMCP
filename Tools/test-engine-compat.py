@@ -1,0 +1,81 @@
+"""Static guard: the Unreal 5.9 version adapters stay in place.
+
+The plugin compiles on Unreal 5.8.4 and 5.9. The differences between the two
+engine versions are in one header, Public/TurboMCPEngineCompat.h. This test
+makes sure that:
+
+- no source file includes the 5.8-only async result header directly,
+- the call recorder declares both override signatures behind the version macro,
+- on 5.9 the call recorder gives the manifest entry of the inner toolset,
+- TurboMCP.Build.cs adds the 5.9 modules only for engine 5.9 or later.
+
+The test reads the source only. It does not compile for either engine.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "Plugins/TurboMCP/Source/TurboMCP"
+COMPAT = SRC / "Public/TurboMCPEngineCompat.h"
+RECORDER = SRC / "TurboMCPCallRecorder.cpp"
+BUILD = SRC / "TurboMCP.Build.cs"
+
+failures = []
+
+
+def check(label, condition):
+    print("  %s %s" % ("ok  " if condition else "FAIL", label))
+    if not condition:
+        failures.append(label)
+
+
+def main():
+    compat = COMPAT.read_text(encoding="utf-8")
+    check("compat header defines the version macro",
+          "#define TURBOMCP_UE59_OR_LATER" in compat)
+    check("compat header selects both async result classes",
+          "UAsyncFunctionResultString" in compat and "UToolCallAsyncResultString" in compat)
+
+    direct = []
+    for path in SRC.rglob("*"):
+        if path.suffix not in (".h", ".cpp") or path == COMPAT:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'#include\s+"ToolsetRegistry/ToolCallAsyncResultString\.h"', text):
+            direct.append(path.relative_to(ROOT).as_posix())
+    check("no file includes ToolCallAsyncResultString.h directly %s" % direct, not direct)
+
+    recorder = RECORDER.read_text(encoding="utf-8")
+    check("recorder includes the compat header", '#include "TurboMCPEngineCompat.h"' in recorder)
+    check("recorder has the 5.9 ExecuteToolInternal signature",
+          "FToolCallContext Context) override" in recorder)
+    check("recorder has the 5.8 ExecuteToolInternal signature",
+          re.search(r"const FString& JsonInput\) override", recorder) is not None)
+    check("recorder passes the call context to the inner toolset",
+          "Inner->ExecuteTool(ToolName, NormalizedInput, MoveTemp(Context))" in recorder)
+    check("recorder has both GetJsonSchemaInternal return types",
+          "FToolsetJsonSchema GetJsonSchemaInternal() const override" in recorder
+          and "FString GetJsonSchemaInternal() const override" in recorder)
+    check("recorder forwards the manifest entry on 5.9",
+          "GetManifestEntry() const override" in recorder)
+    check("recorder does not override the removed GetToolsetClass",
+          "GetToolsetClass() const override" not in recorder)
+
+    build = BUILD.read_text(encoding="utf-8")
+    gate = build.find("Target.Version.MinorVersion >= 9")
+    check("Build.cs gates the 5.9 modules on the engine version", gate >= 0)
+    for module in ("ToolsetRegistryEditor", "ToolsetCore", "AsyncFunctionResult"):
+        check("Build.cs adds %s after the version gate" % module,
+              gate >= 0 and build.find('"%s"' % module, gate) > gate)
+
+    if failures:
+        print("FAIL: %d check(s)" % len(failures))
+        return 1
+    print("PASS: the Unreal 5.9 version adapters are in place")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

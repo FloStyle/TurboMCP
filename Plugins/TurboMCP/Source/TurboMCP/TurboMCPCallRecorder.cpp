@@ -7,6 +7,7 @@
 
 #include "TurboMCPCallRecorder.h"
 #include "TurboMCPToolPolicy.h"
+#include "TurboMCPEngineCompat.h"
 
 #include "Algo/LevenshteinDistance.h"
 #include "Async/Future.h"
@@ -283,16 +284,54 @@ namespace
 		virtual FString GetToolsetName() const override { return Inner->GetToolsetName(); }
 		virtual FString GetToolsetVersion() const override { return Inner->GetToolsetVersion(); }
 		virtual FString GetToolsetDescription() const override { return Inner->GetToolsetDescription(); }
+#if TURBOMCP_UE59_OR_LATER
+		// 5.9 asks a handler if it is still live and if it answers calls that no host owns.
+		// The wrapper gives the answers of the inner handler, so the MCP server lists and
+		// replaces the wrapped toolset as it does the original one.
+		virtual bool IsValid() const override { return Inner.IsValid() && Inner->IsValid(); }
+		virtual bool AnswersUnattributedCalls() const override { return Inner->AnswersUnattributedCalls(); }
+
+	protected:
+		// 5.9 finds a toolset by name in UE::ToolsetRegistry::IsBakedParamNullable and asserts
+		// that it has a manifest entry. That lookup finds this wrapper, so the wrapper must give
+		// the entry of the inner handler. Without it, the editor stops on the first tool call
+		// that converts an object reference. GetManifestEntry is protected in FToolset, so the
+		// call goes through a member pointer to the base function. The call stays virtual.
+		virtual const FToolsetManifestEntry* GetManifestEntry() const override
+		{
+			return Inner.IsValid() ? (Inner.Get()->*FManifestAccess::Get())() : nullptr;
+		}
+
+	private:
+		struct FManifestAccess : FToolset
+		{
+			using FGetEntry = const FToolsetManifestEntry* (FToolset::*)() const;
+			static FGetEntry Get() { return &FManifestAccess::GetManifestEntry; }
+		};
+
+	public:
+#endif
 
 		// THE CLASS IS KEPT BY THE WRAPPER. Unreal 5.9 removes `FToolset::GetToolsetClass()`, so the
 		// class that `InstallTurboMCPCallRecording` matched by name is stored here once and used for
 		// function lookup and the save check. No override, so this compiles on 5.8.4 and 5.9.
 
 	protected:
+#if TURBOMCP_UE59_OR_LATER
+		virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
+#else
 		virtual FString GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
+#endif
 
+		// C2: 5.9 adds a per-call context. It is passed to the inner toolset unchanged, so that
+		// cancellation and call attribution keep working through the wrapper.
+#if TURBOMCP_UE59_OR_LATER
+		virtual TFuture<FToolResult> ExecuteToolInternal(
+			const FString& ToolName, const FString& JsonInput, UE::ToolsetRegistry::FToolCallContext Context) override
+#else
 		virtual TFuture<FToolResult> ExecuteToolInternal(
 			const FString& ToolName, const FString& JsonInput) override
+#endif
 		{
 			const FString RecordedToolset = BareName(Inner->GetToolsetName());
 
@@ -362,7 +401,11 @@ namespace
             auto InnerFuture = [&]()
             {
                 TGuardValue<FString*> CaptureScope(ActiveSaveOutcome, bSave ? &SaveOutcome : nullptr);
+#if TURBOMCP_UE59_OR_LATER
+                return Inner->ExecuteTool(ToolName, NormalizedInput, MoveTemp(Context));
+#else
                 return Inner->ExecuteTool(ToolName, NormalizedInput);
+#endif
             }();
             return InnerFuture.Then(
                 [Call, bAssetEdit, bObserveDirty, bDirtyBeforeAvailable, BeforeDirty, SaveOutcome](TFuture<FToolResult> Future) -> FToolResult

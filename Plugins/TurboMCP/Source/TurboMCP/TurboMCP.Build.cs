@@ -70,5 +70,21 @@ public class TurboMCP : ModuleRules
 
 				"PythonScriptPlugin",
 			});
+
+		// C5: Unreal 5.9 moves the registry subsystem and the toolset libraries to
+		// ToolsetRegistryEditor, adds the IToolsetProvider interface in ToolsetCore,
+		// and moves the async tool results to AsyncFunctionResult. The include paths
+		// do not change. See docs/audit/ue59-workplan.md.
+		if (Target.Version.MajorVersion > 5
+			|| (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 9))
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ToolsetRegistryEditor",
+					"ToolsetCore",
+					"AsyncFunctionResult",
+				});
+		}
 	}
 }

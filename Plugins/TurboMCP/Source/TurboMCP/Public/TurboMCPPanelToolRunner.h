@@ -13,7 +13,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 
-class UToolCallAsyncResultString;
+#include "TurboMCPEngineCompat.h"
 
 /**
  * Calling any MCP tool from the editor panel, WITHOUT Slate.
@@ -192,7 +192,7 @@ private:
 	 * an object whose only strong reference is a local inside that function, so it can be collected
 	 * before the future's lambda runs. Measured at `UToolsetRegistry.cpp:121-147`.
 	 */
-	TStrongObjectPtr<UToolCallAsyncResultString> AsyncResult;
+	TStrongObjectPtr<UTurboMCPAsyncResultString> AsyncResult;
 
 	FCallResult Result;
 
