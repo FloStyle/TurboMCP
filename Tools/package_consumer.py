@@ -403,6 +403,12 @@ bEnableToolSearch=True
 ServerPortNumber=8000
 ServerUrlPath=/mcp
 
+[/Script/ModelContextProtocol.ModelContextProtocolSettings]
+bAutoStartServer=True
+bEnableToolSearch=True
+ServerPortNumber=8000
+ServerUrlPath=/mcp
+
 [/Script/UnrealEd.EditorLoadingSavingSettings]
 bAutoSaveEnable=False
 """)
