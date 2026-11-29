@@ -63,6 +63,14 @@ def main():
     check("recorder does not override the removed GetToolsetClass",
           "GetToolsetClass() const override" not in recorder)
 
+    module = (SRC / "TurboMCPModule.cpp").read_text(encoding="utf-8")
+    for pattern in (r"DataTableTools\\.(add_rows|set_rows|rename_rows)",
+                    r"BlueprintTools\\.(set_pin_value|compile_blueprint)",
+                    r"DataTableToolset\\.(AddRows|SetRows|RenameRows)",
+                    r"BlueprintToolset\\.(SetPinValue|CompileBlueprint)"):
+        # The raw strings hold the two backslashes that the C++ string literals contain.
+        check("native safety filter blocks %s" % pattern.replace("\\.", "."), pattern in module)
+
     build = BUILD.read_text(encoding="utf-8")
     gate = build.find("Target.Version.MinorVersion >= 9")
     check("Build.cs gates the 5.9 modules on the engine version", gate >= 0)

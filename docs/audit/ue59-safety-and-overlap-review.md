@@ -1,0 +1,60 @@
+# Unreal 5.9 safety systems and overlap review
+
+[Unreal 5.9 planning](../engine-compatibility.md)
+
+Date: 2026-11-29. Target: tag `5.9.0-preview-2`. This review covers item B5 and step 11 of the 5.9 work plan. It comes from a reading of the engine source. No 5.9 editor ran, so a runtime test must confirm each result.
+
+## Results of the B5 review
+
+5.9 adds three systems that are near to the TurboMCP safety guards: a permission provider, name filters and undo capture. The table gives the result for each one.
+
+| # | 5.9 system | Effect on TurboMCP | State |
+| --- | --- | --- | --- |
+| S1 | Undo capture. A host can put a `UTransactor` in `FToolCallContext::CaptureBuffer`. `ObjectFunctionToolCall.cpp` then starts `FTransactionBufferOverride` around the tool function. The override sets `GEditor->Trans` to the capture buffer and opens a transaction on it. | If `GEditor->IsTransactionActive()` is true, TurboMCP edit tools refuse to run. The plugin code outside the tests has 63 of these guards. During a captured call the check is true, so the edit tools refuse every call. The 5.9 AI Assistant sets a capture buffer (`AIAssistantWebApplication.cpp`). The MCP server does not set one, so MCP clients are not affected. | Open. Decision necessary. |
+| S2 | Name filters. `AddBlockedName` and `SetNameFilters` work as in 5.8. | 5.9 moves the native data table and Blueprint tools from Python to C++ with new names. The old TurboMCP filters did not match the new names. | Fixed. `TurboMCPModule.cpp` also blocks `DataTableToolset.AddRows`, `SetRows`, `RenameRows` and `BlueprintToolset.SetPinValue`, `CompileBlueprint`. |
+| S3 | Script tools. 5.9 removes `ProgrammaticToolset.execute_tool_script`. `PythonScriptingTools.execute_python` runs Python, and its runner can call other tools. | TurboMCP blocked the 5.8 script tool, because a script can call native write tools and go around the per-tool filters. On 5.9, `execute_python` gives the same access. | Open. Decision necessary. |
+| S4 | Permission provider `IToolsetPermissionProvider`. A host gives roles. Only some Epic toolsets read them, for example CheatsToolset and EditorAppToolset. | TurboMCP does not read roles, and the registry does not hide TurboMCP tools because of roles. There is no conflict. | No change. |
+| S5 | `IUndoCaptureParticipant`. A toolset can keep derived editor state out of a capture, and rebuild it after a rollback. | TurboMCP refreshes asset editors after some edits. If S1 is solved, a captured TurboMCP edit can record editor preview state. A participant is then necessary. | Depends on S1. |
+| S6 | `IsValid` and `AnswersUnattributedCalls` on `FToolset`. | The recorder wrapper forwards both to the inner toolset. | Fixed on branch `feat/ue59-adapters`. |
+
+### Options for S1
+
+1. Keep the refusal. TurboMCP edits do not run from the 5.9 AI Assistant. The refusal message must then tell the user to use an MCP client.
+2. Accept the capture transaction. TurboMCP finds the transaction that `FTransactionBufferOverride` opened, and does not count it as a user transaction. This needs a supported way to identify the override. The 5.9 source has no public query for it. A check of the transaction title is not a supported contract.
+3. Ask Epic for a public query, for example "is a capture override installed". Use option 1 until then.
+
+Recommendation: option 3, with option 1 now. Option 2 depends on private behavior.
+
+### Options for S3
+
+1. Block `PythonScriptingTools.execute_python`, as TurboMCP blocked the 5.8 script tool.
+2. Keep it available, and record in the help that Python code is not under the TurboMCP guards. The current help already says that direct Python and editor code is not intercepted.
+
+Recommendation: option 2. `execute_python` is a general Python tool, not only a batch of tool calls. A block removes a general engine feature. The maintainer must decide.
+
+## Overlap decisions for step 11
+
+These are proposals. The maintainer chooses one decision for each row. The words have these meanings:
+
+- Adopt: the help sends users to the native tool. TurboMCP adds no tool for that work.
+- Adapter: TurboMCP calls the native tool and adds its guards.
+- Retain: TurboMCP keeps its tool.
+- Defer: decide after the 5.9 runtime tests.
+
+| Domain | Proposal | Reason |
+| --- | --- | --- |
+| Blueprint graph editing | Retain | TurboMCP adds preview, batch plans, tidy and graph-level fixes. The native `SetPinValue` and `CompileBlueprint` go around the TurboMCP guards, so TurboMCP blocks them (S2). Review the other native write tools, for example `CreateNode` and `ConnectPins`, for the same block after the runtime tests. |
+| Blueprint members | Retain | TurboMCP covers more member types and does preview first. |
+| Comments and notes | Retain, adopt node notes | TurboMCP has comment boxes. Native node notes have no TurboMCP twin. |
+| Materials | Retain reading and layout, adopt authoring | TurboMCP has no tools that create materials or expressions. The native tools fill that gap. |
+| Assets, actors, levels | Retain, defer the native write tools | The native remove and save tools go around the TurboMCP save and dirty-state guards. Decide on a block after the runtime tests. |
+| Widgets | Retain tree editing, adopt animation, MVVM, static analysis and CommonUI state | TurboMCP is the only tool set that edits the widget tree. The native toolsets cover areas that TurboMCP does not cover. |
+| Capture | Retain | The B2 change keeps the 5.9 image blocks in the clients. Compare the native viewport capture after the runtime tests. |
+| Diagnostics | Retain, adopt LogsToolset and PerfToolset | TurboMCP has the call log and the call cost. The native tools add log search and performance data. |
+| Knowledge | Defer | KnowledgeBaseToolset is input for the vector database design (priority 3). |
+
+## Next steps
+
+1. The maintainer decides S1, S3 and each overlap row.
+2. Run the 5.9 runtime tests. Confirm S1 with a captured call, and confirm S2 with discovery on 5.9.
+3. Update the tool help and the trap data for the decisions.

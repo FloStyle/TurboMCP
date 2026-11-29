@@ -1073,6 +1073,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-mcp-media-blocks",
+      "path": "Tools/test-mcp-media-blocks.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-traps-plugin-identity",
       "path": "Tools/test-traps-plugin-identity.py",
       "tier": "offline",

@@ -703,12 +703,18 @@ def call_text(session, name, arguments, *, mutates=False, before_send=None):
     result = session.rpc('tools/call', {'name': name, 'arguments': arguments},
                          mutates=mutates, before_send=before_send)
     blocks = result.get('content') if isinstance(result, dict) else None
-    if (not isinstance(blocks, list) or not blocks
-            or any(not isinstance(block, dict) or not isinstance(block.get('text'), str) for block in blocks)):
+    # Unreal 5.9 adds image blocks after the text block of a capture result. Only the text
+    # blocks carry the answer, so a block without text is allowed when it has a type.
+    text_blocks = [block for block in blocks if isinstance(block, dict)
+                   and block.get('type', 'text') == 'text'] if isinstance(blocks, list) else []
+    if (not isinstance(blocks, list) or not text_blocks
+            or any(not isinstance(block, dict) for block in blocks)
+            or any(not isinstance(block.get('text'), str) for block in text_blocks)
+            or any(not isinstance(block.get('type'), str) for block in blocks if block not in text_blocks)):
         if mutates:
             raise UnknownMutation('Consumer edit returned no usable result')
         raise ValueError(f'Consumer tool returned no text: {name}')
-    text = StructuredAnswer([block['text'] for block in blocks], None).unwrapped_text()
+    text = StructuredAnswer([block['text'] for block in text_blocks], None).unwrapped_text()
     if result.get('isError'):
         raise ValueError(f'Consumer tool reported an MCP error: {text[:320]}')
     return text

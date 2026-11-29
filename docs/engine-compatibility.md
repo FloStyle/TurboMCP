@@ -18,6 +18,9 @@ The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEng
 | C1, C8, C9 recorder identity, MCP settings, SemanticSearchToolset | Done in its own pull request. |
 | C2, C4, C5 version adapters | Done on branch `feat/ue59-adapters`. Compiles on 5.8.4. |
 | Manifest entry of the recorder wrapper | Done on the same branch. This item is not in the audit. |
+| B2, B3 image blocks and JSON null in the clients | Done on the same branch. `Tools/test-mcp-media-blocks.py` tests them. |
+| B5 safety systems, native filter names | Filters fixed on the same branch. Two decisions are open. See [the safety and overlap review](audit/ue59-safety-and-overlap-review.md). |
+| Step 11 overlap decisions | Proposals in the same review. The maintainer decides. |
 | 5.9 compile and tests | Not started. |
 
 The adapters are in `Public/TurboMCPEngineCompat.h`. The macro `TURBOMCP_UE59_OR_LATER` selects the 5.9 code. `Tools/test-engine-compat.py` makes sure that the adapters stay in place.

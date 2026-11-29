@@ -86,8 +86,12 @@ class StructuredAnswer:
     engine splits a long answer across blocks, and a client that reads only the first one sees a partial answer.
     """
 
-    def __init__(self, blocks, result, is_error=False, tool="", toolset=""):
+    def __init__(self, blocks, result, is_error=False, tool="", toolset="", media=()):
         self.blocks = list(blocks)
+        # Non-text content blocks (image, audio, resource_link), in answer order. Unreal 5.9 puts each
+        # FToolsetImage of a result in its own image block after the text block, and the text holds a
+        # reference in place of the image. Unreal 5.8 sends text blocks only, so this list stays empty.
+        self.media = list(media)
         self.result = result
         self.is_error = bool(is_error)
         self.tool = tool
@@ -371,7 +375,59 @@ def toolset_for(tool):
 
 
 def fetch_blocks(session, toolset, tool, args=None, mutates=None):
-    """The raw text blocks of one answer, in order, plus the transport's error flag.
+    """The text blocks of one answer, in order, plus the transport's error flag.
+
+    The non-text blocks are left out. Use `fetch_content` to get them too.
+    """
+    blocks, is_error, _media = fetch_content(session, toolset, tool, args, mutates)
+    return blocks, is_error
+
+
+def split_content(result):
+    """Split one `tools/call` result into (text blocks, error flag, media blocks).
+
+    A text block gives its `text` value. Every other block type is kept whole in the media list, so a
+    5.9 image result is not lost. A block of an unknown shape becomes a visible text marker instead of
+    an empty string.
+    """
+    if not isinstance(result, dict) or "content" not in result:
+        # Not an answer at all. The caller gets a single synthetic block so the failure is visible rather than
+        # becoming an empty string that a classifier might read as "nothing happened".
+        return (["(no content) %s" % json.dumps(result)[:400]],
+                bool(result.get("isError")) if isinstance(result, dict) else False, [])
+
+    blocks = []
+    media = []
+    for block in result.get("content") or []:
+        if isinstance(block, dict):
+            kind = block.get("type", "text")
+            if kind == "text":
+                # *** THE BLOCK'S `text` IS TAKEN AS ITS VALUE, NOT AS `str()` OF ITS DICT. ***
+                # MEASURED: `str(block.get("text", ""))` was written as `str(block)` by mistake in the first
+                # version, which turned every block into the Python repr of the whole content object -
+                # `"{'type': 'text', 'text': 'changed: ...'}"` - so a wrapped FString could never be unwrapped and
+                # every later parse saw a repr instead of an answer.
+                blocks.append(str(block.get("text", "") or ""))
+            else:
+                media.append(block)
+        elif isinstance(block, str):
+            blocks.append(block)
+    return blocks, bool(result.get("isError")), media
+
+
+def describe_media(block):
+    """One short line for a non-text block, without its base64 data."""
+    kind = block.get("type", "?")
+    if kind in ("image", "audio"):
+        data = block.get("data") or ""
+        return "[%s %s, %d base64 chars]" % (kind, block.get("mimeType", "?"), len(data))
+    if kind == "resource_link":
+        return "[resource_link %s]" % block.get("uri", "?")
+    return "[%s block]" % kind
+
+
+def fetch_content(session, toolset, tool, args=None, mutates=None):
+    """The text blocks of one answer in order, the transport's error flag, and the media blocks.
 
     Split out from `Session.call` so BOTH the text method and the structured method read the same blocks. ARC02
     requires the structured method to extract every block in order; having two code paths extract them
@@ -390,23 +446,7 @@ def fetch_blocks(session, toolset, tool, args=None, mutates=None):
         2,
         mutates=mutates,
     )
-    if not isinstance(result, dict) or "content" not in result:
-        # Not an answer at all. The caller gets a single synthetic block so the failure is visible rather than
-        # becoming an empty string that a classifier might read as "nothing happened".
-        return ["(no content) %s" % json.dumps(result)[:400]], bool(result.get("isError")) if isinstance(result, dict) else False
-
-    blocks = []
-    for block in result.get("content") or []:
-        if isinstance(block, dict):
-            # *** THE BLOCK'S `text` IS TAKEN AS ITS VALUE, NOT AS `str()` OF ITS DICT. ***
-            # MEASURED: `str(block.get("text", ""))` was written as `str(block)` by mistake in the first
-            # version, which turned every block into the Python repr of the whole content object -
-            # `"{'type': 'text', 'text': 'changed: ...'}"` - so a wrapped FString could never be unwrapped and
-            # every later parse saw a repr instead of an answer.
-            blocks.append(str(block.get("text", "") or ""))
-        elif isinstance(block, str):
-            blocks.append(block)
-    return blocks, bool(result.get("isError"))
+    return split_content(result)
 
 
 def call_structured(session, toolset, tool, args=None, mutates=None, requires_result=None):
@@ -419,8 +459,8 @@ def call_structured(session, toolset, tool, args=None, mutates=None, requires_re
     """
     if requires_result is None:
         requires_result = str(toolset).startswith("TurboMCP.")
-    answer = StructuredAnswer(*fetch_blocks(session, toolset, tool, args, mutates),
-                              tool=tool, toolset=toolset)
+    blocks, is_error, media = fetch_content(session, toolset, tool, args, mutates)
+    answer = StructuredAnswer(blocks, None, is_error, tool=tool, toolset=toolset, media=media)
     text = answer.unwrapped_text()
     answer.result = tmcp_result.parse_answer(text)
     if requires_result and answer.result is None:
@@ -501,6 +541,8 @@ def main():
 
         text = answer.body if not args.raw else answer.unwrapped_text()
         print(text)
+        for block in answer.media:
+            print(describe_media(block))
         if answer.result is not None:
             # *** THE METADATA DECIDES, AND THE PROSE DOES NOT. *** C03's whole point: a body full of alarming
             # words with a `changed` line exits 0, and a reassuring body with a `refused` line exits 1.

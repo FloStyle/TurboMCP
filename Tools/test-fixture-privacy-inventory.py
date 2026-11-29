@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from execution_runtime import canonical, require_context
-from tmcp import READ_TOOLSET, Session, StructuredAnswer, URL, call_structured
+from tmcp import READ_TOOLSET, Session, StructuredAnswer, URL, call_structured, split_content
 from tmcp_paths import find_engine
 
 
@@ -172,7 +172,7 @@ def session_schemas(session):
         "name": "describe_toolset", "arguments": {"toolset_name": READ_TOOLSET},
     })
     require(not wire.get("isError") and isinstance(wire.get("content"), list), "reader_schema_refused")
-    answer = StructuredAnswer([block["text"] for block in wire["content"]], None)
+    answer = StructuredAnswer(split_content(wire)[0], None)
     tools = json.loads(answer.unwrapped_text())["tools"]
     schemas = {}
     for tool in tools:

@@ -124,10 +124,15 @@ void FTurboMCPModule::RegisterToolsets()
                 InstalledPolicyFilters.Add(Pattern);
             }
         }
+        // Unreal 5.8 names first. Unreal 5.9 moves the data table and Blueprint tools from
+        // Python to C++ toolsets with new names, so the 5.9 names are also blocked. A pattern
+        // that matches no tool has no effect, so both sets are safe on both engines.
         const TArray<FString> Patterns = {
             TEXT("/(^|\\.)DataTableTools\\.(add_rows|set_rows|rename_rows)$/"),
             TEXT("/(^|\\.)BlueprintTools\\.(set_pin_value|compile_blueprint)$/"),
-            TEXT("/(^|\\.)ProgrammaticToolset\\.execute_tool_script$/")
+            TEXT("/(^|\\.)ProgrammaticToolset\\.execute_tool_script$/"),
+            TEXT("/(^|\\.)DataTableToolset\\.(AddRows|SetRows|RenameRows)$/"),
+            TEXT("/(^|\\.)BlueprintToolset\\.(SetPinValue|CompileBlueprint)$/")
         };
         for (const FString& Pattern : Patterns)
         {
