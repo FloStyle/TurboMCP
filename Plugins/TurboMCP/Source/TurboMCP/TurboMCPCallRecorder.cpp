@@ -271,18 +271,22 @@ namespace
 	class FRecordingToolset final : public FToolset
 	{
 	public:
-		explicit FRecordingToolset(TSharedPtr<FToolset> InInner)
+		FRecordingToolset(TSharedPtr<FToolset> InInner, const UClass* InToolsetClass)
 			: Inner(MoveTemp(InInner))
+			, ToolsetClass(InToolsetClass)
 		{
 		}
 
 		// THE IDENTITY IS THE INNER HANDLER'S, so everything that asks a toolset what it is -
-		// `ForEachToolset`, the schema listing, `GetToolsetClass` - receives the engine's own answer
-		// rather than a copy that could drift from it.
+		// `ForEachToolset`, the schema listing - receives the engine's own answer rather than a copy
+		// that could drift from it.
 		virtual FString GetToolsetName() const override { return Inner->GetToolsetName(); }
 		virtual FString GetToolsetVersion() const override { return Inner->GetToolsetVersion(); }
 		virtual FString GetToolsetDescription() const override { return Inner->GetToolsetDescription(); }
-		virtual UClass* GetToolsetClass() const override { return Inner->GetToolsetClass(); }
+
+		// THE CLASS IS KEPT BY THE WRAPPER. Unreal 5.9 removes `FToolset::GetToolsetClass()`, so the
+		// class that `InstallTurboMCPCallRecording` matched by name is stored here once and used for
+		// function lookup and the save check. No override, so this compiles on 5.8.4 and 5.9.
 
 	protected:
 		virtual FString GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
@@ -301,7 +305,6 @@ namespace
 			TSharedPtr<FTurboMCPCallLog::FScopedCall> Call =
 				MakeShared<FTurboMCPCallLog::FScopedCall>(RecordedToolset, ToolName, JsonInput);
 
-            const UClass* ToolsetClass = Inner->GetToolsetClass();
             const UFunction* Function = ToolsetClass != nullptr && ToolName.Len() < NAME_SIZE
                 ? ToolsetClass->FindFunctionByName(FName(*ToolName, FNAME_Find)) : nullptr;
             if (Function == nullptr || !Function->HasMetaData(TEXT("AICallable"))
@@ -351,7 +354,7 @@ namespace
             const bool bDirtyBeforeAvailable = bObserveDirty && IsInGameThread();
             const TSet<FString> BeforeDirty = bDirtyBeforeAvailable ? DirtyPackages() : TSet<FString>();
             FString SaveOutcome;
-            const bool bSave = Inner->GetToolsetClass() == UTurboMCPEditToolset::StaticClass()
+            const bool bSave = ToolsetClass == UTurboMCPEditToolset::StaticClass()
                 && (ToolName == TEXT("EditTurboMCPSave") || ToolName == TEXT("EditTurboMCPSaveWithoutThumbnail"));
             // These FString-returning save functions are invoked synchronously by
             // FObjectFunctionToolCall before its future is returned. Keep the sink
@@ -397,6 +400,8 @@ namespace
 
 	private:
 		TSharedPtr<FToolset> Inner;
+		// A native UCLASS from this module. It lives as long as the module, which outlives the wrapper.
+		const UClass* ToolsetClass = nullptr;
 	};
 }
 
@@ -429,20 +434,14 @@ void InstallTurboMCPCallRecording()
 	int32 WrappedCount = 0;
 	for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
 	{
-		// *** THE HANDLER IS FOUND BY ITS CLASS AND NOT BY ITS NAME, WHICH IS A MEASURED CHOICE: the
-		// name an agent sees (`TurboMCP.TurboMCPReadToolset`) is built by the engine from the class's
-		// `ScriptName` metadata while `TurboMCPToolsets::GetToolsetName` reproduces that rule by hand.
-		// Matching on the class pointer is the one identification that cannot disagree with the
-		// registry, because it is the same value the registry was given. ***
-		TSharedPtr<FToolset> Inner;
-		Registry.ForEachToolset(
-			[&Registry, &Class, &Inner](const FString& Name, const FToolset& Toolset)
-			{
-				if (Toolset.GetToolsetClass() == Class.Get())
-				{
-					Inner = Registry.Find(Name);
-				}
-			});
+		// *** THE HANDLER IS FOUND BY ITS NAME. *** Unreal 5.9 removes `FToolset::GetToolsetClass()`,
+		// so the class pointer is no longer available from a registered handler. In 5.8.4 and in
+		// 5.9.0-preview-2 the engine names a function-library toolset with the same
+		// `FFunctionLibraryToolset::GetToolsetClassName` body, and `TurboMCPToolsets::GetToolsetName`
+		// gives the same result (see docs/audit/ue59-preview2-comparison-2026-11-28.md, C1).
+		// A name that does not resolve leaves the toolset unwrapped and is counted in the log line below.
+		const FString ExpectedName = TurboMCPToolsets::GetToolsetName(Class.Get());
+		TSharedPtr<FToolset> Inner = ExpectedName.IsEmpty() ? nullptr : Registry.Find(ExpectedName);
 
 		// A toolset the registry does not hold is either not registered yet or blocked by the
 		// engine's own name filters, and neither is a call this plugin could record.
@@ -459,7 +458,7 @@ void InstallTurboMCPCallRecording()
 			continue;
 		}
 
-		TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner);
+		TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class.Get());
 		if (!Registry.RegisterToolset(Wrapper))
 		{
 			// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
