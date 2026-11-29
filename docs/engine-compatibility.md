@@ -5,6 +5,7 @@
 Current baseline: 5.8.4, commit f45729c0b6f097038e72b52d366a62baeca3275b (engine.lock.json).
 The source comparison below was originally made against 5.8.3 at 396c9f059903aed5fec78ecd3d437a40c6415368; it must be refreshed against the current baseline before adapter approval.
 Forward inspection: ue5-main at 5789fc07f00643fb37f85ede9894cd08f1cebcef (Build.version says 5.9.0). This is a development snapshot, not a supported release promise or a full engine-wide migration audit.
+Proposed target (2026-11-28): tag 5.9.0-preview-2 at 2f66b3f91297f7ad9261f18a70c836fa5472d645. See the [5.9.0-preview-2 source comparison](audit/ue59-preview2-comparison-2026-11-28.md). The lock file is not changed yet.
 
 ## Confirmed source differences that matter
 
