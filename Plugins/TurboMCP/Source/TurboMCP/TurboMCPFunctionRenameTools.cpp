@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "Editor.h"
@@ -23,7 +24,7 @@ bool DerivesFrom(UClass* Class, UBlueprint* Owner)
 }
 FString RenameFunction(const FString& Asset,const FString& Function,const FString& NewName,bool Apply)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Function rename requires an idle editor outside play and active transactions. Nothing renamed.");
     FTurboMCPAssetResolver::FResolved Resolved; FString Error=FTurboMCPAssetResolver::Resolve(Asset,Resolved);
     if(!Error.IsEmpty()) return Error;

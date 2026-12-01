@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphFixBackward.h"
+#include "TurboMCPTransactionGuard.h"
 #include "K2Node_ExecutionSequence.h"
 #include "TurboMCPGraphTidy.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -532,7 +533,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 	OutPlan.Asset = InAsset.TrimStartAndEnd();
 	OutPlan.GraphName = InGraphName.TrimStartAndEnd();
 	OutPlan.bForce = bInForce;
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
     {
         OutError = TEXT("An idle editor is required; no graph changes were made.");
         return false;
@@ -1568,7 +1569,7 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 	}
 	UEdGraph* Graph = Resolved.Graph;
 
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: an idle editor is required; unchanged");
     FNodeCache Preflight;
     Preflight.Build(Graph);

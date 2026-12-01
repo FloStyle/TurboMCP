@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPToolError.h"
 
@@ -67,7 +68,7 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphTidy(const FString& Asset,
 
 FString UTurboMCPEditToolset::EditTurboMCPGraphPositions(const FString& Asset, const FString& GraphName, const FString& Positions)
 {
-	if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+	if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
 		return TEXT("error: positions require an idle editor outside PIE and active transactions; unchanged");
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
@@ -119,7 +120,7 @@ namespace
 {
 	FString AssetUndo(const FString& Asset, const FString& Confirm, bool Edit)
 	{
-		if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+		if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
 			return TEXT("error: undo requires idle editor outside PIE and transactions");
 		FTurboMCPAssetResolver::FResolved R;
 		const FString Error = FTurboMCPAssetResolver::Resolve(Asset, R);
@@ -195,7 +196,7 @@ namespace
  TMap<FString, FRevertApproval> RevertApprovals;
  FString AssetRevert(const FString& Asset, const FString& Confirm, bool Edit)
  {
-  if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+  if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
    return TEXT("error: recovery requires an idle editor outside PIE and active transactions; no reload was attempted");
   FTurboMCPAssetResolver::FResolved R;
   const FString Error = FTurboMCPAssetResolver::Resolve(Asset, R);
@@ -295,7 +296,7 @@ namespace
 {
  FString MoveGroup(const FString& Asset,const FString& GraphName,const TArray<FString>& NodeIds,int32 DeltaX,int32 DeltaY,bool Edit,bool Suggest=false,const FString& DestinationBox=FString())
  {
-  if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive()) return TEXT("error: idle editor required; unchanged");
+  if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive()) return TEXT("error: idle editor required; unchanged");
   if(NodeIds.IsEmpty()) return TEXT("error: explicit node or comment IDs required; unchanged");
   FTurboMCPAssetResolver::FResolved R; const FString Error=FTurboMCPAssetResolver::Resolve(Asset,R);
   if(!Error.IsEmpty()) return FTurboMCPToolError::AsError(Error);

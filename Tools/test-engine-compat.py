@@ -71,6 +71,23 @@ def main():
         # The raw strings hold the two backslashes that the C++ string literals contain.
         check("native safety filter blocks %s" % pattern.replace("\\.", "."), pattern in module)
 
+    # S1: the edit guards accept the one host capture transaction of Unreal 5.9.
+    check("recorder marks a host capture from the call context",
+          "FScopedHostCapture HostCapture(Context.CaptureBuffer.Get())" in recorder)
+    raw_guards, raw_cancels = [], []
+    for path in SRC.glob("*.cpp"):
+        if "Test" in path.name or path.name in ("TurboMCPCallRecorder.cpp", "TurboMCPTransactionGuard.cpp"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if "GEditor->IsTransactionActive()" in text:
+            raw_guards.append(path.name)
+        # The readiness test in TurboMCPToolsets.cpp cancels its own empty probe transaction.
+        for line in text.splitlines():
+            if re.search(r"\bTransaction\.Cancel\(\)", line) and "No objects were modified" not in line:
+                raw_cancels.append(path.name)
+    check("tool guards use IsForeignTransactionActive %s" % raw_guards, not raw_guards)
+    check("tool rollbacks use CancelAfterRestore %s" % raw_cancels, not raw_cancels)
+
     build = BUILD.read_text(encoding="utf-8")
     gate = build.find("Target.Version.MinorVersion >= 9")
     check("Build.cs gates the 5.9 modules on the engine version", gate >= 0)

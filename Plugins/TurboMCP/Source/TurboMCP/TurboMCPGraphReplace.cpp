@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphReplace.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphReachability.h"
@@ -226,7 +227,7 @@ bool FTurboMCPGraphReplace::Plan(const FString& InAsset, const FString& InGraphN
 		OutPlan.Refusals.Add(Reason);
 		return true;
 	};
-	if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GIsTransacting
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GIsTransacting
 		|| GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
 		return Refuse(TEXT("replacement requires an idle editor outside PIE, compilation and transactions"));
 	if (InText.Len() > 24000)
@@ -716,7 +717,7 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 	OutReport.Reset();
 	OutError.Reset();
 	if (!Plan.bAcceptable() || !IsInGameThread() || !GEditor || !GEditor->CanTransact() || GIsTransacting
-		|| GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
 	{
 		OutError = TEXT("unchanged: replacement requires a validated plan and an idle editor with undo");
 		return false;

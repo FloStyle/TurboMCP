@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
@@ -575,7 +576,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     {
     if (Format != TEXT("text") && !bJson)
         return TEXT("error: Format must be text or json.");
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: node search requires an idle editor outside play and transactions.");
     if (MatchMode != TEXT("all") && MatchMode != TEXT("any"))
         return TEXT("error: MatchMode must be all or any.");

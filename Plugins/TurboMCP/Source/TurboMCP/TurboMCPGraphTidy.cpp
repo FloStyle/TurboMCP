@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphTidy.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -4507,7 +4508,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 {
 
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions");
 	// A GRAPH IS NEEDED TO CREATE ANYTHING, and the plan carries the live nodes rather than the graph,
 	// so it is taken from the first node that has one.

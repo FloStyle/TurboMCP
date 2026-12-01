@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Containers/UnrealString.h"
 
@@ -59,7 +60,7 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     const FString& Asset, const FString& Widget, const FString& NewName)
 {
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() ||
-        GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+        GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Widget rename requires an idle editor outside PIE and transactions. Nothing changed.");
     // Reject rather than silently sanitize a requested identifier.
     const FString Name = NewName.TrimStartAndEnd();
@@ -97,7 +98,7 @@ namespace
 FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool bApply)
 {
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() ||
-        GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+        GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Widget removal requires an idle editor outside PIE and transactions. Nothing changed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
@@ -190,7 +191,7 @@ namespace
 FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FString& WidgetClass,
     const FString& Name, bool bApply)
 {
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Widget add requires an idle editor outside PIE and transactions. Nothing changed.");
     const FString NewName = Name.TrimStartAndEnd();
     if (NewName.IsEmpty() || NewName.Len() > 100 || !(FChar::IsAlpha(NewName[0]) || NewName[0] == TCHAR('_')))
@@ -483,7 +484,7 @@ FString ValidateWidgetReference(const FObjectProperty* Property, const FString& 
 FString WidgetPropertyOperation(const FString& Asset, const FString& Widget, const FString& Target,
     const FString& PropertyName, const FString* Input, bool bApply)
 {
-    if (!IsInGameThread() || !GEditor || (Input && (!GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())))
+    if (!IsInGameThread() || !GEditor || (Input && (!GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())))
         return TEXT("error: Property writes and previews require an idle editor outside PIE and transactions. Nothing changed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);

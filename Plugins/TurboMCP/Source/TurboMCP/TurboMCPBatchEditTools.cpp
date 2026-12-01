@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphRepoint.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
@@ -199,7 +200,7 @@ struct FBatchSnapshot
 // The public entry point validates all operations before entering this shared executor.
 static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
 {
- if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress()) return Refusal(TEXT("requires an idle editor outside an active transaction"));
+ if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress()) return Refusal(TEXT("requires an idle editor outside an active transaction"));
  FString Error;
  if (TurboMCPToolPolicy::IsRecoveryRequired(Error)) return Refusal(Error);
  if (Ops.IsEmpty()) return Refusal(TEXT("The batch contains no operations."));
@@ -252,7 +253,7 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
 
 FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 {
- if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+ if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
   return Refusal(TEXT("requires an idle editor outside an active transaction"));
  TArray<FBatchOperation> Ops;
  FString Error;
@@ -356,7 +357,7 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
         && Result.Contains(TEXT("rollback=undo_applied")));
     TestTrue(TEXT("Restoration verified independently"), Result.StartsWith(TEXT("unchanged")) && Result.Contains(TEXT("restoration=source_state_and_dirty_flag_verified")));
     TestFalse(TEXT("Original clean flag restored"), Package->IsDirty());
-    TestFalse(TEXT("No active transaction remains"), GEditor->IsTransactionActive());
+    TestFalse(TEXT("No active transaction remains"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Original nodes retained"), Graph->Nodes.Num(), 4);
     UEdGraphPin* Input = Consumer->FindPinChecked(TEXT("execute"));
     UEdGraphPin* OriginalOutput = Source->FindPinChecked(TEXT("then"));

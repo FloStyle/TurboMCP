@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "EdGraph/EdGraphPin.h"
@@ -210,7 +211,7 @@ FString Fingerprint(UEdGraph* Graph)
 }
 FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOperation& Operation,bool bCanCreateNodes=true)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive()) return TEXT("unchanged\nrefused: requires idle editor game thread outside PIE/transactions");
+    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive()) return TEXT("unchanged\nrefused: requires idle editor game thread outside PIE/transactions");
     FTurboMCPAssetResolver::FResolved R; FString Error=FTurboMCPAssetResolver::Resolve(Asset,R);
     if(!Error.IsEmpty()) return TEXT("unchanged\nrefused: ")+Error;
     UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath); int32 Matches=0;

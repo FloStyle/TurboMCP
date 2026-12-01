@@ -8,6 +8,7 @@
 #include "TurboMCPCallRecorder.h"
 #include "TurboMCPToolPolicy.h"
 #include "TurboMCPEngineCompat.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Algo/LevenshteinDistance.h"
 #include "Async/Future.h"
@@ -402,6 +403,10 @@ namespace
             {
                 TGuardValue<FString*> CaptureScope(ActiveSaveOutcome, bSave ? &SaveOutcome : nullptr);
 #if TURBOMCP_UE59_OR_LATER
+                // S1: a host (the Epic AI Assistant) can run this call inside its undo capture.
+                // The mark lets the edit guards accept that one capture transaction. The engine
+                // installs and removes the capture inside this synchronous call.
+                TurboMCPTransactionGuard::FScopedHostCapture HostCapture(Context.CaptureBuffer.Get());
                 return Inner->ExecuteTool(ToolName, NormalizedInput, MoveTemp(Context));
 #else
                 return Inner->ExecuteTool(ToolName, NormalizedInput);

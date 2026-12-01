@@ -1,0 +1,70 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/WeakObjectPtr.h"
+
+class FScopedTransaction;
+class UTransactor;
+
+/**
+ * Transaction guards that know about a host undo capture (Unreal 5.9).
+ *
+ * TurboMCP edit tools refuse to run while a transaction is open, so that their changes do
+ * not mix with other work. On Unreal 5.9 a host can give a call an undo capture buffer
+ * (`FToolCallContext::CaptureBuffer`). The engine then points `GEditor->Trans` at that buffer
+ * and opens one transaction on it for the duration of the tool function. The Epic AI
+ * Assistant does this. The MCP server does not.
+ *
+ * The call recorder marks the call with the capture buffer from the call context. These
+ * functions then treat that one capture transaction as the host's, not as other work.
+ * The identification uses public data only: the buffer from the call context, the current
+ * `GEditor->Trans` and `UTransBuffer::ActiveCount`. See
+ * docs/audit/ue59-safety-and-overlap-review.md (S1). When Epic adds a public query for an
+ * installed capture, use it here.
+ *
+ * Without a mark (5.8.4, MCP clients, calls outside the recorder) every function keeps the
+ * strict behavior.
+ */
+namespace TurboMCPTransactionGuard
+{
+	/** Marks the calls on this game thread as running inside a host capture. */
+	class FScopedHostCapture
+	{
+	public:
+		explicit FScopedHostCapture(UTransactor* InCaptureBuffer);
+		~FScopedHostCapture();
+		FScopedHostCapture(const FScopedHostCapture&) = delete;
+		FScopedHostCapture& operator=(const FScopedHostCapture&) = delete;
+
+	private:
+		TWeakObjectPtr<UTransactor> Previous;
+	};
+
+	/**
+	 * True when the current call runs inside the host capture and the capture transaction is
+	 * the only open transaction. Always false on 5.8.4.
+	 */
+	bool IsInsideHostCapture();
+
+	/**
+	 * Replacement for `GEditor->IsTransactionActive()` in the edit guards. True when a
+	 * transaction is open that is not the host capture transaction.
+	 */
+	bool IsForeignTransactionActive();
+
+	/**
+	 * True when the current call runs in a host capture, at any depth. A tool uses this to
+	 * know that its own undo cannot run, because the capture keeps a transaction open.
+	 */
+	bool IsCallInHostCapture();
+
+	/**
+	 * Cancels a TurboMCP transaction after the caller restored the objects itself. Inside a
+	 * host capture the cancel is skipped, because `UTransBuffer::Cancel` cancels the full
+	 * open transaction and so removes the capture of the host. The transaction then ends
+	 * normally inside the capture, and the host can undo the call.
+	 */
+	void CancelAfterRestore(FScopedTransaction& Transaction);
+}

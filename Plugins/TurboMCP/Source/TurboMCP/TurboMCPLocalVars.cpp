@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Containers/Set.h"
 #include "Dom/JsonObject.h"
@@ -839,7 +840,7 @@ namespace
             return TEXT("unchanged: ") + Why + TEXT("; no graph changes were made; compile=not_run; save=not_requested");
         };
         if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
-            || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress() || IsEngineExitRequested())
+            || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress() || IsEngineExitRequested())
             return Refuse(TEXT("local promotion requires an idle editor outside PIE, shutdown and active transactions"));
         FTurboMCPLocalVars::FPlan Plan;
         FString Error;
@@ -1269,7 +1270,7 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     const FString Failure = ApplyLocalPlan(Plan, true);
     AddInfo(Failure);
     TestTrue(TEXT("Post-rewire failure reports unverified restoration"), Failure.Contains(TEXT("owned undo applied; restoration is unverified")));
-    TestFalse(TEXT("Owned transaction ended"), GEditor->IsTransactionActive());
+    TestFalse(TEXT("Owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Failure restores node count"), Graph->Nodes.Num(), OriginalCount);
     TArray<UK2Node_FunctionEntry*> RestoredEntries;
     Graph->GetNodesOfClass(RestoredEntries);
@@ -1282,7 +1283,7 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     const FString Applied = FTurboMCPLocalVars::Apply(Plan);
     AddInfo(Applied);
     TestTrue(TEXT("Promotion succeeds"), Applied.StartsWith(TEXT("changed:")) && Applied.Contains(TEXT("compile=passed")));
-    TestFalse(TEXT("Success transaction ended"), GEditor->IsTransactionActive());
+    TestFalse(TEXT("Success transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Only two setters and two getters added"), Graph->Nodes.Num(), OriginalCount + 4);
     UEdGraphNode* KeptAdd = ExactNode(Graph, AddId);
     if (!TestNotNull(TEXT("Original calculation retained"), KeptAdd)) return false;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPDataAssetValues.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
@@ -33,7 +34,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
 {
     auto Refuse = [](const FString& Why) { return TEXT("unchanged\nrefused: ") + Why; };
     if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() ||
-        GEditor->IsTransactionActive() || !GEditor->CanTransact())
+        TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
         return Refuse(TEXT("An idle editor game thread outside PIE and active transactions is required."));
     if (AddToSourceControl && !Save)
         return Refuse(TEXT("AddToSourceControl requires Save=true. No asset was created."));
@@ -105,7 +106,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
         Package = CreatePackage(*PackagePath);
         if (!Package)
         {
-            Transaction.Cancel();
+            TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
             return Refuse(TEXT("The destination package could not be allocated."));
         }
         Package->SetFlags(RF_Transactional);

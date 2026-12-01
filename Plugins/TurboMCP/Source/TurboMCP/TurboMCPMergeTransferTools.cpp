@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPNodeId.h"
@@ -33,7 +34,7 @@ namespace TurboMCPMergeTransfer
 {
 static FString LoadBP(const FString& Asset,UBlueprint*& BP)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Requires an idle editor outside PIE and transactions. Nothing changed.");
     FTurboMCPAssetResolver::FResolved R;FString Error=FTurboMCPAssetResolver::Resolve(Asset,R);
     if(!Error.IsEmpty())return Error;

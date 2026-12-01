@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphDead.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -520,7 +521,7 @@ FString FTurboMCPGraphDead::RenderPreview(const FPlan& InPlan)
 FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
 {
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
-        || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+        || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TEXT("unchanged: dead-node removal requires an idle editor outside PIE and active transactions.");
 
 	FTurboMCPAssetResolver::FResolved Resolved;

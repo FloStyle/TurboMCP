@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Editor.h"
 #include "AssetDeleteModel.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -28,7 +29,7 @@ TMap<FString, FDeleteConfirmation> Confirmations;
 FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirmation)
 {
     auto Refuse = [](const FString& Why) { return TEXT("unchanged\nrefused: ") + Why; };
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || !GEditor->CanTransact())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
         return Refuse(TEXT("Requires an idle editor outside PIE and active transactions."));
     const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPath);
     const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);

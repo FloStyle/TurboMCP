@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPComment.h"
+#include "TurboMCPTransactionGuard.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 
@@ -679,7 +680,7 @@ FString FTurboMCPComment::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPComment::Apply(const FPlan& InPlan)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || !GEditor->CanTransact())
+    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
         return TEXT("unchanged: comment edit requires idle editor game thread with undo available");
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);

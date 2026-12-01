@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -187,7 +188,7 @@ FString GraphState(UBlueprint* Blueprint)
 }
 FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,bool Apply)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Requires an idle editor outside PIE and active transactions. Nothing removed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString ResolveError=FTurboMCPAssetResolver::Resolve(Asset,Resolved);
@@ -259,7 +260,7 @@ FString LocalDeclarations(UBlueprint* Blueprint)
 
 FString RemoveLocal(const FString& Asset, const FString& Function, const FString& Name, const FString& Confirm, bool Apply)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Requires an idle editor outside PIE and active transactions. Nothing removed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString ResolveError = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
@@ -364,7 +365,7 @@ FString RenameState(UBlueprint* Blueprint)
 
 FString RenameLocal(const FString& Asset, const FString& Function, const FString& Name, const FString& NewName, const FString& Confirm, bool Apply)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Requires an idle editor outside PIE and active transactions. Nothing renamed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString ResolveError = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
@@ -558,7 +559,7 @@ FString Discover(UBlueprint* Owner, TArray<UBlueprint*>& Blueprints, FString& Co
 FString Rename(const FString& Asset, const FString& Name, const FString& NewName, const FString& Confirm, bool Apply)
 {
     auto Refuse = [](const FString& Reason) { return TEXT("error: ") + Reason + TEXT(" Nothing renamed."); };
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Requires an idle editor outside PIE and active transactions."));
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString ResolveError = FTurboMCPAssetResolver::Resolve(Asset, Resolved);

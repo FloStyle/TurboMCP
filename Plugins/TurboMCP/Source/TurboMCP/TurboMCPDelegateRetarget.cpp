@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "Editor.h"
@@ -52,7 +53,7 @@ bool SelectFunction(UK2Node_CreateDelegate* Node,const FString& Name,FString& Er
 FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const FString& NodeId,const FString& FunctionName)
 {
     auto Refuse=[](const FString& Why){return TEXT("unchanged\nrefused: ")+Why;};
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Requires an idle editor game thread outside play and active transactions."));
     if (GraphName.IsEmpty() || NodeId.IsEmpty() || FunctionName.IsEmpty())
         return Refuse(TEXT("GraphName, NodeId and FunctionName are required."));

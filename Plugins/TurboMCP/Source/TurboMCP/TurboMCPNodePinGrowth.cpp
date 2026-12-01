@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPRollback.h"
@@ -70,7 +71,7 @@ bool Grow(UBlueprint* BP,UEdGraphNode* Node,int32 Desired,FString& Added)
 }
 FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FString& NodeId,const FString& Count)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("unchanged\nrefused: requires the editor game thread, no play session and no active transaction.");
     int32 Desired=0;
     if (Count.IsEmpty() || Count.Len()>2) return TEXT("unchanged\nrefused: Count must be an integer from 1 to 32.");

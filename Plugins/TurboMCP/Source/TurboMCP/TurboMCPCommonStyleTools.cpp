@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -44,7 +45,7 @@ struct FStyleImportErrors : FOutputDevice
 };
 FString StyleOperation(const FString& Asset,const FString& Path,const FString* Input,bool Apply)
 {
-    if (!IsInGameThread() || !GEditor || (Input && (GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || !GEditor->CanTransact())))
+    if (!IsInGameThread() || !GEditor || (Input && (GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())))
         return TEXT("error: Style preview/edit requires an idle editor outside play and active transactions. Nothing changed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error=FTurboMCPAssetResolver::Resolve(Asset,Resolved);

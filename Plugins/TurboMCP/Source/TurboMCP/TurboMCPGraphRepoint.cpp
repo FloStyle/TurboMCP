@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPGraphRepoint.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
@@ -248,7 +249,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	const double StartSeconds = FPlatformTime::Seconds();
 
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
-    const bool AllowedTransaction = bJoinCallerTransaction ? Buffer && Buffer->ActiveCount == 1 : GEditor && !GEditor->IsTransactionActive();
+    const bool AllowedTransaction = bJoinCallerTransaction ? Buffer && Buffer->ActiveCount == 1 : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || !AllowedTransaction || GEditor->IsPlaySessionInProgress() || Context.bCompile || Context.bSave)
     {
         Error = TEXT("unchanged: repoint requires an idle editor and separate explicit compile/save operations");

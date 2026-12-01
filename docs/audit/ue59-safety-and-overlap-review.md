@@ -10,7 +10,7 @@ Date: 2026-11-29. Target: tag `5.9.0-preview-2`. This review covers item B5 and 
 
 | # | 5.9 system | Effect on TurboMCP | State |
 | --- | --- | --- | --- |
-| S1 | Undo capture. A host can put a `UTransactor` in `FToolCallContext::CaptureBuffer`. `ObjectFunctionToolCall.cpp` then calls `BeginCaptureStep` around the tool function. The `AsyncFunctionResultEditor` module answers that call with an `FTransactionBufferOverride`. If that module is not loaded, no capture occurs. The override sets `GEditor->Trans` to the capture buffer and opens a transaction on it. | If `GEditor->IsTransactionActive()` is true, TurboMCP edit tools refuse to run. The plugin code outside the tests has 63 of these guards. During a captured call the check is true, so the edit tools refuse every call. The 5.9 AI Assistant sets a capture buffer (`AIAssistantWebApplication.cpp`). The MCP server does not set one, so MCP clients are not affected. | Decided: documented option 2. Blocked by rollback. |
+| S1 | Undo capture. A host can put a `UTransactor` in `FToolCallContext::CaptureBuffer`. `ObjectFunctionToolCall.cpp` then calls `BeginCaptureStep` around the tool function. The `AsyncFunctionResultEditor` module answers that call with an `FTransactionBufferOverride`. If that module is not loaded, no capture occurs. The override sets `GEditor->Trans` to the capture buffer and opens a transaction on it. | If `GEditor->IsTransactionActive()` is true, TurboMCP edit tools refuse to run. The plugin code outside the tests has 63 of these guards. During a captured call the check is true, so the edit tools refuse every call. The 5.9 AI Assistant sets a capture buffer (`AIAssistantWebApplication.cpp`). The MCP server does not set one, so MCP clients are not affected. | Done on branch `feat/ue59-adapters`, not tested on 5.9. See the implementation below. |
 | S2 | Name filters. `AddBlockedName` and `SetNameFilters` work as in 5.8. | 5.9 moves the native data table and Blueprint tools from Python to C++ with new names. The old TurboMCP filters did not match the new names. | Fixed. `TurboMCPModule.cpp` also blocks `DataTableToolset.AddRows`, `SetRows`, `RenameRows` and `BlueprintToolset.SetPinValue`, `CompileBlueprint`. |
 | S3 | Script tools. 5.9 removes `ProgrammaticToolset.execute_tool_script`. `PythonScriptingTools.execute_python` runs Python, and its runner can call other tools. | TurboMCP blocked the 5.8 script tool, because a script can call native write tools and go around the per-tool filters. On 5.9, `execute_python` gives the same access. | Decided: stays available. |
 | S4 | Permission provider `IToolsetPermissionProvider`. A host gives roles. Only some Epic toolsets read them, for example CheatsToolset and EditorAppToolset. | TurboMCP does not read roles, and the registry does not hide TurboMCP tools because of roles. There is no conflict. | No change. |
@@ -30,7 +30,19 @@ Maintainer decision of 2026-12-01: TurboMCP stays an add-on that works with the 
 
 TurboMCP can identify the capture from public data. The recorder receives the call context, and `FToolCallContext::CaptureBuffer` names the buffer. During the call, `GEditor->Trans` is that buffer, and `UTransBuffer::ActiveCount` is 1 before TurboMCP opens its own transaction.
 
-Blocker found on 2026-12-01: the TurboMCP rollback does not work inside a capture. `UTransBuffer::CanUndo` refuses an undo while any transaction is open, so `UndoTransaction` fails. `UTransBuffer::Cancel` cancels the full open transaction, so a TurboMCP `Cancel()` also removes the capture transaction. TurboMCP uses `UndoTransaction(false)` or `Cancel()` for rollback in about 60 places. If TurboMCP only accepts the capture, a failed edit stays partly applied, and the host loses its capture. Option 2 therefore needs a rollback path for captured calls before the guard accepts the capture. One possible path: in a captured call, TurboMCP returns the failure and lets the host roll back the capture. The maintainer must approve the path.
+Blocker found on 2026-12-01: the TurboMCP rollback does not work inside a capture. `UTransBuffer::CanUndo` refuses an undo while any transaction is open, so `UndoTransaction` fails. `UTransBuffer::Cancel` cancels the full open transaction, so a TurboMCP `Cancel()` also removes the capture transaction. TurboMCP uses `UndoTransaction(false)` or `Cancel()` for rollback in about 60 places. If TurboMCP only accepts the capture, a failed edit stays partly applied, and the host loses its capture. Option 2 therefore needs a rollback path for captured calls before the guard accepts the capture.
+
+Maintainer decision of 2026-12-01: keep the MCP path safe as it is, and adapt to what the host does.
+
+Implementation on branch `feat/ue59-adapters`:
+
+- `TurboMCPTransactionGuard` holds the logic. The recorder marks a 5.9 call with `FToolCallContext::CaptureBuffer`, only for the synchronous part of the call.
+- The 65 edit guards in 44 files use `IsForeignTransactionActive()`. It accepts a transaction only when `GEditor->Trans` is the marked buffer and `ActiveCount` is 1. Any other open transaction still blocks the edit.
+- The three tool rollbacks that call `Cancel()` use `CancelAfterRestore()`. These tools restore the objects first. Inside a capture the cancel is skipped, so the host keeps its capture.
+- Inside a capture, a rollback that uses `UndoTransaction` fails, because the capture keeps a transaction open. The tool then reports a failed rollback, as it does today. The host can undo the full call from its capture.
+- MCP clients and 5.8.4 give no mark, so their behavior does not change.
+
+Test on 5.9: an AI Assistant edit that succeeds, an edit that fails and rolls back, the host undo of both, and the same edits from an MCP client.
 
 ### Options for S3
 
@@ -64,7 +76,7 @@ These are proposals. Maintainer decision of 2026-12-01: all rows are deferred to
 
 ## Next steps
 
-1. Approve a rollback path for captured calls (S1). Then implement the documented option 2. S3 is decided. The overlap rows are deferred. The native Blueprint write tools that TurboMCP does not block, for example `ConnectPins`, `DisconnectPins`, `AddNodePin` and `AddFunctionParam`, stay as they are for now (maintainer decision of 2026-12-01).
+1. S1 is implemented and waits for the 5.9 tests. S3 is decided. The overlap rows are deferred. The native Blueprint write tools that TurboMCP does not block, for example `ConnectPins`, `DisconnectPins`, `AddNodePin` and `AddFunctionParam`, stay as they are for now (maintainer decision of 2026-12-01).
 2. Fix S7 and test it with a Live Coding reload on 5.9.
 3. Run the 5.9 runtime tests. Confirm S1 with a captured call, and confirm S2 with discovery on 5.9.
 4. Update the tool help and the trap data for the decisions.

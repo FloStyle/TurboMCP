@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphAppend.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPRollback.h"
 #include "TurboMCPAssetResolver.h"
@@ -954,7 +955,7 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
     const bool TransactionAllowed = bJoinCallerTransaction
         ? Buffer && Buffer->ActiveCount == 1
-        : GEditor && !GEditor->IsTransactionActive();
+        : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
     if (!IsInGameThread() || !GEditor || !TransactionAllowed || GEditor->IsPlaySessionInProgress())
     {
         OutError = TEXT("unchanged: graph write requires an idle editor outside an active transaction");

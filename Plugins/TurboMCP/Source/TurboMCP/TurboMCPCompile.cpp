@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPCallRecorder.h"
 
 #include "Containers/UnrealString.h"
@@ -162,7 +163,7 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 
 	// Compilation can reinstance dependent Widget classes. An enclosing script's
 	// undo cannot reliably restore that object graph, so refuse before loading assets.
-	if (GEditor->IsTransactionActive())
+	if (TurboMCPTransactionGuard::IsForeignTransactionActive())
 	{
 		return TEXT("error: compile refused while an editor transaction is active. ")
 			TEXT("Finish the edit batch and verify its outcome, then compile in a separate call. ")
@@ -414,7 +415,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	{
 		return FString::Printf(TEXT("unchanged: %s."), *Refusal);
 	}
-	if (GEditor->IsTransactionActive())
+	if (TurboMCPTransactionGuard::IsForeignTransactionActive())
 	{
 		return TEXT("error: save refused while an editor transaction is active. ")
 			TEXT("Finish the batch and verify its outcome, then save separately. Nothing was saved.");

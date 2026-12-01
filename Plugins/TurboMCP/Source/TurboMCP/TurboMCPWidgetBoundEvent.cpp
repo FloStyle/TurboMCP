@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "WidgetBlueprint.h"
@@ -34,7 +35,7 @@ UK2Node_ComponentBoundEvent* CreateEvent(UEdGraph* Graph,FObjectProperty* Proper
 FString WidgetEvent(bool Edit,const FString& Asset,const FString& GraphName,const FString& WidgetName,const FString& EventName)
 {
     auto Refuse=[](const FString& Why){return TEXT("unchanged\nrefused: ")+Why;};
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Requires the idle editor game thread, no play session and no active transaction."));
     if (GraphName.IsEmpty() || WidgetName.IsEmpty() || EventName.IsEmpty()) return Refuse(TEXT("GraphName, WidgetName and EventName are required exact names."));
     FTurboMCPAssetResolver::FResolved Resolved;

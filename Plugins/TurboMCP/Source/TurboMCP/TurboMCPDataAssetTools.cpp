@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPResult.h"
@@ -465,7 +466,7 @@ FString ReadPropertyPage(const FString& Asset, const FString& Property, const FS
         return Refuse(TEXT("Source must be asset or blueprint_defaults."));
     if (Offset < 0 || PageSize < 1 || PageSize > 100)
         return Refuse(TEXT("Offset must be nonnegative and PageSize must be between 1 and 100."));
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Use an idle editor outside play and active transactions."));
     const auto ValidList = [](const FString& Input, int32 MaxSelectors)
     {
@@ -552,7 +553,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         Result.Outcome = ETurboMCPResultOutcome::Refused; Result.Code = TEXT("invalid_request");
         return Respond(TEXT("refused: ") + Message + TEXT(" No property write was applied."));
     };
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || (Mode && !GEditor->CanTransact()))
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || (Mode && !GEditor->CanTransact()))
         return Refuse(TEXT("Use an idle editor outside play and active transactions."));
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString ResolveError = FTurboMCPAssetResolver::Resolve(AssetPath, Resolved);
@@ -833,7 +834,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         if (CreatedChild.IsValid()) CreatedChild->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
         FSnapshot Restored(Asset);
         const bool RestoredExactly = Baseline.Matches() && Restored.Revision == Baseline.Revision;
-        Transaction.Cancel();
+        TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
         if (RestoredExactly) Asset->GetOutermost()->SetDirtyFlag(WasDirty);
         Result.Outcome = ETurboMCPResultOutcome::Failed; Result.Code = TEXT("notification_state_mismatch");
         Result.Rollback = RestoredExactly ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed;

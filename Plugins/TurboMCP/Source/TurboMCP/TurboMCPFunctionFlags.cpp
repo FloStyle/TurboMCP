@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "Editor.h"
@@ -46,7 +47,7 @@ bool ParseChoice(const FString& Text, bool Current, bool& Result)
 FString PrepareDefinition(const FString& Asset, const FString& Function,
     const FString& PureChoice, const FString& ConstChoice, FPlan& Plan)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Function flag changes require an idle editor outside play and active transactions. Nothing changed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);

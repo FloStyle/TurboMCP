@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphKnots.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -645,7 +646,7 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 {
 	OutError.Empty();
 	OutPlan = FPlan();
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
     {
         OutError = TEXT("Reroute planning requires an idle editor outside PIE and active transactions.");
         return false;
@@ -972,7 +973,7 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: rerouting requires an idle editor outside PIE and active transactions; unchanged");
 
 	FResolved Resolved;

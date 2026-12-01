@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "BlueprintEditorLibrary.h"
 #include "Editor.h"
@@ -35,7 +36,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 	const FString& Asset, const FString& FunctionOrEvent)
 {
 	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
-		|| GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
 		return TEXT("unchanged: override removal requires an idle editor with undo available");
 	const FString Wanted = FunctionOrEvent.TrimStartAndEnd();
 	if (Wanted.IsEmpty())

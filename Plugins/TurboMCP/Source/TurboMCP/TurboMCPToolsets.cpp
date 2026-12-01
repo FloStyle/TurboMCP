@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPModule.h"
 #include "TurboMCPSettings.h"
 #include "TurboMCPToolPolicy.h"
@@ -326,7 +327,7 @@ FString UTurboMCPEditToolset::ReadTurboMCPEditQueue()
     if (!GIsEditor || !GEditor) return Result + TEXT("\nreadiness: blocked; the editor is unavailable.");
     const bool bPlaying = GEditor->IsPlaySessionInProgress();
     const bool bSimulating = GEditor->IsSimulateInEditorInProgress();
-    const bool bActiveTransaction = GEditor->IsTransactionActive();
+    const bool bActiveTransaction = TurboMCPTransactionGuard::IsForeignTransactionActive();
     const bool bCanTransact = GEditor->CanTransact();
     FString RecoveryReason;
     const bool bRecovery = TurboMCPToolPolicy::IsRecoveryRequired(RecoveryReason);

@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPDataTableRows.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "DataTableEditorUtils.h"
 #include "Editor.h"
@@ -730,7 +731,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
                 Field.Value = OneFieldText(Struct, Scratch->GetStructMemory(), Field.Key.ToString());
         PreparedRows.Add(Pair.Key, MoveTemp(Scratch));
     }
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TEXT("unchanged: DataTable edit requires an idle editor outside an active transaction");
     // Retain value evidence, never live row pointers, for failure restoration checks.
     const bool bDirtyBefore = Table->GetOutermost()->IsDirty();
