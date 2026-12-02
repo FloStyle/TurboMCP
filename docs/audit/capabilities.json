@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "dc7c74148c0fb0aa4f5f2d00faa55b4d9b69208d",
+  "plugin_tree": "19a08248a3c032cf1157eca1aaf89ba79950c02c",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 196,
@@ -23,7 +23,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetDelete.cpp",
-          "line": 136
+          "line": 135
         }
       ],
       "test_references": [],
@@ -44,7 +44,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 289
+          "line": 288
         }
       ],
       "test_references": [
@@ -68,7 +68,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 153
+          "line": 152
         }
       ],
       "test_references": [
@@ -91,7 +91,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
-          "line": 254
+          "line": 253
         }
       ],
       "test_references": [
@@ -119,7 +119,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 713
+          "line": 712
         }
       ],
       "test_references": [
@@ -145,7 +145,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 719
+          "line": 718
         }
       ],
       "test_references": [],
@@ -168,7 +168,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBlueprintReparent.cpp",
-          "line": 100
+          "line": 99
         }
       ],
       "test_references": [],
@@ -270,7 +270,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCommonStyleTools.cpp",
-          "line": 119
+          "line": 118
         }
       ],
       "test_references": [],
@@ -290,7 +290,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 143
+          "line": 142
         }
       ],
       "test_references": [
@@ -321,7 +321,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCustomEvent.cpp",
-          "line": 114
+          "line": 113
         }
       ],
       "test_references": [],
@@ -345,7 +345,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataAssetCreate.cpp",
-          "line": 166
+          "line": 165
         }
       ],
       "test_references": [],
@@ -370,7 +370,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataAssetTools.cpp",
-          "line": 861
+          "line": 860
         }
       ],
       "test_references": [],
@@ -416,7 +416,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDelegateRetarget.cpp",
-          "line": 102
+          "line": 101
         }
       ],
       "test_references": [],
@@ -462,7 +462,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 623
+          "line": 622
         }
       ],
       "test_references": [],
@@ -536,7 +536,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPFunctionFlags.cpp",
-          "line": 255
+          "line": 254
         }
       ],
       "test_references": [],
@@ -556,7 +556,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPFunctionLibraryCreate.cpp",
-          "line": 53
+          "line": 52
         }
       ],
       "test_references": [],
@@ -602,7 +602,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPFunctionRenameTools.cpp",
-          "line": 107
+          "line": 106
         }
       ],
       "test_references": [],
@@ -684,7 +684,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 674
+          "line": 673
         }
       ],
       "test_references": [],
@@ -785,7 +785,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 548
+          "line": 547
         }
       ],
       "test_references": [
@@ -857,7 +857,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 69
+          "line": 68
         }
       ],
       "test_references": [
@@ -883,7 +883,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 707
+          "line": 706
         }
       ],
       "test_references": [],
@@ -962,7 +962,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 701
+          "line": 700
         }
       ],
       "test_references": [
@@ -986,7 +986,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 697
+          "line": 696
         }
       ],
       "test_references": [
@@ -1047,7 +1047,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 44
+          "line": 43
         }
       ],
       "test_references": [
@@ -1074,7 +1074,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 627
+          "line": 626
         }
       ],
       "test_references": [],
@@ -1095,7 +1095,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeMemberTools.cpp",
-          "line": 137
+          "line": 136
         }
       ],
       "test_references": [],
@@ -1117,7 +1117,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeMemberTools.cpp",
-          "line": 164
+          "line": 163
         }
       ],
       "test_references": [],
@@ -1141,7 +1141,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeMemberTools.cpp",
-          "line": 139
+          "line": 138
         }
       ],
       "test_references": [],
@@ -1164,7 +1164,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 342
+          "line": 341
         }
       ],
       "test_references": [],
@@ -1188,7 +1188,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 465
+          "line": 464
         }
       ],
       "test_references": [],
@@ -1328,6 +1328,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-tool-access-mode.py",
         "Tools/test-vision-workflow.py"
       ],
       "static_call_evidence": "name_reference_only",
@@ -1348,7 +1349,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 625
+          "line": 624
         }
       ],
       "test_references": [],
@@ -1371,7 +1372,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodePinGrowth.cpp",
-          "line": 116
+          "line": 115
         }
       ],
       "test_references": [],
@@ -1416,7 +1417,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPOverrideRemove.cpp",
-          "line": 35
+          "line": 34
         }
       ],
       "test_references": [
@@ -1442,7 +1443,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPinDefault.cpp",
-          "line": 31
+          "line": 30
         }
       ],
       "test_references": [],
@@ -1469,8 +1470,10 @@
           "line": 439
         }
       ],
-      "test_references": [],
-      "static_call_evidence": "missing",
+      "test_references": [
+        "Tools/test-tool-access-mode.py"
+      ],
+      "static_call_evidence": "name_reference_only",
       "implementation_evidence": "definition_located",
       "runtime_evidence": "not_certified",
       "release_disposition": "experimental_pending_acceptance",
@@ -1493,8 +1496,10 @@
           "line": 213
         }
       ],
-      "test_references": [],
-      "static_call_evidence": "missing",
+      "test_references": [
+        "Tools/test-tool-access-mode.py"
+      ],
+      "static_call_evidence": "name_reference_only",
       "implementation_evidence": "definition_located",
       "runtime_evidence": "not_certified",
       "release_disposition": "experimental_pending_acceptance",
@@ -1510,7 +1515,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 611
+          "line": 610
         }
       ],
       "test_references": [
@@ -1543,7 +1548,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 618
+          "line": 617
         }
       ],
       "test_references": [
@@ -1569,7 +1574,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp",
-          "line": 71
+          "line": 70
         }
       ],
       "test_references": [
@@ -1593,7 +1598,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp",
-          "line": 33
+          "line": 32
         }
       ],
       "test_references": [
@@ -1644,7 +1649,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableFlagsEdit.cpp",
-          "line": 83
+          "line": 82
         }
       ],
       "test_references": [],
@@ -1666,7 +1671,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 235
+          "line": 234
         }
       ],
       "test_references": [],
@@ -1689,7 +1694,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 760
+          "line": 759
         }
       ],
       "test_references": [],
@@ -1761,7 +1766,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 277
+          "line": 276
         }
       ],
       "test_references": [],
@@ -1809,7 +1814,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetBoundEvent.cpp",
-          "line": 96
+          "line": 95
         }
       ],
       "test_references": [],
@@ -1833,7 +1838,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 580
+          "line": 579
         }
       ],
       "test_references": [],
@@ -1854,7 +1859,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 184
+          "line": 183
         }
       ],
       "test_references": [],
@@ -1876,7 +1881,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 59
+          "line": 58
         }
       ],
       "test_references": [],
@@ -1923,7 +1928,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 629
+          "line": 628
         }
       ],
       "test_references": [],
@@ -2087,7 +2092,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolsets.cpp",
-          "line": 235
+          "line": 234
         }
       ],
       "test_references": [
@@ -2138,7 +2143,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetDelete.cpp",
-          "line": 135
+          "line": 134
         }
       ],
       "test_references": [],
@@ -2158,7 +2163,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 288
+          "line": 287
         }
       ],
       "test_references": [
@@ -2181,7 +2186,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 152
+          "line": 151
         }
       ],
       "test_references": [
@@ -2204,7 +2209,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
-          "line": 130
+          "line": 129
         }
       ],
       "test_references": [
@@ -2232,7 +2237,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 710
+          "line": 709
         }
       ],
       "test_references": [
@@ -2258,7 +2263,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 716
+          "line": 715
         }
       ],
       "test_references": [],
@@ -2279,7 +2284,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBlueprintReparent.cpp",
-          "line": 98
+          "line": 97
         }
       ],
       "test_references": [],
@@ -2330,7 +2335,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCommonStyleTools.cpp",
-          "line": 118
+          "line": 117
         }
       ],
       "test_references": [],
@@ -2353,7 +2358,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCustomEvent.cpp",
-          "line": 112
+          "line": 111
         }
       ],
       "test_references": [],
@@ -2377,7 +2382,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataAssetCreate.cpp",
-          "line": 161
+          "line": 160
         }
       ],
       "test_references": [],
@@ -2402,7 +2407,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataAssetTools.cpp",
-          "line": 859
+          "line": 858
         }
       ],
       "test_references": [],
@@ -2448,7 +2453,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDelegateRetarget.cpp",
-          "line": 100
+          "line": 99
         }
       ],
       "test_references": [],
@@ -2493,7 +2498,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 622
+          "line": 621
         }
       ],
       "test_references": [],
@@ -2540,7 +2545,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPFunctionFlags.cpp",
-          "line": 253
+          "line": 252
         }
       ],
       "test_references": [],
@@ -2560,7 +2565,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPFunctionLibraryCreate.cpp",
-          "line": 49
+          "line": 48
         }
       ],
       "test_references": [],
@@ -2582,7 +2587,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPFunctionRenameTools.cpp",
-          "line": 105
+          "line": 104
         }
       ],
       "test_references": [],
@@ -2689,7 +2694,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 672
+          "line": 671
         }
       ],
       "test_references": [],
@@ -2792,7 +2797,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 547
+          "line": 546
         }
       ],
       "test_references": [
@@ -2816,7 +2821,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 550
+          "line": 549
         }
       ],
       "test_references": [
@@ -2889,7 +2894,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 704
+          "line": 703
         }
       ],
       "test_references": [],
@@ -2966,7 +2971,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 699
+          "line": 698
         }
       ],
       "test_references": [
@@ -2990,7 +2995,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 695
+          "line": 694
         }
       ],
       "test_references": [
@@ -3055,7 +3060,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 23
+          "line": 22
         }
       ],
       "test_references": [
@@ -3082,7 +3087,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 626
+          "line": 625
         }
       ],
       "test_references": [],
@@ -3103,7 +3108,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeMemberTools.cpp",
-          "line": 136
+          "line": 135
         }
       ],
       "test_references": [],
@@ -3124,7 +3129,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeMemberTools.cpp",
-          "line": 163
+          "line": 162
         }
       ],
       "test_references": [],
@@ -3148,7 +3153,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeMemberTools.cpp",
-          "line": 138
+          "line": 137
         }
       ],
       "test_references": [],
@@ -3170,7 +3175,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 340
+          "line": 339
         }
       ],
       "test_references": [],
@@ -3193,7 +3198,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 463
+          "line": 462
         }
       ],
       "test_references": [],
@@ -3306,7 +3311,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 624
+          "line": 623
         }
       ],
       "test_references": [],
@@ -3329,7 +3334,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodePinGrowth.cpp",
-          "line": 114
+          "line": 113
         }
       ],
       "test_references": [],
@@ -3452,7 +3457,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp",
-          "line": 50
+          "line": 49
         }
       ],
       "test_references": [
@@ -3476,7 +3481,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp",
-          "line": 20
+          "line": 19
         }
       ],
       "test_references": [
@@ -3496,7 +3501,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolsets.cpp",
-          "line": 275
+          "line": 274
         }
       ],
       "test_references": [
@@ -3523,7 +3528,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableFlagsEdit.cpp",
-          "line": 81
+          "line": 80
         }
       ],
       "test_references": [],
@@ -3544,7 +3549,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 233
+          "line": 232
         }
       ],
       "test_references": [],
@@ -3566,7 +3571,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 758
+          "line": 757
         }
       ],
       "test_references": [],
@@ -3636,7 +3641,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 272
+          "line": 271
         }
       ],
       "test_references": [],
@@ -3659,7 +3664,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetBoundEvent.cpp",
-          "line": 94
+          "line": 93
         }
       ],
       "test_references": [],
@@ -3683,7 +3688,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 576
+          "line": 575
         }
       ],
       "test_references": [],
@@ -3704,7 +3709,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 179
+          "line": 178
         }
       ],
       "test_references": [],
@@ -3751,7 +3756,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMergeTransferTools.cpp",
-          "line": 628
+          "line": 627
         }
       ],
       "test_references": [],
@@ -3920,7 +3925,8 @@
         }
       ],
       "test_references": [
-        "Tools/test-bulk-export.py"
+        "Tools/test-bulk-export.py",
+        "Tools/test-tool-access-mode.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
@@ -4017,7 +4023,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCommonStyleTools.cpp",
-          "line": 117
+          "line": 116
         }
       ],
       "test_references": [],
@@ -4042,7 +4048,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataAssetTools.cpp",
-          "line": 852
+          "line": 851
         }
       ],
       "test_references": [
@@ -4121,7 +4127,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolsets.cpp",
-          "line": 323
+          "line": 322
         }
       ],
       "test_references": [
@@ -4361,7 +4367,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeResolve.cpp",
-          "line": 850
+          "line": 849
         }
       ],
       "test_references": [
@@ -4395,7 +4401,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeResolve.cpp",
-          "line": 559
+          "line": 558
         }
       ],
       "test_references": [
@@ -4424,7 +4430,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeResolve.cpp",
-          "line": 298
+          "line": 297
         }
       ],
       "test_references": [
@@ -4649,7 +4655,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolsets.cpp",
-          "line": 191
+          "line": 190
         }
       ],
       "test_references": [
@@ -4869,7 +4875,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetInventory.cpp",
-          "line": 702
+          "line": 701
         }
       ],
       "test_references": [
@@ -4895,7 +4901,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 572
+          "line": 571
         }
       ],
       "test_references": [],
@@ -4915,7 +4921,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTreeTools.cpp",
-          "line": 44
+          "line": 43
         }
       ],
       "test_references": [
