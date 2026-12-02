@@ -28,7 +28,8 @@
     },
     {
       "Name": "UMGToolSet",
-      "Enabled": true
+      "Enabled": true,
+      "Optional": true
     },
     {
       "Name": "SlateInspectorToolset",
