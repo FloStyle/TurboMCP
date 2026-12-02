@@ -10,7 +10,7 @@ The first forward inspection used ue5-main at 5789fc07f00643fb37f85ede9894cd08f1
 
 ## Status on 2026-12-02
 
-The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The engine build is not finished, so the plugin is not compiled on 5.9 yet. The work plan is `docs/audit/ue59-workplan.md` in the audit pull request.
+The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The work plan is `docs/audit/ue59-workplan.md` in the audit pull request.
 
 | Item | State |
 | --- | --- |
@@ -22,7 +22,8 @@ The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEng
 | B5 safety systems, native filter names | Filters fixed on the same branch. The maintainer made the S1, S3 and S4 decisions on 2026-12-01. The S1 capture guard is done on the same branch and is not tested on 5.9. See [the safety and overlap review](audit/ue59-safety-and-overlap-review.md). |
 | S7 Live Coding replacement of the recorder wrapper | Fix done on the same branch, not tested on 5.9. See the same review. |
 | Step 11 overlap decisions | The maintainer moved these decisions to later in the 5.9 work. |
-| 5.9 compile and tests | Not done. |
+| 5.9 compile | Done on 2026-12-02. The candidate branch `codex/ue59-preparation` compiles and links on 5.9.0-preview-2. 5.9 marks `FWidgetBlueprintOperationUtils` as deprecated, which gives 106 warnings in 18 files. |
+| 5.9 runtime tests | Not done. |
 
 The adapters are in `Public/TurboMCPEngineCompat.h`. The macro `TURBOMCP_UE59_OR_LATER` selects the 5.9 code. `Tools/test-engine-compat.py` makes sure that the adapters stay in place.
 
