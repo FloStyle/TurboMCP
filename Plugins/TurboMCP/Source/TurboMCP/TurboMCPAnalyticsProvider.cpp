@@ -447,6 +447,13 @@ FAnalyticsEventAttribute FTurboMCPAnalyticsProvider::GetDefaultEventAttribute(
 		: FAnalyticsEventAttribute(TEXT("TurboMCP.None"), 0);
 }
 
+#if TURBOMCP_UE59_OR_LATER
+void FTurboMCPAnalyticsProvider::AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute)
+{
+	if (Wrapped.IsValid()) { Wrapped->AddOrUpdateDefaultValue(MoveTemp(Attribute)); }
+}
+#endif
+
 void FTurboMCPAnalyticsProvider::SetAppVersion(FString&& AppVersion)
 {
 	if (Wrapped.IsValid()) { Wrapped->SetAppVersion(MoveTemp(AppVersion)); }

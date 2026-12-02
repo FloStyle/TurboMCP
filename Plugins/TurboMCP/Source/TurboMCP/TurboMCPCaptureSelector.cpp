@@ -894,7 +894,9 @@ void TurboMCPCaptureSelector::DescribeScreenAvailability(FString& InOutDescripti
 			FSlateApplication::Get().GetActiveTopLevelWindow()->GetSizeInScreen();
 		InOutDescription += FString::Printf(
 			TEXT("YES, the active window reports %dx%d"),
-			FMath::RoundToInt(Size.X), FMath::RoundToInt(Size.Y));
+			// `RoundToInt` of a double gives an int64, and Unreal 5.9 checks at compile time that `%d`
+			// gets a 32-bit value. A window size fits in 32 bits.
+			static_cast<int32>(FMath::RoundToInt(Size.X)), static_cast<int32>(FMath::RoundToInt(Size.Y)));
 	}
 
 	InOutDescription += TEXT("\n; this line changes nothing and writes no image, so a ")
