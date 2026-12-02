@@ -7,6 +7,7 @@ makes sure that:
 - no source file includes the 5.8-only async result header directly,
 - the call recorder declares both override signatures behind the version macro,
 - on 5.9 the call recorder gives the manifest entry of the inner toolset,
+- on 5.9 the call recorder wraps a toolset again after the registry replaces it (S7),
 - TurboMCP.Build.cs adds the 5.9 modules only for engine 5.9 or later.
 
 The test reads the source only. It does not compile for either engine.
@@ -62,6 +63,17 @@ def main():
           "GetManifestEntry() const override" in recorder)
     check("recorder does not override the removed GetToolsetClass",
           "GetToolsetClass() const override" not in recorder)
+
+    # S7: after a Live Coding reload, 5.9 replaces a toolset that is not valid with a new engine
+    # handler. The recorder listens to the registry change event and wraps the new handler again.
+    check("recorder binds the registry change event on 5.9",
+          "OnToolsetRegistered().AddStatic(&HandleRegistryChanged)" in recorder)
+    check("recorder ignores the registry changes that it causes",
+          "TGuardValue<bool> ChangingRegistry(GChangingRegistry, true)" in recorder)
+    check("recorder leaves a handler that is not valid for the engine to replace",
+          "if (!Inner->IsValid())" in recorder)
+    check("recorder removes the registry change binding at shutdown",
+          "OnToolsetRegistered().Remove(GRegistryChangedHandle)" in recorder)
 
     module = (SRC / "TurboMCPModule.cpp").read_text(encoding="utf-8")
     for pattern in (r"DataTableTools\\.(add_rows|set_rows|rename_rows)",
