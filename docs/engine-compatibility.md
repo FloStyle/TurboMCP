@@ -4,13 +4,15 @@
 
 Current baseline: 5.8.4, commit f45729c0b6f097038e72b52d366a62baeca3275b (engine.lock.json).
 
+Proposed target (2026-11-28): tag 5.9.0-preview-2 at 2f66b3f91297f7ad9261f18a70c836fa5472d645. See the [5.9.0-preview-2 source comparison](audit/ue59-preview2-comparison-2026-11-28.md). The lock file stays at 5.8.4 for now.
+
 The first source comparison below used 5.8.3 at 396c9f059903aed5fec78ecd3d437a40c6415368. The 5.9.0-preview-2 audit replaces it for the current baseline.
 
 The first forward inspection used ue5-main at 5789fc07f00643fb37f85ede9894cd08f1cebcef (Build.version says 5.9.0). That commit is a development snapshot. It is not a supported release and not a full migration audit of the engine.
 
 ## Status on 2026-11-29
 
-The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The engine build is not finished, so the plugin is not compiled on 5.9 yet. The work plan is `docs/audit/ue59-workplan.md` in the audit pull request.
+The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The engine build is not finished, so the plugin is not compiled on 5.9 yet. The work plan is [ue59-workplan.md](audit/ue59-workplan.md).
 
 | Item | State |
 | --- | --- |
