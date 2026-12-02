@@ -24,7 +24,7 @@ The branch `codex/ue59-preparation` joins all the 5.9 branches for one build and
 | Manifest entry of the recorder wrapper | Done on the same branch. This item is not in the audit. |
 | B2, B3 image blocks and JSON null in the clients | Done on the same branch. `Tools/test-mcp-media-blocks.py` tests them. |
 | B5 safety systems, native filter names | Filters fixed on the same branch. The maintainer made the S1, S3 and S4 decisions on 2026-12-01. The S1 capture guard is done on the same branch and is not tested on 5.9. See [the safety and overlap review](audit/ue59-safety-and-overlap-review.md). |
-| S7 Live Coding replacement of the recorder wrapper | Open. See the same review. |
+| S7 Live Coding replacement of the recorder wrapper | Fix done on the same branch, not tested on 5.9. See the same review. |
 | Step 11 overlap decisions | The maintainer moved these decisions to later in the 5.9 work. |
 | 5.9 compile and tests | Not done. |
 

@@ -169,6 +169,19 @@ namespace
 	 */
 	TArray<TSharedPtr<FToolset>> GInstalledWrappers;
 
+#if TURBOMCP_UE59_OR_LATER
+	/**
+	 * S7 (docs/audit/ue59-safety-and-overlap-review.md). After a Live Coding reload, Unreal 5.9 replaces
+	 * a registered toolset that is no longer valid (`FToolsetRegistry::ReplaceReinstancedToolsets`). The
+	 * replacement is a plain engine handler without the recording wrapper. `RegisterToolset` broadcasts
+	 * the registry change event after the replacement, and `HandleRegistryChanged` then wraps it again.
+	 */
+	FDelegateHandle GRegistryChangedHandle;
+
+	/** True while this file changes the registry itself, so that the change handler ignores those events. */
+	bool GChangingRegistry = false;
+#endif
+
 	bool IsAlreadyWrapped(const TSharedPtr<FToolset>& InHandler)
 	{
 		for (const TSharedPtr<FToolset>& Existing : GInstalledWrappers)
@@ -451,6 +464,101 @@ namespace
 		// A native UCLASS from this module. It lives as long as the module, which outlives the wrapper.
 		const UClass* ToolsetClass = nullptr;
 	};
+
+	/**
+	 * Wraps each TurboMCP toolset that the registry holds without a wrapper, and returns how many it
+	 * wrapped. A toolset that is already wrapped is left alone.
+	 */
+	int32 WrapRegisteredToolsets(UE::ToolsetRegistry::FToolsetRegistry& Registry)
+	{
+#if TURBOMCP_UE59_OR_LATER
+		// The swap below makes the registry broadcast its change event. The change handler ignores
+		// the events that this function causes.
+		TGuardValue<bool> ChangingRegistry(GChangingRegistry, true);
+
+		// A wrapper whose inner toolset was reinstanced is not valid. The registry replaces it (S7),
+		// so this file drops its reference too.
+		GInstalledWrappers.RemoveAll([](const TSharedPtr<FToolset>& Wrapper)
+		{
+			return !Wrapper.IsValid() || !Wrapper->IsValid();
+		});
+#endif
+
+		int32 WrappedCount = 0;
+		for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
+		{
+			// *** THE HANDLER IS FOUND BY ITS NAME. *** Unreal 5.9 removes `FToolset::GetToolsetClass()`,
+			// so the class pointer is no longer available from a registered handler. In 5.8.4 and in
+			// 5.9.0-preview-2 the engine names a function-library toolset with the same
+			// `FFunctionLibraryToolset::GetToolsetClassName` body, and `TurboMCPToolsets::GetToolsetName`
+			// gives the same result (see docs/audit/ue59-preview2-comparison-2026-11-28.md, C1).
+			// A name that does not resolve leaves the toolset unwrapped and is counted in the log line.
+			const FString ExpectedName = TurboMCPToolsets::GetToolsetName(Class.Get());
+			TSharedPtr<FToolset> Inner = ExpectedName.IsEmpty() ? nullptr : Registry.Find(ExpectedName);
+
+			// A toolset the registry does not hold is either not registered yet or blocked by the
+			// engine's own name filters, and neither is a call this plugin could record.
+			if (!Inner.IsValid() || IsAlreadyWrapped(Inner))
+			{
+				continue;
+			}
+
+#if TURBOMCP_UE59_OR_LATER
+			// A handler that is not valid waits for the engine to replace it. `RegisterToolset` refuses
+			// a wrapper around it, and the swap would then leave no toolset under that name.
+			if (!Inner->IsValid())
+			{
+				continue;
+			}
+#endif
+
+			// THE SWAP IS THE PUBLIC PAIR. `RegisterToolset` refuses a name that is already taken
+			// (`ToolsetRegistry.cpp:129-135`), so the engine's handler has to come out before the wrapper
+			// goes in - and it is held by `Inner` throughout, so nothing the engine built is lost.
+			if (!Registry.UnregisterToolset(Inner))
+			{
+				continue;
+			}
+
+			TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class.Get());
+			if (!Registry.RegisterToolset(Wrapper))
+			{
+				// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
+				// that cannot be reached is worse than one whose calls are not recorded.
+				Registry.RegisterToolset(Inner);
+				continue;
+			}
+
+			GInstalledWrappers.Emplace(Wrapper);
+			++WrappedCount;
+		}
+		return WrappedCount;
+	}
+
+#if TURBOMCP_UE59_OR_LATER
+	/** S7: wraps a TurboMCP toolset again after the registry replaced its wrapper. */
+	void HandleRegistryChanged()
+	{
+		if (GChangingRegistry || !IsInGameThread() || !UToolsetRegistry::IsAvailable())
+		{
+			return;
+		}
+
+		auto Subsystem = UToolsetRegistrySubsystem::Get();
+		if (Subsystem.HasError())
+		{
+			return;
+		}
+
+		const int32 WrappedCount = WrapRegisteredToolsets(Subsystem.GetValue()->ToolsetRegistry);
+		if (WrappedCount > 0)
+		{
+			UE_LOG(LogTurboMCP, Log,
+				TEXT("TurboMCP call recording installed again on %d toolset(s) that the registry replaced."),
+				WrappedCount);
+		}
+	}
+#endif
 }
 
 void CaptureTurboMCPSaveOutcome(const FString& Report)
@@ -479,45 +587,16 @@ void InstallTurboMCPCallRecording()
 
 	UE::ToolsetRegistry::FToolsetRegistry& Registry = Subsystem.GetValue()->ToolsetRegistry;
 
-	int32 WrappedCount = 0;
-	for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
+	const int32 WrappedCount = WrapRegisteredToolsets(Registry);
+
+#if TURBOMCP_UE59_OR_LATER
+	// S7: bind once, so that a toolset the registry replaces after a Live Coding reload gets its
+	// wrapper again. See `GRegistryChangedHandle`.
+	if (!GRegistryChangedHandle.IsValid())
 	{
-		// *** THE HANDLER IS FOUND BY ITS NAME. *** Unreal 5.9 removes `FToolset::GetToolsetClass()`,
-		// so the class pointer is no longer available from a registered handler. In 5.8.4 and in
-		// 5.9.0-preview-2 the engine names a function-library toolset with the same
-		// `FFunctionLibraryToolset::GetToolsetClassName` body, and `TurboMCPToolsets::GetToolsetName`
-		// gives the same result (see docs/audit/ue59-preview2-comparison-2026-11-28.md, C1).
-		// A name that does not resolve leaves the toolset unwrapped and is counted in the log line below.
-		const FString ExpectedName = TurboMCPToolsets::GetToolsetName(Class.Get());
-		TSharedPtr<FToolset> Inner = ExpectedName.IsEmpty() ? nullptr : Registry.Find(ExpectedName);
-
-		// A toolset the registry does not hold is either not registered yet or blocked by the
-		// engine's own name filters, and neither is a call this plugin could record.
-		if (!Inner.IsValid() || IsAlreadyWrapped(Inner))
-		{
-			continue;
-		}
-
-		// THE SWAP IS THE PUBLIC PAIR. `RegisterToolset` refuses a name that is already taken
-		// (`ToolsetRegistry.cpp:129-135`), so the engine's handler has to come out before the wrapper
-		// goes in - and it is held by `Inner` throughout, so nothing the engine built is lost.
-		if (!Registry.UnregisterToolset(Inner))
-		{
-			continue;
-		}
-
-		TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class.Get());
-		if (!Registry.RegisterToolset(Wrapper))
-		{
-			// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
-			// that cannot be reached is worse than one whose calls are not recorded.
-			Registry.RegisterToolset(Inner);
-			continue;
-		}
-
-		GInstalledWrappers.Emplace(Wrapper);
-		++WrappedCount;
+		GRegistryChangedHandle = Registry.OnToolsetRegistered().AddStatic(&HandleRegistryChanged);
 	}
+#endif
 
 	UE_LOG(LogTurboMCP, Log,
 		TEXT("TurboMCP call recording installed on %d of %d toolset(s): a start record is now written ")
@@ -530,5 +609,19 @@ void RemoveTurboMCPCallRecording()
 	// The registry is unregistered first by the caller (`UnregisterTurboMCPToolsets`), so this only
 	// drops the plugin's own references. It is called anyway, because a static array holding engine
 	// handlers across a module unload is a reference to something that is being torn down.
+#if TURBOMCP_UE59_OR_LATER
+	if (GRegistryChangedHandle.IsValid())
+	{
+		if (UToolsetRegistry::IsAvailable())
+		{
+			auto Subsystem = UToolsetRegistrySubsystem::Get();
+			if (!Subsystem.HasError())
+			{
+				Subsystem.GetValue()->ToolsetRegistry.OnToolsetRegistered().Remove(GRegistryChangedHandle);
+			}
+		}
+		GRegistryChangedHandle.Reset();
+	}
+#endif
 	GInstalledWrappers.Reset();
 }
