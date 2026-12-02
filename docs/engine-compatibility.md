@@ -8,7 +8,7 @@ The first source comparison below used 5.8.3 at 396c9f059903aed5fec78ecd3d437a40
 
 The first forward inspection used ue5-main at 5789fc07f00643fb37f85ede9894cd08f1cebcef (Build.version says 5.9.0). That commit is a development snapshot. It is not a supported release and not a full migration audit of the engine.
 
-## Status on 2026-11-29
+## Status on 2026-12-02
 
 The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The engine build is not finished, so the plugin is not compiled on 5.9 yet. The work plan is `docs/audit/ue59-workplan.md` in the audit pull request.
 
@@ -19,9 +19,10 @@ The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEng
 | C2, C4, C5 version adapters | Done on branch `feat/ue59-adapters`. Compiles on 5.8.4. |
 | Manifest entry of the recorder wrapper | Done on the same branch. This item is not in the audit. |
 | B2, B3 image blocks and JSON null in the clients | Done on the same branch. `Tools/test-mcp-media-blocks.py` tests them. |
-| B5 safety systems, native filter names | Filters fixed on the same branch. Two decisions are open. See [the safety and overlap review](audit/ue59-safety-and-overlap-review.md). |
-| Step 11 overlap decisions | Proposals in the same review. The maintainer decides. |
-| 5.9 compile and tests | Not started. |
+| B5 safety systems, native filter names | Filters fixed on the same branch. The maintainer made the S1, S3 and S4 decisions on 2026-12-01. The S1 capture guard is done on the same branch and is not tested on 5.9. See [the safety and overlap review](audit/ue59-safety-and-overlap-review.md). |
+| S7 Live Coding replacement of the recorder wrapper | Open. See the same review. |
+| Step 11 overlap decisions | The maintainer moved these decisions to later in the 5.9 work. |
+| 5.9 compile and tests | Not done. |
 
 The adapters are in `Public/TurboMCPEngineCompat.h`. The macro `TURBOMCP_UE59_OR_LATER` selects the 5.9 code. `Tools/test-engine-compat.py` makes sure that the adapters stay in place.
 
