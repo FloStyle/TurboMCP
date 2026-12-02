@@ -12,7 +12,9 @@ The first forward inspection used ue5-main at 5789fc07f00643fb37f85ede9894cd08f1
 
 ## Status on 2026-12-02
 
-The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The engine build is not finished, so the plugin is not compiled on 5.9 yet. The work plan is [ue59-workplan.md](audit/ue59-workplan.md).
+The target is tag `5.9.0-preview-2`. The source checkout is in `C:/Dev/UnrealEngine-5.9`. The plugin is not compiled on 5.9 yet. The work plan is [ue59-workplan.md](audit/ue59-workplan.md).
+
+The branch `codex/ue59-preparation` joins all the 5.9 branches for one build and one test session. The [candidate branch record](audit/ue59-candidate.md) gives its contents and build results.
 
 | Item | State |
 | --- | --- |
