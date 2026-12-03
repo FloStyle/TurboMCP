@@ -71,7 +71,7 @@ def main():
 
     # The engine lookup picks the candidate whose version matches the target, and refuses the others.
     fake = ROOT / ".local" / "test-engine-target" / uuid.uuid4().hex
-    saved = {name: os.environ.get(name) for name in ("TURBOMCP_ENGINE", "UE_ROOT")}
+    saved = {name: os.environ.get(name) for name in ("TURBOMCP_ENGINE", "UE_ROOT", "TURBOMCP_ENGINE_TARGET")}
     try:
         (fake / "Engine/Build").mkdir(parents=True)
         major, minor, patch = (target["version"].split(".") + ["0", "0"])[:3]
@@ -79,6 +79,7 @@ def main():
             {"MajorVersion": int(major), "MinorVersion": int(minor), "PatchVersion": int(patch)}), encoding="utf-8")
         os.environ["TURBOMCP_ENGINE"] = str(fake)
         os.environ.pop("UE_ROOT", None)
+        os.environ.pop("TURBOMCP_ENGINE_TARGET", None)
         check("find_engine accepts the compatibility engine for its version",
               os.path.normcase(tmcp_paths.find_engine(expected_version=target["version"]))
               == os.path.normcase(str(fake)))
@@ -87,6 +88,16 @@ def main():
             check("find_engine refuses the compatibility engine for the baseline", False)
         except RuntimeError as error:
             check("find_engine refuses the compatibility engine for the baseline", lock["version"] in str(error))
+        # Suites call find_engine() without arguments. The runner's target variable selects the version.
+        os.environ["TURBOMCP_ENGINE_TARGET"] = "compatibility"
+        check("find_engine() follows the runner's compatibility target",
+              os.path.normcase(tmcp_paths.find_engine()) == os.path.normcase(str(fake)))
+        os.environ["TURBOMCP_ENGINE_TARGET"] = "other"
+        try:
+            tmcp_paths.find_engine()
+            check("find_engine() refuses an unknown target", False)
+        except ValueError:
+            check("find_engine() refuses an unknown target", True)
     finally:
         for name, value in saved.items():
             if value is None:
