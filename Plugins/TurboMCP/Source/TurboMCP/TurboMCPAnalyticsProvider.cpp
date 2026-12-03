@@ -86,11 +86,14 @@ void FTurboMCPAnalyticsProvider::RegisterServedToolsetsAndTools()
 	// target stay visible. So each of this plugin's calls produced TWO lines: one for `call_tool`,
 	// whose hashes did not resolve, and one for the inner tool, whose did.
 	//
-	// `call_tool`, `list_toolsets` and `describe_toolset` never appear in `GetTools()` because the
+	// `call_tool`, `list_toolsets` and `describe_toolset` (on 5.9 `describe_toolsets` and `describe_tools`)
+	// never appear in `GetTools()` because the
 	// tool-search adapter registers them, which is precisely why the engine's own commandlet adds
 	// the same three by hand (`ModelContextProtocolToolHashMappingCommandlet.cpp` lines 54-56).
 	Names.Add(TEXT("list_toolsets"));
 	Names.Add(TEXT("describe_toolset"));
+	Names.Add(TEXT("describe_toolsets"));
+	Names.Add(TEXT("describe_tools"));
 	Names.Add(TEXT("call_tool"));
 
 	for (const FString& Name : Names)

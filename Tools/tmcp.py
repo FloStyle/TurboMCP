@@ -363,6 +363,46 @@ class Session:
         return r
 
 
+#: The MCP meta-tool that describes a toolset. Unreal 5.8 names it describe_toolset and takes one toolset_name.
+#: Unreal 5.9 names it describe_toolsets, takes a toolset_names list and include_schemas, and answers with one
+#: JSON text block: {"toolsets": {name: description}, "errors": {name: message}}. Each description has the same
+#: shape as the 5.8 answer, a "tools" list whose entries carry "inputSchema" when include_schemas is true.
+DESCRIBE_TOOLSET = "describe_toolset"
+DESCRIBE_TOOLSETS = "describe_toolsets"
+
+
+def meta_tool_names(session):
+    """The names of the top-level MCP tools that the server lists with tools/list."""
+    listing = session.rpc("tools/list", {}) or {}
+    return {tool.get("name") for tool in listing.get("tools", []) if isinstance(tool, dict)}
+
+
+def describe_tool_name(session, names=None):
+    """The name of the meta-tool that describes toolsets on this server: describe_toolsets on 5.9."""
+    if names is None:
+        names = meta_tool_names(session)
+    return DESCRIBE_TOOLSETS if DESCRIBE_TOOLSETS in names else DESCRIBE_TOOLSET
+
+
+def describe_toolset(session, toolset_name, names=None):
+    """The JSON description of one toolset, with the input schema of each tool, on Unreal 5.8 or 5.9.
+
+    Returns the parsed object with its "tools" list. Raises RuntimeError when the server reports an error for
+    the toolset. The call is read-only, so a reconnect may repeat it.
+    """
+    tool = describe_tool_name(session, names)
+    if tool == DESCRIBE_TOOLSETS:
+        reply = session.rpc("tools/call", {"name": tool, "arguments": {
+            "toolset_names": [toolset_name], "include_schemas": True}}, mutates=False)
+        data = json.loads(reply["content"][0]["text"])
+        errors = data.get("errors") or {}
+        if toolset_name in errors:
+            raise RuntimeError("%s refused %s: %s" % (tool, toolset_name, errors[toolset_name]))
+        return data["toolsets"][toolset_name]
+    reply = session.rpc("tools/call", {"name": tool, "arguments": {"toolset_name": toolset_name}}, mutates=False)
+    return json.loads(reply["content"][0]["text"])
+
+
 def toolset_for(tool):
     """The toolset that owns a tool, from its name prefix."""
     if tool.startswith("Look"):

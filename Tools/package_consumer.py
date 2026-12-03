@@ -17,7 +17,7 @@ from execution_runtime import canonical, require_context, run_owned
 import engine_distribution
 from plugin_identity import (check_installed_discovery, consumer_observations, ordinary,
                              verify_consumer_listener, verify_consumer_process)
-from tmcp import EDIT_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, StructuredAnswer
+from tmcp import DESCRIBE_TOOLSET, DESCRIBE_TOOLSETS, EDIT_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, StructuredAnswer, describe_toolset
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -721,7 +721,7 @@ def call_text(session, name, arguments, *, mutates=False, before_send=None):
 
 
 def verify_schema(session, toolset, tool, field):
-    schema = json.loads(call_text(session, 'describe_toolset', {'toolset_name': toolset}))
+    schema = describe_toolset(session, toolset)
     matches = [row['inputSchema'] for row in schema['tools'] if row['name'].rsplit('.', 1)[-1] == tool]
     if len(matches) != 1:
         raise ValueError(f'Installed schema did not expose exactly one {tool}')
@@ -795,7 +795,7 @@ def smoke(session, content, evidence):
         raise ValueError('Installed MCP server did not establish a session')
     listed = session.rpc('tools/list')
     names = {row['name'] for row in listed['tools']}
-    if not {'list_toolsets', 'describe_toolset', 'call_tool'}.issubset(names):
+    if not {'list_toolsets', 'call_tool'}.issubset(names) or not names & {DESCRIBE_TOOLSET, DESCRIBE_TOOLSETS}:
         raise ValueError('Installed MCP server did not advertise expected discovery tools')
     listed = call_text(session, 'list_toolsets', {})
     registered = re.findall(r'^- ([^:\r\n]+)', listed, re.M)

@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tmcp import PREVIEW_TOOLSET, READ_TOOLSET, Session  # noqa: E402
+from tmcp import PREVIEW_TOOLSET, READ_TOOLSET, Session, describe_tool_name, describe_toolset  # noqa: E402
 
 HELP_BUDGET = 2000
 INDEX_BUDGET = 4000
@@ -57,10 +57,8 @@ def main():
               (len(toolset_lines), sum(source == "TurboMCP" for _, source, _ in toolset_lines),
                sum(int(count) for _, _, count in toolset_lines)))
 
-    registry_reply = s.rpc("tools/call", {
-        "name": "describe_toolset", "arguments": {"toolset_name": READ_TOOLSET},
-    })
-    registry_schema = json.loads(registry_reply["content"][0]["text"])
+    # Unreal 5.9 renames the meta-tool to describe_toolsets. The helper uses the one the server lists.
+    registry_schema = describe_toolset(s, READ_TOOLSET)
     read_tools = {row["name"].rsplit(".", 1)[-1]: row for row in registry_schema["tools"]}
     index_tool = read_tools.get("ReadTurboMCPToolIndex")
     check("index keeps a zero-argument schema",
@@ -225,7 +223,7 @@ def main():
     check("status does not invent revision provenance", "source revision: unknown" in status)
     schema = s.call(READ_TOOLSET, "ReadTurboMCPToolSchema", {"toolset": "Read", "tool": "ReadTurboMCPStatus"})
     print(schema)
-    check("schema announces omitted details", "Compact summary:" in schema and "constraints may be omitted" in schema and "describe_toolset" in schema)
+    check("schema announces omitted details", "Compact summary:" in schema and "constraints may be omitted" in schema and describe_tool_name(s) in schema)
     check("schema stays within budget", len(schema) <= HELP_BUDGET)
     check("schema resolves exact tool with short toolset", "ReadTurboMCPStatus" in schema and not schema.startswith("error:"))
     refused = s.call(READ_TOOLSET, "ReadTurboMCPToolSchema", {"toolset": "Read", "tool": "NoSuchTool"})

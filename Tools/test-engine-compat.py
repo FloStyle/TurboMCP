@@ -99,6 +99,21 @@ def main():
                 break
     check("only TurboMCPWidgetOps.h uses FWidgetBlueprintOperationUtils %s" % direct_widget_ops,
           not direct_widget_ops)
+    # Unreal 5.9 renames the MCP meta-tool describe_toolset to describe_toolsets. Agent-facing text names
+    # it through TURBOMCP_DESCRIBE_TOOLSET_TOOL, so no TEXT literal may hard-code the 5.8 name.
+    check("compat header names the meta-tool for both engines",
+          'TEXT("describe_toolsets")' in compat and 'TEXT("describe_toolset")' in compat)
+    literal_names = []
+    for path in SRC.rglob("*"):
+        if path.suffix not in (".h", ".cpp") or path == COMPAT or path.name == "TurboMCPAnalyticsProvider.cpp":
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'TEXT\("[^"]*describe_toolset', text):
+            literal_names.append(path.name)
+    check("no TEXT literal hard-codes describe_toolset %s" % literal_names, not literal_names)
+    check("the analytics provider resolves the 5.9 meta-tool names",
+          'TEXT("describe_toolsets")' in analytics_source and 'TEXT("describe_tools")' in analytics_source)
+
     ops_text = widget_ops.read_text(encoding="utf-8")
     check("TurboMCPWidgetOps.h calls the 5.9 subsystem for the members that 5.9 changed",
           "UWidgetBlueprintEditorSubsystem::Get()" in ops_text

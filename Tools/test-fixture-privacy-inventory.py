@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from execution_runtime import canonical, require_context
-from tmcp import READ_TOOLSET, Session, StructuredAnswer, URL, call_structured, split_content
+from tmcp import READ_TOOLSET, Session, StructuredAnswer, URL, call_structured, describe_toolset, split_content
 from tmcp_paths import find_engine
 
 
@@ -168,12 +168,11 @@ def owned_editor(engine, source, engine_commit):
 
 def session_schemas(session):
     session.connect()
-    wire = session.rpc("tools/call", {
-        "name": "describe_toolset", "arguments": {"toolset_name": READ_TOOLSET},
-    })
-    require(not wire.get("isError") and isinstance(wire.get("content"), list), "reader_schema_refused")
-    answer = StructuredAnswer(split_content(wire)[0], None)
-    tools = json.loads(answer.unwrapped_text())["tools"]
+    try:
+        tools = describe_toolset(session, READ_TOOLSET).get("tools")
+    except (RuntimeError, KeyError, ValueError):
+        tools = None
+    require(isinstance(tools, list), "reader_schema_refused")
     schemas = {}
     for tool in tools:
         name = tool["name"]

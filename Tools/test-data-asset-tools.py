@@ -2,16 +2,13 @@
 import json
 import runpy
 from pathlib import Path
-from tmcp import READ_TOOLSET, Session
+from tmcp import READ_TOOLSET, Session, describe_toolset
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 session = Session()
 session.connect()
 tool = "ReadTurboMCPDataAssetProperty"
-discovery = session.rpc("tools/call", {
-    "name": "describe_toolset", "arguments": {"toolset_name": READ_TOOLSET},
-})
-schema = json.loads(discovery["content"][0]["text"])
+schema = describe_toolset(session, READ_TOOLSET)
 reader = next(row["inputSchema"] for row in schema["tools"] if row["name"].rsplit(".", 1)[-1] == tool)
 assert set(reader["required"]) == {"asset", "property"}, reader
 assert {key: item["type"] for key, item in reader["properties"].items()} == {
