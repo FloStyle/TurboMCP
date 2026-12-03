@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "092bb33efe8cae7ecacd702c91d3e97a2cb971cb",
+  "plugin_tree": "892e718cc67ab6b32b05e96e7d167788fe0ba568",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 196,
