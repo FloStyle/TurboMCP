@@ -37,7 +37,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 
 namespace
 {
@@ -483,7 +483,7 @@ namespace
 		// Never set RF_Transient here: UObjectBaseUtility::MarkPackageDirty returns
 		// early for any transient outer and Apply's dirty signal would be hidden.
 		// The package is unique and is never saved.
-		OutFixture.Blueprint = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(
+		OutFixture.Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(
 			OutFixture.Package, FName(*Leaf), BPTYPE_Normal, UUserWidget::StaticClass(),
 			UCanvasPanel::StaticClass(), TEXT("TurboMCPWidgetAppendAcceptanceTest"), false);
 		if (OutFixture.Blueprint == nullptr || OutFixture.Blueprint->WidgetTree == nullptr)
@@ -505,7 +505,7 @@ namespace
 		OutFixture.Title = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("ComparatorTitle"));
 		if (OutFixture.Title == nullptr
-			|| !FWidgetBlueprintOperationUtils::AddWidget(OutFixture.Blueprint, OutFixture.Title,
+			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Title,
 				OutFixture.Root, 0, WidgetError))
 		{
 			OutFixture.LastError = TEXT("comparator Title add failed: ") + WidgetError.ToString();
@@ -518,13 +518,13 @@ namespace
 			return false;
 		}
 		OutFixture.TitleSlot->SetZOrder(4);
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(OutFixture.Blueprint,
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(OutFixture.Blueprint,
 			OutFixture.Title, true);
 
 		OutFixture.Status = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("ComparatorStatus"));
 		if (OutFixture.Status == nullptr
-			|| !FWidgetBlueprintOperationUtils::AddWidget(OutFixture.Blueprint, OutFixture.Status,
+			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Status,
 				OutFixture.Root, 1, WidgetError))
 		{
 			OutFixture.LastError = TEXT("comparator Status add failed: ") + WidgetError.ToString();
@@ -537,7 +537,7 @@ namespace
 			return false;
 		}
 		OutFixture.StatusSlot->SetZOrder(1);
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(OutFixture.Blueprint,
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(OutFixture.Blueprint,
 			OutFixture.Status, false);
 		if (!OutFixture.Blueprint->WidgetVariableNameToGuidMap.Contains(OutFixture.Title->GetFName())
 			|| !OutFixture.Blueprint->WidgetVariableNameToGuidMap.Contains(OutFixture.Status->GetFName()))
@@ -620,7 +620,7 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	// Keep the package non-transient so Apply can mark it dirty. The unique
 	// /Game/Tests path is never saved and no pre-existing asset is touched.
 	Fixture.Package = Package;
-	Fixture.Blueprint = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(
+	Fixture.Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(
 		Package, FName(*Leaf), BPTYPE_Normal, UUserWidget::StaticClass(),
 		UCanvasPanel::StaticClass(), TEXT("TurboMCPWidgetAppendAcceptanceTest"),
 		/*bRegisterAndCompile=*/false);
@@ -646,7 +646,7 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	Fixture.Title = Fixture.Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),
 		TEXT("TitleText"));
 	if (Fixture.Title == nullptr
-		|| !FWidgetBlueprintOperationUtils::AddWidget(Fixture.Blueprint, Fixture.Title,
+		|| !TurboMCPWidgetOps::AddWidget(Fixture.Blueprint, Fixture.Title,
 			Fixture.Root, 0, WidgetError))
 	{
 		AddError(TEXT("widget fixture: TitleText add failed: ") + WidgetError.ToString());
@@ -664,14 +664,14 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	Fixture.TitleSlot->SetAlignment(FVector2D(0.25, 0.5));
 	Fixture.TitleSlot->SetAutoSize(false);
 	Fixture.TitleSlot->SetZOrder(3);
-	FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Fixture.Blueprint, Fixture.Title, true);
+	TurboMCPWidgetOps::ToggleWidgetAsVariable(Fixture.Blueprint, Fixture.Title, true);
 	TestTrue(TEXT("TitleText has a GUID before the next widget is constructed"),
 		Fixture.Blueprint->WidgetVariableNameToGuidMap.Contains(Fixture.Title->GetFName()));
 
 	Fixture.Status = Fixture.Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),
 		TEXT("StatusText"));
 	if (Fixture.Status == nullptr
-		|| !FWidgetBlueprintOperationUtils::AddWidget(Fixture.Blueprint, Fixture.Status,
+		|| !TurboMCPWidgetOps::AddWidget(Fixture.Blueprint, Fixture.Status,
 			Fixture.Root, 1, WidgetError))
 	{
 		AddError(TEXT("widget fixture: StatusText add failed: ") + WidgetError.ToString());
@@ -689,7 +689,7 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	Fixture.StatusSlot->SetAlignment(FVector2D(0.5, 0.0));
 	Fixture.StatusSlot->SetAutoSize(false);
 	Fixture.StatusSlot->SetZOrder(2);
-	FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Fixture.Blueprint, Fixture.Status, true);
+	TurboMCPWidgetOps::ToggleWidgetAsVariable(Fixture.Blueprint, Fixture.Status, true);
 	TestTrue(TEXT("StatusText has a GUID before compilation"),
 		Fixture.Blueprint->WidgetVariableNameToGuidMap.Contains(Fixture.Status->GetFName()));
 	{
@@ -979,11 +979,11 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 		const bool bHadGuidEntry = Comparator.Blueprint->WidgetVariableNameToGuidMap.Contains(StatusName);
 		const FGuid OriginalGuid = bHadGuidEntry
 			? Comparator.Blueprint->WidgetVariableNameToGuidMap.FindChecked(StatusName) : FGuid();
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Comparator.Blueprint,
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(Comparator.Blueprint,
 			Comparator.Status, !bOriginalVariable);
 		TestFalse(TEXT("the widget comparator detects a changed variable flag"),
 			CaptureWidgets(Comparator.Blueprint) == ComparatorWidgets);
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Comparator.Blueprint,
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(Comparator.Blueprint,
 			Comparator.Status, bOriginalVariable);
 		if (bHadGuidEntry)
 		{

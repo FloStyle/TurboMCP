@@ -23,7 +23,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "TurboMCPNodeId.h"
 
 // Fixture setup uses engine APIs. Only recorded tool calls count as tool evidence.
@@ -50,7 +50,7 @@ bool FTurboMCPOverrideWorkflowTest::RunTest(const FString& Parameters)
     UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, Package, TEXT("BS_Review"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("CommonButtonReview"));
     if (!TestNotNull(TEXT("Style fixture created"), Style)) return false;
     FKismetEditorUtilities::CompileBlueprint(Style);
-    UWidgetBlueprint* BP = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReview"), BPTYPE_Normal, ButtonClass, UCanvasPanel::StaticClass(), TEXT("CommonButtonReview"), false);
+    UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReview"), BPTYPE_Normal, ButtonClass, UCanvasPanel::StaticClass(), TEXT("CommonButtonReview"), false);
     if (!TestNotNull(TEXT("Button fixture created"), BP)) return false;
     UTextBlock* Label = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
     Label->bIsVariable = true; BP->WidgetVariableNameToGuidMap.Add(Label->GetFName(), FGuid::NewGuid()); Label->SetText(FText::FromString(TEXT("Purchase")));

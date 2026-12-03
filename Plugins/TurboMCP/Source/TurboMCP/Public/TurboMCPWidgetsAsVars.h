@@ -24,7 +24,8 @@ class UWidgetBlueprint;
  * result carries the OLD and the NEW value of the flag for every widget, which is what a preview
  * would have shown.
  *
- * The flag is set through the editor's own `FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable`,
+ * The flag is set through the editor's own `ToggleWidgetAsVariable` (`TurboMCPWidgetOps.h` calls the
+ * helper on 5.8.4 and the widget Blueprint editor subsystem on 5.9),
  * the same call the details panel's "Is Variable" checkbox makes, so a widget marked here is
  * indistinguishable from one marked by hand.
  */

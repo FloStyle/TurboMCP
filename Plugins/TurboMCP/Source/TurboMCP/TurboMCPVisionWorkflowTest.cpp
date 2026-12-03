@@ -45,7 +45,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -538,7 +538,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  }
  const FString Refusal=Record(TEXT("Viewport requires explicit target"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),TEXT(""),TEXT("")));TestTrue(TEXT("Missing PIE target refuses"),Refusal.StartsWith(TEXT("error:")));
  ImageCheck(Record(TEXT("Editor screen"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""))));
- UWidgetBlueprint* WB=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
+ UWidgetBlueprint* WB=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
  auto* Subtree=WB->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("PurchasePanel"));
  WB->WidgetVariableNameToGuidMap.Add(Subtree->GetFName(),FGuid::NewGuid());
  auto* SubtreeSlot=CastChecked<UCanvasPanel>(WB->WidgetTree->RootWidget)->AddChildToCanvas(Subtree);SubtreeSlot->SetPosition(FVector2D(20,30));SubtreeSlot->SetSize(FVector2D(620,420));
@@ -546,7 +546,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  auto* Label=WB->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("StatusLabel"));Label->SetText(FText::FromString(TEXT("Vision fixture: READY 0123456789")));WB->WidgetVariableNameToGuidMap.Add(Label->GetFName(),FGuid::NewGuid());
  auto* Slot=Subtree->AddChildToCanvas(Label);Slot->SetPosition(FVector2D(40,40));Slot->SetSize(FVector2D(560,80));
 
- UWidgetBlueprint* WidgetTarget=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_MergeTarget"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Target"),false);
+ UWidgetBlueprint* WidgetTarget=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_MergeTarget"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Target"),false);
  if(!TestNotNull(TEXT("Widget target"),WidgetTarget))return false;
  const FString ParentName=WidgetTarget->WidgetTree->RootWidget->GetName();
  const FText OriginalText=Label->GetText();
@@ -593,7 +593,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  if(CopiedLabel){
   const FString OldWidgetName=CopiedLabel->GetName();
   UPanelSlot* OriginalSlot=CopiedLabel->Slot;
-  FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(WidgetTarget,CopiedLabel,true,true);
+  TurboMCPWidgetOps::ToggleWidgetAsVariable(WidgetTarget,CopiedLabel,true,true);
   FKismetEditorUtilities::CompileBlueprint(WidgetTarget);
   UEdGraph* RenameGraph=UBlueprintEditorLibrary::AddFunctionGraph(WidgetTarget,TEXT("ReadRenamedWidget"));
   UK2Node_VariableGet* RenameGetter=NewObject<UK2Node_VariableGet>(RenameGraph);
@@ -727,7 +727,7 @@ bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
  const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
  UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetReference_") + Suffix));
  ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
- UWidgetBlueprint* BP = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
+ UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
   BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("Reference"), false);
  if (!TestNotNull(TEXT("Disposable Widget Blueprint"), BP)) return false;
  UCanvasPanel* Root = Cast<UCanvasPanel>(BP->WidgetTree->RootWidget);
