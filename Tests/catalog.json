@@ -1073,6 +1073,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-engine-target",
+      "path": "Tools/test-engine-target.py",
+      "tier": "offline",
+      "timeout_seconds": 120,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-mcp-media-blocks",
       "path": "Tools/test-mcp-media-blocks.py",
       "tier": "offline",

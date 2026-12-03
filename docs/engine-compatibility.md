@@ -41,6 +41,18 @@ A source check against the 5.9 tree found these results. The check does not repl
 - The toolset name rule (`FFunctionLibraryToolset::GetToolsetClassName`) is the same in both versions.
 - The Slate inspector functions that the plugin calls keep their signatures.
 
+## Tests on the 5.9 engine
+
+`engine.lock.json` keeps 5.8.4 as the supported pin. Its `compatibility_target` entry names the 5.9 engine under test: tag `5.9.0-preview-2` at commit 2f66b3f91297f7ad9261f18a70c836fa5472d645, with `supported: false`.
+
+To build and test on that engine, use a separate checkout whose `workspace.local.json` names the 5.9 engine. Then run the normal runner with one more option:
+
+```
+python Tools/execute-tests.py --profile engine --engine-target compatibility --suites <suites> --execute
+```
+
+The option works only with the build, engine and fixture profiles. `Tools/doctor.py` then checks the engine commit against the compatibility target instead of the pin. The run report records `engine_target: compatibility` and states that the run does not certify support. Packages and consumer checks always use the pin. `Tools/test-engine-target.py` tests these rules.
+
 ## Source differences from the first comparison
 
 1. Call recorder compile break. 5.9 removes `FToolset::GetToolsetClass()`. TurboMCPCallRecorder.cpp overrides it and uses it to match toolsets. The fix is a small version adapter with recorder registration and unregistration tests. Do not use a private manifest API before you know its contract.

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import json
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 #: The engine version this project is built against. A fork on another engine changes this one value.
 EXPECTED_ENGINE_VERSION = "5.8.3"
@@ -21,6 +21,20 @@ EXPECTED_ENGINE_VERSION = "5.8.3"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(REPO, "engine.lock.json"), encoding="utf-8") as _lock_file:
     EXPECTED_ENGINE_VERSION = json.load(_lock_file)["version"]
+
+#: The engine targets that engine.lock.json names. ``baseline`` is the supported pin. ``compatibility`` is the
+#: next engine under test. It is never supported, and a run on it does not certify support.
+ENGINE_TARGETS = ("baseline", "compatibility")
+
+
+def expected_engine(target: str = "baseline") -> Tuple[str, str]:
+    """The version and the commit that engine.lock.json names for an engine target."""
+    if target not in ENGINE_TARGETS:
+        raise ValueError("unknown engine target %r; use one of %s" % (target, ", ".join(ENGINE_TARGETS)))
+    with open(os.path.join(REPO, "engine.lock.json"), encoding="utf-8") as handle:
+        lock = json.load(handle)
+    entry = lock if target == "baseline" else lock["compatibility_target"]
+    return entry["version"], entry["commit"]
 
 
 def engine_version(engine: str) -> Optional[str]:
@@ -57,8 +71,11 @@ def engine_candidates() -> List[str]:
     return []
 
 
-def find_engine(any_version: bool = False) -> str:
-    """The engine install, preferring the one whose version matches :data:`EXPECTED_ENGINE_VERSION`.
+def find_engine(any_version: bool = False, expected_version: Optional[str] = None) -> str:
+    """The engine install, preferring the one whose version matches ``expected_version``.
+
+    ``expected_version`` defaults to :data:`EXPECTED_ENGINE_VERSION`, the baseline pin. Pass the version that
+    :func:`expected_engine` gives for another engine target.
 
     Raises:
         RuntimeError: when nothing resolves, naming everything that was tried. A wrong engine produces a
@@ -66,10 +83,11 @@ def find_engine(any_version: bool = False) -> str:
             is worse than stopping.
     """
     candidates = [c for c in engine_candidates() if os.path.isdir(c)]
+    wanted = expected_version or EXPECTED_ENGINE_VERSION
 
     if not any_version:
         for candidate in candidates:
-            if engine_version(candidate) == EXPECTED_ENGINE_VERSION:
+            if engine_version(candidate) == wanted:
                 return candidate
 
     if candidates:
@@ -80,7 +98,7 @@ def find_engine(any_version: bool = False) -> str:
             raise RuntimeError(
                 "no installed engine is version %s, which is what this project targets. Found: %s\n"
                 "Set TURBOMCP_ENGINE, or call find_engine(any_version=True) to accept one anyway."
-                % (EXPECTED_ENGINE_VERSION, found)
+                % (wanted, found)
             )
         return candidates[0]
 
