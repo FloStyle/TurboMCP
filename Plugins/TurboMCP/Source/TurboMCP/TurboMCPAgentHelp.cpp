@@ -8,6 +8,7 @@
 // The tool declarations live with the rest of the toolsets, so that one header
 // describes the whole tool surface and UnrealHeaderTool sees them together.
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPEngineCompat.h"
 
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
@@ -462,7 +463,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             if (Result.Len() + Row.Len() + FooterReserve > HelpBudgetChars)
             {
                 if (End == Offset)
-                    return TEXT("error: a tool name exceeds the search budget; inspect describe_toolset directly");
+                    return TEXT("error: a tool name exceeds the search budget; inspect ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" directly");
                 break;
             }
             Result += Row;
@@ -661,12 +662,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 				}
 				else
 				{
-					Help += TEXT("\nparameters: unavailable (schema has no properties object). Use describe_toolset; do not assume this tool takes no arguments.");
+					Help += TEXT("\nparameters: unavailable (schema has no properties object). Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("; do not assume this tool takes no arguments.");
 				}
             }
             else
             {
-                Help += TEXT("\nparameters: unavailable (schema has no inputSchema object). Use describe_toolset; do not guess arguments.");
+                Help += TEXT("\nparameters: unavailable (schema has no inputSchema object). Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("; do not guess arguments.");
             }
 
 			if (Bare == TEXT("ReadTurboMCPRefsBatch") && KindOf(Entry.Name) == TEXT("Read"))
@@ -721,7 +722,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             const int32 DetailBudget = FMath::Max(0, HelpBudgetChars - RequiredSummary.Len());
             if (Help.Len() > DetailBudget)
             {
-                const FString Notice = TEXT("\n[Compact help shortened. Use describe_toolset with this toolset_name for full parameter descriptions and constraints.]");
+                const FString Notice = TEXT("\n[Compact help shortened. Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" with this toolset_name") TURBOMCP_DESCRIBE_TOOLSET_ARGUMENTS TEXT(" for full parameter descriptions and constraints.]");
                 FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len()));
                 int32 LastLine = INDEX_NONE;
                 if (Prefix.FindLastChar(TEXT('\n'), LastLine)) Prefix.LeftInline(LastLine);

@@ -101,7 +101,7 @@ public:
 	 * Includes the server and tool search state. Use ReadTurboMCPToolHelp with
 	 * an exact ToolsetName and empty ToolName to list one toolset. Continue with
 	 * list:<offset>, or search with find:0:<words>. Pass a bare tool name for
-	 * its parameters and known traps. Use describe_toolset for the full schema.
+	 * its parameters and known traps. Use the MCP meta-tool describe_toolset (describe_toolsets on Unreal 5.9) for the full schema.
 	 *
 	 * The summary reports any toolsets omitted to fit the character limit.
 	 */
@@ -428,7 +428,7 @@ public:
 
 	/**
 	 * Inspect registered tool metadata and local trap notes without invoking the described tool.
-	 * This is a compact rendering, not the complete JSON schema. Single-tool output is capped at 2000 characters; use describe_toolset for the complete schema. Missing trap notes are reported, not treated as proof that a tool has no limitations.
+	 * This is a compact rendering, not the complete JSON schema. Single-tool output is capped at 2000 characters; use describe_toolset (describe_toolsets on Unreal 5.9) for the complete schema. Missing trap notes are reported, not treated as proof that a tool has no limitations.
 	 * @param Toolset Required string. Empty lists registered toolsets. Prefer the full registry name, e.g. TurboMCP.TurboMCPReadToolset. Short names and suffixes are matched after normalization; the first matching toolset is selected, so use full names to avoid ambiguity.
 	 * @param Tool Required string. Empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool.
 	 */

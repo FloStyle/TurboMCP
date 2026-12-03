@@ -12,7 +12,7 @@ import re
 import runpy
 import uuid
 from execution_runtime import require_context
-from tmcp import Session, toolset_for, READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, LOOK_TOOLSET
+from tmcp import Session, describe_toolset, toolset_for, READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, LOOK_TOOLSET
 
 
 def build_graph(call, evidence, persist):
@@ -1178,7 +1178,8 @@ def run():
 
     try:
         for toolset in (READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, LOOK_TOOLSET):
-            response = session.rpc('tools/call', {'name': 'describe_toolset', 'arguments': {'toolset_name': toolset}})
+            # Saved in the reply shape that the reader below expects, on Unreal 5.8 and 5.9.
+            response = {'content': [{'type': 'text', 'text': json.dumps(describe_toolset(session, toolset))}]}
             (directory / (toolset.split('.')[-1] + '.json')).write_text(json.dumps(response, indent=2), encoding='utf-8')
         # Compare compact help with the live schema, not a hand-maintained
         # parameter list. All tools named by X-129 must retain required names.

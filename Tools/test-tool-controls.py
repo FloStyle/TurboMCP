@@ -7,7 +7,7 @@ import shutil
 import uuid
 import os
 import json
-from tmcp import Session, READ_TOOLSET
+from tmcp import Session, READ_TOOLSET, describe_toolset
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 # Test only this checkout's supervised project, never another running editor.
 root = Path(__file__).resolve().parents[1]
@@ -72,7 +72,7 @@ try:
             raise RuntimeError("Explicit reader enable did not override domain disable")
         if "Unknown tool override" in status or "Unknown tool domain" in status:
             raise RuntimeError("Persisted fixture contains invalid controls")
-        discovery = live.rpc("tools/call", {"name": "describe_toolset", "arguments": {"toolset_name": READ_TOOLSET}})
+        discovery = describe_toolset(live, READ_TOOLSET)
         discovery_text = json.dumps(discovery)
         if "ReadTurboMCPGraphLoad" in discovery_text:
             raise RuntimeError("Disabled graph reader remains in discovery")
