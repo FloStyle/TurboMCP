@@ -15,7 +15,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "Editor.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Components/PanelWidget.h"
@@ -87,7 +87,7 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
         return TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier. Nothing changed.");
     // The stock operation owns its undo transaction and structural refresh. It also
     // updates designer bindings, animation bindings, navigation and graph references.
-    const bool bRenamed = FWidgetBlueprintOperationUtils::RenameWidget(Blueprint, Target, Name);
+    const bool bRenamed = TurboMCPWidgetOps::RenameWidget(Blueprint, Target, Name);
     if (!bRenamed || Target->GetFName() != FName(*Name))
         return FString::Printf(TEXT("error: Unreal did not confirm the requested rename from %s to %s. Current widget name: %s. Inspect the tree before retrying; no save was requested."), *OldName, *Name, *Target->GetName());
     return FString::Printf(TEXT("edited: Renamed widget %s to %s in %s using Unreal's editor rename operation. Graph and designer references handled by Unreal were refreshed. Dynamic string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. Compile and inspect references before saving; no full compile or save was requested."), *OldName, *Target->GetName(), *Resolved.ObjectPath);
@@ -167,7 +167,7 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
     // The engine owns the undo transaction, tree detachment and structural refresh.
     // All supported reference checks above run before that destructive operation.
     FText Failure;
-    if (!FWidgetBlueprintOperationUtils::RemoveWidget(Blueprint, Target, Failure))
+    if (!TurboMCPWidgetOps::RemoveWidget(Blueprint, Target, Failure))
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
     for (const FName Name : Names)
         if (Blueprint->WidgetTree->FindWidget(Name))
@@ -209,7 +209,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!ParentWidget)
         return TEXT("error: Parent must name an existing designer panel. Use ReadTurboMCPWidgetTree. Empty does not select the root. Nothing changed.");
     FText Failure;
-    if (!FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, ParentWidget, Failure))
+    if (!TurboMCPWidgetOps::CanAddToParent(Blueprint, ParentWidget, Failure))
         return TEXT("error: Parent cannot accept a child: ") + Failure.ToString() + TEXT(" Nothing changed.");
     FKismetNameValidator Validator(Blueprint);
     if (Validator.IsValid(NewName) != EValidatorResult::Ok ||
@@ -261,7 +261,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
         Created->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
         return TEXT("error: Unreal changed the requested name. The unattached template was discarded; no child was attached or saved.");
     }
-    if (!FWidgetBlueprintOperationUtils::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
+    if (!TurboMCPWidgetOps::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
         return TEXT("error: Unreal did not confirm widget attachment: ") + Failure.ToString() + TEXT(" Inspect the tree before retrying; no save was requested.");
     if (Blueprint->WidgetTree->FindWidget(FName(*NewName)) != Created || Created->GetParent() != ParentWidget)
         return TEXT("partial: Widget attachment could not be verified. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");

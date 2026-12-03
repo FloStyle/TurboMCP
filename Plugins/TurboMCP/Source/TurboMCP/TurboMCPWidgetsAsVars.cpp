@@ -14,7 +14,7 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
@@ -171,7 +171,7 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 		}
 
 		// The editor's own call, the same one the details panel's checkbox makes.
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(
 			WidgetBlueprint, Widget, InPlan.bIsVariable, /*bMarkBlueprintModified=*/true);
 
 		const bool bIs = Widget->bIsVariable;

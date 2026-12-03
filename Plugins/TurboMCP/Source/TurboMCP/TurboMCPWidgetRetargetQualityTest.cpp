@@ -11,7 +11,7 @@
 #include "Components/TextBlock.h"
 #include "Components/Button.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "EdGraph/EdGraph.h"
 #include "K2Node_CallFunction.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -25,7 +25,7 @@ bool FTurboMCPWidgetRetargetQualityTest::RunTest(const FString& Parameters)
 {
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/Retarget_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
-    UWidgetBlueprint* BP = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, TEXT("WBP_Retarget"),
+    UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_Retarget"),
         BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("RetargetReview"), false);
     if (!TestNotNull(TEXT("Fixture created"), BP)) return false;
     UCanvasPanel* Root = CastChecked<UCanvasPanel>(BP->WidgetTree->RootWidget);

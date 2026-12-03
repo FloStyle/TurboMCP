@@ -23,7 +23,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPGraphTidy.h"
 
@@ -54,10 +54,10 @@ bool FTurboMCPBindEventWorkflowTest::RunTest(const FString& Parameters)
         Package->SetDirtyFlag(false); // Only this unique, never-saved fixture package.
     };
     auto Record=[&](const TCHAR* Tool,const FString& Value){Transcript+=FString::Printf(TEXT("\n=== %s ===\n%s\n"),Tool,*Value);return Value;};
-    UWidgetBlueprint* Child=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_ChildButton"),BPTYPE_Normal,ButtonClass,UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
+    UWidgetBlueprint* Child=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_ChildButton"),BPTYPE_Normal,ButtonClass,UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
     if(!TestNotNull(TEXT("Child created"),Child))return false;
     FKismetEditorUtilities::CompileBlueprint(Child);
-    UWidgetBlueprint* BP=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Parent"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
+    UWidgetBlueprint* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Parent"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
     if(!TestNotNull(TEXT("Parent created"),BP))return false;
     UWidget* Button=BP->WidgetTree->ConstructWidget<UWidget>(Child->GeneratedClass.Get(),TEXT("PurchaseButton"));
     Button->bIsVariable=true;BP->WidgetVariableNameToGuidMap.Add(Button->GetFName(),FGuid::NewGuid());

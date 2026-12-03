@@ -33,7 +33,7 @@
 #include "Slate/WidgetRenderer.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Components/Button.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "TurboMCPNodeId.h"
 
 // Designer widgets and getter function bodies are fixture prerequisites.
@@ -45,7 +45,7 @@ bool FTurboMCPWidgetBindingWorkflowTest::RunTest(const FString& Parameters)
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetBinding_")+Suffix));FString Transcript;
     ON_SCOPE_EXIT {const FString Folder=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow"),Suffix);IFileManager::Get().MakeDirectory(*Folder,true);FFileHelper::SaveStringToFile(Transcript,*FPaths::Combine(Folder,TEXT("widget-binding-review.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);Package->SetDirtyFlag(false);};
     auto Record=[&](const TCHAR* Name,const FString& Value){Transcript+=FString::Printf(TEXT("\n=== %s ===\n%s\n"),Name,*Value);return Value;};
-    UWidgetBlueprint* BP=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Binding"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetBindingReview"),false);if(!BP)return false;
+    UWidgetBlueprint* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Binding"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetBindingReview"),false);if(!BP)return false;
     UTextBlock* Label=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("PurchaseLabel"));Label->bIsVariable=true;BP->WidgetVariableNameToGuidMap.Add(Label->GetFName(),FGuid::NewGuid());Label->SetText(FText::FromString(TEXT("Original")));
     UCanvasPanelSlot* Slot=Cast<UCanvasPanel>(BP->WidgetTree->RootWidget)->AddChildToCanvas(Label);Slot->SetPosition(FVector2D(40,40));Slot->SetSize(FVector2D(300,80));
     UButton* Button=BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(),TEXT("PurchaseButton"));

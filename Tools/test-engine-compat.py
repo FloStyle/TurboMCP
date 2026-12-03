@@ -9,6 +9,7 @@ makes sure that:
 - on 5.9 the call recorder gives the manifest entry of the inner toolset,
 - on 5.9 the call recorder wraps a toolset again after the registry replaces it (S7),
 - on 5.9 the analytics provider forwards the new AddOrUpdateDefaultValue,
+- only Public/TurboMCPWidgetOps.h uses FWidgetBlueprintOperationUtils, which 5.9 deprecates,
 - TurboMCP.Build.cs adds the 5.9 modules only for engine 5.9 or later.
 
 The test reads the source only. It does not compile for either engine.
@@ -82,6 +83,26 @@ def main():
     check("analytics provider forwards the 5.9 AddOrUpdateDefaultValue",
           "AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute) override" in analytics_header
           and "Wrapped->AddOrUpdateDefaultValue(MoveTemp(Attribute))" in analytics_source)
+
+    # Unreal 5.9 deprecates FWidgetBlueprintOperationUtils. Only the adapter header may name it in code.
+    widget_ops = SRC / "Public/TurboMCPWidgetOps.h"
+    direct_widget_ops = []
+    for path in SRC.rglob("*"):
+        if path.suffix not in (".h", ".cpp") or path == widget_ops:
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            code = line.strip()
+            if code.startswith(("//", "*", "/*")):
+                continue
+            if "FWidgetBlueprintOperationUtils" in code or '"WidgetBlueprintOperationUtils.h"' in code:
+                direct_widget_ops.append(path.name)
+                break
+    check("only TurboMCPWidgetOps.h uses FWidgetBlueprintOperationUtils %s" % direct_widget_ops,
+          not direct_widget_ops)
+    ops_text = widget_ops.read_text(encoding="utf-8")
+    check("TurboMCPWidgetOps.h calls the 5.9 subsystem for the members that 5.9 changed",
+          "UWidgetBlueprintEditorSubsystem::Get()" in ops_text
+          and "Subsystem->RenameWidget(" in ops_text and "Subsystem->ToggleWidgetAsVariable(" in ops_text)
 
     module = (SRC / "TurboMCPModule.cpp").read_text(encoding="utf-8")
     for pattern in (r"DataTableTools\\.(add_rows|set_rows|rename_rows)",

@@ -74,8 +74,9 @@ def engine_candidates() -> List[str]:
 def find_engine(any_version: bool = False, expected_version: Optional[str] = None) -> str:
     """The engine install, preferring the one whose version matches ``expected_version``.
 
-    ``expected_version`` defaults to :data:`EXPECTED_ENGINE_VERSION`, the baseline pin. Pass the version that
-    :func:`expected_engine` gives for another engine target.
+    ``expected_version`` defaults to the version of the engine target in ``TURBOMCP_ENGINE_TARGET``, which
+    only ``Tools/execute-tests.py`` sets for its steps, and otherwise to the baseline pin. A suite that the
+    runner starts on the compatibility engine therefore finds that engine.
 
     Raises:
         RuntimeError: when nothing resolves, naming everything that was tried. A wrong engine produces a
@@ -83,7 +84,7 @@ def find_engine(any_version: bool = False, expected_version: Optional[str] = Non
             is worse than stopping.
     """
     candidates = [c for c in engine_candidates() if os.path.isdir(c)]
-    wanted = expected_version or EXPECTED_ENGINE_VERSION
+    wanted = expected_version or expected_engine(os.environ.get("TURBOMCP_ENGINE_TARGET", "baseline"))[0]
 
     if not any_version:
         for candidate in candidates:

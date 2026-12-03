@@ -5,7 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -24,7 +24,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetBoundEventTest,"TurboMCP.GraphAp
 bool FTurboMCPWidgetBoundEventTest::RunTest(const FString&)
 {
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetEvent_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    auto* BP=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Events"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
+    auto* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Events"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
     if (!TestNotNull(TEXT("Widget fixture"),BP)) return false;
     auto* Button=BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(),TEXT("Purchase"));Button->bIsVariable=true;
     // Designer widgets need stable variable identities before the first compile.
@@ -71,7 +71,7 @@ bool FTurboMCPWidgetBoundEventTest::RunTest(const FString&)
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* CommonClass=LoadClass<UUserWidget>(nullptr,TEXT("/Script/CommonUI.CommonButtonBase"));
     if (!TestNotNull(TEXT("CommonUI button class"),CommonClass)) return false;
-    auto* Child=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_CommonButton"),BPTYPE_Normal,CommonClass,UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
+    auto* Child=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_CommonButton"),BPTYPE_Normal,CommonClass,UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
     if (!TestNotNull(TEXT("CommonUI child fixture"),Child)) return false;
     FKismetEditorUtilities::CompileBlueprint(Child);
     UWidget* CommonButton=BP->WidgetTree->ConstructWidget<UWidget>(Child->GeneratedClass.Get(),TEXT("CommonPurchase"));
