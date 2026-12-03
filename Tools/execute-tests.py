@@ -11,7 +11,7 @@ import sys
 import time
 import uuid
 from execution_runtime import ResourceLocks, canonical, run_owned
-from tmcp_paths import find_engine
+from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine
 from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure
 from engine_execution import preflight, finish_lease
 import engine_distribution
@@ -19,6 +19,9 @@ import package_consumer
 
 ROOT=Path(__file__).resolve().parents[1]
 ENGINE_PROFILES=('engine','fixture','build','package','consumer')
+# The compatibility engine target only builds and runs engine suites. A package or a consumer check always
+# uses the supported baseline engine, because its evidence feeds a release.
+COMPATIBILITY_PROFILES=('engine','fixture','build')
 
 
 def identity(root):
@@ -39,7 +42,14 @@ def validate_request(request, root=ROOT):
     required={'schema','commit','tree_digest','profile','suites','max_seconds'}
     if request.get('profile') == 'consumer':
         required.add('consumer_artifact')
+    # Optional: a request without the field uses the baseline engine, as every request did before.
+    if 'engine_target' in request:
+        required.add('engine_target')
     if set(request)!=required or request['schema']!=1:raise ValueError('Unknown or missing request fields')
+    target=request.get('engine_target','baseline')
+    if target not in ENGINE_TARGETS:raise ValueError('Unknown engine target')
+    if target!='baseline' and request['profile'] not in COMPATIBILITY_PROFILES:
+        raise ValueError('The compatibility engine target accepts only the build, engine and fixture profiles')
     if request['profile'] == 'consumer':
         package_consumer.validate_artifact_ref(request['consumer_artifact'])
     if request['profile'] not in ('fast','offline','persistence-native',*ENGINE_PROFILES):raise ValueError('Unknown profile')
@@ -90,17 +100,23 @@ def main():
     parser.add_argument('--max-seconds',type=int,default=1800)
     parser.add_argument('--request',type=Path)
     parser.add_argument('--execute',action='store_true')
+    parser.add_argument('--engine-target',choices=ENGINE_TARGETS,default='baseline',
+                        help='compatibility: build and test on the compatibility_target engine of engine.lock.json. '
+                             'It is not supported, and the run does not certify support.')
     args=parser.parse_args()
     if args.request:
         request=json.loads(args.request.read_text(encoding='utf8'))
     else:
         request={'schema':1,'commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                  'tree_digest':identity(ROOT),'profile':args.profile,'suites':[x for x in args.suites.split(',') if x], 'max_seconds':args.max_seconds}
+        if args.engine_target!='baseline':
+            request['engine_target']=args.engine_target
     validate_request(request)
     if not args.execute:
         print(json.dumps(request,indent=2));return 0
     if os.name!='nt':raise ValueError('Owned execution currently requires Windows')
-    engine=canonical(find_engine()) if request['profile'] in ENGINE_PROFILES else ''
+    target=request.get('engine_target','baseline')
+    engine=canonical(find_engine(expected_version=expected_engine(target)[0])) if request['profile'] in ENGINE_PROFILES else ''
     consumer=request['profile']=='consumer'
     run=ROOT/'.local/executions'/uuid.uuid4().hex
     run_created=False
@@ -118,10 +134,14 @@ def main():
     env['TURBOMCP_RUNNER_LOG_ROOT']=str(run/'suites')
     env['TURBOMCP_OWNER_ID']='executor:'+str(os.getpid())
     if engine:env['TURBOMCP_ENGINE']=engine
+    # Set from the request only: inherited TURBOMCP_ variables were dropped above.
+    env['TURBOMCP_ENGINE_TARGET']=target
     resources=['repo:'+canonical(ROOT)]
     if engine:resources+=['engine:'+engine,'port:8000']
     lockroot=Path(os.environ['LOCALAPPDATA'])/'TurboMCP/execution-locks'
-    report={'request':request,'engine':engine,'results':[],'status':'running','privacy':'Local trusted-fixture execution; not an OS sandbox or network-isolation certificate'}
+    report={'request':request,'engine':engine,'engine_target':target,'results':[],'status':'running','privacy':'Local trusted-fixture execution; not an OS sandbox or network-isolation certificate'}
+    if target!='baseline':
+        report['support']='not certified: the compatibility engine target is not supported'
     start=time.monotonic()
     try:
         with ResourceLocks(lockroot,resources):
