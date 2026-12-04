@@ -305,7 +305,7 @@ def require_context(repo, engine):
     if data['pid'] not in {pid for pid, name in chain if name != '(not running)'}:
         # Process names and ids only: they show where the chain breaks and carry no secret.
         walked=' <- '.join('%s(%d)' % (name, pid) for pid, name in chain)
-        raise RuntimeError('Execution owner is not a live ancestor; refusing stale or copied context. Ancestry: '+walked)
+        raise RuntimeError('Execution owner is not a live ancestor; refusing stale or copied context. Ancestry: '+walked+'. Interpreter: '+sys.executable)
     if data['token'] != os.environ.get('TURBOMCP_EXECUTION_TOKEN'):
         state = 'missing' if not os.environ.get('TURBOMCP_EXECUTION_TOKEN') else 'different'
         raise RuntimeError('Execution token is %s in this process; refusing stale or copied context' % state)
