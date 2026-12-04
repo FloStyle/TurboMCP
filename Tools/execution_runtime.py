@@ -262,7 +262,7 @@ def run_owned(command, cwd, env, log, timeout):
 
 def parent_ids():
     """Read actual process ancestry. Environment variables alone grant nothing."""
-    return {pid for pid, _ in ancestry()}
+    return {pid for pid, name in ancestry() if name != '(not running)'}
 
 
 def ancestry():
@@ -302,7 +302,7 @@ def require_context(repo, engine):
         raise RuntimeError('Execution context does not own this repository and engine')
     # Two separate refusals, so that a caller can tell which condition failed. Both still refuse.
     chain=ancestry()
-    if data['pid'] not in {pid for pid, _ in chain}:
+    if data['pid'] not in {pid for pid, name in chain if name != '(not running)'}:
         # Process names and ids only: they show where the chain breaks and carry no secret.
         walked=' <- '.join('%s(%d)' % (name, pid) for pid, name in chain)
         raise RuntimeError('Execution owner is not a live ancestor; refusing stale or copied context. Ancestry: '+walked)
