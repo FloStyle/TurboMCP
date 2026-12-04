@@ -270,7 +270,18 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolIndex()
 	{
 		return Result + TEXT("\nThe registry schema list could not be read.");
 	}
-	Toolsets.Sort([](const FToolsetEntry& A, const FToolsetEntry& B) { return A.Name < B.Name; });
+	// TurboMCP's own toolsets come first, then the others by name. Unreal 5.9 registers many more engine
+	// toolsets, and in plain name order they filled the index budget before any TurboMCP toolset appeared.
+	Toolsets.Sort([](const FToolsetEntry& A, const FToolsetEntry& B)
+	{
+		const bool bTurboMCPA = SourceOf(A.Name) == TEXT("TurboMCP");
+		const bool bTurboMCPB = SourceOf(B.Name) == TEXT("TurboMCP");
+		if (bTurboMCPA != bTurboMCPB)
+		{
+			return bTurboMCPA;
+		}
+		return A.Name < B.Name;
+	});
 
 	int32 ToolCount = 0;
 	int32 TurboMCPCount = 0;
