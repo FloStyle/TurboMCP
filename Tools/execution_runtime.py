@@ -291,8 +291,12 @@ def require_context(repo, engine):
     data=json.loads(Path(context).read_text(encoding='utf8'))
     if data['repo'] != canonical(repo) or data['engine'] != canonical(engine):
         raise RuntimeError('Execution context does not own this repository and engine')
-    if data['pid'] not in parent_ids() or data['token'] != os.environ.get('TURBOMCP_EXECUTION_TOKEN'):
+    # Two separate refusals, so that a caller can tell which condition failed. Both still refuse.
+    if data['pid'] not in parent_ids():
         raise RuntimeError('Execution owner is not a live ancestor; refusing stale or copied context')
+    if data['token'] != os.environ.get('TURBOMCP_EXECUTION_TOKEN'):
+        state = 'missing' if not os.environ.get('TURBOMCP_EXECUTION_TOKEN') else 'different'
+        raise RuntimeError('Execution token is %s in this process; refusing stale or copied context' % state)
 
 
 if __name__ == '__main__':
