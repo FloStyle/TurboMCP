@@ -288,6 +288,9 @@ def ancestry():
     result=[];seen=set();pid=os.getpid()
     while pid in parents and pid not in seen:
         seen.add(pid);result.append((pid,names.get(pid,'?')));pid=parents[pid]
+    if pid not in seen:
+        # The first ancestor that is not running any more ends the chain.
+        result.append((pid,'(not running)'))
     return result
 
 
