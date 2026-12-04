@@ -39,14 +39,14 @@ Since 2026-12-03, `python Tools/execute-tests.py --engine-target compatibility` 
 
 This machine needs these settings for the runs:
 
-- `UE-CmdLineArgs=-DDC=(ProjectPak,EnginePak,Local(DeprecationWarning=false))`. Without it, the 5.9 editor tries to replace the shared Zen server install that the 5.8.4 engine uses, and stops when that fails. With it, the 5.9 editor keeps its derived data in the worktree (`UE-LocalDataCachePath`).
+- `UE-CmdLineArgs=-DDC=(ProjectPak,EnginePak,Local(DeprecationWarning=false))`. Without it, the 5.9 editor tries to replace the shared Zen server install that the 5.8.4 engine uses. If that replacement fails, the editor stops. With it, the 5.9 editor keeps its derived data in the worktree (`UE-LocalDataCachePath`).
 - The 5.9 engine needs `ShaderCompileWorker`, built with `Build.bat ShaderCompileWorker Win64 Development`.
 - The test project needs the per-user setting `bEnableTurboMCP=True` in its ignored `Saved/Config` folder, as on 5.8.4.
 
 | Suite | Result on 5.9 (2026-12-04) | Result on 5.8.4 |
 | --- | --- | --- |
 | test-edit-readiness | Pass | Pass |
-| test-graph-append | Pass. An object reference write works, which confirms the manifest entry of the recorder wrapper. | Pass |
+| test-graph-append | Pass. An object reference write works, so the manifest entry of the recorder wrapper works. | Pass |
 | test-call-log-sink | Pass | Pass |
 | test-datatable-rows | Pass | Pass |
 | test-widget-tree | Pass | Pass |
