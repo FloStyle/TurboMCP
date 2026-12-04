@@ -53,10 +53,10 @@ This machine needs these settings for the runs:
 | test-tool-controls | Pass after the `describe_toolsets` fix | Pass |
 | test-batch-rollback | Pass | Not run |
 | test-blueprint-reference-default | Pass | Not run |
-| test-agent-help | Fail: 2 checks about index totals and the read toolset count | Pass |
-| test-save-undo-workflow | Fail: the fixture admission (`execution_runtime.py --authorize`) refuses with "not a live ancestor" | Pass |
-| test-widget-roundtrip | Fail: the editor stopped with an access violation (address 0x28) after it compiled the test widget Blueprints | Not run |
-| test-capture-asset | Fail: 8 checks | Not run |
+| test-agent-help | Pass after the tool index lists TurboMCP toolsets first. Before, the many 5.9 engine toolsets filled the index budget. | Pass |
+| test-save-undo-workflow | Fail before the test body: the fixture admission refuses. The helper that the 5.9 editor starts does not see the live suite runner process in its process list, so the ancestor check fails. The save and undo code does not run. | Pass |
+| test-widget-roundtrip | Fail: the editor stops with an access violation (address 0x28) after it compiles the test widget Blueprints | Fail: the same access violation, a defect on main |
+| test-capture-asset | Fail: the same text checks as on 5.8.4, plus one or two captures that a running slow task refused | Fail: 7 checks, test drift on main |
 | test-panel | Fail: 1 check | Fail: the same check, a test defect on main |
 | test-capture | Fail: 6 checks | Fail: the same checks, test drift on main |
 
@@ -64,9 +64,8 @@ The 5.9 MCP server renames the meta-tool `describe_toolset` to `describe_toolset
 
 ## Open items
 
-- The access violation in test-widget-roundtrip on 5.9. Read the minidump with symbols.
-- The fixture admission refusal of test-save-undo-workflow on 5.9: find out whether the process ancestry or the token differs in the editor's child process.
-- The two index checks of test-agent-help on 5.9, and a 5.8.4 run of test-capture-asset to compare.
+- The fixture admission on 5.9: the helper process of the 5.9 editor does not see the suite runner. `Tools/execution_runtime.py` now names the walked chain and the interpreter in the refusal. Find the cause in the 5.9 process launch before the save and undo test can run.
+- Main defects that also occur on 5.9: the access violation in test-widget-roundtrip, and the test drift of test-capture-asset, test-capture and test-panel. They need their own fixes on main.
 - S7: the recorder fix for the Live Coding replacement is on this branch. Test it with a Live Coding reload of a TurboMCP toolset class. See the [safety and overlap review](ue59-safety-and-overlap-review.md).
 - `Tools/make-test-widget.py` uses the native `UMGToolSet` tools, so it does not work on 5.9.
 - The rest of the 5.9 test session: media blocks, null values, undo capture and fixtures.
