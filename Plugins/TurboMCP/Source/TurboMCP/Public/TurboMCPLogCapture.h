@@ -29,6 +29,15 @@
  * A tool call runs on the game thread, and engine logging from other threads
  * during a save belongs to other work, so counting it would attribute a warning
  * to the wrong asset.
+ *
+ * The device MUST be unbuffered (`CanBeUsedOnMultipleThreads` returns true).
+ * The redirector gives a buffered device its lines on the dedicated log thread
+ * (`OutputDeviceRedirector.cpp`, `TryStartDedicatedPrimaryThread`), so the
+ * thread filter above then rejected every line (issue #59). An unbuffered
+ * device gets each line synchronously on the thread that logged it, with or
+ * without `-NoLogThread`, so the counts are complete when the call reads them.
+ * Lines from other threads only pay one thread id compare.
+ */
  */
 class FTurboMCPLogCapture : public FOutputDevice
 {
@@ -51,10 +60,13 @@ public:
 	//~ Begin FOutputDevice
 	virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity,
 		const FName& InCategory) override;
+	virtual void SerializeRecord(const UE::FLogRecord& InRecord) override;
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 	//~ End FOutputDevice
 
-	/** How many warnings were raised while this capture was attached. */
-	int32 WarningCount() const { return WarningEntries.Num(); }
+	/** How many warnings were raised while this capture was attached. Exact past the storage cap. */
+	int32 WarningCount() const { return WarningTotal; }
 
 	/** How many errors were raised while this capture was attached. */
 	int32 ErrorCount() const { return ErrorCountValue; }
@@ -68,11 +80,11 @@ public:
 	 */
 	int32 WarningCountSince(int32 InMark) const
 	{
-		return FMath::Max(0, WarningEntries.Num() - InMark);
+		return FMath::Max(0, WarningTotal - InMark);
 	}
 
 	/** The current warning total, to pass back into WarningCountSince later. */
-	int32 Mark() const { return WarningEntries.Num(); }
+	int32 Mark() const { return WarningTotal; }
 
 	/**
 	 * A short phrase for the first warnings since a mark, with no log noise.
@@ -106,7 +118,40 @@ public:
 	/** The current error total, to pass back into the two methods above. */
 	int32 ErrorMark() const { return ErrorCountValue; }
 
+	/**
+	 * How many engine ensures fired while this capture was attached.
+	 *
+	 * One ensure logs many `Error` lines (heading, message and stack), so the
+	 * error count cannot tell a caller that an ensure fired. The engine starts
+	 * exactly one line of each ensure with `Ensure condition failed:`
+	 * (`AssertionMacros.cpp`), and that line is what this counts.
+	 */
+	int32 EnsureCount() const { return EnsureTotal; }
+
+	/** The current ensure total, to pass back into the two methods below. */
+	int32 EnsureMark() const { return EnsureTotal; }
+
+	/** How many ensures fired since an ensure mark. */
+	int32 EnsureCountSince(int32 InMarkEnsureTotal) const
+	{
+		return FMath::Max(0, EnsureTotal - InMarkEnsureTotal);
+	}
+
+	/**
+	 * The first line of the first ensure since an ensure mark, with its message.
+	 *
+	 * Empty when no ensure fired, or when the ensure is past the storage cap.
+	 * The text is one line: the condition line, then " -- " and the message line
+	 * when the engine logged one.
+	 */
+	FString FirstEnsureSince(int32 InMarkEnsureTotal) const;
+
 private:
+	/** Records one line that the owner thread logged. */
+	void RecordLine(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory);
+
+	/** True for the severities that this capture records. */
+	static bool IsRecorded(ELogVerbosity::Type InVerbosity);
 	/** Detaches from GLog. Called by the destructor and safe to call twice. */
 	void Detach();
 
@@ -118,6 +163,9 @@ private:
 	 */
 	TArray<FEntry> WarningEntries;
 
+	/** Every warning, also the ones past the storage cap. */
+	int32 WarningTotal = 0;
+
 	/**
 	 * The stored errors, capped exactly as the warnings are.
 	 *
@@ -128,6 +176,21 @@ private:
 	TArray<FEntry> ErrorEntries;
 
 	int32 ErrorCountValue = 0;
+
+	/** The first line of each stored ensure, capped. */
+	TArray<FString> EnsureLines;
+
+	/** Every ensure, also the ones past the storage cap. */
+	int32 EnsureTotal = 0;
+
+	/**
+	 * True after an ensure line, until the next recorded line.
+	 *
+	 * The engine logs the ensure message on the line after the condition line
+	 * (`FDebug::LogFormattedMessageWithCallstack`). The condition alone often
+	 * does not name the asset, and the message does.
+	 */
+	bool bAwaitEnsureMessage = false;
 
 	/** The thread that created this capture; only its messages are recorded. */
 	uint32 OwnerThreadId = 0;
