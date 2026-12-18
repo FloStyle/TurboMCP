@@ -228,6 +228,7 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 		// errors, and reading one as the other would attribute the wrong messages to this asset.
 		const int32 CompileMark = Capture.Mark();
 		const int32 CompileErrorMark = Capture.ErrorMark();
+		const int32 CompileEnsureMark = Capture.EnsureMark();
 
 		FCompilerResultsLog CompileLog;
 		CompileLog.bLogInfoOnly = false;
@@ -245,6 +246,7 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 		// capture read for warnings alone answers `clean` for exactly the compile this task names.
 		const int32 CapturedWarnings = Capture.WarningCountSince(CompileMark);
 		const int32 CapturedErrors = Capture.ErrorCountSince(CompileErrorMark);
+		const int32 CapturedEnsures = Capture.EnsureCountSince(CompileEnsureMark);
 		const bool bHasWarnings = CompileLog.NumWarnings > 0 || CapturedWarnings > 0;
 		// AN ENGINE ERROR ALONE IS NOT A COMPILER ERROR, SO IT DOES NOT MAKE THE COMPILE FAIL - BUT IT IS NOT
 		// `clean` EITHER, WHICH IS THE ONE THING `T04` FORBIDS.
@@ -286,6 +288,19 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 		Lines += FString::Printf(TEXT("\n%s  [%s]"), *Resolved.ObjectPath, *Status);
 		Lines += bDirty ? TEXT("  unsaved changes; compile did not save")
 			: TEXT("  package not marked dirty; disk content not verified; compile did not save");
+
+		// CO-11: one ensure logs many error lines, so the error count alone does not say that an ensure
+		// fired. The ensure can concern another asset that the engine queued during this compile.
+		if (CapturedEnsures > 0)
+		{
+			FString FirstEnsure = Capture.FirstEnsureSince(CompileEnsureMark);
+			if (FirstEnsure.IsEmpty())
+			{
+				FirstEnsure = TEXT("(text not stored)");
+			}
+			Lines += FString::Printf(TEXT("\n    engine ensure(s) fired during this compile: %d; first: %s"),
+				CapturedEnsures, *FirstEnsure);
+		}
 
         // X-41: compiler success is not evidence of a connected execution path.
         TArray<UEdGraph*> Graphs;
@@ -387,6 +402,11 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 	{
 		Result += FString::Printf(TEXT("\nengine errors raised during compile: %d"),
 			Capture.ErrorCount());
+	}
+
+	if (Capture.EnsureCount() > 0)
+	{
+		Result += FString::Printf(TEXT("\nengine ensures fired during compile: %d"), Capture.EnsureCount());
 	}
 
 	Result += Errors;

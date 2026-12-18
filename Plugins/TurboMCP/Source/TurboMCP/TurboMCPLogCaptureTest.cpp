@@ -9,9 +9,18 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Async/Async.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPLogCaptureFixture, Log, All);
 
@@ -98,6 +107,73 @@ bool FTurboMCPLogCaptureTest::RunTest(const FString&)
 	TestEqual(TEXT("the ensure total covers every ensure"), Capture.EnsureCount(), 3);
 
 	AddInfo(Capture.SummariseErrorsSince(0, 10));
+	return true;
+}
+
+// Issue #59 acceptance and CO-11: a synthetic Blueprint whose compile logs a warning and an ensure-shaped
+// error. The pre-compile event runs inside the compile window, on the thread that runs the tool call.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCompileLogCaptureTest, "TurboMCP.Diagnostics.CompileLogCapture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
+{
+	if (!TestNotNull(TEXT("the editor engine exists"), GEditor))
+	{
+		return false;
+	}
+
+	const FString PackageName = TEXT("/Game/Tests/CompileLogCapture_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UPackage* Package = CreatePackage(*PackageName);
+	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
+		TEXT("CompileLogCaptureFixture"), BPTYPE_Normal, UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPCompileLogCaptureTest"));
+	if (!TestNotNull(TEXT("the Blueprint factory succeeds"), Blueprint))
+	{
+		return false;
+	}
+	FAssetRegistryModule::AssetCreated(Blueprint);
+
+	bool bLogFromHook = false;
+	const FDelegateHandle Hook = GEditor->OnBlueprintPreCompile().AddLambda(
+		[Blueprint, &bLogFromHook](UBlueprint* Compiled)
+		{
+			if (!bLogFromHook || Compiled != Blueprint)
+			{
+				return;
+			}
+			bLogFromHook = false;
+			UE_LOG(LogTurboMCPLogCaptureFixture, Warning, TEXT("compile-capture-warning-marker"));
+			UE_LOG(LogTurboMCPLogCaptureFixture, Error,
+				TEXT("Ensure condition failed: CompileCaptureFixtureCondition [File:Fixture.cpp] [Line: 4] "));
+			UE_LOG(LogTurboMCPLogCaptureFixture, Error, TEXT("compile-capture-ensure-message for BP_Queued"));
+		});
+	ON_SCOPE_EXIT
+	{
+		GEditor->OnBlueprintPreCompile().Remove(Hook);
+		FAssetRegistryModule::AssetDeleted(Blueprint);
+		Blueprint->ClearFlags(RF_Public | RF_Standalone);
+		Blueprint->MarkAsGarbage();
+		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+		Package->MarkAsGarbage();
+	};
+
+	AddExpectedErrorPlain(TEXT("compile-capture-warning-marker"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("CompileCaptureFixtureCondition"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("compile-capture-ensure-message"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	bLogFromHook = true;
+	const FString Result = UTurboMCPEditToolset::EditTurboMCPCompile(Blueprint->GetPathName());
+	AddInfo(Result);
+
+	TestFalse(TEXT("the hook ran inside the compile"), bLogFromHook);
+	TestFalse(TEXT("a compile that logged a warning is not reported clean"), Result.Contains(TEXT("1 clean,")));
+	TestTrue(TEXT("the compile tool reports the one warning of its call"),
+		Result.Contains(TEXT("the engine logged 1 warning(s) during this compile")));
+	TestTrue(TEXT("the warning text is listed"), Result.Contains(TEXT("compile-capture-warning-marker")));
+	TestTrue(TEXT("the compile result states that an ensure fired"),
+		Result.Contains(TEXT("engine ensure(s) fired during this compile: 1; first: Ensure condition failed: CompileCaptureFixtureCondition")));
+	TestTrue(TEXT("the ensure line carries the message that names the other asset"),
+		Result.Contains(TEXT("compile-capture-ensure-message for BP_Queued")));
+	TestTrue(TEXT("the call total states the ensure"), Result.Contains(TEXT("engine ensures fired during compile: 1")));
 	return true;
 }
 #endif
