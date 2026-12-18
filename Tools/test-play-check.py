@@ -264,6 +264,12 @@ def main():
     check("the report gives a parsed warning and error count",
           counts is not None, final[:200])
     check("...and it says the window it covered", "played for" in final, final[:200])
+    # Issue #62 (ARC11): the stated time runs from the start witness, never from the request.
+    played = re.search(r"played for ([0-9.]+) second\(s\)", final)
+    check("...and the time is counted from the start of the world, not from the request",
+          "after the world started" in final, final[:240])
+    check("...and the time is the time in the running world, near the budget",
+          played is not None and 1.5 <= float(played.group(1)) <= 6.0, final[:240])
 
     # A CLEAN WINDOW MUST BE STATED AS SUCH, AND THE OLD CHECK HERE COULD NOT FAIL.
     #
