@@ -20,24 +20,29 @@
 #include "UObject/Stack.h"
 #include "UObject/UObjectGlobals.h"
 
+#include <atomic>
+
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPTrace, Log, All);
 
 namespace TurboMCPTrace
 {
 	namespace
 	{
-		
 		TMap<FString, FArmed> GArmed;
 
 		TArray<FHit> GHits;
 
+		// Valid only while GArmed is not empty. The engine calls the delegate for every executed Blueprint
+		// node, so a subscription with no armed point slows all Blueprint code for nothing (issue #56).
 		FDelegateHandle GHandle;
 
 		constexpr int32 MaxHits = 1024;
 		int32 GDroppedHits = 0;
 
-		TMap<int32, int32> GExceptionCounts;
-		int32 GTotalExceptions = 0;
+		// Atomic, so that the count of an event never takes the registry lock.
+		constexpr int32 MaxExceptionKinds = 16;
+		std::atomic<int32> GExceptionCounts[MaxExceptionKinds];
+		std::atomic<int32> GTotalExceptions{0};
 
 		FCriticalSection GMutex;
 
@@ -50,21 +55,30 @@ namespace TurboMCPTrace
 			return InObject->GetPathName();
 		}
 
+		void ResetEventCounts()
+		{
+			for (std::atomic<int32>& Count : GExceptionCounts)
+			{
+				Count.store(0, std::memory_order_relaxed);
+			}
+			GTotalExceptions.store(0, std::memory_order_relaxed);
+		}
+
 		void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame,
 			const FBlueprintExceptionInfo& Info)
 		{
-			int32 ExceptionNumber = 0;
+			const int32 Kind = static_cast<int32>(Info.GetType());
+			if (Kind >= 0 && Kind < MaxExceptionKinds)
 			{
-				FScopeLock CounterLock(&GMutex);
-				++GExceptionCounts.FindOrAdd(static_cast<int32>(Info.GetType()));
-				ExceptionNumber = ++GTotalExceptions;
+				GExceptionCounts[Kind].fetch_add(1, std::memory_order_relaxed);
 			}
+			const int32 ExceptionNumber = GTotalExceptions.fetch_add(1, std::memory_order_relaxed) + 1;
 
 			if (ExceptionNumber <= 8)
 			{
 				UE_LOG(LogTurboMCPTrace, Display,
 					TEXT("TRACE EXCEPTION #%d type=%d active=%s node=%s"),
-					ExceptionNumber, static_cast<int32>(Info.GetType()),
+					ExceptionNumber, Kind,
 					ActiveObject != nullptr ? *ActiveObject->GetName() : TEXT("(null)"),
 					StackFrame.Node != nullptr ? *StackFrame.Node->GetName() : TEXT("(null)"));
 			}
@@ -124,7 +138,7 @@ namespace TurboMCPTrace
 			GHits.Add(MoveTemp(Hit));
 		}
 
-		void EnsureSubscribed()
+		void Subscribe()
 		{
 			if (GHandle.IsValid())
 			{
@@ -133,6 +147,18 @@ namespace TurboMCPTrace
 			GHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&OnScriptException);
 			UE_LOG(LogTurboMCPTrace, Display,
 				TEXT("TRACE SUBSCRIBED to FBlueprintCoreDelegates::OnScriptException"));
+		}
+
+		void Unsubscribe()
+		{
+			if (!GHandle.IsValid())
+			{
+				return;
+			}
+			FBlueprintCoreDelegates::OnScriptException.Remove(GHandle);
+			GHandle.Reset();
+			UE_LOG(LogTurboMCPTrace, Display,
+				TEXT("TRACE UNSUBSCRIBED from FBlueprintCoreDelegates::OnScriptException"));
 		}
 	}
 
@@ -150,6 +176,14 @@ namespace TurboMCPTrace
 		{
 			OutError = FString::Printf(
 				TEXT("'%s' is not an action. This tool takes arm, clear or status."), *Action);
+			return false;
+		}
+
+		if (OutPlan.Action != TEXT("status") && !IsInGameThread())
+		{
+			OutError = FString::Printf(
+				TEXT("%s must run on the game thread, because it changes the engine delegate list. Nothing was changed."),
+				*OutPlan.Action);
 			return false;
 		}
 
@@ -185,63 +219,88 @@ namespace TurboMCPTrace
 			return FString::Printf(TEXT("error: %s"), *InPlan.Reason);
 		}
 
-		// Status requests do not subscribe or mutate tracing state.
+		// Status and clear never subscribe: only an armed point justifies the per-node cost.
 		if (InPlan.Action == TEXT("status"))
 			return Status();
 
-		EnsureSubscribed();
-
-		FScopeLock Lock(&GMutex);
-
 		if (InPlan.Action == TEXT("clear"))
 		{
-			if (InPlan.NodeIds.Num() == 0)
+			FString Out;
+			bool bEmpty = false;
 			{
-				const int32 Was = GArmed.Num();
-				GArmed.Reset();
-				GHits.Reset();
-				GDroppedHits = 0;
-				return FString::Printf(
-					TEXT("cleared: removed %d armed point(s) and every recorded hit. This trace history cannot be restored with Undo."), Was);
+				FScopeLock Lock(&GMutex);
+				if (InPlan.NodeIds.Num() == 0)
+				{
+					const int32 Was = GArmed.Num();
+					GArmed.Reset();
+					GHits.Reset();
+					GDroppedHits = 0;
+					ResetEventCounts();
+					Out = FString::Printf(
+						TEXT("cleared: removed %d armed point(s), every recorded hit and the event counts. This trace history cannot be restored with Undo."), Was);
+				}
+				else
+				{
+					int32 Removed = 0;
+					for (const FString& Id : InPlan.NodeIds)
+					{
+						Removed += GArmed.Remove(Id) > 0 ? 1 : 0;
+					}
+					const int32 HitsBefore = GHits.Num();
+					GHits.RemoveAll([&InPlan](const FHit& Hit)
+					{
+						return InPlan.NodeIds.Contains(Hit.NodeId);
+					});
+					Out = FString::Printf(
+						TEXT("cleared: removed %d of %d named point(s), and %d of %d recorded hit(s). Removed trace history cannot be restored with Undo."),
+						Removed, InPlan.NodeIds.Num(), HitsBefore - GHits.Num(), HitsBefore);
+				}
+				bEmpty = GArmed.Num() == 0;
 			}
 
-			int32 Removed = 0;
-			for (const FString& Id : InPlan.NodeIds)
+			if (bEmpty)
 			{
-				Removed += GArmed.Remove(Id) > 0 ? 1 : 0;
+				const bool bWasSubscribed = IsSubscribed();
+				Unsubscribe();
+				Out += bWasSubscribed
+					? TEXT(" No point is armed, so the trace subscription was removed and Blueprint execution no longer pays a trace cost.")
+					: TEXT(" No point is armed, and the module is not subscribed to trace events.");
 			}
-			const int32 HitsBefore = GHits.Num();
-			GHits.RemoveAll([&InPlan](const FHit& Hit)
-			{
-				return InPlan.NodeIds.Contains(Hit.NodeId);
-			});
-			return FString::Printf(
-				TEXT("cleared: removed %d of %d named point(s), and %d of %d recorded hit(s). Removed trace history cannot be restored with Undo."),
-				Removed, InPlan.NodeIds.Num(), HitsBefore - GHits.Num(), HitsBefore);
+			return Out;
 		}
 
 		if (InPlan.Action == TEXT("arm"))
 		{
 			int32 Added = 0;
 			int32 Already = 0;
-			for (const FString& Id : InPlan.NodeIds)
+			int32 Total = 0;
 			{
-				if (GArmed.Contains(Id))
+				FScopeLock Lock(&GMutex);
+				for (const FString& Id : InPlan.NodeIds)
 				{
-					++Already;
-					continue;
+					if (GArmed.Contains(Id))
+					{
+						++Already;
+						continue;
+					}
+					FArmed Entry;
+					Entry.NodeId = Id;
+					GArmed.Add(Id, Entry);
+					++Added;
 				}
-				FArmed Entry;
-				Entry.NodeId = Id;
-				GArmed.Add(Id, Entry);
-				++Added;
+				Total = GArmed.Num();
+			}
+			if (Total > 0)
+			{
+				Subscribe();
 			}
 			return FString::Printf(
 				TEXT("armed: added %d point(s), %d were already armed, %d armed in total. ")
 				TEXT("Registered IDs in memory; no graph nodes were added and no compile or save was requested. ")
 				TEXT("IDs are not validated against the graph. Hits require execution and available instrumentation; ")
-				TEXT("use ReadTurboMCPTrace to inspect them. Zero hits do not prove that a node did not run."),
-				Added, Already, GArmed.Num());
+				TEXT("use ReadTurboMCPTrace to inspect them. Zero hits do not prove that a node did not run. ")
+				TEXT("The trace subscription ends when the last point is cleared."),
+				Added, Already, Total);
 		}
 
 		return Status();
@@ -263,30 +322,27 @@ namespace TurboMCPTrace
 				GDroppedHits, MaxHits);
 		}
 
-		Out += FString::Printf(TEXT("\n%d script exception(s) have reached this module"), GTotalExceptions);
-		if (GTotalExceptions > 0)
+		const int32 TotalExceptions = GTotalExceptions.load(std::memory_order_relaxed);
+		Out += FString::Printf(TEXT("\n%d script exception(s) have reached this module since the last full clear"),
+			TotalExceptions);
+		if (TotalExceptions > 0)
 		{
-			TArray<int32> Kinds;
-			GExceptionCounts.GetKeys(Kinds);
-			Kinds.Sort();
-			for (const int32 Kind : Kinds)
-			{
-				Out += FString::Printf(TEXT("\n  type %d : %d"), Kind, GExceptionCounts[Kind]);
-			}
 			static const TCHAR* const Names[] = {
 				TEXT("Breakpoint"), TEXT("Tracepoint"), TEXT("WireTracepoint"), TEXT("AccessViolation"),
 				TEXT("InfiniteLoop"), TEXT("NonFatalError"), TEXT("FatalError"), TEXT("AbortExecution"),
 				TEXT("UserRaisedError") };
-			for (const int32 Kind : Kinds)
+			for (int32 Kind = 0; Kind < MaxExceptionKinds; ++Kind)
 			{
-				const int32 Index = Kind;
-				if (Index >= 0 && Index < static_cast<int32>(UE_ARRAY_COUNT(Names)))
+				const int32 Count = GExceptionCounts[Kind].load(std::memory_order_relaxed);
+				if (Count == 0)
 				{
-					Out += FString::Printf(TEXT("      type %d is %s"), Kind, Names[Index]);
+					continue;
 				}
+				Out += FString::Printf(TEXT("\n  type %d (%s) : %d"), Kind,
+					Kind < static_cast<int32>(UE_ARRAY_COUNT(Names)) ? Names[Kind] : TEXT("unknown"), Count);
 			}
 		}
-		else
+		else if (IsSubscribed())
 		{
 			Out += TEXT("\n  THAT IS THE UNPROVEN CASE: the engine has not called this module even once, so ")
 				TEXT("the subscription is NOT demonstrated. A subscription that is registered but never fires ")
@@ -295,8 +351,8 @@ namespace TurboMCPTrace
 
 		if (GArmed.Num() == 0)
 		{
-			Out += TEXT("\nno point is armed, so nothing is being recorded. Arming is an in-memory "
-				"registry entry and changes no asset.");
+			Out += TEXT("\nno point is armed, so nothing is being recorded and Blueprint execution pays no trace cost. "
+				"Arming is an in-memory registry entry and changes no asset.");
 			return Out;
 		}
 
@@ -332,8 +388,8 @@ namespace TurboMCPTrace
 
 	TArray<FHit> Hits()
 	{
-	FScopeLock Lock(&GMutex);
-	return GHits;
+		FScopeLock Lock(&GMutex);
+		return GHits;
 	}
 
 	int32 HitCount()
@@ -349,19 +405,18 @@ namespace TurboMCPTrace
 
 	void ClearAll()
 	{
-		FScopeLock Lock(&GMutex);
-		GArmed.Reset();
-		GHits.Reset();
-		GDroppedHits = 0;
+		{
+			FScopeLock Lock(&GMutex);
+			GArmed.Reset();
+			GHits.Reset();
+			GDroppedHits = 0;
+			ResetEventCounts();
+		}
+		Unsubscribe();
 	}
 
 	void Shutdown()
 	{
-		if (GHandle.IsValid())
-		{
-			FBlueprintCoreDelegates::OnScriptException.Remove(GHandle);
-			GHandle.Reset();
-		}
 		ClearAll();
 	}
 }
