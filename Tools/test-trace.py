@@ -122,6 +122,10 @@ def main():
     print()
     check("clearing everything answers with the word cleared",
           drained.startswith("cleared:"), drained[:100])
+    # Issue #56: a clear on a fresh editor must not subscribe, because a subscription slows every Blueprint node.
+    fresh = status(session)
+    check("clear does not subscribe the module to trace events",
+          fresh.startswith("trace: not subscribed"), fresh[:120])
 
     asset_path = os.path.join(REPO, "TestProject", "Content", "Tests", "%s.uasset" % ASSET)
     before = asset_fingerprint(asset_path) if os.path.isfile(asset_path) else None
@@ -136,6 +140,8 @@ def main():
           "IDs are not validated" in out and "Zero hits do not prove" in out, out)
     check("clear reports irreversible trace-history removal", "cannot be restored with Undo" in drained, drained)
     check("it reports the point it added", "added 1 point" in out, out[:120])
+    armed_state = status(session)
+    check("an armed point subscribes the module", armed_state.startswith("trace: SUBSCRIBED"), armed_state[:120])
     check("arming describes graph, compile and save effects",
           "no graph nodes were added" in out and "no compile or save was requested" in out, out[-200:])
 
@@ -237,6 +243,9 @@ def main():
     print()
     check("the registry is empty at the end, so the suite is re-runnable",
           armed_count(status(session)) == 0, status(session)[:160])
+    unsubscribed = status(session)
+    check("clearing the last point removes the subscription",
+          unsubscribed.startswith("trace: not subscribed") and "removed" in final, unsubscribed[:160])
 
     print()
     print("  THE HIT IS NOW OBSERVABLE, AND THIS SUITE PROVES IT RATHER THAN ASSERTING IT.")
@@ -296,6 +305,12 @@ def main():
         check("hits identify the executing instance", "context=" in after and "BP_TurboMCPTestLog" in after, after)
         check("trace output names measurement limits", "pin values are not captured" in after and "not UTC" in after, after)
         clear(session)
+        # Issue #56: arm, play, clear must leave no subscription, so play speed returns without a restart.
+        played_then_cleared = status(session)
+        check("arm, play and clear leave the module unsubscribed",
+              played_then_cleared.startswith("trace: not subscribed")
+              and exceptions_reached(played_then_cleared) == 0,
+              played_then_cleared[:200])
 
     print()
     if failures:

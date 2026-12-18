@@ -16,6 +16,7 @@ class UEdGraphNode;
 /** In-memory subscription to existing Blueprint tracepoint events.
  * Arming does not instrument, compile or save assets and does not request a debugger pause.
  * Delivery depends on executed bytecode and available debug information. IDs are not resolved here.
+ * The module is subscribed to the engine delegate only while at least one point is armed.
  * Records node identity, instance path, monotonic time and thread; no pin values are captured.
  */
 namespace TurboMCPTrace
@@ -74,6 +75,7 @@ namespace TurboMCPTrace
 	 *
 	 * EVERY CHECK LIVES HERE RATHER THAN IN THE TOOL, so the Read and Edit entry points reach the same decision
 	 * and cannot disagree about what is legal - the rule this project has recorded since phase 1.
+	 * `arm` and `clear` MUST run on the game thread, because they change the engine delegate list.
 	 */
 	bool Plan(const FString& Action, const FString& NodeId, FPlan& OutPlan, FString& OutError);
 
@@ -83,15 +85,10 @@ namespace TurboMCPTrace
 	/** Reports the subscription and every armed point with its hit count. */
 	FString Status();
 
-	/** Every hit observed so far, newest last. */
 	/**
-	 * The recorded hits, AS A COPY TAKEN UNDER THE LOCK.
+	 * The recorded hits, AS A COPY TAKEN UNDER THE LOCK, newest last.
 	 *
-	 * *** THIS RETURNED `const TArray<FHit>&` AND TOOK NO LOCK, WHILE THE CALLBACK MUTATES `GHits` UNDER `GMutex`
-	 * (`RemoveAt(0)` when the ring is full) - SO THE ONE ACCESSOR THAT HANDED OUT THE ARRAY ITSELF WAS THE ONE
-	 * THAT DID NOT GUARD IT, ALONGSIDE `HitCount()`, `Status()` AND `ClearAll()` WHICH ALL DO. *** *** A CALLER
-	 * HOLDING THAT REFERENCE WOULD HAVE BEEN READING A BUFFER ANOTHER THREAD COULD REALLOCATE. ***
-	 * *** NOTHING CALLS THIS TODAY, SO THE COPY COSTS NOTHING AND MAKES THE FIRST CALLER SAFE RATHER THAN LUCKY. ***
+	 * The callback mutates the hit buffer under the registry lock, so a reference to the buffer is not safe.
 	 */
 	TArray<FHit> Hits();
 
@@ -101,9 +98,14 @@ namespace TurboMCPTrace
 	/** True when this module is subscribed to the engine's script exception delegate. */
 	bool IsSubscribed();
 
-	/** Drops every armed point and every recorded hit. Does not unsubscribe. */
+	/** Drops every armed point, every recorded hit and the event counts, then unsubscribes. */
 	void ClearAll();
 
-	/** Forgets a session: unsubscribes and clears. Safe to call when nothing was ever armed. */
+	/**
+	 * Module shutdown entry point: unsubscribes and clears. Safe to call when nothing was ever armed.
+	 *
+	 * The module MUST call this before it unloads, because the engine delegate holds a pointer to a
+	 * function in this module.
+	 */
 	void Shutdown();
 }
