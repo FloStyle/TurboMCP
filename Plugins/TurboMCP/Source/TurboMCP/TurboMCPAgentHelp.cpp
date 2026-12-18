@@ -538,6 +538,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			FString Help = FString::Printf(TEXT("read: %s.%s"), *Entry.Name, *Bare);
 			Help += FString::Printf(TEXT("\nkind: %s   source: %s"),
 				*KindForTool(Entry.Name, Bare), *SourceOf(Entry.Name));
+            // The play-session rule decides whether the call runs at all, so it precedes optional detail.
+            if (Entry.Name.StartsWith(TEXT("TurboMCP.")) && KindForTool(Entry.Name, Bare) == TEXT("Read"))
+            {
+                const FString PlayRule = TurboMCPToolPolicy::DescribePlaySessionRule(Bare);
+                if (!PlayRule.IsEmpty()) Help += TEXT("\n") + PlayRule;
+            }
             // Keep execution and destructive effects before optional detail and truncation.
             if (Entry.Name.StartsWith(TEXT("TurboMCP.")))
             {

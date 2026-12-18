@@ -46,7 +46,17 @@ try:
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     support["parse_run_tests_report"](raw, name)
-    fixture = root / "TestProject/Saved/TurboMCP/Workflow/tool-policy-fixture.ini"
+    # X-153: one play-session rule for reads; refusals name declared reads that run during play.
+    play_reads = "TurboMCP.Discovery.PlaySessionReads"
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [play_reads]})
+    print(raw)
+    support["parse_run_tests_report"](raw, play_reads)
+    for tool, expected in (("ReadTurboMCPNodeFind", "play session: refused. ReadTurboMCPNodeFind"),
+                           ("ReadTurboMCPBlueprintLoad", "play session: runs")):
+        help_text = session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": READ_TOOLSET, "toolName": tool})
+        if expected not in help_text:
+            raise RuntimeError("Tool help does not state the play-session rule for " + tool + ": " + help_text[:400])
+    fixture =root / "TestProject/Saved/TurboMCP/Workflow/tool-policy-fixture.ini"
     section = "/Script/TurboMCP.TurboMCPSettings"
     pattern = re.compile(r"(?ms)^\[" + re.escape(section) + r"\]\r?\n.*?(?=^\[|\Z)")
     match = pattern.search(fixture.read_text(encoding="utf-8-sig"))

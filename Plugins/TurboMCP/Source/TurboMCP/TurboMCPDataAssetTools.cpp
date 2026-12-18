@@ -466,8 +466,9 @@ FString ReadPropertyPage(const FString& Asset, const FString& Property, const FS
         return Refuse(TEXT("Source must be asset or blueprint_defaults."));
     if (Offset < 0 || PageSize < 1 || PageSize > 100)
         return Refuse(TEXT("Offset must be nonnegative and PageSize must be between 1 and 100."));
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
-        return Refuse(TEXT("Use an idle editor outside play and active transactions."));
+    // A read of named assets runs during play, as TurboMCPToolPolicy::IsReadAllowedDuringPlay states.
+    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive())
+        return Refuse(TEXT("Use the editor game thread outside active transactions."));
     const auto ValidList = [](const FString& Input, int32 MaxSelectors)
     {
         return Input.Len() <= MaxSelectors * (MaxSelectorChars + 1) &&
@@ -553,8 +554,9 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         Result.Outcome = ETurboMCPResultOutcome::Refused; Result.Code = TEXT("invalid_request");
         return Respond(TEXT("refused: ") + Message + TEXT(" No property write was applied."));
     };
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || (Mode && !GEditor->CanTransact()))
-        return Refuse(TEXT("Use an idle editor outside play and active transactions."));
+    // Mode 0 is the legacy read: it follows the play-session rule of reads. Preview and edit refuse during play.
+    if (!IsInGameThread() || !GEditor || (Mode && GEditor->IsPlaySessionInProgress()) || TurboMCPTransactionGuard::IsForeignTransactionActive() || (Mode && !GEditor->CanTransact()))
+        return Refuse(Mode ? TEXT("Use an idle editor outside play and active transactions.") : TEXT("Use the editor game thread outside active transactions."));
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString ResolveError = FTurboMCPAssetResolver::Resolve(AssetPath, Resolved);
     if (!ResolveError.IsEmpty()) return Refuse(ResolveError);

@@ -375,6 +375,14 @@ namespace
                 Call->Finish(Error, true);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
+            // One play-session rule for every read, decided here before a tool body runs (X-153).
+            if (ToolName.StartsWith(TEXT("ReadTurboMCP")) && IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress()
+                && !TurboMCPToolPolicy::IsReadAllowedDuringPlay(ToolName, PolicyReason))
+            {
+                const FString Error = TEXT("error: ") + PolicyReason + TEXT(" This call did not execute.");
+                Call->Finish(Error, true);
+                return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+            }
             FString NormalizedInput, AliasError;
             if (!NormalizeParameterAliases(Function, JsonInput, NormalizedInput, AliasError))
             {

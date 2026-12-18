@@ -241,3 +241,18 @@ Generated from plugin declarations. For validation and compatibility limits, see
 4. Call `PreviewTurboMCPGraphReplace` and inspect each listed addition, update and deletion. Submit the same text to `EditTurboMCPGraphReplace` if the preview is correct. If the graph changes, read a fresh edit export and review the changes again.
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
+
+### Reads during a play session
+
+TurboMCP applies one rule to its read tools while a Play In Editor session runs. The dispatch checks the rule before the tool runs.
+
+| Read | During play |
+| --- | --- |
+| Plugin state, call log, tool help and registry reads, for example `ReadTurboMCPStatus`, `ReadTurboMCPAssetSearch`, `ReadTurboMCPRefsBatch` | Runs |
+| Play-world reads, for example `ReadTurboMCPPlayInputState`, `ReadTurboMCPSlateText`, `ReadTurboMCPPlayFunction` | Runs |
+| Reads of the assets that the call names, for example `ReadTurboMCPBlueprintLoad`, `ReadTurboMCPGraphLoad`, `ReadTurboMCPDataAssetProperty`, `ReadTurboMCPWidgetTree` | Runs, and loads only the named assets |
+| `ReadTurboMCPNodeFind` | Refused. Use `ReadTurboMCPGraphLoad` for one named graph or `ReadTurboMCPBlueprintLoad` for one named Blueprint |
+| `ReadTurboMCPWidgetInventory` | Refused. Use `ReadTurboMCPAssetSearch` to find Widget Blueprints without a load, then `ReadTurboMCPWidgetTree` for one named Widget Blueprint |
+| `ReadTurboMCPBulkExport` | Runs with `Reader=ReadTurboMCPRefsBatch`. Refused with the two scan readers above |
+
+A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
