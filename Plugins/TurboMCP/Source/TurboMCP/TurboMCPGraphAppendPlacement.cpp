@@ -1062,3 +1062,73 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
 
 	return true;
 }
+
+FTurboMCPGraphAppend::FPlacementOverlap FTurboMCPGraphAppend::CountPlacementOverlaps(
+    const UEdGraph* InGraph, const FPlan& InPlan)
+{
+    FPlacementOverlap Result;
+    if (InGraph == nullptr || InPlan.PlannedPositions.IsEmpty()) return Result;
+
+    // Same widened rectangle and the same estimate as placement, so the count states what the plan assumed.
+    auto Intersects = [](const FPlacementObstacle& A, const FPlacementObstacle& B)
+    {
+        return A.X < B.X + B.Width && B.X < A.X + A.Width
+            && A.Y < B.Y + B.Height && B.Y < A.Y + A.Height;
+    };
+
+    // Insertion moves existing tail nodes. The count must use their planned positions, not the old ones.
+    TMap<FString, const FExistingPosition*> MovedById;
+    MovedById.Reserve(InPlan.ExistingPositions.Num());
+    for (const FExistingPosition& Move : InPlan.ExistingPositions) MovedById.Add(Move.NodeId, &Move);
+
+    TArray<FPlacementObstacle> Existing;
+    Existing.Reserve(InGraph->Nodes.Num());
+    for (const UEdGraphNode* Node : InGraph->Nodes)
+    {
+        // A comment box holds nodes by design, so a node on a box is not an overlap.
+        if (Node == nullptr || Node->IsA<UEdGraphNode_Comment>()) continue;
+        int64 X = Node->NodePosX, Y = Node->NodePosY;
+        if (!MovedById.IsEmpty())
+            if (const FExistingPosition* const* Move = MovedById.Find(TurboMCPNodeId::MakeForNode(Node, true)))
+            { X = (*Move)->NewX; Y = (*Move)->NewY; }
+        Result.bEstimatedBounds |= Node->NodeWidth <= 0 || Node->NodeHeight <= 0;
+        Existing.Add({X, Y, Node->NodeWidth > 0 ? Node->NodeWidth : PlacementWidth,
+            Node->NodeHeight > 0 ? Node->NodeHeight : PlacementHeight});
+    }
+
+    TArray<FPlacementObstacle> Created;
+    Created.Reserve(InPlan.PlannedPositions.Num());
+    for (const FPlannedPosition& Position : InPlan.PlannedPositions)
+    {
+        if (!InPlan.Nodes.IsValidIndex(Position.FormIndex)) continue;
+        const FNewNode& Form = InPlan.Nodes[Position.FormIndex];
+        Result.bEstimatedBounds |= Form.MeasuredWidth <= 0 || Form.MeasuredHeight <= 0;
+        Created.Add({Position.X, Position.Y, Form.MeasuredWidth > 0 ? Form.MeasuredWidth : PlacementWidth,
+            Form.MeasuredHeight > 0 ? Form.MeasuredHeight : PlacementHeight});
+    }
+
+    Result.bCounted = true;
+    Result.NewNodes = Created.Num();
+    for (int32 Index = 0; Index < Created.Num(); ++Index)
+    {
+        const bool bExisting = Existing.ContainsByPredicate([&](const FPlacementObstacle& Other)
+            { return Intersects(Created[Index], Other); });
+        bool bNew = false;
+        for (int32 Other = 0; Other < Created.Num() && !bNew; ++Other)
+            bNew = Other != Index && Intersects(Created[Index], Created[Other]);
+        Result.WithExisting += bExisting;
+        Result.WithNew += bNew;
+        Result.Overlapping += bExisting || bNew;
+    }
+    return Result;
+}
+
+FString FTurboMCPGraphAppend::DescribePlacementOverlap(const FPlacementOverlap& InOverlap)
+{
+    if (!InOverlap.bCounted) return FString();
+    return FString::Printf(
+        TEXT("\noverlap: %d of %d new node(s) intersect another node (%d with existing nodes, %d with other new nodes). ")
+        TEXT("The count uses planned rectangles%s and does not count comment boxes. Live Slate geometry is not verified."),
+        InOverlap.Overlapping, InOverlap.NewNodes, InOverlap.WithExisting, InOverlap.WithNew,
+        InOverlap.bEstimatedBounds ? TEXT(", some with the 320x160 estimate") : TEXT(""));
+}
