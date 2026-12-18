@@ -99,9 +99,12 @@ public:
 	 * Read a compact summary of the registered toolsets and their available tool counts.
 	 *
 	 * Includes the server and tool search state. Use ReadTurboMCPToolHelp with
-	 * an exact ToolsetName and empty ToolName to list one toolset. Continue with
-	 * list:<offset>, or search with find:0:<words>. Pass a bare tool name for
-	 * its parameters and known traps. Use the MCP meta-tool describe_toolset (describe_toolsets on Unreal 5.9) for the full schema.
+	 * an exact ToolsetName and ToolName=names for every tool name with one line.
+	 * Empty ToolName gives compact pages; continue with list:<offset>, or search
+	 * with find:0:<words>. Pass a bare tool name for its parameters and known
+	 * traps, or schema:<bare name> for the full schema of one tool. The MCP
+	 * meta-tool describe_toolset (describe_toolsets on Unreal 5.9) returns the
+	 * schemas of a whole toolset.
 	 *
 	 * The summary reports any toolsets omitted to fit the character limit.
 	 */
@@ -126,7 +129,7 @@ public:
 	 * to list the named toolset. Other tools retain their own required arguments.
 	 *
 	 * @param ToolsetName Optional; * or empty searches all toolsets. With both arguments omitted, lists toolsets. Registered toolset name, e.g. TurboMCP.TurboMCPReadToolset. Empty searches all toolsets for ToolName. Supply an empty string when unused.
-	 * @param ToolName Optional; * or empty lists tools in the named toolset. ToolSchema uses argument names Toolset and Tool instead. Bare tool name, e.g. ReadTurboMCPStatus. Empty lists the named toolset; use the returned list:<offset> for another page. find:0:<words> searches names and descriptions.
+	 * @param ToolName Optional; * or empty lists tools in the named toolset. ToolSchema uses argument names Toolset and Tool instead. Bare tool name, e.g. ReadTurboMCPStatus. Empty lists the named toolset; use the returned list:<offset> for another page. names lists every tool of the named toolset with one line; use the returned names:<offset> if a page is full. schema:<bare name> returns the full registry schema of one tool. find:0:<words> searches names and descriptions.
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPToolHelp(const FString& ToolsetName = TEXT("*"), const FString& ToolName = TEXT("*"));
@@ -428,7 +431,7 @@ public:
 
 	/**
 	 * Inspect registered tool metadata and local trap notes without invoking the described tool.
-	 * This is a compact rendering, not the complete JSON schema. Single-tool output is capped at 2000 characters; use describe_toolset (describe_toolsets on Unreal 5.9) for the complete schema. Missing trap notes are reported, not treated as proof that a tool has no limitations.
+	 * This is a compact rendering, not the complete JSON schema. Single-tool output is capped at 2000 characters; for the complete schema of one tool, use ReadTurboMCPToolHelp with ToolName=schema:<tool>. Missing trap notes are reported, not treated as proof that a tool has no limitations.
 	 * @param Toolset Required string. Empty lists registered toolsets. Prefer the full registry name, e.g. TurboMCP.TurboMCPReadToolset. Short names and suffixes are matched after normalization; the first matching toolset is selected, so use full names to avoid ambiguity.
 	 * @param Tool Required string. Empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool.
 	 */
@@ -1150,8 +1153,6 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	 * space rather than through its anchors. The preview reports the planned score and the edit reports
 	 * the score it actually measured after writing.
 	 *
-	 * WrapAfter optionally lists comma-separated execution node IDs at natural breaks (e.g. a latent call); their continuations start a new row. No links change.
-	 * HorizontalGap/VerticalGap set full-detail clearance; LanePitch is minimum Sequence row spacing, expanded for tall pure trees. MainPath accepts "auto" for the longest acyclic execution path, or comma-separated connected reader node IDs for the top exec lane. Auto refuses unsupported execution cycles.
 	 * Structural quality (including requested row breaks) takes priority; total wire length breaks ties.
 	 *
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path to disambiguate.

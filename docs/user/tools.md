@@ -256,3 +256,13 @@ TurboMCP applies one rule to its read tools while a Play In Editor session runs.
 | `ReadTurboMCPBulkExport` | Runs with `Reader=ReadTurboMCPRefsBatch`. Refused with the two scan readers above |
 
 A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
+
+### Find a tool without the full toolset schema
+
+The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
+
+| ToolName | Result |
+| --- | --- |
+| `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 8000 characters. A full page gives a `names:<offset>` continuation. |
+| `<bare tool name>` | Compact help of one tool: parameters and known traps, at most 2000 characters. |
+| `schema:<bare tool name>` | The full registry schema of one tool, not shortened. An empty `ToolsetName` searches all toolsets. |
