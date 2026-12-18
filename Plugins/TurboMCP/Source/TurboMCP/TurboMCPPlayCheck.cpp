@@ -12,12 +12,16 @@
 #include "Editor/EditorEngine.h"
 #include "EditorModeManager.h"
 #include "Engine/World.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformTLS.h"
+#include "HAL/PlatformTime.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/StringBuilder.h"
 #include "PlayInEditorDataTypes.h"
-#include "TurboMCPLogCapture.h"
 #include "UObject/Package.h"
 
 namespace
@@ -60,13 +64,17 @@ namespace
 	 * of a single tool call", and a play session spans MANY calls and many frames. So the attachment
 	 * MECHANISM is copied deliberately - `GLog->AddOutputDevice`, thread filter, bounded storage - and the
 	 * storage differs because the question differs.
+	 *
+	 * The device is unbuffered and locked (issue #62). Lines arrive on the thread that logged them, while the
+	 * report reads the records on the game thread, so every access to the records holds `Mutex`. Unbuffered
+	 * delivery also means that the records are complete when the session ends: nothing waits in the log
+	 * thread queue.
 	 */
 	class FPlayLogDevice : public FOutputDevice
 	{
 	public:
 		FPlayLogDevice()
 		{
-			OwnerThreadId = FPlatformTLS::GetCurrentThreadId();
 			if (GLog != nullptr)
 			{
 				GLog->AddOutputDevice(this);
@@ -78,6 +86,21 @@ namespace
 
 		FPlayLogDevice(const FPlayLogDevice&) = delete;
 		FPlayLogDevice& operator=(const FPlayLogDevice&) = delete;
+
+		virtual bool CanBeUsedOnAnyThread() const override { return true; }
+		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+
+		virtual void SerializeRecord(const UE::FLogRecord& InRecord) override
+		{
+			// Filtered before the format, because every line of every thread reaches this device.
+			if (!IsRecorded(InRecord.GetVerbosity()))
+			{
+				return;
+			}
+			TStringBuilder<512> Text;
+			InRecord.FormatMessageTo(Text);
+			Serialize(*Text, InRecord.GetVerbosity(), InRecord.GetCategory());
+		}
 
 		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity,
 			const FName& InCategory) override
@@ -91,6 +114,8 @@ namespace
 			// `R-PLAY-CHECK` answered "0 warning(s) and 0 error(s) ... It ran and stopped cleanly" while
 			// the log plainly contained both lines - the most misleading answer the tool could give, and
 			// it survived until a deliberate warning was injected into the window to test the count.
+			// Issue #59 found the cause of that measurement: a buffered device gets every line on the
+			// log thread. This device is unbuffered now, but the session still logs from many threads.
 			//
 			// THE OWNING-THREAD RULE IS RIGHT FOR A SAVE AND WRONG FOR A SESSION. That capture attributes
 			// engine noise to ONE asset being saved on one thread, so filtering is what stops an unrelated
@@ -100,24 +125,27 @@ namespace
 			// session's own start-up runs on the editor's threads.
 			//
 			// THE THREAD IS RECORDED INSTEAD, so a caller can still tell where a line came from.
-			const bool bIsWarning = InVerbosity == ELogVerbosity::Warning;
-			const bool bIsError = InVerbosity == ELogVerbosity::Error
-				|| InVerbosity == ELogVerbosity::Fatal;
-			if (!bIsWarning && !bIsError)
+			if (!IsRecorded(InVerbosity))
 			{
 				return;
 			}
+			const ELogVerbosity::Type Level =
+				static_cast<ELogVerbosity::Type>(InVerbosity & ELogVerbosity::VerbosityMask);
+			const bool bIsError = Level != ELogVerbosity::Warning;
 
-			if (bIsError) { ++ErrorCount; } else { ++WarningCount; }
-
-			if (Records.Num() >= MaxStoredRecords)
 			{
-				// Past the cap only the counts grow. The report SAYS the list was capped rather than
-				// letting a short list imply a quiet session.
-				++DroppedCount;
-				return;
+				FScopeLock Lock(&Mutex);
+				if (bIsError) { ++ErrorCount; } else { ++WarningCount; }
+				if (Records.Num() >= MaxStoredRecords)
+				{
+					// Past the cap only the counts grow. The report SAYS the list was capped rather than
+					// letting a short list imply a quiet session.
+					++DroppedCount;
+					return;
+				}
 			}
 
+			// The record is built outside the lock, so other logging threads do not wait for the copy.
 			FRecord Record;
 			Record.Category = InCategory.ToString();
 			// Trimmed to the first line: engine log lines run long and multi-line, and a report that
@@ -130,6 +158,14 @@ namespace
 			}
 			Record.bError = bIsError;
 			Record.ThreadId = FPlatformTLS::GetCurrentThreadId();
+
+			FScopeLock Lock(&Mutex);
+			if (Records.Num() >= MaxStoredRecords)
+			{
+				// Another thread took the last slot while this record was built.
+				++DroppedCount;
+				return;
+			}
 			Records.Add(MoveTemp(Record));
 		}
 
@@ -142,17 +178,30 @@ namespace
 			bAttached = false;
 		}
 
-		const TArray<FRecord>& GetRecords() const { return Records; }
-		int32 GetWarningCount() const { return WarningCount; }
-		int32 GetErrorCount() const { return ErrorCount; }
-		int32 GetDroppedCount() const { return DroppedCount; }
+		/** Copies the records and counts under the lock, so a line logged during the report cannot race. */
+		void Snapshot(TArray<FRecord>& OutRecords, int32& OutWarnings, int32& OutErrors, int32& OutDropped)
+		{
+			FScopeLock Lock(&Mutex);
+			OutRecords = Records;
+			OutWarnings = WarningCount;
+			OutErrors = ErrorCount;
+			OutDropped = DroppedCount;
+		}
 
 	private:
+		static bool IsRecorded(ELogVerbosity::Type InVerbosity)
+		{
+			const ELogVerbosity::Type Level =
+				static_cast<ELogVerbosity::Type>(InVerbosity & ELogVerbosity::VerbosityMask);
+			return Level == ELogVerbosity::Warning || Level == ELogVerbosity::Error
+				|| Level == ELogVerbosity::Fatal;
+		}
+
+		FCriticalSection Mutex;
 		TArray<FRecord> Records;
 		int32 WarningCount = 0;
 		int32 ErrorCount = 0;
 		int32 DroppedCount = 0;
-		uint32 OwnerThreadId = 0;
 		bool bAttached = false;
 	};
 
@@ -184,12 +233,26 @@ namespace
 		 * `LevelEditorSequencerIntegration.cpp:232`.
 		 */
 		FDelegateHandle StartHandle;
-		double ElapsedSeconds = 0.0;
+		/** `FPlatformTime::Seconds()` when the session was requested. */
+		double RequestTime = 0.0;
+		/**
+		 * `FPlatformTime::Seconds()` at the start witness (`PostPIEStarted`), zero before it.
+		 *
+		 * ARC11: the play clock starts at the witness, not at the request. A cold start can take most of a
+		 * short budget, and frame time would also count the long first frame of the start-up.
+		 */
+		double StartTime = 0.0;
+		/** Wall time from the start witness to the end request or to the observed end. */
+		double PlayedSeconds = 0.0;
 		double BudgetSeconds = 0.0;
 		FString Map;
 		bool bEndRequested = false;
+		/** True once the session is torn down and the device is detached. The report is then final. */
+		bool bEnded = false;
+		/** True when the session ended before this tool requested the end, for example by the user. */
+		bool bEndedEarly = false;
 		/**
-		 * True when the session never produced a play world within the grace period.
+		 * True when the session never produced a play world within the start-up deadline.
 		 *
 		 * Kept so the report can SAY that rather than claiming a clean window: an empty log from a session
 		 * that never ran looks exactly like an empty log from a session that ran perfectly, and only one of
@@ -204,7 +267,85 @@ namespace
 	bool GStartObserved = false;
 
 	/**
-	 * Counts frame time and asks the session to end once the budget is spent.
+	 * How long a requested session may take to reach the start witness.
+	 *
+	 * Separate from the play budget (ARC11). The editor reaches the witness in the same frame that it starts
+	 * PIE, so a long blocking start-up does not trip this deadline; only a session that never starts does.
+	 */
+	constexpr double StartupDeadlineSeconds = 60.0;
+
+	/** Seconds played so far: from the start witness to now, or the final value once the end was requested. */
+	double PlayedSoFar(const FWatch& InWatch)
+	{
+		if (InWatch.bEndRequested || InWatch.StartTime <= 0.0)
+		{
+			return InWatch.PlayedSeconds;
+		}
+		return FPlatformTime::Seconds() - InWatch.StartTime;
+	}
+
+	/**
+	 * Stops the capture when the session is over: detaches the device and removes the hooks.
+	 *
+	 * Issue #62: the device stayed on `GLog` until the next report call, so editor warnings logged later were
+	 * reported as part of the session. The records stay in the watch for the report.
+	 */
+	void StopCapture()
+	{
+		if (GWatch == nullptr)
+		{
+			return;
+		}
+		if (GWatch->Ticker.IsValid())
+		{
+			// Safe from inside the ticker's own callback: the engine skips the wait for its own thread.
+			FTSTicker::RemoveTicker(GWatch->Ticker);
+			GWatch->Ticker.Reset();
+		}
+		if (GWatch->StartHandle.IsValid())
+		{
+			FEditorDelegates::PostPIEStarted.Remove(GWatch->StartHandle);
+			GWatch->StartHandle.Reset();
+		}
+		if (GWatch->Device.IsValid())
+		{
+			GWatch->Device->Detach();
+		}
+	}
+
+	/**
+	 * Marks the watch ended when the started session is torn down. Returns true when the watch is ended.
+	 *
+	 * Called each frame by the ticker and once more by the report, so a report that arrives in the frame of
+	 * the tear-down does not answer `pending` for a session that is over.
+	 */
+	bool FinishIfEnded()
+	{
+		if (GWatch == nullptr)
+		{
+			return false;
+		}
+		if (GWatch->bEnded || GWatch->bNeverStarted)
+		{
+			return true;
+		}
+		if (!GStartObserved || (GEditor != nullptr && GEditor->IsPlaySessionInProgress()))
+		{
+			return false;
+		}
+		if (!GWatch->bEndRequested)
+		{
+			GWatch->PlayedSeconds = FPlatformTime::Seconds() - GWatch->StartTime;
+			GWatch->bEndedEarly = true;
+			GWatch->bEndRequested = true;
+		}
+		GWatch->bEnded = true;
+		StopCapture();
+		return true;
+	}
+
+	/**
+	 * Measures play time from the start witness and asks the session to end once the budget is spent.
 	 *
 	 * THIS IS THE WHOLE TRICK. A tool call cannot wait, because waiting would block the thread that ticks
 	 * PIE (see the header). So the waiting is done HERE, one frame at a time, by the engine's own ticker,
@@ -212,36 +353,41 @@ namespace
 	 *
 	 * It returns true to keep ticking only while the session is still being watched.
 	 */
-	bool TickWatch(float DeltaSeconds)
+	bool TickWatch(float /*DeltaSeconds*/)
 	{
 		if (GWatch == nullptr)
 		{
 			return false;
 		}
 
-		GWatch->ElapsedSeconds += static_cast<double>(DeltaSeconds);
-
 		// A WATCH IS CLOSED IF THE SESSION NEVER ARRIVES, AND THIS GUARD EXISTS BECAUSE ONE DID NOT DURING
 		// TESTING. `RequestEndPlayMap` does NOTHING when there is no `PlayWorld` to end - it sets a flag
 		// only `if (PlayWorld)` (PlayLevel.cpp:1402) - so if the engine never produced a play world the end
 		// request was a no-op and this ticker would have run FOREVER. The watch slot would stay taken, so
 		// every later start would be refused with "already being watched" for the life of the process.
-		//
-		// The grace period is generous relative to the budget because a cold PIE start genuinely takes a
-		// moment, and it is only reached when nothing has started AT ALL.
-		constexpr double StartGraceSeconds = 15.0;
-		if (!GStartObserved && !GWatch->bEndRequested
-			&& GWatch->ElapsedSeconds >= GWatch->BudgetSeconds + StartGraceSeconds)
+		const double Now = FPlatformTime::Seconds();
+		if (!GStartObserved)
 		{
-			// Marked finished so the next report can say what happened rather than reading `pending`
-			// forever, and the ticker stops.
-			GWatch->bEndRequested = true;
-			GWatch->bNeverStarted = true;
+			if (Now - GWatch->RequestTime >= StartupDeadlineSeconds)
+			{
+				// Marked finished so the next report can say what happened rather than reading `pending`
+				// forever, and the ticker stops.
+				GWatch->bEndRequested = true;
+				GWatch->bNeverStarted = true;
+				StopCapture();
+				return false;
+			}
+			return true;
+		}
+
+		if (FinishIfEnded())
+		{
 			return false;
 		}
 
-		if (!GWatch->bEndRequested && GWatch->ElapsedSeconds >= GWatch->BudgetSeconds)
+		if (!GWatch->bEndRequested && Now - GWatch->StartTime >= GWatch->BudgetSeconds)
 		{
+			GWatch->PlayedSeconds = Now - GWatch->StartTime;
 			GWatch->bEndRequested = true;
 			if (GEditor != nullptr)
 			{
@@ -262,33 +408,19 @@ namespace
 		{
 			return;
 		}
-		if (GWatch->Ticker.IsValid())
-		{
-			FTSTicker::RemoveTicker(GWatch->Ticker);
-			GWatch->Ticker.Reset();
-		}
-		if (GWatch->StartHandle.IsValid())
-		{
-			// Unbound, so a later session does not fire this one's callback. Without this the witness would
-			// count every past start and could report a session that never ran.
-			FEditorDelegates::PostPIEStarted.Remove(GWatch->StartHandle);
-			GWatch->StartHandle.Reset();
-		}
-		if (GWatch->Device.IsValid())
-		{
-			GWatch->Device->Detach();
-		}
+		// The start handle is unbound so a later session does not fire this one's callback. Without this the
+		// witness would count every past start and could report a session that never ran.
+		StopCapture();
 		delete GWatch;
 		GWatch = nullptr;
 	}
 
 	/** Groups records by category, counted, errors first within each category. */
-	FString RenderRecords(const FPlayLogDevice& InDevice, int32& OutWarnings, int32& OutErrors)
+	FString RenderRecords(FPlayLogDevice& InDevice, int32& OutWarnings, int32& OutErrors)
 	{
-		OutWarnings = InDevice.GetWarningCount();
-		OutErrors = InDevice.GetErrorCount();
-
-		const TArray<FRecord>& Records = InDevice.GetRecords();
+		TArray<FRecord> Records;
+		int32 DroppedCount = 0;
+		InDevice.Snapshot(Records, OutWarnings, OutErrors, DroppedCount);
 
 		// Counted per category. The counters are built from the RECORDS, so they describe the list that is
 		// printed; the totals above describe the whole window including anything the cap dropped, and the
@@ -320,12 +452,12 @@ namespace
 			}
 		}
 
-		if (InDevice.GetDroppedCount() > 0)
+		if (DroppedCount > 0)
 		{
 			Out += FString::Printf(
 				TEXT("\n  %d further record(s) were raised and counted but not listed, "
 					"because the list is capped at %d."),
-				InDevice.GetDroppedCount(), MaxStoredRecords);
+				DroppedCount, MaxStoredRecords);
 		}
 
 		return Out;
@@ -337,6 +469,13 @@ namespace TurboMCPPlayCheck
 	bool IsWatching()
 	{
 		return GWatch != nullptr;
+	}
+
+	void Shutdown()
+	{
+		// Issue #61: module shutdown removes the ticker, the start delegate and the log device.
+		CloseWatch();
+		GStartObserved = false;
 	}
 
 	FAnswer Run(const FString& InSeconds, const FString& InMap)
@@ -379,19 +518,29 @@ namespace TurboMCPPlayCheck
 				return Answer;
 			}
 
-			// A watch exists. It is finished when the end was requested AND the engine has actually torn
-			// the session down, which is the only honest signal: `RequestEndPlayMap` only queues the work.
-			const bool bTornDown = !GEditor->IsPlaySessionInProgress();
-			if (!GWatch->bEndRequested || !bTornDown)
+			// A watch exists. It is finished when the engine has actually torn the session down, which is
+			// the only honest signal: `RequestEndPlayMap` only queues the work.
+			if (!FinishIfEnded())
 			{
 				Answer.Outcome = EOutcome::Pending;
 				Answer.bStartedHere = true;
 				Answer.bFinished = false;
+				if (!GStartObserved)
+				{
+					Answer.Reason = FString::Printf(
+						TEXT("the session is still running its start-up: %.1f second(s) since the request, "
+							"start-up deadline %.0f second(s). The play clock starts when the world starts. "
+							"Ask again with an empty `seconds` once it has stopped."),
+						FPlatformTime::Seconds() - GWatch->RequestTime, StartupDeadlineSeconds);
+					return Answer;
+				}
+				const FString StopNote = GWatch->bEndRequested
+					? FString(TEXT(", and the stop has been requested"))
+					: FString();
 				Answer.Reason = FString::Printf(
-					TEXT("the session is still running: %.1f of %.1f second(s) elapsed%s. Ask again with an "
+					TEXT("the session is still running: %.1f of %.1f second(s) played%s. Ask again with an "
 						"empty `seconds` once it has stopped."),
-					GWatch->ElapsedSeconds, GWatch->BudgetSeconds,
-					GWatch->bEndRequested ? TEXT(", and the stop has been requested") : TEXT(""));
+					PlayedSoFar(*GWatch), GWatch->BudgetSeconds, *StopNote);
 				return Answer;
 			}
 
@@ -405,11 +554,10 @@ namespace TurboMCPPlayCheck
 				Answer.bStartedHere = true;
 				Answer.bFinished = true;
 				Answer.Reason = FString::Printf(
-					TEXT("the play session was requested but NEVER REACHED A RUNNING WORLD within %.0f "
-						"second(s) of the window ending, so there is no result to report. The editor did not "
-						"raise PostPIEStarted and no session was in progress. Nothing is being watched now. "
-						"This is NOT a clean run."),
-					GWatch->ElapsedSeconds - GWatch->BudgetSeconds);
+					TEXT("the play session was requested but NEVER REACHED A RUNNING WORLD within the %.0f "
+						"second start-up deadline, so there is no result to report. The editor did not "
+						"raise PostPIEStarted. Nothing is being watched now. This is NOT a clean run."),
+					StartupDeadlineSeconds);
 				CloseWatch();
 				GStartObserved = false;
 				return Answer;
@@ -425,10 +573,20 @@ namespace TurboMCPPlayCheck
 			}
 			// THE REASON IS FILLED HERE RATHER THAN LEFT FOR THE RENDERER TO INVENT. The renderer must not
 			// decide anything, and "what was actually played" is a fact only this side knows.
-			Answer.Reason = FString::Printf(
-				TEXT("played for %.1f second(s)%s, then stopped because this tool started it."),
-				GWatch->BudgetSeconds,
-				GWatch->Map.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" on %s"), *GWatch->Map));
+			// ARC11: the time stated is the time in the running world, from the start witness, never the
+			// requested budget.
+			const FString MapNote = GWatch->Map.IsEmpty()
+				? FString()
+				: FString::Printf(TEXT(" on %s"), *GWatch->Map);
+			Answer.Reason = GWatch->bEndedEarly
+				? FString::Printf(
+					TEXT("played for %.1f second(s)%s after the world started. The session ended before the "
+						"%.1f second budget, and this tool did not stop it."),
+					GWatch->PlayedSeconds, *MapNote, GWatch->BudgetSeconds)
+				: FString::Printf(
+					TEXT("played for %.1f second(s)%s after the world started (budget %.1f second(s)), then "
+						"stopped because this tool started it."),
+					GWatch->PlayedSeconds, *MapNote, GWatch->BudgetSeconds);
 			// The watch is closed HERE because its report has been handed over. A second report would
 			// otherwise print the same window twice and read as a second session.
 			CloseWatch();
@@ -443,10 +601,10 @@ namespace TurboMCPPlayCheck
 		{
 			Answer.Outcome = EOutcome::Refused;
 			Answer.Reason = FString::Printf(
-				TEXT("a session started by this tool is already being watched (%.1f of %.1f second(s)). "
+				TEXT("a session started by this tool is already being watched (%.1f of %.1f second(s) played). "
 					"Report it with an empty `seconds` before starting another, so the two windows are not "
 					"mixed into one log."),
-				GWatch->ElapsedSeconds, GWatch->BudgetSeconds);
+				PlayedSoFar(*GWatch), GWatch->BudgetSeconds);
 			return Answer;
 		}
 
@@ -525,6 +683,7 @@ namespace TurboMCPPlayCheck
 		GWatch->Device = MakeUnique<FPlayLogDevice>();
 		GWatch->BudgetSeconds = Budget;
 		GWatch->Map = MapPath;
+		GWatch->RequestTime = FPlatformTime::Seconds();
 
 		// THE DELEGATE IS THE WITNESS THAT THE SESSION ACTUALLY BEGAN. Without it a report could be read
 		// from a session that never started, which would look like a clean run.
@@ -540,6 +699,10 @@ namespace TurboMCPPlayCheck
 			[](const bool /*bIsSimulatingInEditor*/)
 			{
 				GStartObserved = true;
+				if (GWatch != nullptr && GWatch->StartTime <= 0.0)
+				{
+					GWatch->StartTime = FPlatformTime::Seconds();
+				}
 			});
 
 		GWatch->Ticker = FTSTicker::GetCoreTicker().AddTicker(
