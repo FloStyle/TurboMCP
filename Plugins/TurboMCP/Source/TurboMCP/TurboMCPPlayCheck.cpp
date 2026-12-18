@@ -19,6 +19,7 @@
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "PlayInEditorDataTypes.h"
@@ -469,6 +470,12 @@ namespace TurboMCPPlayCheck
 	bool IsWatching()
 	{
 		return GWatch != nullptr;
+	}
+
+	bool IsCapturing()
+	{
+		return GWatch != nullptr && GWatch->Device.IsValid() && GLog != nullptr
+			&& GLog->IsRedirectingTo(GWatch->Device.Get());
 	}
 
 	void Shutdown()
