@@ -17,9 +17,11 @@
 #include "Engine/Blueprint.h"
 #include "FileHelpers.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "HAL/FileManager.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -434,8 +436,16 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 
 	int32 SavedCount = 0;
 	int32 FailedCount = 0;
+	// An asset refused before its write is not a failed save: its file is known to be unchanged.
+	int32 RefusedCount = 0;
 	FString Lines;
 	FString Errors;
+
+	// The default save error device is GError on Unreal 5.8. On Windows, any message to GError stops
+	// the editor, so a failed save validation would lose all unsaved work (issue #60). This device
+	// keeps the engine messages, and the tool returns them as its save error.
+	FStringOutputDevice SaveErrors;
+	SaveErrors.SetAutoEmitLineTerminator(true);
 
 	for (const FString& Part : Parts)
 	{
@@ -476,6 +486,24 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
         {
             Errors += FString::Printf(TEXT("\nerror: %s resolved to an unexpected package; save not attempted."), *Resolved.ObjectPath);
             ++FailedCount;
+            continue;
+        }
+
+        // A read-only package file makes the engine write fail late, in its final file move, which
+        // stopped the editor (issue #66). Refuse before the save starts: the file and the dirty
+        // state then stay as they are. This test runs after the checkout above, so a successful
+        // checkout has already made the file writable.
+        FString ExistingPackageFile;
+        if (FPackageName::DoesPackageExist(Package->GetName(), &ExistingPackageFile)
+            && IFileManager::Get().IsReadOnly(*ExistingPackageFile))
+        {
+            Errors += FString::Printf(
+                TEXT("\nerror: %s was not saved: its package file %s is read-only. ")
+                TEXT("The save was not attempted, so the file is unchanged. ")
+                TEXT("Check out the asset with EditTurboMCPVcsCheckout, then save again. ")
+                TEXT("For a file outside source control, clear its read-only attribute."),
+                *Resolved.ObjectPath, *FPaths::ConvertRelativePathToFull(ExistingPackageFile));
+            ++RefusedCount;
             continue;
         }
 
@@ -523,6 +551,9 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 				SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 				// Keep save diagnostics enabled and avoid a progress dialog.
 				SaveArgs.bSlowTask = false;
+				// Only the messages of the last attempt are reported, so a retry does not repeat them.
+				SaveErrors.Reset();
+				SaveArgs.Error = &SaveErrors;
 				return UPackage::SavePackage(Package, AssetObject, *WithoutThumbnailFileName, SaveArgs);
 			};
 			bSaved = SaveOnce();
@@ -566,6 +597,20 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 				*Resolved.ObjectPath,
 				CallOutcome,
 				*Capture.SummariseSince(MarkBeforeSave, /*InMax=*/1));
+			// The direct save sends its reasons to SaveErrors, not to the log, so the capture above
+			// cannot see them. The editor asset save keeps its own device, so the buffer is not read.
+			if (bSkipThumbnail && !SaveErrors.IsEmpty())
+			{
+				// A bound keeps a long reference chain from filling the result.
+				constexpr int32 MaxSaveErrorChars = 600;
+				FString Reason = SaveErrors.TrimEnd().Replace(LINE_TERMINATOR, TEXT("; "));
+				if (Reason.Len() > MaxSaveErrorChars)
+				{
+					Reason.LeftInline(MaxSaveErrorChars);
+					Reason += TEXT("...");
+				}
+				Errors += TEXT("\n    engine save message: ") + Reason;
+			}
             ++FailedCount;
         }
 
@@ -580,7 +625,13 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 
 	// Summarize confirmed writes separately from failed or unknown outcomes.
 	// A failed save can still have changed the file; never imply rollback.
-	if (SavedCount == 0)
+	if (SavedCount == 0 && FailedCount == 0)
+	{
+		// Every asset was refused before its write, so no file changed.
+		Result = FString::Printf(TEXT("unchanged: nothing was saved, %d asset(s) refused before the write"),
+			RefusedCount);
+	}
+	else if (SavedCount == 0)
 	{
 		Result = FString::Printf(TEXT("unconfirmed: no successful saves confirmed, %d failed; disk may have changed"), FailedCount);
 	}
@@ -592,6 +643,10 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 
 	Result += FString::Printf(TEXT("\n%d saved, %d failed"),
 		SavedCount, FailedCount);
+	if (RefusedCount > 0)
+	{
+		Result += FString::Printf(TEXT(", %d refused"), RefusedCount);
+	}
 	Result += Lines;
 	Result += Errors;
 

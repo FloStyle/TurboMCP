@@ -7,6 +7,8 @@
 #include "Misc/PackageName.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformFileManager.h"
+#include "TurboMCPAssetDeleteFixture.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -176,6 +178,52 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     if (TestNotNull(TEXT("Save loaded the requested target"),BP))
         TestEqual(TEXT("Loaded target retains persisted data"),BP->BlueprintDescription,FString(TEXT("partial batch saved value")));
     TestTrue(TEXT("Final control disk unchanged"),ControlHash == FMD5Hash::HashFile(*ControlFile));
+    // Issue #66: both save paths refuse a read-only package file before the write.
+    if (BP)
+    {
+        IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+        const FMD5Hash ReadOnlyHash = FMD5Hash::HashFile(*File);
+        BP->BlueprintDescription = TEXT("read-only unsaved value"); BP->GetOutermost()->SetDirtyFlag(true);
+        if (TestTrue(TEXT("Read-only fixture established"), PlatformFile.SetReadOnly(*File, true)))
+        {
+            const FString DirectReadOnly = UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Asset);
+            const FString EditorReadOnly = UTurboMCPEditToolset::EditTurboMCPSave(Asset);
+            // Restore the owned fixture before any assertion can stop the test.
+            PlatformFile.SetReadOnly(*File, false);
+            AddInfo(DirectReadOnly); AddInfo(EditorReadOnly);
+            for (const FString& ReadOnlyResult : {DirectReadOnly, EditorReadOnly})
+            {
+                TestTrue(TEXT("Read-only save is refused before the write"), ReadOnlyResult.StartsWith(TEXT("unchanged:")));
+                TestTrue(TEXT("Read-only refusal names the file state and the checkout step"),
+                    ReadOnlyResult.Contains(TEXT("is read-only")) && ReadOnlyResult.Contains(TEXT("EditTurboMCPVcsCheckout")));
+            }
+            TestTrue(TEXT("Read-only refusal preserves disk bytes"), ReadOnlyHash == FMD5Hash::HashFile(*File));
+            TestTrue(TEXT("Read-only refusal keeps the dirty flag"), BP->GetOutermost()->IsDirty());
+        }
+    }
+    // Issue #60: a failed save validation on the direct path is a tool error, not an editor stop.
+    // An illegal reference to a private object in another package fails the engine validation.
+    {
+        const FString PrivateName = Name + TEXT("_Private");
+        UPackage* PrivatePackage = CreatePackage(*(TEXT("/Game/Tests/") + PrivateName));
+        UTurboMCPAssetDeleteFixture* PrivateObject = NewObject<UTurboMCPAssetDeleteFixture>(PrivatePackage, *PrivateName, RF_NoFlags);
+        const FString HolderName = Name + TEXT("_IllegalReference");
+        const FString HolderPackageName = TEXT("/Game/Tests/") + HolderName;
+        const FString HolderFile = FPackageName::LongPackageNameToFilename(HolderPackageName, FPackageName::GetAssetPackageExtension());
+        UPackage* HolderPackage = CreatePackage(*HolderPackageName);
+        UTurboMCPAssetDeleteFixture* Holder = NewObject<UTurboMCPAssetDeleteFixture>(HolderPackage, *HolderName, RF_Public | RF_Standalone);
+        Holder->HardReference = PrivateObject;
+        const FString Invalid = UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Holder->GetPathName());
+        AddInfo(Invalid);
+        TestTrue(TEXT("Failed save validation returns the save error"), Invalid.Contains(TEXT("has no confirmed successful save")));
+        TestTrue(TEXT("The engine save message reaches the result"),
+            Invalid.Contains(TEXT("engine save message:")) && Invalid.Contains(TEXT("private object")));
+        TestFalse(TEXT("Failed validation writes no file"), FPaths::FileExists(HolderFile));
+        Holder->HardReference = nullptr;
+        Holder->ClearFlags(RF_Public | RF_Standalone);
+        Holder->MarkAsGarbage();
+        PrivateObject->MarkAsGarbage();
+    }
     return !HasAnyErrors();
 }
 #endif

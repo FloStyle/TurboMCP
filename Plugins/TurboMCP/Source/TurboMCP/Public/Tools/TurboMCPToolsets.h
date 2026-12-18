@@ -721,7 +721,7 @@ class UTurboMCPPreviewToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 public:
-    /** Check one saved asset for deletion without deleting it; loading and garbage collection may run. Refuses referenced, dirty, open, read-only or unsafe source-control targets, maps, redirectors and multi-asset packages. Never force-deletes or removes imported source files.
+    /** Check one saved asset for deletion without deleting it; loading and garbage collection may run. Refuses referenced, dirty, open, read-only or unsafe source-control targets, maps, redirectors and packages that hold another asset. The generated and skeleton classes of a Blueprint do not count as another asset. For a read-only file, check out the asset first with EditTurboMCPVcsCheckout. Never force-deletes or removes imported source files.
      * @param AssetPath Exact saved /Game asset object path, for example /Game/Tests/Unused.Unused. No short names, folders or package-only paths.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1623,7 +1623,7 @@ class UTurboMCPEditToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 public:
-    /** Permanently delete one saved asset after fresh checks and preview confirmation; no undo or automatic retry. Refuses referenced, dirty, open, read-only or unsafe source-control targets, maps, redirectors and multi-asset packages. Never force-deletes or removes imported source files.
+    /** Permanently delete one saved asset after fresh checks and preview confirmation; no undo or automatic retry. Refuses referenced, dirty, open, read-only or unsafe source-control targets, maps, redirectors and packages that hold another asset. The generated and skeleton classes of a Blueprint do not count as another asset. For a read-only file, check out the asset first with EditTurboMCPVcsCheckout. Never force-deletes or removes imported source files.
      * @param AssetPath Exact saved /Game asset object path, for example /Game/Tests/Unused.Unused. No short names, folders or package-only paths.
      * @param Confirmation Copy the separate preview token within 60 seconds. Target identity and file contents must remain unchanged. The token is consumed before deletion.
      */
@@ -1893,7 +1893,7 @@ public:
 	/**
 	 * Write named asset packages to disk, including packages whose dirty flag is clear; does not explicitly compile.
 	 * Widget Blueprints use direct package serialization without refreshing their thumbnail. Other assets use the editor save path, which may render thumbnails and execute asset code. Saving is not an undoable graph edit.
-	 * Refuses during play, simulation or an active editor transaction. A refusal does not undo earlier edits or queue a save. Stop play and inspect ReadTurboMCPDirtyList before compiling and saving wanted changes. Each asset is saved separately, with one retry on failure; earlier writes are not rolled back if another asset fails. Source-control checkout results are reported and do not guarantee a lock or block the save. Inspect each result.
+	 * Refuses during play, simulation or an active editor transaction. A refusal does not undo earlier edits or queue a save. Stop play and inspect ReadTurboMCPDirtyList before compiling and saving wanted changes. Each asset is saved separately, with one retry on failure; earlier writes are not rolled back if another asset fails. Source-control checkout results are reported and do not guarantee a lock or block the save. An asset whose package file is still read-only after the checkout is refused before its write. Inspect each result.
 	 * @param Assets Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. This is an explicit save list, not a dirty-asset filter.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -1902,7 +1902,7 @@ public:
 	/**
 	 * Write named asset packages directly to disk without refreshing thumbnails; does not explicitly compile.
 	 * Skips the editor thumbnail draw, but package serialization still runs engine and asset save callbacks. This is not a sandbox or an undoable graph edit. Existing thumbnails may remain stale. Mounted package filenames must resolve successfully.
-	 * Refuses during play, simulation or an active editor transaction. A refusal does not undo earlier edits or queue a save. Stop play and inspect ReadTurboMCPDirtyList before compiling and saving wanted changes. Saves each asset separately with one retry on failure; earlier writes are not rolled back. Source-control checkout results are reported, not a guarantee that a lock was acquired.
+	 * Refuses during play, simulation or an active editor transaction. A refusal does not undo earlier edits or queue a save. Stop play and inspect ReadTurboMCPDirtyList before compiling and saving wanted changes. Saves each asset separately with one retry on failure; earlier writes are not rolled back. Source-control checkout results are reported, not a guarantee that a lock was acquired. An asset whose package file is still read-only after the checkout is refused before its write. A failed save returns the engine save message.
 	 * @param Assets Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. Explicitly saves even packages whose dirty flag is clear.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
