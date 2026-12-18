@@ -5,8 +5,8 @@
   "commit": "f45729c0b6f097038e72b52d366a62baeca3275b",
   "compatibility_target": {
     "version": "5.9.0",
-    "tag": "5.9.0-preview-2",
-    "commit": "2f66b3f91297f7ad9261f18a70c836fa5472d645",
+    "tag": "5.9.0-release",
+    "commit": "3eff67728f3af055923319b71972e86b39cc77bd",
     "supported": false
   }
 }
