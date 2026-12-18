@@ -385,8 +385,8 @@ public:
 	/**
 	 * Read DataTable schema, row names, selected values and registry-based readers. Displays up to 80 fields and pages of up to 60 sorted rows with revision-checked continuation. Oversized values are explicitly omitted; request fewer columns to inspect them. Loaded Blueprint input literals are inspected, including unsaved graphs. GetDataTableRow sites are distinguished from generic literal references; registry dependencies alone do not prove a read. Dynamic references and shared row-struct parameter flow are not resolved. Loads the table; no explicit edit or save.
 	 * @param Asset Required DataTable path or unique short name, e.g. /Game/Tests/DT_Items. Empty or non-DataTable targets are refused.
-	 * @param Include Case-insensitive all, readers, or schema. Empty defaults to all. schema includes row names and selected values; readers omits rows. Unknown filters are refused.
-	 * @param Columns Empty or * selects all values; none selects row names only. Otherwise comma-separated reflected, authored or unique display names. Exact reflected names take precedence; ambiguous/unknown names are refused. Values require Include=all or schema.
+	 * @param Include Case-insensitive all, readers, schema or rows. Empty defaults to all. schema includes the field list, row names and selected values, without readers. rows includes only the row struct path, row names, selected values and page data, without the field list and readers. readers omits rows. Unknown filters are refused.
+	 * @param Columns Empty or * selects all values; none selects row names only. Otherwise comma-separated reflected, authored or unique display names. Exact reflected names take precedence; ambiguous/unknown names are refused. Values require Include=all, schema or rows.
 	 * @param Offset Zero-based offset in sorted, filtered rows. Continuations require Revision.
 	 * @param Limit Maximum rows per page, 1..60. Character limits can shorten a page; use next_offset (-1 means finished).
 	 * @param RowFilter Case-insensitive row-name substring; empty matches all rows.
