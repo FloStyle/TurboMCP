@@ -81,7 +81,7 @@ FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirm
         {
             if (!IsValid(Object)) continue;
             if (Object != Target && Object->IsAsset() && !IsTargetCompanion(Object))
-                return TEXT("Another loaded asset exists in the package; deletion was not attempted.");
+                return TEXT("Another loaded asset exists in the package: ") + Object->GetPathName() + TEXT("; deletion was not attempted.");
             if (Object->IsRooted() || Object->GetRefCount() > 0)
                 return TEXT("Live strong references or rooting in the package prevent deletion.");
         }
