@@ -42,7 +42,11 @@ public:
 	/** Installs the guard for this process. Safe to call more than once; the second call does nothing. */
 	static void Install();
 
-	/** Removes the guard and releases the handle it holds. */
+	/**
+	 * Removes the guard and releases the handle it holds.
+	 *
+	 * Safe after Slate shut down: the handle is then dropped without a call into Slate.
+	 */
 	static void Remove();
 
 	/**

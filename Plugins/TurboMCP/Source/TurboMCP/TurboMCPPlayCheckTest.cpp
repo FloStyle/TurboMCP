@@ -72,6 +72,8 @@ namespace
 				return false;
 			case 4:
 			{
+				Test->TestFalse(TEXT("the ticker detached the device when the session ended"),
+					TurboMCPPlayCheck::IsCapturing());
 				UE_LOG(LogTurboMCPPlayCheckFixture, Warning, TEXT("play-check-after-session-marker"));
 				const FString Report = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT(""), TEXT(""));
 				Test->AddInfo(Report);
@@ -105,6 +107,34 @@ namespace
 		double StartTime = 0.0;
 		int32 Stage = 0;
 	};
+}
+
+// Issue #61: module shutdown removes the ticker, the start delegate and the log device of a watch.
+// The session request is cancelled before the next tick, so no play world starts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckShutdownTest, "TurboMCP.Diagnostics.PlayCheckShutdown",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPlayCheckShutdownTest::RunTest(const FString&)
+{
+	if (GEditor == nullptr || GEditor->IsPlaySessionInProgress() || TurboMCPPlayCheck::IsWatching())
+	{
+		AddError(TEXT("a play session or a play check watch already exists; this test owns only its own watch"));
+		return false;
+	}
+
+	TurboMCPPlayCheck::Shutdown();
+	TestFalse(TEXT("shutdown with nothing watched is a no-op"), TurboMCPPlayCheck::IsWatching());
+
+	const FString Start = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("5"), TEXT(""));
+	AddInfo(Start);
+	TestTrue(TEXT("the start is pending"), Start.StartsWith(TEXT("pending:")));
+	TestTrue(TEXT("the start attaches the device"), TurboMCPPlayCheck::IsCapturing());
+
+	TurboMCPPlayCheck::Shutdown();
+	GEditor->CancelRequestPlaySession();
+	TestFalse(TEXT("shutdown closes the watch"), TurboMCPPlayCheck::IsWatching());
+	TestFalse(TEXT("shutdown detaches the device"), TurboMCPPlayCheck::IsCapturing());
+	TestFalse(TEXT("the cancelled request starts no session"), GEditor->IsPlaySessionInProgress());
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckWindowTest, "TurboMCP.Workflow.PlayCheckWindow",
