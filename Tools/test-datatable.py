@@ -78,7 +78,9 @@ def main():
     check("reports a field with its type", ": UStaticMesh*" in out)
     check("reports the row count", "rows: %d" % EXPECTED_ROWS in out)
     check("lists the row names", "EDatasmithAreaLightActorShape::Cylinder" in out)
-    check("explains selected value access", "pass Columns as comma-separated schema field names" in out)
+    # Empty Columns reads every value; the names-only hint appears only when no column is selected.
+    check("reads every value when Columns is empty",
+          "Mesh_6_F25026594EAB378BF6D9C1A028E878EC = /Script/Engine.StaticMesh" in out)
     check("does not print a reader section", "readers:" not in out)
 
     print()
@@ -102,7 +104,7 @@ def main():
     check("states registry reader coverage", "reader coverage: saved registry dependencies" in before)
     check("states dynamic reference limitation", "Unsaved or dynamic references may be absent" in before)
     print()
-    check("finds the readers from the asset registry", "readers: 2 asset(s)" in before)
+    check("finds the readers from the asset registry", "readers: 2 candidate asset(s)" in before)
     check("does not print the schema", "row struct:" not in before)
     check(
         "counts how many readers had their graphs searched",
@@ -115,7 +117,7 @@ def main():
     # loading changes it. The first version of this test asserted "not searched" and
     # failed on every run after the first, which is a real defect in the test rather
     # than in the tool.
-    unloaded = "not searched, this asset is not loaded" in before
+    unloaded = "graph: not searched" in before
     searched_count = [line for line in before.splitlines()
                       if "had their graphs searched" in line]
     print("  (state at start: %s)"
@@ -157,7 +159,7 @@ def main():
     check("all readers were searched", "2 of 2 reader(s) had their graphs searched" in after)
     check(
         "loading changed the report",
-        unloaded != ("not searched, this asset is not loaded" in after)
+        unloaded != ("graph: not searched" in after)
         or not unloaded,
     )
 
