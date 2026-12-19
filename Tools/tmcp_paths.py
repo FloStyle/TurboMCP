@@ -61,8 +61,12 @@ def mcp_port() -> int:
 
 
 def mcp_url() -> str:
-    """The MCP endpoint of the editor on ``mcp_port()``."""
-    return "http://localhost:%d/mcp" % mcp_port()
+    """The MCP endpoint of the editor on ``mcp_port()``.
+
+    The engine server listens on 127.0.0.1 only. On Windows, "localhost" resolves to ::1 first, and the
+    refused IPv6 connect costs about 2 s on each request before the IPv4 retry.
+    """
+    return "http://127.0.0.1:%d/mcp" % mcp_port()
 
 
 def expected_engine(target: str = "baseline") -> Tuple[str, str]:
