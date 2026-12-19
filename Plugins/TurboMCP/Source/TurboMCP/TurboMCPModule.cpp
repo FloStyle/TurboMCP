@@ -12,6 +12,7 @@
 #include "UObject/FieldIterator.h"
 #include "TurboMCPPlayInput.h"
 #include "TurboMCPPlayCheck.h"
+#include "TurboMCPTrace.h"
 #include "TurboMCPEditorLog.h"
 
 #include "Misc/CoreDelegates.h"
@@ -74,8 +75,8 @@ void FTurboMCPModule::ShutdownModule()
     // go first, while the editor log can still record what they report.
     TurboMCPPlayInput::Shutdown();
     TurboMCPPlayCheck::Shutdown();
-    // The trace subscription removal (#61, TR-11) belongs here, after the play check and before the
-    // editor log stops. The trace worker supplies that one call.
+    // A live trace subscription would call into unloaded module code (#61).
+    TurboMCPTrace::Shutdown();
     FTurboMCPEditorLog::Get().Stop();
 	if (LoadingPhasesCompleteHandle.IsValid())
 	{
