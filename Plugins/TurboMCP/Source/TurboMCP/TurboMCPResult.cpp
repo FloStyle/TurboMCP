@@ -217,6 +217,13 @@ FString FTurboMCPResult::RenderLine() const
 	Json += FString::Printf(TEXT("\"complete\": %s, "), bComplete ? TEXT("true") : TEXT("false"));
 	Json += FString::Printf(TEXT("\"operationId\": %s"), *Quote(OperationId));
 
+	// The call log and the telemetry read this key, so every refused or failed line carries a code.
+	if (Outcome == ETurboMCPResultOutcome::Refused || Outcome == ETurboMCPResultOutcome::Failed)
+	{
+		const ETurboMCPRefusal RefusalCode = Refusal != ETurboMCPRefusal::None ? Refusal : TurboMCPRefusal::FromResultCode(Code);
+		Json += FString::Printf(TEXT(", \"refusal\": \"%s\""), TurboMCPRefusal::ToToken(RefusalCode));
+	}
+
 	// The optional fields are APPENDED rather than reserved, so a client that does not know them is unaffected
 	// and a client that does can read them - which is what ARC02 asks for ("Add a diagnostics array when
 	// individual failures need stable codes and target paths. Add `effects` ...").
