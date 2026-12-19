@@ -788,6 +788,16 @@ public:
     static FString PreviewTurboMCPDataAssetProperty(const FString& Asset, const FString& Property, const FString& Operation, const FString& Key, const FString& Value, const FString& Revision);
 
     /**
+     * Validate several class default or designer widget property values on temporary storage; nothing is written. Requires an idle editor outside PIE.
+     * Reports the current and the requested text of each property, and for class defaults the number of loaded instances that would receive the new values. No compile or save.
+     * @param Asset Required Blueprint or Widget Blueprint path or unique name, for example /Game/Actors/BP_Spawner.
+     * @param Widget Empty selects the class defaults of the Blueprint generated class. Otherwise the exact designer object name of one widget from ReadTurboMCPWidgetTree; then Asset must be a Widget Blueprint. Slot properties and dotted struct paths use the WidgetProperty tools.
+     * @param Values Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    static FString PreviewTurboMCPPropertyValues(const FString& Asset, const FString& Widget, const TArray<FString>& Values);
+
+    /**
      * Remove a directly implemented interface while keeping its function bodies as ordinary functions.
      *
      * Calls that require this interface may stop working. First preview, inspect affected callers, and pass the returned confirmation unchanged to the edit tool. Confirmation identifies the asset/interface; it is not a snapshot or stale-state lock.
@@ -1691,6 +1701,16 @@ public:
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPDataAssetProperty(const FString& Asset, const FString& Property, const FString& Operation, const FString& Key, const FString& Value, const FString& Revision);
+
+    /**
+     * Write several class default or designer widget property values in memory in one undo transaction, and read each one back. Requires an idle editor outside PIE.
+     * Loaded instances that still inherit a changed class default receive the new value, as in the Details panel. Edit notifications may run project code. Each property reports its stored text and whether it equals the request; a mismatch restores the old values and the call fails. No compile or save is requested.
+     * @param Asset Required Blueprint or Widget Blueprint path or unique name, for example /Game/Actors/BP_Spawner.
+     * @param Widget Empty selects the class defaults of the Blueprint generated class. Otherwise the exact designer object name of one widget from ReadTurboMCPWidgetTree; then Asset must be a Widget Blueprint. Slot properties and dotted struct paths use the WidgetProperty tools.
+     * @param Values Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    static FString EditTurboMCPPropertyValues(const FString& Asset, const FString& Widget, const TArray<FString>& Values);
 
     /**
      * Remove a directly implemented interface while keeping its function bodies as ordinary functions.

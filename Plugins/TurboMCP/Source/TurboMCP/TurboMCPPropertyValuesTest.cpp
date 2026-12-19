@@ -1,0 +1,122 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPWidgetOps.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/TextBlock.h"
+#include "EdGraphSchema_K2.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
+
+// DEC19 X-154 and FT-178: a class default or designer widget write refuses unknown struct fields,
+// refuses the whole call on one bad value, and reads each stored value back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesTest,
+    "TurboMCP.PropertyValues.ClassDefaultsAndWidgets",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyValues_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_PropertyValues"), BPTYPE_Normal,
+        UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("PropertyValuesTest"), false);
+    if (!TestNotNull(TEXT("Widget Blueprint fixture"), BP)) return false;
+    UTextBlock* Label = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
+    Cast<UCanvasPanel>(BP->WidgetTree->RootWidget)->AddChildToCanvas(Label);
+    FEdGraphPinType PointsType;
+    PointsType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+    PointsType.PinSubCategoryObject = TBaseStructure<FTransform>::Get();
+    PointsType.ContainerType = EPinContainerType::Array;
+    FEdGraphPinType CountType;
+    CountType.PinCategory = UEdGraphSchema_K2::PC_Int;
+    if (!TestTrue(TEXT("Points variable added"), FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("Points"), PointsType))
+        || !TestTrue(TEXT("Count variable added"), FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("Count"), CountType))) return false;
+    FKismetEditorUtilities::CompileBlueprint(BP);
+    if (!TestTrue(TEXT("Fixture compiles"), BP->Status != BS_Error && BP->GeneratedClass != nullptr)) return false;
+
+    UClass* Class = BP->GeneratedClass;
+    UObject* Defaults = Class->GetDefaultObject();
+    FArrayProperty* PointsProperty = FindFProperty<FArrayProperty>(Class, TEXT("Points"));
+    FIntProperty* CountProperty = FindFProperty<FIntProperty>(Class, TEXT("Count"));
+    if (!TestNotNull(TEXT("Points reflected"), PointsProperty) || !TestNotNull(TEXT("Count reflected"), CountProperty)) return false;
+    UUserWidget* Inheriting = NewObject<UUserWidget>(GetTransientPackage(), Class);
+    UUserWidget* Overriding = NewObject<UUserWidget>(GetTransientPackage(), Class);
+    CountProperty->SetPropertyValue_InContainer(Overriding, 99);
+    ON_SCOPE_EXIT
+    {
+        Inheriting->MarkAsGarbage();
+        Overriding->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Only the unique, never-saved fixture package.
+    };
+    auto Points = [PointsProperty](UObject* Object) { return *PointsProperty->ContainerPtrToValuePtr<TArray<FTransform>>(Object); };
+    auto Count = [CountProperty](UObject* Object) { return CountProperty->GetPropertyValue_InContainer(Object); };
+
+    const FString Asset = BP->GetPathName();
+    const TArray<FString> Request = {
+        TEXT("Points=((Translation=(X=1,Y=2,Z=3)),(Translation=(X=4,Y=5,Z=6)))"),
+        TEXT("Count=5")};
+    const bool bDirtyBeforePreview = Package->IsDirty();
+    const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPPropertyValues(Asset, TEXT(""), Request);
+    TestTrue(TEXT("Preview reports a plan"), Preview.StartsWith(TEXT("preview:")));
+    TestTrue(TEXT("Preview counts inheriting instances"), Preview.Contains(TEXT("loaded instances that would receive the new class defaults: ")));
+    TestEqual(TEXT("Preview keeps the class default"), Points(Defaults).Num(), 0);
+    TestEqual(TEXT("Preview keeps the dirty state"), Package->IsDirty(), bDirtyBeforePreview);
+
+    const FString Edited = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""), Request);
+    if (!TestTrue(TEXT("Edit writes"), Edited.StartsWith(TEXT("edited:")))) { AddError(Edited); return false; }
+    TestTrue(TEXT("Edit reads each value back"), Edited.Contains(TEXT("matches_request: yes")) && !Edited.Contains(TEXT("matches_request: no")));
+    TestTrue(TEXT("Edit returns the stored text"), Edited.Contains(TEXT("stored: ")));
+    TestTrue(TEXT("Edit appends the result line"), Edited.Contains(TEXT("tmcp-result-v1")));
+    const TArray<FTransform> Stored = Points(Defaults);
+    if (TestEqual(TEXT("Class default holds both points"), Stored.Num(), 2))
+    {
+        TestEqual(TEXT("Second translation stored"), Stored[1].GetTranslation(), FVector(4, 5, 6));
+        TestEqual(TEXT("Unnamed scale keeps the type default"), Stored[1].GetScale3D(), FVector::OneVector);
+    }
+    TestEqual(TEXT("Count class default stored"), Count(Defaults), 5);
+    TestEqual(TEXT("Inheriting instance receives the points"), Points(Inheriting).Num(), 2);
+    TestEqual(TEXT("Inheriting instance receives the count"), Count(Inheriting), 5);
+    TestEqual(TEXT("Overriding instance keeps its own count"), Count(Overriding), 99);
+    TestTrue(TEXT("Repeated request is unchanged"),
+        UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""), Request).StartsWith(TEXT("unchanged:")));
+
+    // X-154: field names that FTransform does not have must refuse, not store default transforms.
+    const bool bDirtyBeforeRefusals = Package->IsDirty();
+    const FString WrongShape = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""),
+        {TEXT("Points=((Location=(X=9,Y=9,Z=9)),(Translation=(X=1,Y=1,Z=1)))")});
+    TestTrue(TEXT("Unknown struct field refuses"), WrongShape.StartsWith(TEXT("refused:")));
+    TestTrue(TEXT("Refusal names the unknown field"), WrongShape.Contains(TEXT("Location")));
+    TestTrue(TEXT("Refusal lists the valid fields"), WrongShape.Contains(TEXT("Translation")) && WrongShape.Contains(TEXT("Scale3D")));
+    TestEqual(TEXT("Refusal keeps the stored points"), Points(Defaults).Num(), 2);
+    const FString UnknownProperty = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""), {TEXT("NoSuchVariable=1")});
+    TestTrue(TEXT("Unknown property refuses with the writable names"),
+        UnknownProperty.StartsWith(TEXT("refused:")) && UnknownProperty.Contains(TEXT("NoSuchVariable")) && UnknownProperty.Contains(TEXT("Points")));
+    TestTrue(TEXT("Empty element refuses the whole call"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""),
+        {TEXT("Count=6"), TEXT("Points=((Translation=(X=1,Y=1,Z=1)),)")}).StartsWith(TEXT("refused:")));
+    TestEqual(TEXT("Whole-call refusal keeps the valid value unwritten"), Count(Defaults), 5);
+    TestTrue(TEXT("Trailing text refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""), {TEXT("Count=7 trailing")}).StartsWith(TEXT("refused:")));
+    TestTrue(TEXT("Repeated property refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""), {TEXT("Count=1"), TEXT("count=2")}).StartsWith(TEXT("refused:")));
+    TestEqual(TEXT("Refusals keep the dirty state"), Package->IsDirty(), bDirtyBeforeRefusals);
+
+    // A designer widget: a partial struct keeps the fields that the text does not name.
+    const FString WidgetEdit = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"),
+        {TEXT("RenderOpacity=0.5"), TEXT("RenderTransform=(Translation=(X=10,Y=20))")});
+    TestTrue(TEXT("Widget edit writes"), WidgetEdit.StartsWith(TEXT("edited:")));
+    TestEqual(TEXT("Widget opacity stored"), Label->GetRenderOpacity(), 0.5f);
+    TestTrue(TEXT("Widget translation stored"), Label->GetRenderTransform().Translation.Equals(FVector2D(10, 20)));
+    TestTrue(TEXT("Unnamed widget scale kept"), Label->GetRenderTransform().Scale.Equals(FVector2D(1, 1)));
+    const FString WidgetWrongShape = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("RenderTransform=(Sacle=(X=2,Y=2))")});
+    TestTrue(TEXT("Unknown widget struct field refuses"), WidgetWrongShape.StartsWith(TEXT("refused:")) && WidgetWrongShape.Contains(TEXT("Sacle")) && WidgetWrongShape.Contains(TEXT("Scale")));
+    TestTrue(TEXT("Widget tree structure refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Slot=None")}).StartsWith(TEXT("refused:")));
+    TestTrue(TEXT("Missing widget refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Missing"), {TEXT("RenderOpacity=1")}).StartsWith(TEXT("refused:")));
+    return !HasAnyErrors();
+}
+#endif

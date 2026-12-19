@@ -72,7 +72,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPPreviewToolset
 
-68 declared tools.
+69 declared tools.
 
 | Function | Description |
 | --- | --- |
@@ -83,6 +83,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPCustomEventAdd` | Validate creation of a standalone typed custom event in an existing event graph |
 | `PreviewTurboMCPDiagnosticConsole` | Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes |
 | `PreviewTurboMCPDataAssetProperty` | Preview one data-asset property using temporary validation |
+| `PreviewTurboMCPPropertyValues` | Validate several class default or designer widget property values on temporary storage; nothing is written |
 | `PreviewTurboMCPInterfaceRemove` | Remove a directly implemented interface while keeping its function bodies as ordinary functions |
 | `PreviewTurboMCPDispatcherAdd` | Declare an event dispatcher with named, typed input parameters |
 | `PreviewTurboMCPFunctionRename` | Rename an owned Blueprint function and discovered callers |
@@ -147,7 +148,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPEditToolset
 
-81 declared tools.
+82 declared tools.
 
 | Function | Description |
 | --- | --- |
@@ -158,6 +159,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPCustomEventAdd` | Create a standalone typed custom event in an existing event graph |
 | `EditTurboMCPDiagnosticConsole` | Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects |
 | `EditTurboMCPDataAssetProperty` | Edit one data-asset property using temporary validation |
+| `EditTurboMCPPropertyValues` | Write several class default or designer widget property values in memory in one undo transaction, and read each one back |
 | `EditTurboMCPInterfaceRemove` | Remove a directly implemented interface while keeping its function bodies as ordinary functions |
 | `EditTurboMCPMenuActivate` | Request activation of one named runtime button through normal Slate input |
 | `EditTurboMCPDispatcherAdd` | Declare an event dispatcher with named, typed input parameters |
