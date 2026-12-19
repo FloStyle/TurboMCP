@@ -42,10 +42,12 @@ def layout_state(text):
     new column is to the right and the existing corner did not move. It is not a
     per-node rectangle read, which this MCP surface does not expose.
     """
-    counts = re.search(r"counts: (\d+) node\(s\), (\d+) wire\(s\)", text)
-    extent = re.search(r"extent: x (-?\d+) to (-?\d+), y (-?\d+) to (-?\d+)", text)
+    # The report gives counts and extent in its whole-graph context line, and one finding row per
+    # overlap ("overlap: class=...").
+    counts = re.search(r"whole-graph context: (\d+) nodes?, (\d+) wires?,", text)
+    extent = re.search(r"Extent: x (-?\d+) to (-?\d+), y (-?\d+) to (-?\d+)", text)
     demand(counts is not None and extent is not None, "layout report carries counts and extent")
-    overlap = re.search(r"\n\s+overlap: (\d+)", text)
+    overlap_rows = len(re.findall(r"(?m)^overlap: class=", text))
     return {
         "nodes": int(counts.group(1)),
         "wires": int(counts.group(2)),
@@ -53,7 +55,7 @@ def layout_state(text):
         "max_x": int(extent.group(2)),
         "min_y": int(extent.group(3)),
         "max_y": int(extent.group(4)),
-        "overlaps": int(overlap.group(1)) if overlap else 0,
+        "overlaps": overlap_rows,
     }
 
 def main():
