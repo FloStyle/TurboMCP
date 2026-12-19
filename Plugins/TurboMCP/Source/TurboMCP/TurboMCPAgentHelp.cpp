@@ -546,8 +546,11 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			return FString::Printf(TEXT("error: names offset %d is outside this toolset's %d tools; restart with ToolName=names"), ListOffset, Entry.Tools.Num());
 		FString Names = FString::Printf(TEXT("read: %s, %d tools, names from offset %d"), *Entry.Name, Entry.Tools.Num(), ListOffset);
 		Names.Reserve(NamesBudgetChars);
-		// Reserve the continuation and the routing footer so that they are never cut.
-		constexpr int32 FooterReserve = 300;
+		// Reserve the continuation and the routing footer so that they are never cut. The reserve is the
+		// real footer length plus one continuation line, so the rows get the rest of the budget.
+		static const FString RoutingFooter = TEXT("\nFor one tool: ToolName=<bare name> gives compact help and traps; ToolName=schema:<bare name> gives its full registry schema.");
+		constexpr int32 ContinuationReserve = 96;
+		const int32 FooterReserve = RoutingFooter.Len() + ContinuationReserve;
 		int32 Next = ListOffset;
 		for (; Next < Entry.Tools.Num(); ++Next)
 		{
@@ -569,7 +572,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		if (Next < Entry.Tools.Num())
 			Names += FString::Printf(TEXT("\n%d more. Continue with the same ToolsetName and ToolName=\"names:%d\"."), Entry.Tools.Num() - Next, Next);
 		else Names += TEXT("\nEnd of toolset.");
-		Names += TEXT("\nFor one tool: ToolName=<bare name> gives compact help and traps; ToolName=schema:<bare name> gives its full registry schema.");
+		Names += RoutingFooter;
 		return Names;
 	}
 
