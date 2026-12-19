@@ -270,6 +270,9 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		Target->PostEditChangeProperty(TargetEvent);
 		for (UObject* Instance : Item.Inheriting)
 		{
+			// An earlier notification can rerun a construction script and destroy this instance.
+			// The read-back below counts it as a mismatch, so skip the write and its notifications here.
+			if (!IsValid(Instance)) continue;
 			if (Instance->HasAnyFlags(RF_ClassDefaultObject)) Instance->SetFlags(RF_Transactional);
 			Instance->PreEditChange(Item.Property);
 			Item.Property->CopyCompleteValue(Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get());

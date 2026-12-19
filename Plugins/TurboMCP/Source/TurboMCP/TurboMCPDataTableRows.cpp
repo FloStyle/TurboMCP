@@ -930,8 +930,8 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 
 	if (bNotifyRowData)
 	{
-		// One named row keeps the per-row callback narrow. Several rows use one table-wide
-		// broadcast, so a composite table rebuilds once and not once per row.
+		// One named row keeps the per-row callback narrow. Several rows use one table-wide call,
+		// so the composite rebuild count does not grow with the row count.
 		Table->HandleDataTableChanged(Order.Num() == 1 ? FName(*Order[0]) : NAME_None);
 		FDataTableEditorUtils::BroadcastPostChange(Table, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
 	}
