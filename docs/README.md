@@ -7,6 +7,7 @@
 - [Installation and connection](user/installation.md): prerequisites, project setup and first use.
 - [Tool reference](user/tools.md): tools declared by the plugin, grouped by toolset.
 - [Troubleshooting](user/troubleshooting.md): connection, plugin loading and unexpected results.
+- [Usage telemetry and friction reports](user/telemetry.md): opt-in counts, the local report and what leaves the editor.
 - [Project status](status.md): release and compatibility limits.
 
 ## Contribute

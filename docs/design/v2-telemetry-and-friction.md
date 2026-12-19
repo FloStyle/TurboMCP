@@ -385,8 +385,8 @@ The `turbomcp-session-report` skill writes JSON Lines items first, then the Mark
 `Tools/feedback-items.py` validates the items, allocates IDs, computes the signature
 `tool|refusal_code`, merges the statistics of `friction-report.py --json`, and writes one issue
 draft per signature. It writes files only. It never calls GitHub. The schema is in
-`skills/turbomcp-session-report/references/items-format.md`. The flow is in
-`docs/feedback-flow.md`.
+[the item format](../../skills/turbomcp-session-report/references/items-format.md). The flow is in
+[the feedback flow](../feedback-flow.md). The user guide is [telemetry](../user/telemetry.md).
 
 ## 12. Tests
 
