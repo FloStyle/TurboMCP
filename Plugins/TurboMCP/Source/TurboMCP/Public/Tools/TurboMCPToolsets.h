@@ -490,7 +490,7 @@ public:
 	 * @param Seconds Required string. A positive numeric duration up to 600 seconds starts a run; e.g. 2.5. Empty or whitespace polls the current run. Zero, negative, invalid and over-limit durations are refused.
 	 * @param Map Required string. On start, a loadable map package path, e.g. /Game/Maps/TestMap; empty uses the editor's default play request. Ignored when polling. Invalid map paths are refused before requesting PIE.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"))
 	static FString ReadTurboMCPPlayCheck(const FString& Seconds, const FString& Map);
 
 	/**

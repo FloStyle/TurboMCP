@@ -272,3 +272,29 @@ The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) retu
 | `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 8000 characters. A full page gives a `names:<offset>` continuation. |
 | `<bare tool name>` | Compact help of one tool: parameters and known traps, at most 2000 characters. |
 | `schema:<bare tool name>` | The full registry schema of one tool, not shortened. An empty `ToolsetName` searches all toolsets. |
+
+### Native toolsets on Unreal 5.9
+
+The native Unreal 5.9 toolsets stay available next to TurboMCP. A native tool skips the TurboMCP guards: it has no preview, no confirmation, no transaction guard, no recovery lock and no call record. `ReadTurboMCPToolHelp` prints this rule and the known traps for each native tool. With no arguments, it also lists the areas below. The plugin skill `/Skills/TurboMCP/native-routing` (from `AgentSkillToolset.GetSkills`) gives the same map.
+
+TurboMCP has no tools for these areas. Use the native toolsets.
+
+| Area | Native toolsets |
+| --- | --- |
+| Widget move, wrap, replace, animations | `UMGEditor.WidgetBlueprintEditorSubsystem` |
+| View models, widget analysis | `MVVMToolset`, `WidgetStaticAnalysisToolset` |
+| UI state and input | `CommonUIToolset`, `InputToolset`, `SlateInspectorToolset`, `WidgetFinderSubsystem`, `SlateDebuggerSubsystem` |
+| Animation and Sequencer | `AnimBlueprintDslToolset`, IK Rig toolsets, `LevelSequenceEditorSubsystem`, SequencerScripting libraries |
+| Gameplay systems | `GameplayTagsToolset`, `GASToolsets`, `StateTreeToolset`, `AIModuleToolset`, `GameFeaturesToolset` |
+| Effects and procedural content | `NiagaraToolsets`, `PCGToolset`, `MetaSoundToolset`, `TextureGraphTools` |
+| Material authoring | `MaterialToolset`, `MaterialInstanceToolset`. These writes leave no undo entry over MCP. |
+| Levels, actors, meshes | `LevelToolset`, `ActorToolset`, `StaticMeshToolset`, `SkeletalMeshToolset` |
+| Asset move, folders, tags | `AssetToolset` |
+| Source control history and changelists | `SourceControl.SourceControlHelpers` |
+| Logs, console variables, performance | `LogSubsystem`, `ConsoleSubsystem`, `PerfToolset` |
+| Scene and viewport images | `SceneCaptureToolset` |
+| Plugins, settings, tests, Live Coding | `PluginToolset`, `ConfigSettingsToolset`, `AutomationTestToolset`, `LiveCodingToolset` |
+
+The full inventory and the overlap of each TurboMCP tool are in the [5.9.0-release overlap audit](../audit/ue59-release-overlap-2026-12-19.md).
+
+To hide risky native tools for a whole project, see [Hide native tools in a project](native-tool-blocking.md).

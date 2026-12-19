@@ -34,6 +34,8 @@ The text below is the 5.9 preparation record before 2.0.0. It keeps the state of
 
 Proposed target (2026-11-28): tag 5.9.0-preview-2 at 2f66b3f91297f7ad9261f18a70c836fa5472d645. See the [5.9.0-preview-2 source comparison](audit/ue59-preview2-comparison-2026-11-28.md). The lock file stays at 5.8.4 for now.
 
+Native toolset overlap on tag 5.9.0-release (2026-12-19): see the [5.9.0-release overlap audit](audit/ue59-release-overlap-2026-12-19.md).
+
 The first source comparison below used 5.8.3 at 396c9f059903aed5fec78ecd3d437a40c6415368. The 5.9.0-preview-2 audit replaces it for the current baseline.
 
 The first forward inspection used ue5-main at 5789fc07f00643fb37f85ede9894cd08f1cebcef (Build.version says 5.9.0). That commit is a development snapshot. It is not a supported release and not a full migration audit of the engine.
