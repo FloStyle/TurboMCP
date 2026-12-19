@@ -1000,14 +1000,14 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
-    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads dependent Blueprints and may run callbacks. Refuses referenced/inherited/generated variables and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
+    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
      * @param Name Exact case-sensitive owned member name, not a local or widget-generated variable.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPVariableRemove(const FString& Asset, const FString& Name);
 
-    /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes and child default overrides refuse. Dynamic/native references are outside inspection. No save or checkout.
+    /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes, child default overrides and event dispatchers refuse; rename a dispatcher in the Blueprint editor. Dynamic/native references are outside inspection. No save or checkout.
      * @param Asset Blueprint asset path or unique name; prefer a full object path.
      * @param Name Exact case-sensitive owned member name. Inherited, local, component and widget-generated variables are not supported.
      * @param NewName New valid member identifier. Case-only renames are refused. Copy the returned confirmation token to EditTurboMCPVariableRename.
@@ -1925,7 +1925,7 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
-    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads dependent Blueprints and may run callbacks. Refuses referenced/inherited/generated variables and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
+    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
      * @param Name Exact case-sensitive owned member name, not a local or widget-generated variable.
      * @param Confirm Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again.

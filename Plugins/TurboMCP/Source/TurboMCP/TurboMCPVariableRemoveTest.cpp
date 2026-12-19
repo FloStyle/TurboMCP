@@ -352,3 +352,43 @@ bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
     return !HasAnyErrors();
 }
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+// VA-12: a dispatcher is refused by name with the next step, and an ordinary remove reports
+// how many registered packages its bounded scan inspected.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableDispatcherRefusalTest,
+    "TurboMCP.Variables.DispatcherRefusal", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPVariableDispatcherRefusalTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DispatcherRefusal_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
+    UBlueprint* Owner = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Dispatcher"), BPTYPE_Normal,
+        UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    if (!Owner) { AddError(TEXT("Dispatcher fixture creation failed.")); return false; }
+    const FString Asset = Owner->GetPathName();
+    const FString Added = UTurboMCPEditToolset::EditTurboMCPDispatcherAdd(Asset, TEXT("OnDone"), TEXT(""));
+    AddInfo(Added);
+    if (!TestTrue(TEXT("Dispatcher fixture added"), Added.StartsWith(TEXT("edited:")))) return false;
+    FEdGraphPinType Type; Type.PinCategory = UEdGraphSchema_K2::PC_Int;
+    FBlueprintEditorUtils::AddMemberVariable(Owner, TEXT("UnusedCount"), Type, TEXT("1"));
+    FKismetEditorUtilities::CompileBlueprint(Owner);
+    const int32 Declarations = Owner->NewVariables.Num();
+
+    const FString Remove = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("OnDone"));
+    AddInfo(Remove);
+    TestTrue(TEXT("Dispatcher remove refuses by kind"), Remove.StartsWith(TEXT("error:")) && Remove.Contains(TEXT("dispatchers")));
+    const FString Rename = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("OnDone"), TEXT("OnFinished"));
+    AddInfo(Rename);
+    TestTrue(TEXT("Dispatcher rename refusal names the working tools"), Rename.StartsWith(TEXT("error:"))
+        && Rename.Contains(TEXT("ReadTurboMCPNodeFind")) && Rename.Contains(TEXT("EditTurboMCPCompile")));
+    TestEqual(TEXT("Refusals keep every declaration"), Owner->NewVariables.Num(), Declarations);
+
+    const FString Ordinary = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("UnusedCount"));
+    AddInfo(Ordinary);
+    TestTrue(TEXT("Unused member previews with its bounded scan size"), Ordinary.StartsWith(TEXT("preview:"))
+        && Ordinary.Contains(TEXT("registered packages inspected:")));
+    return !HasAnyErrors();
+}
+#endif
