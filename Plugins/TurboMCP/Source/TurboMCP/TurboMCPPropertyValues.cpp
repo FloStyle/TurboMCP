@@ -257,7 +257,7 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		if (!DirtyBefore.Contains(Package)) DirtyBefore.Add(Package, Package->IsDirty());
 	}
 
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "PropertyValues", "Set property values"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PropertyValues", "Set property values"), nullptr);
 	Blueprint->Modify();
 	Target->SetFlags(RF_Transactional);
 	for (FPlannedValue& Item : Planned)

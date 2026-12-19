@@ -297,7 +297,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     }
     // One outer transaction: the stock add operation nests inside it, so one undo removes the widget
     // together with its slot field values.
-    const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "WidgetAdd", "Add designer widget"));
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetAdd", "Add designer widget"), nullptr);
     if (!TurboMCPWidgetOps::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
         return TEXT("error: Unreal did not confirm widget attachment: ") + Failure.ToString() + TEXT(" Inspect the tree before retrying; no save was requested.");
     if (Blueprint->WidgetTree->FindWidget(FName(*NewName)) != Created || Created->GetParent() != ParentWidget)
