@@ -446,6 +446,12 @@ def main():
                                  {"asset": KIT_ASSET, "graphName": PROBE_GRAPH, "bForce": False})
     print(probe_preview)
     print()
+    if probe_preview.startswith("error: Graph is missing"):
+        # The committed TA01_HandLaid.uasset (f21b85cc) is older than TA-5 (b0f8181e), so it has no
+        # BackwardProbe graph. Under the suite runner this suite restores the runner snapshot and cannot run the
+        # kit commandlet; the snapshot has the graph only when the same run includes test-kit-ta17-ta19.
+        print("    NOTE: the kit fixture has no BackwardProbe graph. Run this suite together with")
+        print("    test-kit-ta17-ta19, which rebuilds the kit before the runner takes its fixture snapshot.")
 
     # THE SHAPES ARE ASSERTED TO EXIST BEFORE THE PASS IS JUDGED. A check on a defect that is not there
     # proves nothing, and this fixture exists precisely to be the thing that IS there.
