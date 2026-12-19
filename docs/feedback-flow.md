@@ -50,4 +50,4 @@ report -> items -> statistics -> issue drafts -> pull request
 * The drafts and `friction.json` stay out of the repository unless the owner asks to commit a
   sanitized copy.
 * Studios that enable telemetry get the same counts on their Horde server. See
-  `docs/user/telemetry.md`.
+  [telemetry](user/telemetry.md).
