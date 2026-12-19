@@ -403,6 +403,8 @@ namespace
                 if (IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress())
                 {
                     Error += TEXT("\nThis call made no changes and was not queued. Earlier edits made by other tools may still be unsaved; this refusal does not undo them. TurboMCP does not control the engine property writer. Stop play, call ReadTurboMCPDirtyList and inspect the changed assets, then compile and explicitly save the assets you want to keep.");
+                    // NOV04-37: the stock stop tool can return a script error in place of its stop state.
+                    Error += TEXT("\nA stop request that returned an error does not prove that play ended. Call ReadTurboMCPEditQueue: retry this edit only when it reports play session: not running.");
                 }
                 Call->Finish(Error, true);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
