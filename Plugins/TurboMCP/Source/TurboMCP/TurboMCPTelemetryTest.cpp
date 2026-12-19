@@ -44,7 +44,12 @@ namespace
 
 	FTurboMCPTelemetryCall MakeEngineCall(const TCHAR* Toolset, const TCHAR* Tool, double TimeSeconds)
 	{
-		return MakeCall(Toolset, Tool, TimeSeconds, ETurboMCPRefusal::None, 1.0, ETurboMCPTelemetryOrigin::Engine);
+		FTurboMCPTelemetryCall Call = MakeCall(Toolset, Tool, TimeSeconds, ETurboMCPRefusal::None, 1.0, ETurboMCPTelemetryOrigin::Engine);
+		// The same rule as the call log conversion in TurboMCPTelemetry.cpp: a hash name is not resolved.
+		const TCHAR* HashPrefix = TEXT("(engine tool ending ");
+		Call.bResolved = !FString(Toolset).StartsWith(HashPrefix, ESearchCase::CaseSensitive)
+			&& !FString(Tool).StartsWith(HashPrefix, ESearchCase::CaseSensitive);
+		return Call;
 	}
 
 	FTurboMCPTelemetryNaming MakeNaming()
