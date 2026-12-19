@@ -1695,7 +1695,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 					if (FStructVariableDescription* Mutable =
 							FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
 					{
-						Mutable->Category = FName(*Change.Field.Category);
+						// The engine has no category setter that records undo.
+						if (Mutable->Category != FName(*Change.Field.Category))
+						{
+							FStructureEditorUtils::ModifyStructData(Struct);
+							Mutable->Category = FName(*Change.Field.Category);
+						}
 					}
 				}
 			}
@@ -1766,7 +1771,13 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 				if (FStructVariableDescription* Mutable =
 						FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
 				{
-					Mutable->Category = FName(*Change.Field.Category);
+					// The engine has no category setter that records undo, and ChangeVariableType
+					// returns early for an unchanged type, so record the description here.
+					if (Mutable->Category != FName(*Change.Field.Category))
+					{
+						FStructureEditorUtils::ModifyStructData(Struct);
+						Mutable->Category = FName(*Change.Field.Category);
+					}
 				}
 			}
 			break;
