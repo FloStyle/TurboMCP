@@ -44,6 +44,17 @@ function Get-PackageFiles([string] $Root) {
     }
 }
 
+function Get-PackageRelativePath([string] $Root, [string] $Path) {
+    # Windows PowerShell 5.1 has no Path.GetRelativePath. Each package file comes
+    # from an enumeration of the root, so its full path starts with the root.
+    $prefix = [IO.Path]::GetFullPath($Root).TrimEnd('\', '/') + '\'
+    $full = [IO.Path]::GetFullPath($Path)
+    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Packaging path is outside its tree: $Path"
+    }
+    return $full.Substring($prefix.Length).Replace('\', '/')
+}
+
 function Copy-GitBlob([string] $Root, [string] $ObjectId, [string] $Destination) {
     # Read the blob without checkout or archive filters. The stream stays binary.
     $start = [Diagnostics.ProcessStartInfo]::new('git')
@@ -51,7 +62,9 @@ function Copy-GitBlob([string] $Root, [string] $ObjectId, [string] $Destination)
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
-    foreach ($argument in @('cat-file', 'blob', $ObjectId)) { $start.ArgumentList.Add($argument) }
+    # .NET Framework has no ArgumentList. A hexadecimal object ID needs no quotes.
+    if ($ObjectId -notmatch '^[a-f0-9]{40}$') { throw "Invalid plugin blob ID: $ObjectId" }
+    $start.Arguments = "cat-file blob $ObjectId"
     $output = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew)
     try {
         $process = [Diagnostics.Process]::Start($start)
@@ -93,7 +106,7 @@ function Export-TrackedPluginInputs([string] $Root, [string] $PluginTree, [strin
     $inputFiles = @(Get-PackageFiles $Destination)
     if ($inputFiles.Count -ne $tracked.Count) { throw 'Staged plugin file count differs from Git' }
     foreach ($file in $inputFiles) {
-        $relative = [IO.Path]::GetRelativePath($Destination, $file.FullName).Replace('\', '/')
+        $relative = Get-PackageRelativePath $Destination $file.FullName
         $blob = Read-Git $Root @('hash-object', '--no-filters', '--', $file.FullName)
         if ($tracked[$relative] -ne $blob) { throw "Staged plugin bytes differ from Git: $relative" }
     }
@@ -225,7 +238,7 @@ foreach ($key in @((@($sourceDescriptor.Keys) + @($builtDescriptor.Keys)) | Sort
 }
 $files = [ordered]@{}
 foreach ($file in @(Get-PackageFiles $builtPlugin | Sort-Object FullName)) {
-    $relative = [IO.Path]::GetRelativePath($builtPlugin, $file.FullName).Replace('\', '/')
+    $relative = Get-PackageRelativePath $builtPlugin $file.FullName
     $files.Add("TurboMCP/$relative", @{
         bytes = $file.Length
         sha256 = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
