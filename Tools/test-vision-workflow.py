@@ -127,7 +127,12 @@ if len(created) != 1: raise RuntimeError('Expected one fresh transcript')
 transcript = next(iter(created))
 match = re.search(r"=== Material fixture path ===\s*([^\s]+)", transcript.read_text(encoding='utf-8-sig'))
 if not match: raise RuntimeError('Material fixture path missing')
-deadline = time.monotonic() + 45
+# Since the #65 fix a capture closes an asset editor that it opened, and a closed editor stops its
+# preview shader work. So the suite opens the Material Editor itself and keeps it open across the
+# captures, as a user would. The deadline allows a cold shader cache.
+APP_TOOLSET = 'EditorToolset.EditorAppToolset'
+s.call(APP_TOOLSET, 'OpenEditorForAsset', {'assetPath': match[1]})
+deadline = time.monotonic() + 90
 while True:
     time.sleep(2)
     material_shot = s.call(LOOK_TOOLSET, 'LookTurboMCPCapture', {'Asset':match[1], 'GraphName':'', 'Mode':'asset-editor', 'Target':'fit', 'Size':''})
@@ -143,6 +148,8 @@ time.sleep(3)
 settled_shot = s.call(LOOK_TOOLSET, 'LookTurboMCPCapture', {'Asset':match[1], 'GraphName':'', 'Mode':'asset-editor', 'Target':'fit', 'Size':''})
 with transcript.open('a', encoding='utf-8') as out: out.write('\n=== Material after active viewport ticks ===\n' + settled_shot + '\n')
 if 'image:' not in settled_shot: raise RuntimeError('No settled material image')
+if 'editor: opened for this capture' in settled_shot: raise RuntimeError('The capture did not use the open Material Editor')
+s.call(APP_TOOLSET, 'CloseEditorForAsset', {'assetPath': match[1], 'unsavedChanges': 'Discard'})
 print('MATERIAL AFTER ACTIVE VIEWPORT TICKS:', settled_shot)
 # Keep the entire play/input loop in one native latent test. Starting a second
 # automation test tears down an existing PIE session in Unreal's test framework.
