@@ -29,6 +29,7 @@
 #include "TurboMCPGraphTidy.h"
 #include "EdGraphSchema_K2.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPBlueprintRead.h"
 
 namespace
 {
@@ -606,7 +607,18 @@ namespace
         UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Out.Blueprint, InGraphName, Matches);
         if (!Graph || Matches != 1 || InGraphName.TrimStartAndEnd().IsEmpty())
         {
-            OutError = TEXT("Specify one exact existing graph name; empty, missing or ambiguous graphs are refused.");
+            // List the real graphs, as the other graph tools do, so the caller corrects the name in one step.
+            TArray<UEdGraph*> AllGraphs;
+            FTurboMCPBlueprintRead::CollectGraphs(Out.Blueprint, AllGraphs);
+            TArray<FString> Names;
+            Names.Reserve(AllGraphs.Num());
+            for (const UEdGraph* Candidate : AllGraphs)
+            {
+                if (Candidate) Names.Add(Candidate->GetName());
+            }
+            OutError = FString::Printf(
+                TEXT("Specify one exact existing graph name; empty, missing or ambiguous graphs are refused. %s has these graphs: %s"),
+                *Out.ObjectPath, Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
             return false;
         }
         if (!Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
