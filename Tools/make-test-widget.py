@@ -8,11 +8,19 @@ WHY THIS EXISTS
 tool had nothing to render. This builds one with a known hierarchy and known
 variables, so a preview can be asserted rather than eyeballed.
 
-IT USES THE ENGINE'S OWN UMGToolSet
------------------------------------
-`UMGToolSet.CreateWidgetBlueprint` and `AddWidget` are the engine's tools, reached
-over MCP. Nothing here builds widget assets by hand, which keeps the scaffolding rule
-in `06_ACCEPTANCE.md`: this plugin's readers are pointed at content the engine made.
+IT USES THE ENGINE'S OWN WIDGET TOOLS
+-------------------------------------
+`CreateWidgetBlueprint`, `CreateAndAddWidget`, `GetWidgets` and `ToggleWidgetAsVariable`
+are the engine's tools, reached over MCP. Nothing here builds widget assets by hand,
+which keeps the scaffolding rule in `06_ACCEPTANCE.md`: this plugin's readers are
+pointed at content the engine made.
+
+Unreal 5.9.0 has no `UMGToolSet` plugin. The `UMGEditor` module registers the same
+tools as the toolset `UMGEditor.WidgetBlueprintEditorSubsystem`, and `AddWidget` is
+now `CreateAndAddWidget` with the same inputs. The toolset name, the tool names and the
+inputs come from the 5.9.0 source (`WidgetBlueprintEditorSubsystem.h` and the registry
+name rule). No 5.9.0 editor has run this script yet, so they are not verified. For a
+restricted host the engine hides `ToggleWidgetAsVariable`, and step 5 then fails.
 
 IT SAVES, AND CHECKS THAT IT SAVED
 ----------------------------------
@@ -30,12 +38,25 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])
 
 from tmcp import EDIT_TOOLSET, READ_TOOLSET, Session  # noqa: E402
 
-UMG = "UMGToolSet.UMGToolSet"
+UMG = "UMGEditor.WidgetBlueprintEditorSubsystem"
 
 PACKAGE = "/Game/Tests/WBP_NodeTest"
 OBJECT = "/Game/Tests/WBP_NodeTest.WBP_NodeTest"
 
 failures = []
+
+
+def decoded(answer):
+    """The return value of an engine tool answer: the text is JSON, and 5.9 can wrap it in returnValue."""
+    value = answer
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if isinstance(value, dict) and "returnValue" in value:
+        value = value["returnValue"]
+    return value
 
 
 def check(name, ok, detail=""):
@@ -91,7 +112,7 @@ def main():
 
     print()
     print("=== 3. add a root canvas and children ===")
-    root = session.call(UMG, "AddWidget", {
+    root = session.call(UMG, "CreateAndAddWidget", {
         "widgetBlueprint": {"refPath": OBJECT},
         "widgetClass": {"refPath": "/Script/UMG.CanvasPanel"},
         "widgetDisplayName": "RootCanvas",
@@ -99,7 +120,7 @@ def main():
     print("  canvas: %s" % str(root)[:180])
     root_ref = None
     try:
-        root_ref = json.loads(root)["returnValue"]["widget"]["refPath"]
+        root_ref = decoded(root)["widget"]["refPath"]
     except Exception:  # noqa: BLE001
         pass
     check("added the root canvas", root_ref is not None)
@@ -110,7 +131,7 @@ def main():
 
     for name, widget_class in (("TitleText", "/Script/UMG.TextBlock"),
                                ("BodyText", "/Script/UMG.TextBlock")):
-        added = session.call(UMG, "AddWidget", {
+        added = session.call(UMG, "CreateAndAddWidget", {
             "widgetBlueprint": {"refPath": OBJECT},
             "widgetClass": {"refPath": widget_class},
             "widgetDisplayName": name,
@@ -123,12 +144,12 @@ def main():
     print("=== 4. the tree, as the engine sees it ===")
     tree = session.call(UMG, "GetWidgets", {"widgetBlueprint": {"refPath": OBJECT}})
     print(str(tree)[:900])
+    tree = decoded(tree)
 
-    # `Session.call` DECODES the result, so this is a dict and not JSON text. The first
-    # version of this check looked for '"widgetCount":3' in it, which could never be true
-    # for a dict, so it would have failed on every run and told us nothing about the
-    # widgets. A substring search on a decoded value is a check that cannot pass; the
-    # count is read from the field instead.
+    # `decoded` turns the answer into a dict. The first version of this check looked for
+    # '"widgetCount":3' in it, which could never be true for a dict, so it would have
+    # failed on every run and told us nothing about the widgets. The count is read from
+    # the field instead.
     if isinstance(tree, dict):
         actual_count = tree.get("info", {}).get("widgetCount")
         names = [w["widget"]["refPath"].rsplit(".", 1)[-1]
@@ -156,7 +177,7 @@ def main():
     # The children were lost once before, between being added and being saved, and the
     # loss was silent. This asserts the count again after every mutating step so a
     # regression here cannot pass unnoticed.
-    tree_again = session.call(UMG, "GetWidgets", {"widgetBlueprint": {"refPath": OBJECT}})
+    tree_again = decoded(session.call(UMG, "GetWidgets", {"widgetBlueprint": {"refPath": OBJECT}}))
     if isinstance(tree_again, dict):
         count_again = tree_again.get("info", {}).get("widgetCount")
         check("still three widgets after the toggle", count_again == 3,
