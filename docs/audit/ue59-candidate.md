@@ -71,7 +71,8 @@ Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. All runs used `python Tools/exec
 | `2f441cf2` | `ba3729bc` | 30: the 5.9 table above and the suites of the merged work |
 | `d71973c0` | `23d1eb63` | 34: failures of the first run, changed native tests, capture and widget suites |
 | `2c9c4e26` | `e7d7a57c` | 21: failures of the second run after the fixes |
-| `efb0881b` | `fa9a863d` | 13: final checks |
+| `efb0881b` | `fa9a863d` | 13: checks after the fixes |
+| `b9c8d5b0` | `f2ac31a6` | 3: final checks |
 
 This machine had no PowerShell 7. The runs put a copy of Windows PowerShell 5.1, named `pwsh.exe`, first on `PATH`. Two Windows PowerShell 5.1 defects in the runner are fixed (`66ff4e90`): the project path default of `Tools/start-editor.ps1`, and the exit code of a suite child in `Tools/run-suites.ps1`.
 
@@ -86,7 +87,7 @@ This machine had no PowerShell 7. The runs put a copy of Windows PowerShell 5.1,
 | test-blueprint-reference-default | Pass | |
 | test-agent-help | Pass | The names page reserve is now the real footer length, so the edit toolset fits one page again. |
 | test-save-undo-workflow | Pass | The fixture admission passes on 5.9.0: the editor ancestry reaches the execution owner. |
-| test-trace | See the last run | Also runs `TurboMCP.Trace.SubscriptionLifecycle` (pass). The suite armed an unused `ReceiveActorBeginOverlap` event with no exec chain, which the reader now lists first (fixed). |
+| test-trace | Pass (`efb0881b`) | Also runs `TurboMCP.Trace.SubscriptionLifecycle` (pass). The suite armed an unused `ReceiveActorBeginOverlap` event with no exec chain, which the reader now lists first (fixed). |
 | test-play-check | Pass | Also runs `TurboMCP.Diagnostics.PlayCheckShutdown` and `TurboMCP.Workflow.PlayCheckWindow`. |
 | test-compile-ensure | Pass | Also runs `TurboMCP.Diagnostics.CompileLogCapture`. Uses the 5.9.0 tools `Engine.LogSubsystem.GetLogEntries` and `EditorToolset.AssetToolset.Exists`. |
 | test-editor-log | Pass | Also runs `TurboMCP.Diagnostics.LogCapture`. |
@@ -102,7 +103,7 @@ This machine had no PowerShell 7. The runs put a copy of Windows PowerShell 5.1,
 | test-variable-dispatcher-refusal | Pass | |
 | test-blueprint-create | Pass | |
 | test-node-reader-output | Pass | |
-| test-node-search-json | See the last run | Also runs `TurboMCP.Read.NodeFindScopeAndPhrase`, `TurboMCP.NodeId.SharedIdentityRule` and `TurboMCP.GraphAppend.BoundEventAndDispatcherIds`. |
+| test-node-search-json | Environment fail | Also runs `TurboMCP.Read.NodeFindScopeAndPhrase`, `TurboMCP.NodeId.SharedIdentityRule` and `TurboMCP.GraphAppend.BoundEventAndDispatcherIds`. The first three pass. The bound event test fails only on `socket_send_failure` (see open items). The node find test failed once in a fresh editor on the load compile errors of shared fixtures that are broken on purpose (fixed). |
 | test-member-rename | Pass | Also runs `TurboMCP.Function.RenameRollback`. The fixture delegate had no linked output, and the engine cleared its function name (fixed). |
 | test-data-asset-tools | Pass | |
 | test-tool-text-inventory | Pass | The compact help of `LookTurboMCPCapture` now states its effects. |
