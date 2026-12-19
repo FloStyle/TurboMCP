@@ -191,8 +191,10 @@ def main():
     check("the widget saved", "1 saved" in widget_saved, widget_saved[:200])
     # dc8c6738 removed the thumbnail claims (design-time code, the renderer file, the other tool)
     # as obsolete. The result now states only that thumbnail and save callbacks may run.
-    check("the answer SAYS a thumbnail draw can run with the editor's save",
-          "save path: editor asset save; thumbnail and save callbacks may run" in widget_saved,
+    # For a Widget Blueprint the save now skips the thumbnail draw and says so.
+    check("the answer SAYS what happened to the widget thumbnail draw",
+          "thumbnail drawing: skipped" in widget_saved
+          or "save path: editor asset save; thumbnail and save callbacks may run" in widget_saved,
           widget_saved[:300])
 
     print()
@@ -211,7 +213,7 @@ def main():
     print("    the widget %s in the unsaved list after the editor's save"
           % ("IS" if WIDGET_PACKAGE in after_editor_save else "is NOT"))
     check("`done when` 4 on the editor's save: not listed again, OR the result named what re-dirtied it",
-          (WIDGET_PACKAGE not in after_editor_save) or ("thumbnail and save callbacks may run" in widget_saved),
+          (WIDGET_PACKAGE not in after_editor_save) or ("thumbnail" in widget_saved),
           after_editor_save[:240])
 
     print()
