@@ -154,6 +154,27 @@ def verdict(out):
     return value
 
 
+def make_mount(target, link):
+    """A directory junction on Windows, as the setup creates; a symbolic link elsewhere.
+
+    A symbolic link needs a privilege that a normal Windows account does not have, and a
+    junction does not.
+    """
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(str(target), str(link), target_is_directory=True)
+
+
+def remove_mount(link):
+    """Remove the link only; the target folder stays."""
+    if os.name == "nt":
+        os.rmdir(str(link))
+    else:
+        os.unlink(str(link))
+
+
 def main():
     if not PWSH:
         print("RESULT: BLOCKED (no PowerShell host, so the ownership module cannot be driven)")
@@ -341,12 +362,12 @@ def main():
         mount_root = engine / "Engine" / "Plugins" / "Marketplace"
         mount_root.mkdir(parents=True)
         mount = mount_root / "TurboMCP"
-        os.symlink(str(repo), str(mount), target_is_directory=True)
+        make_mount(repo, mount)
         code, out = mount_verdict(mount)
         record("E04 a mount that points at this repository is ok", '"State":"ok"' in out, out.strip()[-140:])
 
-        mount.unlink()
-        os.symlink(str(other), str(mount), target_is_directory=True)
+        remove_mount(mount)
+        make_mount(other, mount)
         code, out = mount_verdict(mount)
         record("E04 a mount to ANOTHER checkout is refused", '"State":"foreign"' in out, out.strip()[-160:])
         record("E04 it is not replaced automatically", '"CanCreate":false' in out.replace(" ", ""),
@@ -409,7 +430,7 @@ def main():
             record("E05 build.ps1 missing-artifact failure", True, "not requested; use --with-engine-build for the separate build integration case")
 
         # --- E04, third half: the token-in-URL advice is gone and cannot come back ----------------------
-        code, out = ps_json(            "$t = Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT; Write-Output ('DETECT:' + $t.Count)",
+        code, out = ps_json(            "$t = @(Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT); Write-Output ('DETECT:' + $t.Count)",
             {"text": "git clone https://<user>:<token>@github.com/EpicGames/UnrealEngine.git"})
         record("E04 the token-in-URL detector fires on the old instruction", "DETECT:1" in out, out.strip()[-80:])
 

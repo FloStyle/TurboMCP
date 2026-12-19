@@ -458,7 +458,7 @@ if ($Running -or $PortBusy) {
                 $LeaseRecord = Read-TurboMCPLease -RepoRoot $RepoRoot
                 if ($LeaseRecord -and -not ($LeaseRecord.PSObject.Properties.Name -contains 'Unreadable' -and $LeaseRecord.Unreadable)) {
                     $LeaseRecord | Add-Member -NotePropertyName EditorPid -NotePropertyValue $Running[0].Id -Force
-                    $LeaseRecord | ConvertTo-Json -Depth 4 | Set-Content -Path $LeasePath -Encoding utf8
+                    Write-TurboMCPUtf8File -Path $LeasePath -Text ($LeaseRecord | ConvertTo-Json -Depth 4)
                 }
                 Write-Host "`nRESULT: PASS (an existing healthy editor was reused)" -ForegroundColor Green
                 exit 0
@@ -561,7 +561,7 @@ Write-Host "  PID $EditorPid"
 $LeaseRecord = Read-TurboMCPLease -RepoRoot $RepoRoot
 if ($LeaseRecord -and -not ($LeaseRecord.PSObject.Properties.Name -contains 'Unreadable' -and $LeaseRecord.Unreadable)) {
     $LeaseRecord | Add-Member -NotePropertyName EditorPid -NotePropertyValue $EditorPid -Force
-    $LeaseRecord | ConvertTo-Json -Depth 4 | Set-Content -Path $LeasePath -Encoding utf8
+    Write-TurboMCPUtf8File -Path $LeasePath -Text ($LeaseRecord | ConvertTo-Json -Depth 4)
     Write-Host "  lease records editor pid $EditorPid (the launcher's pid is not the owner of an editor)"
 }
 
