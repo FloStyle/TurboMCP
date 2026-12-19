@@ -39,6 +39,9 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectRedirector.h"
 #include "Engine/World.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 // Read selected widget-tree data through the shared inspector; no writer is invoked here.
 FString UTurboMCPReadToolset::ReadTurboMCPWidgetTree(const FString& Asset)
@@ -188,8 +191,21 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRemove(const FString& Asset, con
 
 namespace
 {
+/** One requested slot field: a reflected path and its Unreal property text. */
+struct FSlotFieldRequest
+{
+    FString Path;
+    FString Value;
+};
+
+// Defined after the widget property helpers further down in this file.
+FString ParseSlotFields(const FString& Json, TArray<FSlotFieldRequest>& OutRequests);
+FString CheckSlotFields(UObject* Slot, const TArray<FSlotFieldRequest>& Requests, TArray<FString>& OutLines);
+FString ApplySlotFields(UObject* Slot, const TArray<FSlotFieldRequest>& Requests, TArray<FString>& OutLines);
+FString DescribeSlotFields(UObject* Slot);
+
 FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FString& WidgetClass,
-    const FString& Name, bool bApply)
+    const FString& Name, const FString& SlotFieldsJSON, bool bApply)
 {
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Widget add requires an idle editor outside PIE and transactions. Nothing changed.");
@@ -247,11 +263,29 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
             if (Dependency->WidgetTree)
                 Dependency->WidgetTree->ForEachWidget([&](UWidget* Item) { Pending.Add(Item->GetClass()); });
     }
-    const FString Details = FString::Printf(TEXT("asset: %s\nparent: %s\nwidget: %s\nclass: %s"), *Resolved.ObjectPath, *ParentWidget->GetName(), *NewName, *Class->GetPathName());
+    // The panel creates the new slot from this class, so its default object stands in for the slot
+    // during validation. All slot fields are checked before any widget is constructed.
+    const UPanelWidget* Panel = Cast<UPanelWidget>(ParentWidget);
+    UClass* SlotClass = Panel ? Panel->GetSlotClass() : nullptr;
+    if (!SlotClass || !SlotClass->IsChildOf(UPanelSlot::StaticClass()))
+        return TEXT("error: Parent panel reports no slot class. Nothing changed.");
+    TArray<FSlotFieldRequest> SlotRequests;
+    TArray<FString> PlannedLines;
+    Error = ParseSlotFields(SlotFieldsJSON, SlotRequests);
+    if (Error.IsEmpty())
+        Error = CheckSlotFields(SlotClass->GetDefaultObject(), SlotRequests, PlannedLines);
+    if (!Error.IsEmpty())
+        return TEXT("error: ") + Error + TEXT(" Nothing changed.");
+    const FString Details = FString::Printf(TEXT("asset: %s\nparent: %s\nwidget: %s\nclass: %s\nslot class: %s"), *Resolved.ObjectPath, *ParentWidget->GetName(), *NewName, *Class->GetPathName(), *SlotClass->GetPathName());
     if (!bApply)
-        return TEXT("preview: Append one widget to the named parent. No widget constructed or added.\n") + Details + TEXT("\nClass defaults and a new default parent slot will be used. Configure layout separately. Edit replans from current state.");
+    {
+        const FString SlotPlan = SlotRequests.IsEmpty()
+            ? FString(TEXT("\nClass defaults and a new default parent slot will be used. Pass SlotFieldsJSON to set slot fields in the same edit."))
+            : FString::Printf(TEXT("\nslot fields (%d), class default -> requested:\n"), SlotRequests.Num()) + FString::Join(PlannedLines, TEXT("\n"));
+        return TEXT("preview: Append one widget to the named parent. No widget constructed or added.\n") + Details + SlotPlan + TEXT("\nEdit replans from current state.");
+    }
     // The stock palette path creates a designer template, not a live PIE widget.
-    // Native constructors/palette hooks may run; AddWidget owns the transaction.
+    // Native constructors/palette hooks may run before the transaction below begins.
     UWidget* Created = Blueprint->WidgetTree->ConstructWidget<UWidget>(Class, FName(*NewName));
     if (Created) Created->CreatedFromPalette();
     if (!Created)
@@ -261,22 +295,44 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
         Created->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
         return TEXT("error: Unreal changed the requested name. The unattached template was discarded; no child was attached or saved.");
     }
+    // One outer transaction: the stock add operation nests inside it, so one undo removes the widget
+    // together with its slot field values.
+    const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "WidgetAdd", "Add designer widget"));
     if (!TurboMCPWidgetOps::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
         return TEXT("error: Unreal did not confirm widget attachment: ") + Failure.ToString() + TEXT(" Inspect the tree before retrying; no save was requested.");
     if (Blueprint->WidgetTree->FindWidget(FName(*NewName)) != Created || Created->GetParent() != ParentWidget)
         return TEXT("partial: Widget attachment could not be verified. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");
-    return TEXT("edited: Added one widget.\n") + Details + FString::Printf(TEXT("\nslot class: %s\nClass defaults and default slot layout were used. Structural refresh requested; loaded dependent Blueprints may be affected. Native constructors and palette hooks may run. No full compile or save was requested. Read the tree, configure layout and compile before saving."), Created->Slot ? *Created->Slot->GetClass()->GetPathName() : TEXT("none"));
+    UPanelSlot* NewSlot = Created->Slot;
+    if (!NewSlot || NewSlot->GetClass() != SlotClass)
+        return TEXT("partial: Widget was added, but its slot class differs from the planned class ") + SlotClass->GetPathName()
+            + TEXT(". No slot field was set. One undo removes the widget. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");
+    FString SlotResult;
+    if (!SlotRequests.IsEmpty())
+    {
+        TArray<FString> AppliedLines;
+        Error = ApplySlotFields(NewSlot, SlotRequests, AppliedLines);
+        if (!Error.IsEmpty())
+            return TEXT("partial: Widget was added, but its slot fields were not all applied: ") + Error
+                + TEXT("\nOne undo removes the widget and its slot changes. No save was requested.\n") + Details
+                + TEXT("\nslot after add:\n") + DescribeSlotFields(NewSlot);
+        FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+        SlotResult = FString::Printf(TEXT("\nslot fields set (%d), read back after editor notification:\n"), SlotRequests.Num()) + FString::Join(AppliedLines, TEXT("\n"));
+    }
+    else
+        SlotResult = TEXT("\nClass defaults and default slot layout were used.");
+    return TEXT("edited: Added one widget.\n") + Details + SlotResult + TEXT("\nslot after add:\n") + DescribeSlotFields(NewSlot)
+        + TEXT("\nOne undo removes the widget and its slot values. Structural refresh requested; loaded dependent Blueprints may be affected. Native constructors and palette hooks may run. No full compile or save was requested. Read the tree and compile before saving. Change slot fields later with EditTurboMCPWidgetProperty, Target=slot.");
 }
 }
 
-FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetAdd(const FString& Asset, const FString& Parent, const FString& WidgetClass, const FString& Name)
+FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetAdd(const FString& Asset, const FString& Parent, const FString& WidgetClass, const FString& Name, const FString& SlotFieldsJSON)
 {
-    return AddDesignerWidget(Asset, Parent, WidgetClass, Name, false);
+    return AddDesignerWidget(Asset, Parent, WidgetClass, Name, SlotFieldsJSON, false);
 }
 
-FString UTurboMCPEditToolset::EditTurboMCPWidgetAdd(const FString& Asset, const FString& Parent, const FString& WidgetClass, const FString& Name)
+FString UTurboMCPEditToolset::EditTurboMCPWidgetAdd(const FString& Asset, const FString& Parent, const FString& WidgetClass, const FString& Name, const FString& SlotFieldsJSON)
 {
-    return AddDesignerWidget(Asset, Parent, WidgetClass, Name, true);
+    return AddDesignerWidget(Asset, Parent, WidgetClass, Name, SlotFieldsJSON, true);
 }
 
 namespace
@@ -517,7 +573,7 @@ FString WidgetPropertyOperation(const FString& Asset, const FString& Widget, con
     }
     FWidgetFieldPath Field;
     if (!ResolveWidgetFieldPath(Object, Requested, Field))
-        return TEXT("error: Property path is missing, not editable or outside supported value/reference types. Paths may descend structs only. Read with an empty Property to list supported paths. Nothing changed.");
+        return FString::Printf(TEXT("error: Property path %s is missing on %s, not editable or outside supported value/reference types. Paths may descend structs only. Read with an empty Property to list supported paths. Nothing changed."), *Requested, *Object->GetClass()->GetPathName());
     FProperty* Property = Field.Leaf;
     void* Live = Field.Live;
     const FString Before = ExportWidgetField(Property, Live, Object);
@@ -580,4 +636,153 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetProperty(const FString& As
 FString UTurboMCPEditToolset::EditTurboMCPWidgetProperty(const FString& Asset, const FString& Widget, const FString& Target, const FString& Property, const FString& Value)
 {
     return WidgetPropertyOperation(Asset, Widget, Target, Property, &Value, true);
+}
+
+namespace
+{
+constexpr int32 MaxSlotFields = 32;
+
+/** One slot field resolved and imported into a private copy of its top-level property. */
+struct FStagedSlotValue
+{
+    FWidgetFieldPath Field;
+    void* RootCopy = nullptr;
+    FString Before;
+    FString Proposed;
+
+    FStagedSlotValue() = default;
+    FStagedSlotValue(const FStagedSlotValue&) = delete;
+    FStagedSlotValue& operator=(const FStagedSlotValue&) = delete;
+    ~FStagedSlotValue()
+    {
+        if (RootCopy)
+        {
+            Field.Root->DestroyValue(RootCopy);
+            FMemory::Free(RootCopy);
+        }
+    }
+};
+
+FString SupportedSlotPaths(UObject* Slot)
+{
+    TArray<FString> Lines;
+    ListWidgetFields(Slot->GetClass(), Slot, TEXT(""), Slot, Lines);
+    TArray<FString> Paths;
+    Paths.Reserve(Lines.Num());
+    for (const FString& Line : Lines)
+    {
+        FString Path;
+        if (Line.Split(TEXT(" ["), &Path, nullptr))
+            Paths.Add(MoveTemp(Path));
+    }
+    Paths.Sort();
+    return FString::Join(Paths, TEXT(", "));
+}
+
+// Slot fields accept values only. A reference field would need asset loads and ownership checks that
+// EditTurboMCPWidgetProperty already performs one field at a time.
+FString StageSlotValue(UObject* Slot, const FSlotFieldRequest& Request, FStagedSlotValue& Out)
+{
+    if (!ResolveWidgetFieldPath(Slot, Request.Path, Out.Field) || !IsWidgetValueType(Out.Field.Leaf))
+        return FString::Printf(TEXT("Slot field %s is not an editable value field of %s. Field names are case-sensitive. Supported fields: %s."),
+            *Request.Path, *Slot->GetClass()->GetPathName(), *SupportedSlotPaths(Slot));
+    Out.Before = ExportWidgetField(Out.Field.Leaf, Out.Field.Live, Slot);
+    Out.RootCopy = FMemory::Malloc(Out.Field.Root->GetSize(), Out.Field.Root->GetMinAlignment());
+    Out.Field.Root->InitializeValue(Out.RootCopy);
+    Out.Field.Root->CopyCompleteValue(Out.RootCopy, Out.Field.Root->ContainerPtrToValuePtr<void>(Slot));
+    void* Proposed = WidgetLeafInCopy(Out.Field, Out.RootCopy);
+    FWidgetImportErrors Errors;
+    const TCHAR* End = Out.Field.Leaf->ImportText_Direct(*Request.Value, Proposed, Slot, PPF_None, &Errors);
+    if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Errors.Message.IsEmpty() || !IsFiniteWidgetValue(Out.Field.Leaf, Proposed))
+        return FString::Printf(TEXT("Slot field %s has an invalid, incomplete or non-finite value: %s. Use Unreal property text; ReadTurboMCPWidgetProperty with Target=slot shows the format. %s"),
+            *Request.Path, *Request.Value, *Errors.Message);
+    Out.Proposed = ExportWidgetField(Out.Field.Leaf, Proposed, Slot);
+    return FString();
+}
+
+FString ParseSlotFields(const FString& Json, TArray<FSlotFieldRequest>& OutRequests)
+{
+    const FString Input = Json.TrimStartAndEnd();
+    if (Input.IsEmpty())
+        return FString();
+    TSharedPtr<FJsonObject> Object;
+    if (Input.Len() > 65536 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Input), Object) || !Object.IsValid())
+        return TEXT("SlotFieldsJSON must be a JSON object of at most 65536 characters, for example {\"HorizontalAlignment\":\"HAlign_Fill\"}.");
+    if (Object->Values.Num() > MaxSlotFields)
+        return FString::Printf(TEXT("SlotFieldsJSON names %d fields; the limit is %d."), Object->Values.Num(), MaxSlotFields);
+    OutRequests.Reserve(Object->Values.Num());
+    for (const auto& Item : Object->Values)
+    {
+        const FString Path(*Item.Key);
+        FString Value;
+        if (Path.IsEmpty() || !Item.Value.IsValid() || Item.Value->Type == EJson::Object || Item.Value->Type == EJson::Array
+            || !Item.Value->TryGetString(Value))
+            return FString::Printf(TEXT("Slot field %s needs a string in Unreal property text, for example \"HAlign_Fill\" or \"(Left=4,Top=4,Right=4,Bottom=4)\"."), *Path);
+        OutRequests.Add(FSlotFieldRequest{Path, Value});
+    }
+    // A field and one of its own sub-fields would make the result depend on the write order.
+    for (const FSlotFieldRequest& Outer : OutRequests)
+        for (const FSlotFieldRequest& Inner : OutRequests)
+            if (&Outer != &Inner && Inner.Path.StartsWith(Outer.Path + TEXT("."), ESearchCase::CaseSensitive))
+                return FString::Printf(TEXT("Slot fields %s and %s overlap. Name each value once."), *Outer.Path, *Inner.Path);
+    return FString();
+}
+
+FString CheckSlotFields(UObject* Slot, const TArray<FSlotFieldRequest>& Requests, TArray<FString>& OutLines)
+{
+    for (const FSlotFieldRequest& Request : Requests)
+    {
+        FStagedSlotValue Staged;
+        const FString Error = StageSlotValue(Slot, Request, Staged);
+        if (!Error.IsEmpty())
+            return Error;
+        OutLines.Add(FString::Printf(TEXT("%s: %s -> %s"), *Request.Path, *Staged.Before, *Staged.Proposed));
+    }
+    return FString();
+}
+
+FString ApplySlotFields(UObject* Slot, const TArray<FSlotFieldRequest>& Requests, TArray<FString>& OutLines)
+{
+    TArray<FString> Planned;
+    FString Error = CheckSlotFields(Slot, Requests, Planned);
+    if (!Error.IsEmpty())
+        return Error;
+    Slot->SetFlags(RF_Transactional);
+    Slot->Modify();
+    TArray<FString> Expected;
+    Expected.Reserve(Requests.Num());
+    for (const FSlotFieldRequest& Request : Requests)
+    {
+        // Stage again from the current value: two fields can share one top-level struct, and an
+        // earlier stage would overwrite the sibling value written just before.
+        FStagedSlotValue Staged;
+        Error = StageSlotValue(Slot, Request, Staged);
+        if (!Error.IsEmpty())
+            return Error;
+        Slot->PreEditChange(Staged.Field.Root);
+        Staged.Field.Root->CopyCompleteValue(Staged.Field.Root->ContainerPtrToValuePtr<void>(Slot), Staged.RootCopy);
+        FPropertyChangedEvent Changed(Staged.Field.Root, EPropertyChangeType::ValueSet);
+        Slot->PostEditChangeProperty(Changed);
+        Expected.Add(Staged.Proposed);
+    }
+    TArray<FString> Mismatches;
+    for (int32 Index = 0; Index < Requests.Num(); ++Index)
+    {
+        FWidgetFieldPath Readback;
+        const FString Actual = ResolveWidgetFieldPath(Slot, Requests[Index].Path, Readback)
+            ? ExportWidgetField(Readback.Leaf, Readback.Live, Slot) : FString(TEXT("<unavailable>"));
+        OutLines.Add(FString::Printf(TEXT("%s = %s"), *Requests[Index].Path, *Actual));
+        if (Actual != Expected[Index])
+            Mismatches.Add(FString::Printf(TEXT("%s requested %s, read back %s"), *Requests[Index].Path, *Expected[Index], *Actual));
+    }
+    return Mismatches.IsEmpty() ? FString() : TEXT("read-back differs: ") + FString::Join(Mismatches, TEXT("; "));
+}
+
+FString DescribeSlotFields(UObject* Slot)
+{
+    TArray<FString> Lines;
+    ListWidgetFields(Slot->GetClass(), Slot, TEXT(""), Slot, Lines);
+    Lines.Sort();
+    return FString::Join(Lines, TEXT("\n"));
+}
 }
