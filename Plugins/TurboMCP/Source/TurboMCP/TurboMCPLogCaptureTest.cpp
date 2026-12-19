@@ -24,24 +24,36 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPLogCaptureFixture, Log, All);
 
+namespace
+{
+	/**
+	 * Keeps the fixture category out of the test result instead of declaring its lines expected.
+	 * The automation message filter lowers an expected line to Verbose before GLog sees it, so the
+	 * capture under test would never get the warning or error level that it must count.
+	 */
+	class FTurboMCPLogCaptureTestBase : public FAutomationTestBase
+	{
+	public:
+		FTurboMCPLogCaptureTestBase(const FString& InName, const bool bInComplexTask)
+			: FAutomationTestBase(InName, bInComplexTask)
+		{
+		}
+
+		virtual TArray<FString> GetSuppressedLogCategories() override
+		{
+			TArray<FString> Categories = FAutomationTestBase::GetSuppressedLogCategories();
+			Categories.AddUnique(TEXT("LogTurboMCPLogCaptureFixture"));
+			return Categories;
+		}
+	};
+}
+
 // Issue #59: the capture must count the lines of its own call, read right after the call logged them.
 // No flush is done here, so the test also fails when the device is buffered on the log thread.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLogCaptureTest, "TurboMCP.Diagnostics.LogCapture",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FTurboMCPLogCaptureTest, FTurboMCPLogCaptureTestBase, "TurboMCP.Diagnostics.LogCapture",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPLogCaptureTest::RunTest(const FString&)
 {
-	// The fixture lines are expected, so the automation framework does not report them as test errors.
-	// A missing line fails the test through the expected count. The framework credits one log line to
-	// the first expected text that it contains, so the one-record ensure counts as a condition line.
-	AddExpectedErrorPlain(TEXT("log-capture-warning-marker"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("log-capture-error-marker"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("log-capture-record-marker"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("log-capture-worker-marker"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("=== Handled ensure: ==="), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("TurboMCPLogCaptureFixtureCondition"), EAutomationExpectedErrorFlags::Contains, 3);
-	AddExpectedErrorPlain(TEXT("log-capture-ensure-message"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("log-capture-stack-marker"), EAutomationExpectedErrorFlags::Contains, 2);
-
 	FTurboMCPLogCapture Capture;
 	TestTrue(TEXT("the capture is unbuffered, so lines arrive on the thread that logged them"),
 		Capture.CanBeUsedOnMultipleThreads());
@@ -112,7 +124,7 @@ bool FTurboMCPLogCaptureTest::RunTest(const FString&)
 
 // Issue #59 acceptance and CO-11: a synthetic Blueprint whose compile logs a warning and an ensure-shaped
 // error. The pre-compile event runs inside the compile window, on the thread that runs the tool call.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCompileLogCaptureTest, "TurboMCP.Diagnostics.CompileLogCapture",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FTurboMCPCompileLogCaptureTest, FTurboMCPLogCaptureTestBase, "TurboMCP.Diagnostics.CompileLogCapture",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
 {
@@ -155,10 +167,6 @@ bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
 		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
 		Package->MarkAsGarbage();
 	};
-
-	AddExpectedErrorPlain(TEXT("compile-capture-warning-marker"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("CompileCaptureFixtureCondition"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("compile-capture-ensure-message"), EAutomationExpectedErrorFlags::Contains, 1);
 
 	bLogFromHook = true;
 	const FString Result = UTurboMCPEditToolset::EditTurboMCPCompile(Blueprint->GetPathName());
