@@ -514,7 +514,7 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		OutError = TEXT("Target=fit currently supports Material assets only. Use an empty Target to capture this asset editor at its current view.");
 		return false;
 	}
-	// Issue #65 CP-22: a Look call leaves the open editors as they were. An editor that this call opens is
+	// A Look call leaves the open editors as they were. An editor that this call opens is
 	// closed again on every return path, after the capture. The guard is declared before the widget, so
 	// the widget reference is released before the close.
 	const bool bEditorWasOpen = AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) != nullptr;
@@ -583,7 +583,7 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 	// tab that has just been spawned is laid out on the NEXT tick and reports 0x0 until
 	// then, so a widget rendered before that would paint nothing. The window is prepared
 	// too, so the widget's own geometry is computed against a real parent.
-	// CP-22: time and widgets only. A platform tick inside a tool call dispatches the
+	// Time and widgets only. A platform tick inside a tool call dispatches the
 	// user's queued input to the editor.
 	if (FSlateApplication::IsInitialized())
 	{
@@ -610,7 +610,7 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		}
 	}
 
-	// CP-22: the ticks can run editor code that closes the editor, so the toolkit is found
+	// The ticks can run editor code that closes the editor, so the toolkit is found
 	// again rather than used through the pointer taken before them.
 	Instance = WeakLoaded.IsValid() ? AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) : nullptr;
 	if (Instance == nullptr)
@@ -622,7 +622,7 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 	}
 	Toolkit = static_cast<FAssetEditorToolkit*>(Instance);
 
-	// CP-22: a fit capture changes the graph view of an editor that was already open. The
+	// A fit capture changes the graph view of an editor that was already open. The
 	// view is restored on every return path after the capture.
 	TSharedPtr<SGraphEditor> ViewToRestore;
 	FVector2f RestoreLocation = FVector2f::ZeroVector;

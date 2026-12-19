@@ -124,13 +124,13 @@ namespace TurboMCPPlayCheck
 	/** True while a session this tool started is still being watched. For the panel and for tests. */
 	bool IsWatching();
 
-	/** True while the play check log device is registered on `GLog`. For tests of issues #61 and #62. */
+	/** True while the play check log device is registered on `GLog`. For tests. */
 	bool IsCapturing();
 
 	/**
 	 * Closes the watch: removes the ticker, the start delegate and the log device, and drops the records.
 	 *
-	 * Module shutdown calls this (issue #61). A running session is left running: stopping it is not this
+	 * Module shutdown calls this. A running session is left running: stopping it is not this
 	 * tool's decision. Safe to call when nothing is watched.
 	 */
 	void Shutdown();
