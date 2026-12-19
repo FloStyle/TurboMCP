@@ -83,7 +83,9 @@ bool FTurboMCPToolPolicyTest::RunTest(const FString&)
     TestSettings->ToolOverrides.Add(TEXT("ReadTurboMCPNodeFind"),true);
     const FString FixtureDirectory=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow"));
     IFileManager::Get().MakeDirectory(*FixtureDirectory,true);
-    TestSettings->SaveConfig(CPF_Config,*FPaths::Combine(FixtureDirectory,TEXT("tool-policy-fixture.ini")));
+    // bAllowCopyToDefaultObject=false: by default SaveConfig of an instance also copies the values into the
+    // default object, which is the live settings object. The restored policy then kept the fixture denials.
+    TestSettings->SaveConfig(CPF_Config,*FPaths::Combine(FixtureDirectory,TEXT("tool-policy-fixture.ini")),GConfig,false);
     TestSettings->bEnableTurboMCP=false;
     TurboMCPToolPolicy::Initialize(*TestSettings,Names);
     TestFalse(TEXT("Master off wins over recovery"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPStatus"),Reason));
