@@ -129,7 +129,10 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
     WidgetBlueprint->Bindings.RemoveAll(Matches);
     WidgetBlueprint->Bindings.Add(Binding);
     FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
-    return FString::Printf(TEXT("changed: bound %s.%s to %s in %s\ndelegate: %s\nreplaced functions: %s\nValidated the reflected signature%s. This does not prove runtime behavior.\nBinding metadata changed in memory as one undo step. No full compile or save was performed. Compile with EditTurboMCPCompile, then inspect the displayed value before saving."),
+    // Without an undo buffer (a commandlet) or inside a cancelled outer transaction, no record exists.
+    const TCHAR* UndoNote=Transaction.IsOutstanding()
+        ?TEXT("as one undo step"):TEXT("without an undo record; editor Undo cannot revert it");
+    return FString::Printf(TEXT("changed: bound %s.%s to %s in %s\ndelegate: %s\nreplaced functions: %s\nValidated the reflected signature%s. This does not prove runtime behavior.\nBinding metadata changed in memory %s. No full compile or save was performed. Compile with EditTurboMCPCompile, then inspect the displayed value before saving."),
         *Binding.ObjectName,*CanonicalProperty,*TargetFunction->GetName(),*Resolved.ObjectPath,*Delegate->GetName(),
-        Previous.IsEmpty()?TEXT("none"):*FString::Join(Previous,TEXT(", ")),NeedsPure?TEXT(" and pure/const requirement"):TEXT(""));
+        Previous.IsEmpty()?TEXT("none"):*FString::Join(Previous,TEXT(", ")),NeedsPure?TEXT(" and pure/const requirement"):TEXT(""),UndoNote);
 }
