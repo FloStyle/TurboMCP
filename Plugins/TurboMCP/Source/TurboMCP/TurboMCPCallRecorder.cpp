@@ -356,7 +356,7 @@ namespace
                 || !Function->GetName().Equals(ToolName, ESearchCase::IgnoreCase))
             {
                 const FString Error = UnknownToolError(*this, *Inner, ToolName);
-                Call->Finish(Error, true);
+                Call->Finish(Error, true, ETurboMCPRefusal::UnknownTool);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
 
@@ -364,7 +364,7 @@ namespace
             if (!TurboMCPToolPolicy::IsAllowed(ToolName, PolicyReason))
             {
                 const FString Error = TEXT("unchanged: ") + PolicyReason + TEXT(" This call did not execute.");
-                Call->Finish(Error, true);
+                Call->Finish(Error, true, ETurboMCPRefusal::Policy);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
             // One play-session rule for every read, decided here before a tool body runs.
@@ -376,20 +376,20 @@ namespace
                 {
                     const FString Error = TEXT("error: ") + ToolName
                         + TEXT(" runs only on the editor game thread, where TurboMCP can check for a play session. This call did not execute.");
-                    Call->Finish(Error, true);
+                    Call->Finish(Error, true, ETurboMCPRefusal::UnsafeScope);
                     return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
                 }
                 if (GEditor && GEditor->IsPlaySessionInProgress())
                 {
                     const FString Error = TEXT("error: ") + PolicyReason + TEXT(" This call did not execute.");
-                    Call->Finish(Error, true);
+                    Call->Finish(Error, true, ETurboMCPRefusal::PlaySession);
                     return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
                 }
             }
             FString NormalizedInput, AliasError;
             if (!NormalizeParameterAliases(Function, JsonInput, NormalizedInput, AliasError))
             {
-                Call->Finish(AliasError, true);
+                Call->Finish(AliasError, true, ETurboMCPRefusal::UnknownField);
                 return MakeFulfilledPromise<FToolResult>(MakeError(AliasError)).GetFuture();
             }
 
@@ -403,13 +403,17 @@ namespace
                 && (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress()))
             {
                 FString Error = TEXT("unchanged: edit refused; requires the editor game thread, no play session and no active transaction. Run individual edits outside script transactions.");
-                if (IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress())
+                const bool bPlaySession = IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress();
+                const ETurboMCPRefusal Refusal = bPlaySession ? ETurboMCPRefusal::PlaySession
+                    : (IsInGameThread() && GEditor && GEditor->IsTransactionActive()) ? ETurboMCPRefusal::ForeignTransaction
+                    : ETurboMCPRefusal::UnsafeScope;
+                if (bPlaySession)
                 {
                     Error += TEXT("\nThis call made no changes and was not queued. Earlier edits made by other tools may still be unsaved; this refusal does not undo them. TurboMCP does not control the engine property writer. Stop play, call ReadTurboMCPDirtyList and inspect the changed assets, then compile and explicitly save the assets you want to keep.");
                     // The stock stop tool can return a script error in place of its stop state.
                     Error += TEXT("\nA stop request that returned an error does not prove that play ended. Call ReadTurboMCPEditQueue: retry this edit only when it reports play session: not running.");
                 }
-                Call->Finish(Error, true);
+                Call->Finish(Error, true, Refusal);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
 

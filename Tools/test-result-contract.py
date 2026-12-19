@@ -265,6 +265,25 @@ def main():
     no_budget = result.apply_output_budget(answer, None)
     record("C08 no budget means no truncation and no change", no_budget == (answer, False))
 
+    # --- the optional refusal key (docs/design/v2-telemetry-and-friction.md section 4) -----------------
+    coded = result.format_result("refused", code="pie_active", changed=False, extra={"refusal": "play_session"})
+    record("a known refusal code parses", result.parse_result_line(coded).refusal == "play_session")
+    record("a line without a refusal code reads None",
+           result.parse_result_line(result.format_result("read", code="ok", changed=False)).refusal is None)
+    unknown_code = result.format_result("refused", code="pie_active", changed=False,
+                                        extra={"refusal": "pie_was_on"})
+    try:
+        result.parse_result_line(unknown_code)
+        record("an unknown refusal code is a protocol failure", False, "it was accepted")
+    except result.ResultProtocolError:
+        record("an unknown refusal code is a protocol failure", True)
+    native = (ROOT / "Plugins" / "TurboMCP" / "Source" / "TurboMCP" / "TurboMCPRefusal.cpp").read_text(
+        encoding="utf-8")
+    native_tokens = __import__("re").findall(r'case ETurboMCPRefusal::\w+:\s*return TEXT\("([a-z_]+)"\);', native)
+    record("the reader and the C++ writer list the same refusal codes",
+           tuple(token for token in native_tokens if token != "none") == result.REFUSAL_CODES,
+           str(native_tokens))
+
     # --- the CLI's own mapping, so the gate is the same one the tests measure -------------------------
     record("C03 the CLI exit constants match ARC02",
            (client.EXIT_OK, client.EXIT_FAILED, client.EXIT_UNKNOWN) == (0, 1, 2),

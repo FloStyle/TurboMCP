@@ -61,6 +61,10 @@ public class TurboMCP : ModuleRules
 				"Projects",
 
 				"AnalyticsET",
+				// Usage telemetry (docs/design/v2-telemetry-and-friction.md section 8). StudioTelemetry is
+				// an engine runtime module, not a plugin, so TurboMCP.uplugin does not list it.
+				"Analytics",
+				"StudioTelemetry",
 
 				"SlateInspectorToolset",
 

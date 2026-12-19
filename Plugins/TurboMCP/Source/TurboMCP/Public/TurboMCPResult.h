@@ -22,6 +22,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "TurboMCPRefusal.h"
 
 /** The operation outcome, exactly the values ARC02 defines. */
 enum class ETurboMCPResultOutcome : uint8
@@ -90,6 +91,11 @@ struct FTurboMCPResult
 	/** Set when the body was trimmed for a budget, so a reader can tell a complete answer from a short one. */
 	bool bTruncated = false;
 	int32 Omitted = 0;
+	/**
+	 * The refusal code of a refused or failed outcome. `None` lets `RenderLine` derive it from `Code`
+	 * (docs/design/v2-telemetry-and-friction.md section 4.3). Other outcomes never render it.
+	 */
+	ETurboMCPRefusal Refusal = ETurboMCPRefusal::None;
 
 	/** A fresh, unique id for one invocation. Not a deduplication guarantee (ARC02 says so explicitly). */
 	static FString NewOperationId();
