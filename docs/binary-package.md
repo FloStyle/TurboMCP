@@ -74,10 +74,12 @@ Build on a Windows machine with the target engine. For a release, that is an Epi
 2. Build:
 
    ```powershell
-   & "<engine>\Engine\Build\BatchFiles\RunUAT.bat" -WaitForUATMutex BuildPlugin "-Plugin=<input>\TurboMCP\TurboMCP.uplugin" "-Package=<output>\TurboMCP" -HostPlatforms=Win64 -TargetPlatforms=Win64
+   & "<engine>\Engine\Build\BatchFiles\RunUAT.bat" -WaitForUATMutex -NoCompile BuildPlugin "-Plugin=<input>\TurboMCP\TurboMCP.uplugin" "-Package=<output>\TurboMCP" -HostPlatforms=Win64 -TargetPlatforms=Win64
    ```
 
-   The supervised route is `python Tools/execute-tests.py --profile package --execute` with `engineDistribution` set to `installed-launcher`. It needs PowerShell 7 and an engine without a running editor.
+   `-NoCompile` makes UAT use the script modules that the engine build compiled. An installed engine always does this.
+
+   The supervised route is `python Tools/execute-tests.py --profile package --execute` with `engineDistribution` set to `installed-launcher`. It needs `pwsh` (PowerShell 7, or Windows PowerShell 5.1 under that name) and an engine without a running editor.
 3. Check the tree against the engine:
 
    ```powershell
@@ -156,7 +158,7 @@ This rehearsal used the source build, so its archive is not a release candidate.
 Problems found and their state:
 
 - The stock filter left out `LICENSE` and `NOTICES.json`. `Config/FilterPlugin.ini` now adds them.
-- Without `-NoCompile`, UAT failed to compile `IOS.Automation`: the engine clone has no `Engine/Source/Programs/AutomationTool/IOS/Resources/GreenCheck.png`. That file comes from the `Setup.bat` dependencies. Run `Setup.bat` again on the build engine; do not edit engine files.
+- Without `-NoCompile`, UAT failed to compile `IOS.Automation`: the engine clone has no `Engine/Source/Programs/AutomationTool/IOS/Resources/GreenCheck.png`. That file comes from the `Setup.bat` dependencies. Run `Setup.bat` again on the build engine; do not edit engine files. Since 2026-12-19, `Tools/package-plugin.ps1` passes `-NoCompile`.
 - A dry run with `-NoEngineChanges` showed that the build rewrites the engine module manifests. All 312 manifests had the same BuildId and no newer module, so UnrealBuildTool kept the BuildId. The engine BuildId was the same after the build.
 
 ## Decisions for the owner
