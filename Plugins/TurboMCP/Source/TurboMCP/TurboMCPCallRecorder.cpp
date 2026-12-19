@@ -479,6 +479,32 @@ namespace
 	 * Wraps each TurboMCP toolset that the registry holds without a wrapper, and returns how many it
 	 * wrapped. A toolset that is already wrapped is left alone.
 	 */
+	/** The registered name and the class path of one TurboMCP toolset. Both stay the same across a reload. */
+	struct FToolsetIdentity
+	{
+		FString Name;
+		FString ClassPath;
+	};
+
+	/**
+	 * Read once from the classes at the first wrap, before any reload.
+	 * A Live Coding reload renames the old class and gives its name to the new class, so a cached class
+	 * pointer names the renamed old class after a reload. The stable path finds the current class.
+	 */
+	const TArray<FToolsetIdentity>& GetToolsetIdentities()
+	{
+		static const TArray<FToolsetIdentity> Identities = []
+		{
+			TArray<FToolsetIdentity> Result;
+			for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
+			{
+				Result.Add({ TurboMCPToolsets::GetToolsetName(Class.Get()), Class->GetPathName() });
+			}
+			return Result;
+		}();
+		return Identities;
+	}
+
 	int32 WrapRegisteredToolsets(UE::ToolsetRegistry::FToolsetRegistry& Registry)
 	{
 #if TURBOMCP_UE59_OR_LATER
@@ -495,7 +521,7 @@ namespace
 #endif
 
 		int32 WrappedCount = 0;
-		for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
+		for (const FToolsetIdentity& Identity : GetToolsetIdentities())
 		{
 			// *** THE HANDLER IS FOUND BY ITS NAME. *** Unreal 5.9 removes `FToolset::GetToolsetClass()`,
 			// so the class pointer is no longer available from a registered handler. In 5.8.4 and in
@@ -503,8 +529,8 @@ namespace
 			// `FFunctionLibraryToolset::GetToolsetClassName` body, and `TurboMCPToolsets::GetToolsetName`
 			// gives the same result.
 			// A name that does not resolve leaves the toolset unwrapped and is counted in the log line.
-			const FString ExpectedName = TurboMCPToolsets::GetToolsetName(Class.Get());
-			TSharedPtr<FToolset> Inner = ExpectedName.IsEmpty() ? nullptr : Registry.Find(ExpectedName);
+			UClass* Class = FindObject<UClass>(nullptr, *Identity.ClassPath);
+			TSharedPtr<FToolset> Inner = (Class == nullptr || Identity.Name.IsEmpty()) ? nullptr : Registry.Find(Identity.Name);
 
 			// A toolset the registry does not hold is either not registered yet or blocked by the
 			// engine's own name filters, and neither is a call this plugin could record.
@@ -530,7 +556,7 @@ namespace
 				continue;
 			}
 
-			TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class.Get());
+			TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class);
 			if (!Registry.RegisterToolset(Wrapper))
 			{
 				// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
