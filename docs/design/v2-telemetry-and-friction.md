@@ -150,6 +150,7 @@ own refusals, and it reads the tool answer for the others.
 | Answer has no result line, first token `error:`, `refused:` or `failed:` | `other` |
 | Answer has no result line, engine error carrier | `engine_error` |
 | Answer has no result line, any other first token | No code |
+| Engine record (`source=engine`) with `error=true` | `engine_error`, applied by the readers (emitter and `friction-report.py`) |
 
 The first-token rule is a statistics fallback for tools that do not write a result line yet. It
 never writes a result line and never changes the answer. The rule ignores `unchanged:`, because
