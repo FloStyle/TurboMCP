@@ -84,14 +84,14 @@ bool FTurboMCPEditorLogTest::RunTest(const FString&)
         constexpr int32 LinesPerThread = 5000;
         constexpr int32 Threads = 4;
         auto Writer = [&Heavy, &Line]() { for (int32 I = 0; I < LinesPerThread; ++I) Heavy.Serialize(*Line, ELogVerbosity::Log, TEXT("Fixture")); };
-        const double Start = FPlatformTime::Seconds();
+        const double LoadStart = FPlatformTime::Seconds();
         TArray<TFuture<void>> Futures;
         for (int32 T = 0; T < Threads; ++T) Futures.Add(Async(EAsyncExecution::ThreadPool, Writer));
         const double ReadStart = FPlatformTime::Seconds();
         const FString Page = Heavy.Read(TEXT("Fixture"), TEXT("heavy-logging"), TEXT(""), TEXT(""), 10);
         const double ReadSeconds = FPlatformTime::Seconds() - ReadStart;
         for (TFuture<void>& Future : Futures) Future.Wait();
-        const double Seconds = FPlatformTime::Seconds() - Start;
+        const double Seconds = FPlatformTime::Seconds() - LoadStart;
         TestTrue(TEXT("Heavy logging keeps the ring bounded"), Heavy.Read(TEXT(""),TEXT(""),TEXT(""),TEXT(""),1).Contains(TEXT("capacity: 2048")));
         AddInfo(FString::Printf(TEXT("editor log cost: %.0f ns per line over %d lines on %d threads; one read during the logging: %.3f ms"),
             Seconds * 1.0e9 / (LinesPerThread * Threads), LinesPerThread * Threads, Threads, ReadSeconds * 1000.0));
