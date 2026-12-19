@@ -350,11 +350,11 @@ def main():
     print()
     print("=== a refusal NAMES its reason, and the Preview and the Edit AGREE (D-02) ===")
     for label, args in (
-        ("an empty asset", {"asset": "", "graphName": RICH, "bForce": False}),
+        ("an empty asset", {"asset": "", "graphName": RICH, "bForce": False, "nodeIds": []}),
         ("a name that is not an asset", {"asset": "NoSuchAssetAnywhere",
-                                         "graphName": RICH, "bForce": False}),
+                                         "graphName": RICH, "bForce": False, "nodeIds": []}),
         ("a graph that does not exist", {"asset": ASSET, "graphName": "NoSuchGraph",
-                                         "bForce": False}),
+                                         "bForce": False, "nodeIds": []}),
     ):
         preview_refusal = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy", args)
         edit_refusal = session.call(EDIT_TOOLSET, "EditTurboMCPGraphTidy", args)
