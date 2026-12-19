@@ -97,6 +97,32 @@ def node_count(session, graph):
     return int(match.group(1)) if match else None
 
 
+# The compiler messages that the two cycle probes of the acceptance commandlet cause.
+CYCLE_ERROR = re.compile(r"^error: (Pins .* are connected to each other, creating a loop\."
+                         r"|Can't connect pins .*: Both are on the same node"
+                         r"|Dependency cycle detected, preventing node .* from being scheduled)")
+
+
+def compile_state(text):
+    """(errors, warnings, compiler message lines) of the one compiled asset, or None.
+
+    The tool prints "[error (N errors, M warnings)]" or "[clean]" per asset, then up to six compiler
+    messages, then "(K more message(s) not shown)". The shown lines and the counts are compared as a
+    whole, so a new message changes the state even when it is not among the shown lines.
+    """
+    if text.startswith("error:"):
+        return None
+    if re.search(r"\[clean\]", text):
+        return (0, 0, ())
+    counts = re.search(r"\[error \((\d+) errors, (\d+) warnings\)\]", text)
+    if counts is None:
+        return None
+    messages = tuple(line.strip() for line in text.splitlines()
+                     if re.match(r" {4}(error|warning|note): ", line)
+                     or re.match(r" {4}\(\d+ more message\(s\) not shown\)", line))
+    return (int(counts.group(1)), int(counts.group(2)), messages)
+
+
 def main():
     print("=== the fixture is regenerated, because the edit mutates it ===")
     if rebuild_fixture() != 0:
@@ -262,15 +288,20 @@ def main():
     print("=== 6. compilation before and after editing ===")
     # Successful compilation does not prove identical runtime behavior.
     compiled_after = session.call(EDIT_TOOLSET, "EditTurboMCPCompile", {"assets": ASSET})
-    def verdict(text):
-        match = re.search(r"(\d+) clean, (\d+) with warnings, (\d+) with errors", text)
-        return tuple(map(int, match.groups())) if match and not text.startswith("error:") else None
-    check("baseline compilation succeeds", verdict(compiled_before) == (1, 0, 0), compiled_before[:400])
-    print("    compile verdict before: %s" % (verdict(compiled_before),))
-    print("    compile verdict after:  %s" % (verdict(compiled_after),))
-    check("the Blueprint still compiles after the pass, at the same verdict",
-          verdict(compiled_before) == (1, 0, 0) and verdict(compiled_after) == (1, 0, 0),
-          "%s vs %s" % (verdict(compiled_before), verdict(compiled_after)))
+    # The acceptance asset never compiles clean: ValueCycleProbe and SelfLinkProbe hold value cycles on
+    # purpose, for the reader's cycle guard, and the compiler reports each cycle as an error. So the
+    # baseline must have ONLY those cycle errors, and the pass must add no compiler message at all.
+    print("    compile before: %s" % (compile_state(compiled_before),))
+    print("    compile after:  %s" % (compile_state(compiled_after),))
+    before_state = compile_state(compiled_before)
+    shown = [message for message in (before_state[2] if before_state else ()) if not message.startswith("(")]
+    check("baseline compile errors come only from the deliberate value-cycle probes",
+          before_state is not None and before_state[0] > 0 and before_state[1] == 0 and shown
+          and all(CYCLE_ERROR.search(message) for message in shown),
+          compiled_before[:700])
+    check("the pass adds no compiler error or warning",
+          before_state is not None and compile_state(compiled_after) == before_state,
+          "%s vs %s" % (before_state, compile_state(compiled_after)))
 
     print()
     print("=== 7. the fixture is restored for the next suite ===")
