@@ -7,6 +7,7 @@
 - [Installation and connection](user/installation.md): prerequisites, project setup and first use.
 - [Tool reference](user/tools.md): tools declared by the plugin, grouped by toolset.
 - [Troubleshooting](user/troubleshooting.md): connection, plugin loading and unexpected results.
+- [Hide native tools in a project](user/native-tool-blocking.md): an opt-in Unreal 5.9 recipe for `BlockedNames`.
 - [Project status](status.md): release and compatibility limits.
 
 ## Contribute
