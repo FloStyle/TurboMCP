@@ -149,11 +149,11 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     const int64 FileBytes = IFileManager::Get().FileSize(*Filename);
     if (!Saved || Package->IsDirty() || FileBytes <= 0)
     {
-        FString Reason = SaveErrors.TrimEnd().Replace(LINE_TERMINATOR, TEXT("; "));
+        FString SaveReason = SaveErrors.TrimEnd().Replace(LINE_TERMINATOR, TEXT("; "));
         // A bound keeps a long reference chain from filling the result.
-        if (Reason.Len() > 600) { Reason.LeftInline(600); Reason += TEXT("..."); }
+        if (SaveReason.Len() > 600) { SaveReason.LeftInline(600); SaveReason += TEXT("..."); }
         return Result() + TEXT("\nsave: failed or unverified") +
-            (Reason.IsEmpty() ? FString() : TEXT("\nengine save message: ") + Reason) +
+            (SaveReason.IsEmpty() ? FString() : TEXT("\nengine save message: ") + SaveReason) +
             TEXT("\nsource_control_add: not attempted\nThe created asset remains in memory; a partial file may exist. Inspect the destination before retrying.");
     }
     FString Output = Result() + FString::Printf(TEXT("\nsave: written (%lld bytes)\nfile: %s\nSaved contents have not been reloaded; undo does not remove the file."), FileBytes, *Filename);
