@@ -12,11 +12,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.Delete"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPAssetDuplicate",
@@ -26,11 +39,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.Duplicate"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPAssetRevert",
@@ -40,11 +66,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.ReloadAsset"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Compile and save. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPAssetUndo",
@@ -82,11 +121,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetCreateEventFunction",
+          "BlueprintToolsets.BlueprintToolset.AddMatchingDelegateFunction"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPBindNewEvent",
@@ -96,11 +149,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddMatchingDelegateEvent"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPBlueprintCreate",
@@ -110,11 +176,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.Create",
+          "UMGEditor.WidgetBlueprintEditorSubsystem.CreateWidgetBlueprint"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPBlueprintReparent",
@@ -124,11 +204,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetParent"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPCallLog",
@@ -166,11 +259,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddCommentBox",
+          "BlueprintToolsets.BlueprintToolset.SetCommentBoxText",
+          "BlueprintToolsets.BlueprintToolset.RemoveCommentBox"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPCommonButtonStyle",
@@ -207,11 +315,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.CompileBlueprint",
+          "UMGEditor.WidgetBlueprintEditorSubsystem.CompileWidgetBlueprint"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Compile and save. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPCustomEventAdd",
@@ -221,13 +343,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddEvent"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
       "evidence": [
-        "docs/audit/custom-event-review.json"
-      ]
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPDataAssetCreate",
@@ -237,11 +370,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.DataAssetToolset.Create"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPDataAssetProperty",
@@ -251,11 +397,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.SetProperties"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPDataTableRows",
@@ -265,11 +424,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.DataTableToolset.SetRows",
+          "EditorToolset.DataTableToolset.AddRows",
+          "EditorToolset.DataTableToolset.RemoveRows"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPDelegateRetarget",
@@ -279,11 +453,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetCreateEventFunction"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPDiagnosticConsole",
@@ -293,13 +480,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "Engine.ConsoleSubsystem.RunConsoleCommand",
+          "Engine.ConsoleSubsystem.SetCVarValue"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Console and logs. Runtime parity unverified."
       },
       "preference": "unverified",
       "evidence": [
-        "docs/audit/diagnostic-console-review.json"
-      ]
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPDispatcherAdd",
@@ -309,11 +508,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddEventDispatcher",
+          "BlueprintToolsets.BlueprintToolset.SetDispatcherSignature"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPEnumAdd",
@@ -326,9 +539,9 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "UserDefinedEnumToolset.Create",
-          "UserDefinedEnumToolset.AddEnumerator",
-          "UserDefinedEnumToolset.SetDisplayName"
+          "EditorToolset.UserDefinedEnumToolset.Create",
+          "EditorToolset.UserDefinedEnumToolset.AddEnumerator",
+          "EditorToolset.UserDefinedEnumToolset.SetDisplayName"
         ],
         "source_notes": "Native Create makes an empty enum; AddEnumerator controls display names only and needs one call per value."
       },
@@ -354,11 +567,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddFunctionGraph",
+          "BlueprintToolsets.BlueprintToolset.AddFunctionParam"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPFunctionFlags",
@@ -368,13 +595,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetFunctionFlags"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
       "evidence": [
-        "docs/audit/function-flags-review.json"
-      ]
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPFunctionLibraryCreate",
@@ -384,11 +622,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.Create"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPFunctionRemove",
@@ -398,11 +649,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveFunctionGraph"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPFunctionRename",
@@ -412,11 +676,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RenameGraph"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphAppend",
@@ -426,11 +703,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintDslToolset.Write",
+          "BlueprintToolsets.BlueprintToolset.CreateNode",
+          "BlueprintToolsets.BlueprintToolset.ConnectPins"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphCollapse",
@@ -454,11 +746,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.ConnectPins"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphCopy",
@@ -538,11 +843,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintDslToolset.Edit"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphPositions",
@@ -552,11 +870,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetNodePosition"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphRemove",
@@ -566,11 +897,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.DeleteNode",
+          "BlueprintToolsets.BlueprintToolset.DisconnectPins"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphReplace",
@@ -650,11 +995,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.ArrangeGraphLayered",
+          "BlueprintToolsets.BlueprintToolset.ArrangeNodes"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPGraphTransfer",
@@ -678,11 +1037,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddInterface"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPInterfaceRemove",
@@ -692,11 +1064,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveInterface"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPLocalVariableAdd",
@@ -706,11 +1091,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddVariable"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPLocalVariableRemove",
@@ -720,11 +1118,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveVariable"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPLocalVariableRename",
@@ -734,11 +1145,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RenameVariable"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPLocalVars",
@@ -776,11 +1200,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.MaterialInstanceToolset.SetTextureParameter"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Materials and instances. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPMaterialLabelPromote",
@@ -804,11 +1241,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.MaterialToolset.LayoutExpressions"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Materials and instances. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPMenuActivate",
@@ -818,11 +1268,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "WidgetExecutor.WidgetExecutorSubsystem.Click",
+          "CommonUIToolset.CommonUIToolset.ActivateWidget"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Play session and input. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPMergeMembers",
@@ -846,11 +1310,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddNodePin"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPOverrideAdd",
@@ -860,11 +1337,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddFunctionGraph",
+          "BlueprintToolsets.BlueprintToolset.AddEvent"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPOverrideRemove",
@@ -874,11 +1365,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveFunctionGraph",
+          "BlueprintToolsets.BlueprintToolset.DeleteNode"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPPinDefault",
@@ -888,11 +1393,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetPinValue"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPPlayInput",
@@ -902,11 +1420,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "WidgetExecutor.WidgetExecutorSubsystem.PressKey",
+          "WidgetExecutor.WidgetExecutorSubsystem.AnalogInput",
+          "InputToolset.InputToolset.ApplyInput"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Play session and input. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPPlayInvoke",
@@ -930,11 +1463,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.SaveAsset"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Compile and save. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPSaveWithoutThumbnail",
@@ -961,15 +1507,15 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "UserDefinedStructToolset.ListVariables",
-          "UserDefinedStructToolset.AddVariable",
-          "UserDefinedStructToolset.RemoveVariable",
-          "UserDefinedStructToolset.RenameVariable",
-          "UserDefinedStructToolset.MoveVariable",
-          "UserDefinedStructToolset.SetVariableDefaultValue",
-          "UserDefinedStructToolset.SetVariableTooltip",
-          "UserDefinedStructToolset.SetVariableEditableOnInstance",
-          "UserDefinedStructToolset.SetVariableSaveGame"
+          "EditorToolset.UserDefinedStructToolset.ListVariables",
+          "EditorToolset.UserDefinedStructToolset.AddVariable",
+          "EditorToolset.UserDefinedStructToolset.RemoveVariable",
+          "EditorToolset.UserDefinedStructToolset.RenameVariable",
+          "EditorToolset.UserDefinedStructToolset.MoveVariable",
+          "EditorToolset.UserDefinedStructToolset.SetVariableDefaultValue",
+          "EditorToolset.UserDefinedStructToolset.SetVariableTooltip",
+          "EditorToolset.UserDefinedStructToolset.SetVariableEditableOnInstance",
+          "EditorToolset.UserDefinedStructToolset.SetVariableSaveGame"
         ],
         "source_notes": "Source-only candidate coverage for rename and variable flags; TurboMCP retains type change, category, the limited loaded-asset reader diagnostic and preview. Native has no type-change, graph-only reader scan or preview."
       },
@@ -1010,10 +1556,10 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "UserDefinedStructToolset.Create",
-          "UserDefinedStructToolset.AddVariable",
-          "UserDefinedStructToolset.AddStructVariable",
-          "UserDefinedStructToolset.AddObjectVariable"
+          "EditorToolset.UserDefinedStructToolset.Create",
+          "EditorToolset.UserDefinedStructToolset.AddVariable",
+          "EditorToolset.UserDefinedStructToolset.AddStructVariable",
+          "EditorToolset.UserDefinedStructToolset.AddObjectVariable"
         ],
         "source_notes": "Native Create installs one default bool and each variable is a separate call; no field-list input or preview."
       },
@@ -1052,11 +1598,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetVariableFlags"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPVariableRemove",
@@ -1066,11 +1625,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveVariable"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPVariableRename",
@@ -1080,11 +1652,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RenameVariable"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPVarsAdd",
@@ -1094,11 +1679,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddVariable",
+          "BlueprintToolsets.BlueprintToolset.AddStructVariable",
+          "BlueprintToolsets.BlueprintToolset.AddObjectVariable"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPVcsCheckout",
@@ -1340,11 +1940,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "SceneCaptureToolset.SceneCaptureToolset.CaptureEditorViewport",
+          "SceneCaptureToolset.SceneCaptureToolset.CaptureGameViewport",
+          "EditorToolset.EditorAppToolset.CaptureEditorImage"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Capture and vision. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "LookTurboMCPGraphPositions",
@@ -1396,11 +2011,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "SceneCaptureToolset.SceneCaptureToolset.ListEditorViewports",
+          "SlateInspectorToolset.SlateInspectorToolset.Windows"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Capture and vision. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "LookTurboMCPWidgetPreview",
@@ -1437,11 +2066,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.Delete"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPAssetDuplicate",
@@ -1451,11 +2093,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.Duplicate"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPAssetRevert",
@@ -1465,11 +2120,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.ReloadAsset"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Compile and save. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPAssetUndo",
@@ -1507,11 +2175,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetCreateEventFunction",
+          "BlueprintToolsets.BlueprintToolset.AddMatchingDelegateFunction"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPBindNewEvent",
@@ -1521,11 +2203,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddMatchingDelegateEvent"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPPropertyValues",
@@ -1535,11 +2230,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.SetProperties"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Widgets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPPropertyValues",
@@ -1549,11 +2257,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.SetProperties"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Widgets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPBlueprintCreate",
@@ -1563,11 +2284,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.Create",
+          "UMGEditor.WidgetBlueprintEditorSubsystem.CreateWidgetBlueprint"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPBlueprintReparent",
@@ -1577,11 +2312,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetParent"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPComment",
@@ -1591,11 +2339,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddCommentBox",
+          "BlueprintToolsets.BlueprintToolset.SetCommentBoxText",
+          "BlueprintToolsets.BlueprintToolset.RemoveCommentBox"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPCommonButtonStyle",
@@ -1619,13 +2382,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddEvent"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
       "evidence": [
-        "docs/audit/custom-event-review.json"
-      ]
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPDataAssetCreate",
@@ -1635,11 +2409,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.DataAssetToolset.Create"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPDataAssetProperty",
@@ -1649,11 +2436,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.SetProperties"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPDataTableRows",
@@ -1663,11 +2463,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.DataTableToolset.SetRows",
+          "EditorToolset.DataTableToolset.AddRows",
+          "EditorToolset.DataTableToolset.RemoveRows"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPDelegateRetarget",
@@ -1677,11 +2492,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetCreateEventFunction"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPDiagnosticConsole",
@@ -1707,11 +2535,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddEventDispatcher",
+          "BlueprintToolsets.BlueprintToolset.SetDispatcherSignature"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPEnumAdd",
@@ -1724,7 +2566,7 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "UserDefinedEnumToolset.GetEnumerators"
+          "EditorToolset.UserDefinedEnumToolset.GetEnumerators"
         ],
         "source_notes": "Native has a read function but no preview or diff of a planned edit."
       },
@@ -1749,13 +2591,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetFunctionFlags"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
       "evidence": [
-        "docs/audit/function-flags-review.json"
-      ]
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPFunctionLibraryCreate",
@@ -1765,11 +2618,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.Create"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPFunctionRename",
@@ -1779,11 +2645,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RenameGraph"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPGraphAppend",
@@ -1793,11 +2672,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintDslToolset.Write",
+          "BlueprintToolsets.BlueprintToolset.CreateNode",
+          "BlueprintToolsets.BlueprintToolset.ConnectPins"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPGraphCheck",
@@ -1835,11 +2729,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.ConnectPins"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPGraphCopy",
@@ -1933,11 +2840,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintDslToolset.Edit"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPGraphRemove",
@@ -1947,11 +2867,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.DeleteNode",
+          "BlueprintToolsets.BlueprintToolset.DisconnectPins"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPGraphReplace",
@@ -2031,11 +2965,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.ArrangeGraphLayered",
+          "BlueprintToolsets.BlueprintToolset.ArrangeNodes"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPGraphTransfer",
@@ -2059,11 +3007,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddInterface"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPInterfaceRemove",
@@ -2073,11 +3034,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveInterface"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPLocalVariableAdd",
@@ -2087,11 +3061,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddVariable"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPLocalVariableRemove",
@@ -2101,11 +3088,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveVariable"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPLocalVariableRename",
@@ -2115,11 +3115,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RenameVariable"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPLocalVars",
@@ -2171,11 +3184,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.MaterialToolset.LayoutExpressions"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Materials and instances. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPMergeMembers",
@@ -2199,11 +3225,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddNodePin"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Blueprint graph edit. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPNodePins",
@@ -2213,11 +3252,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.GetNodeTypePins",
+          "BlueprintToolsets.BlueprintDslToolset.Schema"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Node discovery. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPNodeType",
@@ -2227,11 +3280,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.FindNodeReferences",
+          "BlueprintToolsets.BlueprintToolset.FindReferencesForPaletteEntry"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Node discovery. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPOverrideAdd",
@@ -2241,11 +3308,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddFunctionGraph",
+          "BlueprintToolsets.BlueprintToolset.AddEvent"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPPlayInvoke",
@@ -2272,7 +3353,7 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "UserDefinedStructToolset.ListVariables"
+          "EditorToolset.UserDefinedStructToolset.ListVariables"
         ],
         "source_notes": "Native can list variables but does not preview a planned edit or provide a loaded-asset reader diagnostic."
       },
@@ -2300,7 +3381,7 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "UserDefinedStructToolset.ListVariables"
+          "EditorToolset.UserDefinedStructToolset.ListVariables"
         ],
         "source_notes": "Native can read a struct after creation but has no creation preview."
       },
@@ -2339,11 +3420,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.SetVariableFlags"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPVariableRemove",
@@ -2353,11 +3447,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RemoveVariable"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPVariableRename",
@@ -2367,11 +3474,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.RenameVariable"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPVarsAdd",
@@ -2381,11 +3501,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.AddVariable",
+          "BlueprintToolsets.BlueprintToolset.AddStructVariable",
+          "BlueprintToolsets.BlueprintToolset.AddObjectVariable"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Variables and functions. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPVcsCheckout",
@@ -2426,11 +3561,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.CreateAndAddWidget"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Widgets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPWidgetEvent",
@@ -2440,11 +3588,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.BindToEventProperty"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Widgets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPWidgetProperty",
@@ -2468,11 +3629,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.RemoveWidget"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tools do the job of the Edit twin. Family: Widgets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPWidgetRetarget",
@@ -2524,11 +3698,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.GetAssetClass",
+          "EditorToolset.AssetToolset.GetAssetTags"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPAssetSearch",
@@ -2538,11 +3726,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.FindAssets"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPBPLint",
@@ -2566,11 +3767,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintDslToolset.Read",
+          "BlueprintToolsets.BlueprintToolset.ListGraphs",
+          "BlueprintToolsets.BlueprintToolset.ListVariables"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph read. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPBulkExport",
@@ -2622,11 +3838,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.ListCommentBoxes",
+          "BlueprintToolsets.BlueprintToolset.GetNodesInCommentBox"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph read. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPCommonButtonStyle",
@@ -2663,11 +3893,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.GetProperties"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPDataTable",
@@ -2677,11 +3920,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.DataTableToolset.GetSchema",
+          "EditorToolset.DataTableToolset.ListRows",
+          "EditorToolset.DataTableToolset.GetRows"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Data assets and data tables. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPDirtyList",
@@ -2719,13 +3977,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "Engine.LogSubsystem.GetLogEntries"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Console and logs. Runtime parity unverified."
       },
       "preference": "unverified",
       "evidence": [
-        "docs/audit/editor-log-review.json"
-      ]
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPGraphLoad",
@@ -2735,11 +4004,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintDslToolset.Read"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Blueprint graph read. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPMaterialBlocks",
@@ -2791,11 +4073,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.MaterialToolset.GetExpressions",
+          "EditorToolset.MaterialToolset.GetPropertyInput",
+          "EditorToolset.MaterialInstanceToolset.ListParameters"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Materials and instances. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPMaterialTrace",
@@ -2833,11 +4130,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.FindNodes"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Node discovery. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPNodeResolve",
@@ -2847,11 +4157,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "BlueprintToolsets.BlueprintToolset.GetNodeInfos"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Node discovery. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPOverrides",
@@ -2875,11 +4198,26 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.EditorAppToolset.StartPIE",
+          "EditorToolset.EditorAppToolset.StopPIE",
+          "EditorToolset.EditorAppToolset.IsPIERunning"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Play session and input. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPPlayFunction",
@@ -2931,11 +4269,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "EditorToolset.AssetToolset.GetReferencers",
+          "EditorToolset.AssetToolset.GetDependencies"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Assets. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPRefsBatch",
@@ -2959,11 +4311,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "SlateInspectorToolset.SlateInspectorToolset.Snapshot",
+          "WidgetFinder.WidgetFinderSubsystem.Query"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Play session and input. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPStatus",
@@ -2987,11 +4353,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "describe_tools"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Tool help and meta. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPToolIndex",
@@ -3001,11 +4380,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "list_toolsets"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Tool help and meta. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPToolSchema",
@@ -3015,11 +4407,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "describe_tools"
+        ],
+        "source_notes": "Same core job, from the 5.9.0 doc comments and selected function bodies. Family: Tool help and meta. Runtime parity unverified."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPTrace",
@@ -3175,7 +4580,8 @@
     "status_legend": {
       "no-native-tool-found": "The inspected source routes contain no equivalent. This is not proof that no engine utility can perform the operation.",
       "partial-native-tools-found": "At least one native source interface covers part of the workflow; runtime and output parity are unverified.",
-      "unverified": "No runtime comparison was performed."
+      "unverified": "No runtime comparison was performed.",
+      "source-mapped": "A source reading of Unreal 5.9.0 maps the tool to native tools that do the same core job. Names follow FFunctionLibraryToolset::GetToolsetClassName. Runtime and output parity are unverified, and the mapping is not a preference."
     },
     "investment_vs_preference": "These are investment recommendations, not live tool preferences. A live preference requires target availability plus accepted runtime and safety evidence. All 101 preferences remain unverified.",
     "remaining_work": {

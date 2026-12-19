@@ -39,9 +39,15 @@ def main():
     route_ids=[row['tool'] for row in routing]
     if len(route_ids)!=len(set(route_ids)) or set(route_ids)!={row['id'] for row in capabilities}:
         raise ValueError('Tool routing must cover every declared tool exactly once')
+    legend=json.loads((ROOT/'docs/audit/tool-routing.json').read_text(encoding='utf8'))['source_comparison']['status_legend']
     for row in routing:
         if row['preference'] not in ('unverified','prefer-turbomcp','prefer-native','complementary','unavailable'):
             raise ValueError('Unknown routing preference')
+        status=row['epic_5_9']['status']
+        if status not in ('unverified','no-native-tool-found','partial-native-tools-found','source-mapped') or status not in legend:
+            raise ValueError(f'Unknown or undefined epic_5_9 status for {row["tool"]}: {status}')
+        if status=='source-mapped' and (not row['epic_5_9']['equivalent_tools'] or not row.get('evidence')):
+            raise ValueError(f'source-mapped row needs equivalent tools and evidence: {row["tool"]}')
         if row['preference'] in ('prefer-turbomcp','prefer-native') and not row.get('evidence'):
             raise ValueError('Tool preference requires reviewable evidence')
     dispositions=json.loads((ROOT/'roadmap/task-dispositions.json').read_text(encoding='utf8'))['tasks']

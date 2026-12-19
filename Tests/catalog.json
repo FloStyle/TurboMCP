@@ -1143,6 +1143,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-tool-routing",
+      "path": "Tools/test-tool-routing.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-type-discovery",
       "path": "Tools/test-type-discovery.py",
       "tier": "engine",
