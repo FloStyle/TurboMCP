@@ -1098,6 +1098,7 @@ public:
 	 * Results are ranked and capped; PreviewTurboMCPNodePins inspects a returned type.
 	 * Searches include member getter/setter terms, arithmetic words such as plus/minus, and reflected dispatcher names.
 	 * Check the declaring class before binding an event; similarly named dispatchers can belong to different classes.
+	 * Dispatcher IDs carry the declaring class: Dispatcher|<class>|Assign, Bind, Unbind, UnbindAll or Call|<dispatcher>. In an event graph, a bound event of a component or child widget is BoundEvent|<property>|<declaring class>|<delegate>; the property must exist in the compiled skeleton, and one binding per property and delegate is allowed.
 	 * Discovery does not prove that a target-object pin connection is compatible. Use the returned exact creation ID.
 	 * In function graphs, Function|Result creates another Return using the existing function output signature.
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or unresolved input is refused.

@@ -21,6 +21,13 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_AddDelegate.h"
+#include "K2Node_AssignDelegate.h"
+#include "K2Node_BaseMCDelegate.h"
+#include "K2Node_CallDelegate.h"
+#include "K2Node_ClearDelegate.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_RemoveDelegate.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_Variable.h"
 #include "K2Node_VariableGet.h"
@@ -535,6 +542,20 @@ namespace TurboMCPNodeId
                 : FString();
         }
 
+        // Bound events and dispatcher nodes carry their declaring class. Two classes
+        // can declare one delegate name, and the menu category and title are the same.
+        if (const UK2Node_ComponentBoundEvent* Bound = Cast<UK2Node_ComponentBoundEvent>(InNode))
+        {
+            const FString Id = MakeBoundEventTypeId(Bound->ComponentPropertyName, Bound->DelegateOwnerClass.Get(), Bound->DelegatePropertyName);
+            if (!Id.IsEmpty()) return Id;
+        }
+        if (const UK2Node_BaseMCDelegate* Dispatcher = Cast<UK2Node_BaseMCDelegate>(InNode))
+        {
+            const FProperty* Property = Dispatcher->GetProperty();
+            const FString Id = Property ? MakeDispatcherTypeId(InNode->GetClass(), Property->GetOwnerClass(), Property->GetFName()) : FString();
+            if (!Id.IsEmpty()) return Id;
+        }
+
 		// Every whitespace character goes, not just the outer ones. A title like
 		// `sin ( degrees )` and one like `sin(degrees)` must give one type ID, and
 		// the engine's writer compares the string exactly.
@@ -636,6 +657,38 @@ namespace TurboMCPNodeId
         const UPackage* Package = Asset->GetOutermost();
         return Parsed.AssetName.Equals(Asset->GetPathName(), ESearchCase::IgnoreCase)
             || (Package && Parsed.AssetName.Equals(Package->GetName() + TEXT(".") + Asset->GetName(), ESearchCase::IgnoreCase));
+    }
+
+    FString DeclaringClassPath(const UClass* InClass)
+    {
+        if (InClass == nullptr) return FString();
+        // ClassGeneratedBy, not GetAuthoritativeClass: the latter is fatal for a
+        // generated class without a Blueprint, and both classes of one Blueprint
+        // already share ClassGeneratedBy.
+        if (const UBlueprint* Blueprint = Cast<UBlueprint>(InClass->ClassGeneratedBy))
+            return Blueprint->GetPathName();
+        return InClass->GetPathName();
+    }
+
+    FString MakeBoundEventTypeId(FName InComponentProperty, const UClass* InDelegateOwner, FName InDelegate)
+    {
+        const FString Owner = DeclaringClassPath(InDelegateOwner);
+        if (InComponentProperty.IsNone() || InDelegate.IsNone() || Owner.IsEmpty()) return FString();
+        return FString::Printf(TEXT("BoundEvent|%s|%s|%s"), *InComponentProperty.ToString(), *Owner, *InDelegate.ToString());
+    }
+
+    FString MakeDispatcherTypeId(const UClass* InNodeClass, const UClass* InDeclaringClass, FName InDispatcher)
+    {
+        const FString Owner = DeclaringClassPath(InDeclaringClass);
+        if (InNodeClass == nullptr || InDispatcher.IsNone() || Owner.IsEmpty()) return FString();
+        // Assign derives from Add, so the subclass is tested first.
+        const TCHAR* Operation = InNodeClass->IsChildOf<UK2Node_AssignDelegate>() ? TEXT("Assign")
+            : InNodeClass->IsChildOf<UK2Node_AddDelegate>() ? TEXT("Bind")
+            : InNodeClass->IsChildOf<UK2Node_RemoveDelegate>() ? TEXT("Unbind")
+            : InNodeClass->IsChildOf<UK2Node_ClearDelegate>() ? TEXT("UnbindAll")
+            : InNodeClass->IsChildOf<UK2Node_CallDelegate>() ? TEXT("Call") : nullptr;
+        if (Operation == nullptr) return FString();
+        return FString::Printf(TEXT("Dispatcher|%s|%s|%s"), *Owner, Operation, *InDispatcher.ToString());
     }
 
 }

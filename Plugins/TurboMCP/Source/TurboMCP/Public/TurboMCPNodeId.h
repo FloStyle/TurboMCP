@@ -229,4 +229,33 @@ namespace TurboMCPNodeId
      */
     bool MatchesNode(const UEdGraphNode* Node, const FString& Id);
 
+    /**
+     * The path that names a declaring class in a creation ID.
+     *
+     * A Blueprint class is named by its Blueprint asset path, as the variable IDs
+     * do; a native class by its class path. Skeleton and generated classes of one
+     * Blueprint give the same path. Returns an empty string for a null class.
+     */
+    FString DeclaringClassPath(const UClass* InClass);
+
+    /**
+     * The creation ID of a bound event of a component or a child widget:
+     * `BoundEvent|<property>|<declaring class of the delegate>|<delegate>`.
+     *
+     * The reader and node type discovery both use this function, so an ID read
+     * from a graph is an ID that graph append accepts. Returns an empty string
+     * when a part is missing.
+     */
+    FString MakeBoundEventTypeId(FName InComponentProperty, const UClass* InDelegateOwner, FName InDelegate);
+
+    /**
+     * The creation ID of an event dispatcher node:
+     * `Dispatcher|<declaring class>|<operation>|<dispatcher>`.
+     *
+     * The operation is Assign, Bind, Unbind, UnbindAll or Call, from the node
+     * class. The declaring class separates two classes that declare a dispatcher
+     * with the same name. Returns an empty string for any other node class.
+     */
+    FString MakeDispatcherTypeId(const UClass* InNodeClass, const UClass* InDeclaringClass, FName InDispatcher);
+
 }
