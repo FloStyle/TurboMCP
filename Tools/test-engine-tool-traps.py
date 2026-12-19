@@ -10,7 +10,8 @@ Rules checked here:
 - a key is a bare name or exactly `<Class>.<Tool>`;
 - a qualified key does not also exist as a bare key, so one lookup has one answer;
 - every TurboMCP tool that a trap names exists in TurboMCPToolsets.h;
-- the C++ lookup tries the three key forms in that order, and both help readers use it.
+- the C++ lookup tries the three key forms in that order, and both help readers use it;
+- the help lists the native toolsets and states the guard rule for a native tool.
 """
 
 import json
@@ -93,6 +94,11 @@ def main():
           "FTurboMCPTraps::FindForTool(" in source and -1 not in order and order == sorted(order))
     check("ReadTurboMCPToolHelp looks traps up by toolset and tool",
           "Traps.FindForTool(Entry.Name, Bare)" in HELP_CPP.read_text(encoding="utf-8"))
+    help_source = HELP_CPP.read_text(encoding="utf-8")
+    check("the toolset list of ReadTurboMCPToolHelp ends with the native toolsets section",
+          "Native toolsets on Unreal 5.9" in help_source and "+ NativeToolsetsSection;" in help_source)
+    check("the help of a native tool states that it skips the TurboMCP guards",
+          "Help += NativeGuardLine;" in help_source)
     check("ReadTurboMCPToolSchema looks traps up by toolset and tool",
           "Traps.FindForTool(Found->Name, OutPlan.ResolvedTool)" in SCHEMA_CPP.read_text(encoding="utf-8"))
 

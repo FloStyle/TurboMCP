@@ -54,6 +54,32 @@ namespace
 	/** Where a too-long single description is cut when it has no sentence stop. */
 	constexpr int32 MaxSentenceFallbackChars = 160;
 
+	/**
+	 * Native toolsets on Unreal 5.9. Agents otherwise learn of the native-only areas from
+	 * describe_toolsets answers that are too large to read, and the guard rule is the fact
+	 * they need before a native write.
+	 */
+	const TCHAR* const NativeToolsetsSection =
+		TEXT("\nNative toolsets on Unreal 5.9 (names checked in the 5.9.0 source; the editor list above is authoritative):")
+		TEXT("\n- A native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock, no call record. Read its traps here first.")
+		TEXT("\n- Widget move, wrap, replace, animations: UMGEditor.WidgetBlueprintEditorSubsystem")
+		TEXT("\n- View models and widget analysis: MVVMToolset, WidgetStaticAnalysisToolset")
+		TEXT("\n- UI state and input: CommonUIToolset, InputToolset, SlateInspectorToolset, WidgetFinderSubsystem, SlateDebuggerSubsystem")
+		TEXT("\n- Animation and Sequencer: AnimBlueprintDslToolset, IK Rig toolsets, LevelSequenceEditorSubsystem, SequencerScripting libraries")
+		TEXT("\n- Gameplay: GameplayTagsToolset, GASToolsets, StateTreeToolset, AIModuleToolset, GameFeaturesToolset")
+		TEXT("\n- Effects and procedural content: NiagaraToolsets, PCGToolset, MetaSoundToolset, TextureGraphTools")
+		TEXT("\n- Material authoring: MaterialToolset, MaterialInstanceToolset (no undo entry over MCP)")
+		TEXT("\n- Levels, actors, meshes: LevelToolset, ActorToolset, StaticMeshToolset, SkeletalMeshToolset")
+		TEXT("\n- Asset move, folders, tags: AssetToolset")
+		TEXT("\n- Source control history and changelists: SourceControl.SourceControlHelpers")
+		TEXT("\n- Logs, console variables, performance: LogSubsystem, ConsoleSubsystem, PerfToolset")
+		TEXT("\n- Scene and viewport images: SceneCaptureToolset")
+		TEXT("\n- Plugins, settings, tests, Live Coding: PluginToolset, ConfigSettingsToolset, AutomationTestToolset, LiveCodingToolset");
+
+	/** One line for a native tool's help, because the guards are what an agent assumes. */
+	const TCHAR* const NativeGuardLine =
+		TEXT("\nguards: native tool. It skips the TurboMCP preview, confirmation, transaction guard, recovery lock and call record.");
+
     // Kinds describe only our four declared toolsets. Never infer effects from
     // a third-party name containing words such as Read or Edit.
     FString KindOf(const FString& InToolsetName)
@@ -384,7 +410,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
     {
         KnownToolsetNames.Sort();
         return TEXT("Available toolsets:\n") + FString::Join(KnownToolsetNames, TEXT("\n"))
-            + TEXT("\nPass ToolsetName to list its tools. For ReadTurboMCPToolSchema, use Toolset and Tool instead.");
+            + TEXT("\nPass ToolsetName to list its tools. For ReadTurboMCPToolSchema, use Toolset and Tool instead.")
+            + NativeToolsetsSection;
     }
 
 	// Does this name already name a toolset exactly? Checked before any split,
@@ -627,6 +654,10 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			FString Help = FString::Printf(TEXT("read: %s.%s"), *Entry.Name, *Bare);
 			Help += FString::Printf(TEXT("\nkind: %s   source: %s"),
 				*KindForTool(Entry.Name, Bare), *SourceOf(Entry.Name));
+			if (!Entry.Name.StartsWith(TEXT("TurboMCP.")))
+			{
+				Help += NativeGuardLine;
+			}
             // The play-session rule decides whether the call runs at all, so it precedes optional detail.
             if (Entry.Name.StartsWith(TEXT("TurboMCP.")) && KindForTool(Entry.Name, Bare) == TEXT("Read"))
             {
