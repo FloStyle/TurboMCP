@@ -178,7 +178,7 @@ def main():
     # opens with `unchanged:` AND that every node is still where it was.
     before = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                           {"asset": ASSET, "graphName": CLEAN_GRAPH, "detail": "full",
-                           "format": "", "tokenBudget": ""})
+                           "format": ""})
 
     preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphFixBackward",
                            {"asset": ASSET, "graphName": CLEAN_GRAPH, "bForce": False})
@@ -190,7 +190,7 @@ def main():
 
     after_preview = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                                  {"asset": ASSET, "graphName": CLEAN_GRAPH, "detail": "full",
-                                  "format": "", "tokenBudget": ""})
+                                  "format": ""})
     check("THE PREVIEW WROTE NOTHING: the graph text is identical", before == after_preview,
           "a preview that writes is a preview nobody can trust")
 
@@ -204,7 +204,7 @@ def main():
 
     after_edit = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                               {"asset": ASSET, "graphName": CLEAN_GRAPH, "detail": "full",
-                               "format": "", "tokenBudget": ""})
+                               "format": ""})
     check("A GOOD GRAPH IS NOT DAMAGED: byte-identical after the edit", before == after_edit,
           "every node and every position must be untouched")
 

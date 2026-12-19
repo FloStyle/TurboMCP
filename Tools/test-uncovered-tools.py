@@ -102,7 +102,7 @@ def main():
     import re as _re  # noqa: PLC0415
     text = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                         {"asset": ASSET, "graphName": GRAPH, "detail": "full",
-                         "format": "", "tokenBudget": ""})
+                         "format": ""})
     keys = []
     for match in _re.finditer(r"%s:(\w{6})\s*;" % _re.escape(GRAPH), text):
         if match.group(1) not in keys:
