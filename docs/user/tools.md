@@ -72,13 +72,15 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPPreviewToolset
 
-68 declared tools.
+70 declared tools.
 
 | Function | Description |
 | --- | --- |
 | `PreviewTurboMCPAssetDelete` | Check one saved asset for deletion without deleting it; loading and garbage collection may run |
 | `PreviewTurboMCPFunctionLibraryCreate` | Validate a new Blueprint function library at an unused destination; no disk save or overwrite |
 | `PreviewTurboMCPDataAssetCreate` | Create a fresh typed Data Asset, preserving class defaults |
+| `PreviewTurboMCPBlueprintCreate` | Validate a new Blueprint or Widget Blueprint derived from a native parent class; creates nothing |
+| `PreviewTurboMCPAssetDuplicate` | Validate a copy of one existing asset at a new destination; creates nothing |
 | `PreviewTurboMCPPlayInvoke` | Validate a scoped PIE runtime call without executing it |
 | `PreviewTurboMCPCustomEventAdd` | Validate creation of a standalone typed custom event in an existing event graph |
 | `PreviewTurboMCPDiagnosticConsole` | Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes |
@@ -147,13 +149,15 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPEditToolset
 
-81 declared tools.
+83 declared tools.
 
 | Function | Description |
 | --- | --- |
 | `EditTurboMCPAssetDelete` | Permanently delete one saved asset after fresh checks and preview confirmation; no undo or automatic retry |
 | `EditTurboMCPFunctionLibraryCreate` | Create a new Blueprint function library at an unused destination; no disk save or overwrite |
 | `EditTurboMCPDataAssetCreate` | Create a fresh typed Data Asset, preserving class defaults |
+| `EditTurboMCPBlueprintCreate` | Create a new Blueprint or Widget Blueprint derived from a native parent class, in memory and compiled; no disk save or overwrite |
+| `EditTurboMCPAssetDuplicate` | Duplicate one existing asset to a new package with the editor duplicate operation; no disk save or overwrite |
 | `EditTurboMCPPlayInvoke` | Validate a scoped PIE runtime call and execute it once with preview confirmation |
 | `EditTurboMCPCustomEventAdd` | Create a standalone typed custom event in an existing event graph |
 | `EditTurboMCPDiagnosticConsole` | Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects |
