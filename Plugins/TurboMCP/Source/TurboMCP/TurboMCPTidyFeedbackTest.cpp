@@ -20,6 +20,7 @@
 #include "K2Node_CustomEvent.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_IfThenElse.h"
+#include "K2Node_ExecutionSequence.h"
 #include "K2Node_Knot.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
@@ -242,6 +243,103 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Native alternate spline clears the obstacle"), Intersects);
         TestTrue(TEXT("Routing preview preserves the original logical link"),
             Wire.OutputPin->LinkedTo.Num() == 1 && Wire.OutputPin->LinkedTo[0] == Wire.InputPin);
+    }
+    // NOV05-02: a loop's Completed wire drops past the generated LoopBody box.
+    // A tall body gives the native drop spline its full sideways bulge. The
+    // plan must leave a channel for that bulge, so the route does not fall
+    // back to a direct wire through the unrelated body box.
+    {
+        UEdGraph* LoopDefinition = nullptr;
+        for (UEdGraph* Candidate : Macros->MacroGraphs)
+            if (Candidate && Candidate->GetFName() == TEXT("ForLoop")) LoopDefinition = Candidate;
+        if (!TestNotNull(TEXT("Stock ForLoop definition"), LoopDefinition)) return false;
+        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("LoopBodyChannel"),
+            UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        BP->UbergraphPages.Add(Graph);
+        auto Init = [Graph](UEdGraphNode* Node, int32 X, int32 Y)
+        {
+            Graph->AddNode(Node, false, false);
+            Node->CreateNewGuid(); Node->AllocateDefaultPins();
+            Node->NodePosX = X; Node->NodePosY = Y;
+        };
+        auto MakePrint = [Graph, &Init](int32 X, int32 Y)
+        {
+            auto* Node = NewObject<UK2Node_CallFunction>(Graph);
+            Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+            Init(Node, X, Y);
+            return Node;
+        };
+        auto* Event = NewObject<UK2Node_CustomEvent>(Graph);
+        Event->CustomFunctionName = TEXT("LoopBodyChannelEntry");
+        Init(Event, 0, 0);
+        auto* Loop = NewObject<UK2Node_MacroInstance>(Graph);
+        Loop->SetMacroGraph(LoopDefinition);
+        Init(Loop, 300, 0);
+        auto* Fan = NewObject<UK2Node_ExecutionSequence>(Graph);
+        Init(Fan, 600, 0);
+        // Six stacked lanes make the body taller than the spline tension range.
+        for (int32 Extra = 0; Extra < 4; ++Extra) Fan->AddInputPin();
+        UEdGraphPin* LoopBody = Loop->FindPin(TEXT("LoopBody"));
+        UEdGraphPin* Completed = Loop->FindPin(TEXT("Completed"));
+        if (!TestTrue(TEXT("Loop channel fixture pins exist"), LoopBody && Completed && Loop->FindPin(UEdGraphSchema_K2::PN_Execute))) return false;
+        Event->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Loop->FindPin(UEdGraphSchema_K2::PN_Execute));
+        LoopBody->MakeLinkTo(Fan->GetExecPin());
+        int32 Lane = 0;
+        for (UEdGraphPin* Pin : Fan->Pins)
+            if (Pin && Pin->Direction == EGPD_Output)
+                Pin->MakeLinkTo(MakePrint(900, 300 * Lane++)->FindPin(UEdGraphSchema_K2::PN_Execute));
+        UK2Node_CallFunction* After = MakePrint(300, 2400);
+        Completed->MakeLinkTo(After->FindPin(UEdGraphSchema_K2::PN_Execute));
+
+        FTurboMCPGraphTidy::FPlan ChannelPlan; FString ChannelError;
+        const bool bChannelPlanned = FTurboMCPGraphTidy::Plan(BP->GetPathName(), Graph->GetName(),
+            true, false, {}, ChannelPlan, ChannelError, FString(), 120.0, 100.0, 280.0, FString(), TEXT("blocks"),
+            TEXT("orthogonal"), 60.0, true);
+        if (!TestTrue(TEXT("Loop channel plan: ") + ChannelError, bChannelPlanned)) return false;
+        int32 CompletedWire = INDEX_NONE;
+        for (int32 Index = 0; Index < ChannelPlan.Wires.Num(); ++Index)
+            if (ChannelPlan.Wires[Index].OutputPin == Completed) CompletedWire = Index;
+        const FTurboMCPGraphTidy::FWireRoute* CompletedRoute = ChannelPlan.WireRoutes.FindByPredicate(
+            [CompletedWire](const FTurboMCPGraphTidy::FWireRoute& Route) { return Route.WireIndex == CompletedWire; });
+        if (!TestNotNull(TEXT("Completed wire has a route decision"), CompletedRoute)) return false;
+        TestFalse(TEXT("Completed wire gets a clear channel past the body box: ") + CompletedRoute->Reason, CompletedRoute->bSkipped);
+        // Check the routed straight segments as the compact score measures them.
+        // The Sequence fan-out wires are out of scope for this check.
+        const FTurboMCPGraphTidy::FBox* BodyBox = ChannelPlan.Boxes.FindByPredicate(
+            [](const FTurboMCPGraphTidy::FBox& Box) { return Box.bGenerated && Box.Text.EndsWith(TEXT("/ LoopBody")); });
+        const FTurboMCPGraphTidy::FNode* LoopItem = ChannelPlan.Nodes.FindByPredicate(
+            [Loop](const FTurboMCPGraphTidy::FNode& Node) { return Node.Node == Loop; });
+        const FTurboMCPGraphTidy::FNode* AfterItem = ChannelPlan.Nodes.FindByPredicate(
+            [After](const FTurboMCPGraphTidy::FNode& Node) { return Node.Node == After; });
+        if (!TestTrue(TEXT("Loop channel plan has a LoopBody box and both endpoints"), BodyBox && LoopItem && AfterItem)) return false;
+        auto EntersBox = [BodyBox](const FVector2D& A, const FVector2D& B)
+        {
+            double Enter = 0.0, Leave = 1.0;
+            auto Clip = [&](double Start, double Delta, double Min, double Max)
+            {
+                if (FMath::Abs(Delta) < 0.000001) return Start > Min && Start < Max;
+                double T0 = (Min - Start) / Delta, T1 = (Max - Start) / Delta;
+                if (T0 > T1) Swap(T0, T1);
+                Enter = FMath::Max(Enter, T0); Leave = FMath::Min(Leave, T1);
+                return Enter < Leave;
+            };
+            return Clip(A.X, B.X - A.X, BodyBox->PlannedX, BodyBox->PlannedX + BodyBox->PlannedWidth)
+                && Clip(A.Y, B.Y - A.Y, BodyBox->PlannedY, BodyBox->PlannedY + BodyBox->PlannedHeight);
+        };
+        FVector2D Previous = FTurboMCPGraphTidy::AlignmentPinPosition(Completed)
+            + FVector2D(LoopItem->PlannedX - LoopItem->X, LoopItem->PlannedY - LoopItem->Y);
+        const FVector2D End = FTurboMCPGraphTidy::AlignmentPinPosition(After->FindPin(UEdGraphSchema_K2::PN_Execute))
+            + FVector2D(AfterItem->PlannedX - AfterItem->X, AfterItem->PlannedY - AfterItem->Y);
+        bool bCrossesBody = false;
+        for (const FVector2D& Knot : CompletedRoute->KnotPositions)
+        {
+            bCrossesBody |= EntersBox(Previous, Knot + CompletedRoute->InputOffset);
+            Previous = Knot + CompletedRoute->OutputOffset;
+        }
+        bCrossesBody |= EntersBox(Previous, End);
+        TestFalse(TEXT("Completed wire stays out of the unrelated LoopBody box"), bCrossesBody);
+        TestTrue(TEXT("Loop channel planning keeps the live link"), Completed->LinkedTo.Num() == 1
+            && Completed->LinkedTo[0] == After->FindPin(UEdGraphSchema_K2::PN_Execute));
     }
     // Exercise both flat and nested sections through native planning and undo.
     for (int32 SectionCase = 0; SectionCase < 3; ++SectionCase)
