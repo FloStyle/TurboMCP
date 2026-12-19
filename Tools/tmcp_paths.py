@@ -33,7 +33,14 @@ DEFAULT_MCP_PORT = 8000
 #: The MCP port of the editor that the test runner starts. Other MCP clients on a machine poll the default
 #: port. While a native test holds the game thread, their late requests make the engine log
 #: `socket_send_failure`, and the automation framework counts that line as an error of the test.
+#: ``TURBOMCP_RUNNER_MCP_PORT`` replaces it for a second checkout on the same machine, because two runner
+#: editors cannot bind one port.
 RUNNER_MCP_PORT = 18000
+_runner_port_text = os.environ.get("TURBOMCP_RUNNER_MCP_PORT", "").strip()
+if _runner_port_text:
+    if not _runner_port_text.isdigit() or not 1 <= int(_runner_port_text) <= 65535:
+        raise ValueError("TURBOMCP_RUNNER_MCP_PORT must be a port number from 1 to 65535, not %r" % _runner_port_text)
+    RUNNER_MCP_PORT = int(_runner_port_text)
 
 #: The environment variable that gives one MCP port to the editor launcher and to every client tool.
 MCP_PORT_VARIABLE = "TURBOMCP_MCP_PORT"
