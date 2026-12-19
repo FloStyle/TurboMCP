@@ -385,8 +385,8 @@ public:
 	/**
 	 * Read DataTable schema, row names, selected values and registry-based readers. Displays up to 80 fields and pages of up to 60 sorted rows with revision-checked continuation. Oversized values are explicitly omitted; request fewer columns to inspect them. Loaded Blueprint input literals are inspected, including unsaved graphs. GetDataTableRow sites are distinguished from generic literal references; registry dependencies alone do not prove a read. Dynamic references and shared row-struct parameter flow are not resolved. Loads the table; no explicit edit or save.
 	 * @param Asset Required DataTable path or unique short name, e.g. /Game/Tests/DT_Items. Empty or non-DataTable targets are refused.
-	 * @param Include Case-insensitive all, readers, or schema. Empty defaults to all. schema includes row names and selected values; readers omits rows. Unknown filters are refused.
-	 * @param Columns Empty or * selects all values; none selects row names only. Otherwise comma-separated reflected, authored or unique display names. Exact reflected names take precedence; ambiguous/unknown names are refused. Values require Include=all or schema.
+	 * @param Include Case-insensitive all, readers, schema or rows. Empty defaults to all. schema includes the field list, row names and selected values, without readers. rows includes only the row struct path, row names, selected values and page data, without the field list and readers. readers omits rows. Unknown filters are refused.
+	 * @param Columns Empty or * selects all values; none selects row names only. Otherwise comma-separated reflected, authored or unique display names. Exact reflected names take precedence; ambiguous/unknown names are refused. Values require Include=all, schema or rows.
 	 * @param Offset Zero-based offset in sorted, filtered rows. Continuations require Revision.
 	 * @param Limit Maximum rows per page, 1..60. Character limits can shorten a page; use next_offset (-1 means finished).
 	 * @param RowFilter Case-insensitive row-name substring; empty matches all rows.
@@ -786,6 +786,16 @@ public:
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPDataAssetProperty(const FString& Asset, const FString& Property, const FString& Operation, const FString& Key, const FString& Value, const FString& Revision);
+
+    /**
+     * Validate several class default or designer widget property values on temporary storage; nothing is written. Requires an idle editor outside PIE.
+     * Reports the current and the requested text of each property, and for class defaults the number of loaded instances that would receive the new values. No compile or save.
+     * @param Asset Required Blueprint or Widget Blueprint path or unique name, for example /Game/Actors/BP_Spawner.
+     * @param Widget Empty selects the class defaults of the Blueprint generated class. Otherwise the exact designer object name of one widget from ReadTurboMCPWidgetTree; then Asset must be a Widget Blueprint. Slot properties and dotted struct paths use the WidgetProperty tools.
+     * @param Values Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    static FString PreviewTurboMCPPropertyValues(const FString& Asset, const FString& Widget, const TArray<FString>& Values);
 
     /**
      * Remove a directly implemented interface while keeping its function bodies as ordinary functions.
@@ -1693,6 +1703,16 @@ public:
     static FString EditTurboMCPDataAssetProperty(const FString& Asset, const FString& Property, const FString& Operation, const FString& Key, const FString& Value, const FString& Revision);
 
     /**
+     * Write several class default or designer widget property values in memory in one undo transaction, and read each one back. Requires an idle editor outside PIE.
+     * Loaded instances that still inherit a changed class default receive the new value, as in the Details panel. Edit notifications may run project code. Each property reports its stored text and whether it equals the request; a mismatch restores the old values and the call fails. No compile or save is requested.
+     * @param Asset Required Blueprint or Widget Blueprint path or unique name, for example /Game/Actors/BP_Spawner.
+     * @param Widget Empty selects the class defaults of the Blueprint generated class. Otherwise the exact designer object name of one widget from ReadTurboMCPWidgetTree; then Asset must be a Widget Blueprint. Slot properties and dotted struct paths use the WidgetProperty tools.
+     * @param Values Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    static FString EditTurboMCPPropertyValues(const FString& Asset, const FString& Widget, const TArray<FString>& Values);
+
+    /**
      * Remove a directly implemented interface while keeping its function bodies as ordinary functions.
      *
      * Calls that require this interface may stop working. First preview, inspect affected callers, and pass the returned confirmation unchanged to the edit tool. Confirmation identifies the asset/interface; it is not a snapshot or stale-state lock.
@@ -2590,6 +2610,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
 	/** Set or remove DataTable rows in an undo transaction; removals discard row data and edits may run editor callbacks and mark the package dirty; does not explicitly compile or save.
      * Validates the operation list before writing. Failed read-back attempts to undo this transaction; the result distinguishes verified row restoration from unverified or failed rollback. External callback effects are not covered by row restoration checks.
+     * Sends the editor data table change notification, so loaded composite tables that include the table rebuild their rows. The result names each loaded composite table and states whether its requested rows are current or stale.
      * @param Asset Required DataTable name or package/object path, for example /Game/Data/DT_Items; empty, ambiguous, unresolved or non-DataTable targets are refused. Prefer a full path.
      * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied.
      */

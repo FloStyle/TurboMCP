@@ -82,6 +82,19 @@ def main():
     check("does not print a reader section", "readers:" not in out)
 
     print()
+    print("=== DEC19-DT23: rows only ===")
+    rows_only = session.call(READ_TOOLSET, "ReadTurboMCPDataTable",
+                             {"asset": TABLE, "include": "rows", "columns": ""})
+    print(rows_only)
+    print()
+    check("rows only is a read", rows_only.startswith("read:"))
+    check("rows only lists the row names", "EDatasmithAreaLightActorShape::Cylinder" in rows_only)
+    check("rows only keeps the page data", "next_offset=-1" in rows_only)
+    check("rows only omits the field list", "\nfields:" not in rows_only)
+    check("rows only omits the readers", "readers:" not in rows_only)
+    check("rows only omits the reader note", "reader coverage" not in rows_only)
+
+    print()
     print("=== the readers ===")
     before = session.call(READ_TOOLSET, "ReadTurboMCPDataTable",
                           {"asset": TABLE, "include": "readers", "columns": ""})
@@ -155,7 +168,7 @@ def main():
     print(bad)
     print()
     check("refuses", bad.startswith("error:"))
-    check("names every accepted value", "all, readers, schema" in bad)
+    check("names every accepted value", "all, readers, schema, rows" in bad)
 
     print()
     print("=== P2: a non-DataTable is refused ===")
