@@ -229,8 +229,12 @@ def main():
     check("the preview answers rather than erroring", not preview.startswith("error:"), preview[:200])
     check("the preview says how many nodes would change",
           re.search(r"(\d+) node\(s\) would change", preview) is not None, preview[:300])
+    # Since df659d8d the preview states the scope as counts: "N node(s) in the graph now, M named by the text".
+    # A patch changes only named nodes, so M below N is what says that every OTHER node is left alone.
+    scope = re.search(r"(\d+) node\(s\) in the graph now, (\d+) named by the text", preview)
     check("the preview says every OTHER node is left alone",
-          "every OTHER node is left alone" in preview, preview[:300])
+          scope is not None and int(scope.group(2)) < int(scope.group(1)),
+          scope.group(0) if scope else preview[:300])
     # THE COUNT IS PARSED RATHER THAN MATCHED AS A SENTENCE, which is this project's rule.
     would_change = re.search(r"(\d+) node\(s\) would change", preview)
     check("the preview's count is 1, because the text names one node",
