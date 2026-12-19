@@ -17,6 +17,8 @@ Support stays limited to Windows and a source build. Launcher (installed) engine
 
 2.0.0 is the candidate branch `codex/ue59-preparation` and the release records of this change. The branch contains two groups of work.
 
+The binary package (a prebuilt DLL in the plugin ZIP) has its own record: [2.0.0 binary package](release-2.0.0-binary.md).
+
 ### Unreal 5.9 support
 
 | Change | Commits on the candidate branch |
