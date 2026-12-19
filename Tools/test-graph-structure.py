@@ -152,6 +152,8 @@ def restore_and_reconnect():
 def main():
     rebuild_detail = restore_and_reconnect()
     session = Session()
+    # The 5.9.0 MCP server answers a tools/call without an initialized session with HTTP 400.
+    session.connect()
 
     # ---------------------------------------------------------------------------------------------
     # 0. THE NODES TO COPY ARE DISCOVERED, NOT PINNED
