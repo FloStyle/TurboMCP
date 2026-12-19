@@ -34,6 +34,46 @@ namespace TurboMCPTrace
 		// executed node. FArmed::Node rejects a new node at the address of a deleted armed node.
 		TMap<const UEdGraphNode*, FArmed> GArmed;
 
+		// The node GUIDs of GArmed. The debug data of a compiled class can name another object than the
+		// armed one for the same graph node, so a hit that misses GArmed is matched by identity. This set
+		// keeps that second match to one hash lookup for a node that is not armed.
+		TSet<FGuid> GArmedGuids;
+
+		/** Call with GMutex held, after each change of GArmed. */
+		void RebuildArmedGuids()
+		{
+			GArmedGuids.Reset();
+			for (const TPair<const UEdGraphNode*, FArmed>& Pair : GArmed)
+			{
+				GArmedGuids.Add(Pair.Value.NodeGuid);
+			}
+		}
+
+		/** Call with GMutex held. The armed point with the same node ID as Node, or null. */
+		FArmed* FindArmedByIdentity(const UEdGraphNode* Node)
+		{
+			if (!GArmedGuids.Contains(Node->NodeGuid))
+			{
+				return nullptr;
+			}
+			const UEdGraph* Graph = Node->GetGraph();
+			const UObject* Asset = Graph != nullptr ? TurboMCPNodeId::GetGraphAsset(Graph) : nullptr;
+			if (Asset == nullptr)
+			{
+				return nullptr;
+			}
+			for (TPair<const UEdGraphNode*, FArmed>& Pair : GArmed)
+			{
+				FArmed& Armed = Pair.Value;
+				if (Armed.NodeGuid == Node->NodeGuid && Armed.GraphName == Graph->GetFName()
+					&& Armed.AssetName == Asset->GetFName())
+				{
+					return &Armed;
+				}
+			}
+			return nullptr;
+		}
+
 		TArray<FHit> GHits;
 
 		// Valid only while GArmed is not empty. The engine calls the delegate for every executed Blueprint
@@ -117,11 +157,21 @@ namespace TurboMCPTrace
 
 			FScopeLock Lock(&GMutex);
 
-			// Most executed nodes are not armed: this lookup is the whole cost for them.
+			// Most executed nodes are not armed: these two lookups are the whole cost for them.
 			FArmed* Armed = GArmed.Find(Node);
 			if (Armed == nullptr || Armed->Node.Get() != Node)
 			{
-				return;
+				Armed = FindArmedByIdentity(Node);
+				if (Armed == nullptr)
+				{
+					return;
+				}
+				static std::atomic<int32> GIdentityHitLogs{0};
+				if (GIdentityHitLogs.fetch_add(1, std::memory_order_relaxed) < 4)
+				{
+					UE_LOG(LogTurboMCPTrace, Display, TEXT("TRACE HIT BY NODE ID: debug node %s, armed node %s"),
+						*SafeName(Node), *SafeName(Armed->Node.Get()));
+				}
 			}
 			++Armed->HitCount;
 
@@ -385,6 +435,7 @@ namespace TurboMCPTrace
 						TEXT("cleared: removed %d of %d named point(s), and %d of %d recorded hit(s). Removed trace history cannot be restored with Undo."),
 						RemovedIds.Num(), InPlan.NodeIds.Num(), HitsBefore - GHits.Num(), HitsBefore);
 				}
+				RebuildArmedGuids();
 				bEmpty = GArmed.Num() == 0;
 			}
 
@@ -416,6 +467,13 @@ namespace TurboMCPTrace
 				Entry.ShortId = TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/false);
 				Entry.NodeTitle = TurboMCPNodeId::GetNodeTitle(Node);
 				Entry.Node = Node;
+				Entry.NodeGuid = Node->NodeGuid;
+				if (const UEdGraph* Graph = Node->GetGraph())
+				{
+					Entry.GraphName = Graph->GetFName();
+					const UObject* Asset = TurboMCPNodeId::GetGraphAsset(Graph);
+					Entry.AssetName = Asset != nullptr ? Asset->GetFName() : NAME_None;
+				}
 			}
 
 			int32 Added = 0;
@@ -437,6 +495,7 @@ namespace TurboMCPTrace
 					GArmed.Add(Node, MoveTemp(Entry));
 					++Added;
 				}
+				RebuildArmedGuids();
 				Total = GArmed.Num();
 			}
 			if (Total > 0)
@@ -565,6 +624,7 @@ namespace TurboMCPTrace
 		{
 			FScopeLock Lock(&GMutex);
 			GArmed.Reset();
+			GArmedGuids.Reset();
 			GHits.Reset();
 			GDroppedHits = 0;
 			ResetEventCounts();

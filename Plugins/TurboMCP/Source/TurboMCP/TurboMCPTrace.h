@@ -64,6 +64,11 @@ namespace TurboMCPTrace
 		/** The armed node. Invalid when the node was deleted or its asset was unloaded. */
 		TWeakObjectPtr<const UEdGraphNode> Node;
 
+		/** The node GUID, graph name and graph asset name: the identity that a node ID states. */
+		FGuid NodeGuid;
+		FName GraphName;
+		FName AssetName;
+
 		int32 HitCount = 0;
 	};
 
