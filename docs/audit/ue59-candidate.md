@@ -130,15 +130,214 @@ Engine facts read from the 5.9.0 editor over MCP:
 - The `UMGEditor` compiler raises an ensure for a widget without a variable GUID on every compile that is not a load.
 - An asset editor capture can make the 5.9.0 editor write `TestProject/Config/DefaultEditor.ini` (shared preview scene profiles). The runner then reports that candidate files changed. The file was deleted after the run.
 
+## Full engine sweep on 5.9.0-release (2026-12-19, second pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. Each run used `python Tools/execute-tests.py --profile engine --suites <suites> --execute` (build, then one runner-owned rendering editor), except where the table says `fixture`. Windows PowerShell 5.1 was first on `PATH` as `pwsh.exe`. Since `5fc9d1ff` the runner editor serves MCP on port 18000, so the MCP clients of other sessions that poll port 8000 cannot reach it. Each build had zero errors and zero compiler warnings (MSVC 14.50.35739, Windows SDK 10.0.26100.0).
+
+| Run | Candidate commit | Suites | Result |
+| --- | --- | --- | --- |
+| `85b9f951` | `5fc9d1ff`, with uncommitted edits | 2 | 2 passed. The run failed only because files changed during it. |
+| `2f306d9c` | `45faff8e` | 7 | 6 passed, 1 failed or blocked |
+| `59eee8a3` | `d998e79a` | 27 | 19 passed, 8 failed or blocked |
+| `9d3dd839` | `351fa7a5` | 55 | 34 passed, 21 failed or blocked |
+| `b1817675` | `57fd5df3` | 43 | 24 passed, 19 failed or blocked |
+| `715d56a3` | `1c960c8c` | 19 | 16 passed, 3 failed or blocked |
+| `a5a13011` | `45cbdf25` | 21 | 12 passed, 9 failed or blocked |
+| `536731ed` | `ceca53e2` | 8 (fixture profile) | 1 passed, 7 failed. The fixture profile rebuilds the acceptance asset, then starts a `-nullrhi` editor, so suites that measure placement or capture cannot run in it. |
+
+### Result of every engine suite
+
+The table gives the result of each of the 144 catalogued engine suites on 5.9.0: 130 pass, 13 fail, and test-widget-persistence is blocked as expected. `earlier` means the result of the first pass above, which this pass did not run again.
+
+| Suite | Result | Run | Notes |
+| --- | --- | --- | --- |
+| test-agent-help | Pass | earlier |  |
+| test-append-failure | Pass | `a5a13011` |  |
+| test-asset-cost | Pass | `59eee8a3` |  |
+| test-asset-describe-metadata | Pass | `59eee8a3` |  |
+| test-asset-recovery | Pass | earlier |  |
+| test-asset-tools | Pass | `9d3dd839` | 5.8 Python AssetTools replaced by `EditorToolset.AssetToolset` (`ac68116f`). |
+| test-backward-review | Pass | `59eee8a3` |  |
+| test-batch-edit | Pass | `59eee8a3` |  |
+| test-batch-rollback | Pass | earlier |  |
+| test-batch-sequence | Pass | `59eee8a3` |  |
+| test-batch-tools | Pass | `59eee8a3` |  |
+| test-bind-event-workflow | Pass | `59eee8a3` |  |
+| test-bind-function-review | Pass | `59eee8a3` |  |
+| test-blueprint-create | Pass | earlier |  |
+| test-blueprint-reference-default | Pass | earlier |  |
+| test-bp-lint | Pass | `59eee8a3` |  |
+| test-bulk-export | Pass | `59eee8a3` |  |
+| test-c09-success | Fail | `a5a13011` | Three checks: the repoint edit no longer compiles (`compile=not_run`), and the created node is not in the reader text after the edit. The same with a fresh acceptance fixture (`536731ed`). Not analysed; possible product defect in the repoint read-back. |
+| test-call-cost | Pass | `59eee8a3` |  |
+| test-call-log | Pass | `9d3dd839` | Test drift fixed (`5864a9c0`). |
+| test-call-log-file | Pass | `9d3dd839` | The suite sent `tools/call` without `initialize` (`4838c1bd`). |
+| test-call-log-sink | Pass | `a5a13011` |  |
+| test-call-swap-workflow | Pass | `59eee8a3` |  |
+| test-capture | Pass | `2f306d9c` | Test drift fixed (`66e78725`). |
+| test-capture-asset | Pass | `2f306d9c` | Test drift fixed (`66e78725`). |
+| test-capture-framing | Pass | `59eee8a3` |  |
+| test-capture-selection-state | Pass | `59eee8a3` |  |
+| test-capture-selectors | Pass | `b1817675` | Test drift fixed (`a1773ea1`, `859ea2a3`). |
+| test-checkout-output | Pass | `59eee8a3` |  |
+| test-collapse-function | Pass | `59eee8a3` |  |
+| test-comment-boxes | Pass | `715d56a3` | Product fix `dfc61bf4` (empty refusal for a bad graph); test `a3a3fc7e`. |
+| test-comments | Pass | `9d3dd839` | Test drift fixed (`351fa7a5`). |
+| test-common-button-workflow | Pass | `9d3dd839` |  |
+| test-compile-ensure | Pass | earlier |  |
+| test-copy-failure | Pass | `9d3dd839` |  |
+| test-custom-event | Pass | `9d3dd839` |  |
+| test-data-asset-create | Pass | `a5a13011` |  |
+| test-data-asset-safety | Pass | `9d3dd839` |  |
+| test-data-asset-tools | Pass | earlier |  |
+| test-data-value-planning | Pass | `9d3dd839` |  |
+| test-datatable | Pass | earlier |  |
+| test-datatable-quality | Pass | earlier |  |
+| test-datatable-rows | Pass | `a5a13011` |  |
+| test-diagnostic-console | Pass | earlier |  |
+| test-edit-readiness | Pass | earlier |  |
+| test-editor-log | Pass | earlier |  |
+| test-enum-add | Pass | `9d3dd839` |  |
+| test-enum-creation | Pass | `9d3dd839` |  |
+| test-event-connect-workflow | Pass | `9d3dd839` |  |
+| test-field-open-diagnostic | Pass | `9d3dd839` |  |
+| test-fixture-privacy-inventory | Pass | `b1817675` | Run `9d3dd839` refused (`disk_package_set_mismatch`): the commandlet suite test-kit-ta17-ta19 of the same run left new kit packages. Passes alone. |
+| test-function | Pass | `715d56a3` | Unknown parameters refused by 5.9.0 (`cc673cb3`). |
+| test-function-flags | Pass | `9d3dd839` |  |
+| test-function-remove-review | Pass | `9d3dd839` |  |
+| test-graph-append | Pass | `a5a13011` | Passes with the runner port: no `socket_send_failure` (`5fc9d1ff`). |
+| test-graph-append-chain | Fail | `a5a13011` | Parameter and identity drift fixed (`f632c061`, `3aca9b09`). The tail marker of the committed acceptance fixture is not found. The fixture profile editor (`-nullrhi`) cannot measure placement. Not analysed further. |
+| test-graph-check | Pass | `9d3dd839` |  |
+| test-graph-copy-review | Pass | `9d3dd839` |  |
+| test-graph-dead | Pass | earlier |  |
+| test-graph-edit-workflow | Pass | `a5a13011` |  |
+| test-graph-fix-backward | Fail | `b1817675` | Not fixed. Depends on the kit fixtures that `make-kit-assets.ps1` builds, and on repair rules that changed after the suite (2026-10-14): R1 now carries pure nodes, so data wires change, and no comment box refusal appeared. Two contained checks fixed (`a6738e1a`). Possible product regression of the comment box guard: needs analysis. |
+| test-graph-knots | Fail | `a5a13011` | Product fix `42e3d593` (the refusal lists the graphs). Two checks: the committed acceptance asset compiles with 7 errors, so the baseline compile check fails. Fixture state; not analysed. |
+| test-graph-patch | Fail | `a5a13011` | Three checks (the left-alone statement of the preview, a second patch that changes no node, a form with an ID and no pin value). Not analysed. |
+| test-graph-reader-child-fixture | Pass | `b1817675` | Test drift fixed (`f47a8abe`). |
+| test-graph-replace | Pass | `9d3dd839` |  |
+| test-graph-repoint | Pass | `9d3dd839` |  |
+| test-graph-roundtrip | Pass | `9d3dd839` |  |
+| test-graph-structure | Pass | `b1817675` | Collapse is built now (`f60e9813`). |
+| test-graph-swap-call | Pass (fresh fixture) | `536731ed` | Fails on the committed acceptance asset (`a5a13011`, read-back of the migrated execute link); passes after `make-acceptance-asset.ps1`. The acceptance asset in Git is older than its builder. |
+| test-graph-text-guards | Pass | `9d3dd839` |  |
+| test-graph-tidy | Fail | `a5a13011` | Required parameters fixed (`37cf539e`). 16 checks of the paging, the score and the second preview differ. Not analysed. |
+| test-graph-tidy-scope | Fail | `a5a13011` | Parameter and identity drift fixed (`f632c061`, `8b1df507`). Eight checks: the scoped preview does not give the expected scope and moves. Not analysed. |
+| test-input-entry | Pass | `a5a13011` | Product fix `773017ce`: a placed append into an empty graph was refused as stale. |
+| test-json | Fail | `9d3dd839` | Not fixed. Eight checks of test drift on main: the JSON event list adds "[event in graph: ...]" and the text does not, the short-form ID check, the removed 5.8 Python BlueprintTools toolset, the budget refusal wording, and the TitleText `is_variable` text parse. The JSON and text event lists now differ: the owner decides whether that is intended. |
+| test-kit-ta17-ta19 | Pass | `9d3dd839` |  |
+| test-knots-review | Pass | `9d3dd839` |  |
+| test-layout | Pass | `9d3dd839` |  |
+| test-layout-output | Pass | `9d3dd839` |  |
+| test-local-vars | Pass | `b1817675` | Test drift fixed (`57fd5df3`). |
+| test-localvars-analysis | Pass | `9d3dd839` |  |
+| test-localvars-promotion | Pass | `9d3dd839` |  |
+| test-mat-inst-load | Pass | `715d56a3` | Test drift fixed (`57fd5df3`, `588e25d5`). |
+| test-material | Pass | `9d3dd839` |  |
+| test-material-blocks | Pass | `9d3dd839` |  |
+| test-material-instance-quality | Pass | earlier |  |
+| test-material-label-promote | Pass | `b1817675` | Unknown parameter refused by 5.9.0 (`55ab6240`). |
+| test-material-texture-parameters | Pass | `9d3dd839` |  |
+| test-material-tidy | Pass | earlier |  |
+| test-member-rename | Pass | earlier |  |
+| test-variable-dispatcher-refusal | Pass | earlier |  |
+| test-monday-disk-loop | Fail | `a5a13011` | Parser drift fixed (`d6aa5f33`, `3aca9b09`, `ceca53e2`); the last parser fix has not run in a rendering editor. Not analysed further. |
+| test-native-datatable-undo | Pass | `715d56a3` | New (`2759ad20`): native RemoveRows leaves no undo entry. |
+| test-native-widget-toolset | Pass | `715d56a3` | New (`45faff8e`, `25cf1131`): E8. |
+| test-node-pins-owner | Pass | `9d3dd839` |  |
+| test-node-reader-output | Pass | earlier |  |
+| test-node-search-json | Pass | `a5a13011` | Passes with the runner port, `TurboMCP.GraphAppend.BoundEventAndDispatcherIds` included. |
+| test-override-add | Pass | `a5a13011` | Test drift fixed (`55ab6240`, `2973e34c`, `5a7200e5`). |
+| test-override-remove-workflow | Pass | earlier |  |
+| test-override-workflow | Pass | earlier |  |
+| test-overrides | Pass | `9d3dd839` |  |
+| test-panel | Pass | `2f306d9c` | Test drift fixed (`558d4015`). |
+| test-panel-history | Pass | earlier |  |
+| test-panel-reach | Fail (timeout) | `b1817675` | Timed out at 600 s with no output (it calls every tool). Not analysed. |
+| test-play-check | Pass | earlier |  |
+| test-positions-review | Pass | `b1817675` |  |
+| test-purchase-workflow | Pass | `b1817675` |  |
+| test-pure-checks | Pass | `b1817675` |  |
+| test-read-budget-floor | Pass | `b1817675` |  |
+| test-refs | Pass | `b1817675` |  |
+| test-refs-batch | Pass | `b1817675` |  |
+| test-replace-plan | Pass | `a5a13011` |  |
+| test-repoint-failure | Pass | `b1817675` |  |
+| test-save-thumbnail-option | Pass | `a5a13011` | Test drift fixed (`1c960c8c`, `45cbdf25`). |
+| test-save-undo-workflow | Pass | earlier |  |
+| test-scoped-tidy | Pass | `715d56a3` | Shortened compact help, #74 (`13e1710b`). |
+| test-sequence-review | Pass | `b1817675` |  |
+| test-split-value-review | Pass | `b1817675` |  |
+| test-struct | Pass | `715d56a3` | Test drift fixed (`84658f18`). |
+| test-struct-quality | Pass | earlier |  |
+| test-tidy-loop-cascade | Fail | `b1817675` | Not analysed: `LookTurboMCPGraphPositions` refused the suite fixture `/Game/Tests/TidyFixture_J1_<id>` as missing. |
+| test-tool-controls | Pass | earlier |  |
+| test-tool-text-inventory | Pass | earlier |  |
+| test-trace | Pass | earlier |  |
+| test-type-discovery | Pass | `b1817675` |  |
+| test-uncovered-tools | Fail | `b1817675` | Not fixed. One check: the compile result no longer says whether the asset has unsaved changes. Test drift or product decision. |
+| test-variable-flags | Pass | earlier |  |
+| test-vars-add | Pass | `b1817675` |  |
+| test-vcs | Pass | `b1817675` |  |
+| test-vcs-write | Fail | `b1817675` | Not fixed. 25 of 62 checks read the automatic checkout block of the save result, which the shortened save result (`d81f7a93`) no longer prints in that form. Test drift or product decision. |
+| test-vision-workflow | Pass | `715d56a3` | Fixed: `bb00024c` (#70, analysis below), `d998e79a` (#65), `5e3eeafe` (#74). Run `a5a13011` failed in PlayMenu on compiler errors of disposable Blueprints that earlier native tests of the same editor left loaded (`BP_Feedback`, `BP_LinkClasses`): order-dependent. |
+| test-widget-append-acceptance | Pass | earlier |  |
+| test-widget-add-slot | Pass | earlier |  |
+| test-widget-binding-workflow | Pass | earlier |  |
+| test-widget-inventory | Pass | earlier |  |
+| test-widget-navigation-read | Pass | earlier |  |
+| test-widget-persistence | Blocked | earlier | Expected for 2.0.0: the C++ admission gateway fails closed until R04-FOLLOWUP-PERSISTENCE (catalog note; R04 status todo). Not acceptance evidence. |
+| test-widget-preview | Pass | earlier |  |
+| test-widget-preview-inputs | Pass | `b1817675` |  |
+| test-widget-retarget | Pass | earlier |  |
+| test-widget-roundtrip | Pass | `a5a13011` |  |
+| test-widget-tree | Pass | earlier |  |
+| test-widget-tree-sync | Pass | `b1817675` |  |
+| test-widget-variable-workflow | Pass | earlier |  |
+| test-widgets-as-vars | Pass | `b1817675` |  |
+
+### Fixes of this pass
+
+Runner and offline tools:
+
+- `5fc9d1ff`: the runner editor serves MCP on port 18000 (`RUNNER_MCP_PORT`); `start-editor.ps1` passes `-ModelContextProtocolPort`, and `tmcp.py`, `check-mcp-server.py`, the lease, the preflight and the locks read `TURBOMCP_MCP_PORT`. The default for users stays 8000. test-graph-append and test-node-search-json pass with no `socket_send_failure`.
+- `1ca0c258`: the runner restores `TestProject/Config/DefaultEditor.ini` after a run and lists it in `restored_side_effects` of the run report. Any other changed file still fails the run.
+- `4db48579`, `a4b67f4d`: the lease, the build provenance, the suite manifest and the suite logs have no byte order mark under Windows PowerShell 5.1.
+- `9a299c6c`: the export output check expands 8.3 short names. `a30b0ddc`: the provenance test compares the artifact path as one file.
+
+Product:
+
+- `42e3d593`: the knot tools list the real graphs when they refuse a graph name.
+- `dfc61bf4`: the comment box tools gave an empty refusal for a bad graph name; they now name the graphs, and a bad box ID lists the box keys.
+
+Tests: `bb00024c` (refs #70), `d998e79a` (refs #65), `5e3eeafe` and `13e1710b` (refs #74), and the suite drift commits between `66e78725` and `1c960c8c`. New engine suites: test-native-widget-toolset (`45faff8e`, `25cf1131`) and test-native-datatable-undo (`2759ad20`).
+
+Analysis of the three items of the first pass:
+
+- test-graph-append and `TurboMCP.GraphAppend.BoundEventAndDispatcherIds`: the only error was `socket_send_failure` from other MCP clients on port 8000. With the runner port, both pass (runs `85b9f951`, `2f306d9c`, `715d56a3`).
+- test-vision-workflow, `TurboMCP.Workflow.Vision` (#70): a test defect, the same on `origin/main`, and not a regression of `794900d2`. That commit does not change the struct or variable entries. The test made its user struct with `RF_Transient` and never registered its Blueprint. `FBlueprintActionDatabase::RefreshAssetActions` ignores an object that is not an asset (`IsObjectValidForDatabase`), and it hooks `OnChanged` only for a registered Blueprint. So the make, break and getter actions existed only when the database was first built after the fixture; on 5.9.0 the database already existed. The 5.9.0 database source is the same as 5.8.4. Fixed in the test (`bb00024c`). The product create tools call `AssetCreated` and are not affected. The suite then failed on the material shader wait: since the #65 fix a capture closes the asset editor that it opened, which stops the preview shader work. The suite now keeps the Material Editor open (`d998e79a`).
+- `DefaultEditor.ini`: the `SAdvancedPreviewDetailsTab` destructor calls `UAssetViewerSettings::Save`, which calls `USharedProfiles::TryUpdateDefaultConfigFile` for the shared preview scene profiles. A capture that closes an asset editor with a preview scene therefore writes the file. No setting stops the write (it only skips a read-only file). The runner restores the file (`1ca0c258`); run `2f306d9c` restored it and passed the candidate file check.
+
+### Engine facts of this pass
+
+- The 5.9.0 registry refuses a call with an unrecognized parameter name, and a call that omits a parameter without a C++ default. Unreal 5.8 ignored unknown names. Several suites sent obsolete names, for example `tokenBudget` to `ReadTurboMCPGraphLoad`.
+- The 5.9.0 MCP server answers `tools/call` without `initialize` with HTTP 400.
+- `UMGEditor.WidgetBlueprintEditorSubsystem.ToggleWidgetAsVariable` returns JSON `null`; `GetWidgets` reports the flag as `bIsVariable`. test-native-widget-toolset runs `Tools/make-test-widget.py` on a new asset and reads the flag back.
+- `EditorToolset.DataTableToolset.RemoveRows` over MCP leaves no undo entry (run `59eee8a3`, test-native-datatable-undo).
+- The 5.8 Python toolset `editor_toolset.toolsets.asset.AssetTools` does not exist; the 5.9.0 C++ `EditorToolset.AssetToolset` has `FindAssets` (a filter struct, object paths) and `GetReferencers`.
+- The compact `ReadTurboMCPToolHelp` answer can omit parameter descriptions; `ToolName=schema:<tool>` gives all of them.
+
 ## Open items
 
-- Closed on 2026-12-19: the fixture admission on 5.9. test-save-undo-workflow passes on 5.9.0 in three runs. The earlier refusal did not occur again; the run of 2026-12-04 did not record the walked chain.
-- Closed on 2026-12-19: the access violation of test-widget-roundtrip after test-capture-asset.
+- Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
+- Closed on 2026-12-19: test-vision-workflow (#70). A test defect, the same on `origin/main` and not a regression of the node type ID work; fixed in `bb00024c`. See [the second pass](#full-engine-sweep-on-590-release-2026-12-19-second-pass).
+- Closed on 2026-12-19: `DefaultEditor.ini`. No setting stops the write; the runner restores the file and names it in the run report (`1ca0c258`).
+- Closed on 2026-12-19: the test drift of test-capture-asset, test-capture and test-panel (`66e78725`, `558d4015`).
+- Closed on 2026-12-19: `Tools/make-test-widget.py` ran on 5.9.0 through test-native-widget-toolset, and a native `DataTableToolset` row write over MCP leaves no undo entry (test-native-datatable-undo).
+- Closed on 2026-12-19: the fixture admission on 5.9 and the access violation of test-widget-roundtrip, as recorded by the first pass.
+- Open: 15 engine suites fail on 5.9.0 and one is blocked as expected. Each row of [the suite table](#result-of-every-engine-suite) gives the cause or says that it is not analysed. Most failures are test drift that is also on `main`. Candidates for product defects: test-c09-success (the created repoint node is not in the read-back), test-graph-fix-backward (no comment box refusal), test-json (the JSON and text event lists differ).
+- Open: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` is older than `Tools/make-acceptance-asset.ps1`: it compiles with 7 errors, and test-graph-swap-call passes only after a rebuild. The fixture profile starts a `-nullrhi` editor, so suites that measure placement cannot use it.
+- Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). The 5.9.0 `LiveCodingToolset` (`EnableLiveCoding`, `IsLiveCodingReady`, `CompileLiveCoding`) can start a Live Coding compile with no user interaction. A toolset class replacement needs a layout change of a tracked toolset header inside a runner session, and the runner refuses changed candidate files. No reviewed harness exists, so the reload did not run and S7 stays unverified at run time.
+- Open: PowerShell 7 is not installed on this machine. `python Tools/validate.py` passes 50 of 51 entries with Windows PowerShell 5.1; test-execution-runtime needs PowerShell 7 because `Tools/package-plugin.ps1` uses .NET Core APIs. For the same reason `package-plugin.ps1` and the consumer profile did not run.
+- Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
 - The Windows prompt about an unverified publisher of `UnrealEditor.exe` did not appear in the runs of 2026-12-19.
-- Environment: other Claude sessions on this machine run `UnrealMCPProxy.py` processes that poll `127.0.0.1:8000` with short timeouts. While a native test holds the game thread, their requests time out. When the game thread runs again, the engine HTTP server fails to send the late answers and logs `socket_send_failure` errors, and the automation framework reports them as errors of the running test. Run the engine suites with no other MCP client on port 8000.
-- test-vision-workflow: the creation IDs of a user struct and of a new member variable, made in the same test, are not found on 5.9.0.
-- The test drift of test-capture-asset, test-capture and test-panel needs fixes on main.
-- S7: `TurboMCPCallRecorder.cpp` now resolves the toolset class by its path on each wrap (`f19a08fd`). No Live Coding reload of a TurboMCP toolset class has run, so this is not verified at run time.
-- PowerShell 7 is not installed on this machine. `python Tools/validate.py` fails eight entries for that reason or for the 8.3 short name of the temporary folder (`test-public-source-safety`).
-- `python Tools/make-test-widget.py` has not run on 5.9.0: it is not a catalogued suite. The tool names and the inputs match the live schemas.
-- Not done: a native `DataTableToolset` row write over MCP, to see whether it leaves an undo entry.
