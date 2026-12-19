@@ -853,7 +853,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeContext(const FString& Asset,const
     const TurboMCPNodeId::FParsed Identity = TurboMCPNodeId::Parse(NodeId);
     const FString AssetSelector = Asset.IsEmpty() && Identity.IsComplete() ? Identity.AssetName : Asset;
     const FString GraphSelector = GraphName.IsEmpty() && Identity.IsComplete() ? Identity.GraphName : GraphName;
-    if (Identity.IsComplete() && !GraphName.IsEmpty() && GraphName != Identity.GraphName)
+    if (Identity.IsComplete() && !GraphName.IsEmpty() && !GraphName.Equals(Identity.GraphName, ESearchCase::IgnoreCase))
         return TEXT("error: GraphName conflicts with the graph in NodeId. Use matching selectors or leave GraphName empty.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error=FTurboMCPAssetResolver::Resolve(AssetSelector,Resolved);

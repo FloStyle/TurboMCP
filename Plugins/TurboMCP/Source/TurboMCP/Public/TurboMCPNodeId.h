@@ -12,8 +12,10 @@
 #include "UObject/NameTypes.h"
 
 class UBlueprint;
+class UClass;
 class UEdGraph;
 class UEdGraphNode;
+class UObject;
 
 /**
  * Node IDs, the `<AssetName>:<GraphName>:<NodeKey>` form from `04_FORMATS.md`
@@ -80,6 +82,15 @@ namespace TurboMCPNodeId
 
 	/** Makes an ID for a node that already knows its graph and outer asset. */
 	FString MakeForNode(const UEdGraphNode* InNode, bool bLongForm = false);
+
+	/**
+	 * The asset that an ID names for a graph.
+	 *
+	 * This is the Blueprint for every Blueprint graph, also for a collapsed graph
+	 * whose direct outer is a composite node. For other graphs, for example a
+	 * material graph, it is the direct outer. Returns null for a null graph.
+	 */
+	const UObject* GetGraphAsset(const UEdGraph* InGraph);
 
 	/**
 	 * Splits an ID into its parts.
@@ -205,9 +216,16 @@ namespace TurboMCPNodeId
 	 * so the caller refuses rather than printing an ID that will not resolve.
 	 */
 	FString GetVariableNodeTypeId(const class UK2Node_Variable* InNode);
-    /** Match an exact qualified reader ID or a bare hexadecimal key of at least six digits.
-     * Callers must count matches and refuse ambiguity before editing. Qualified IDs
-     * are never reduced to keys, so a wrong asset or graph cannot match accidentally.
+    /**
+     * The one node selection rule for every tool.
+     *
+     * Accepts a bare hexadecimal key of at least six digits, or a complete ID in
+     * the short or the long form. A complete ID MUST name the node's own asset and
+     * graph; the asset and graph names ignore letter case, as the graph lookup
+     * does. The key in either form is a prefix of the node GUID, so a key with
+     * more digits than the reader printed also matches.
+     *
+     * Callers MUST count matches over the graph and refuse more than one.
      */
     bool MatchesNode(const UEdGraphNode* Node, const FString& Id);
 

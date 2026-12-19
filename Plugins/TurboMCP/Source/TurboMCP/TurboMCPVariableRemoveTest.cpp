@@ -282,6 +282,11 @@ bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Child override refuses explicit migration gap"), Preview().Contains(TEXT("Child default override")));
     SetDefault(Child, TEXT("Value"), 42);
     TestTrue(TEXT("Case-only rename refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Owner->GetPathName(), TEXT("Value"), TEXT("value")).Contains(TEXT("Case-only")));
+    // Issue #64: rename selects a member with the same letter-case rule as variable add and remove.
+    const FString OtherCase = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Owner->GetPathName(), TEXT("value"), TEXT("RenamedValue"));
+    TestTrue(TEXT("Rename finds a member written in another letter case"), OtherCase.StartsWith(TEXT("preview:")));
+    TestTrue(TEXT("Same name in the declared case is unchanged"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Owner->GetPathName(), TEXT("value"), TEXT("Value")).StartsWith(TEXT("unchanged:")));
     auto* Defaults = NewObject<UK2Node_GetClassDefaults>(CallerGraph);
     Defaults->CreateNewGuid(); CallerGraph->AddNode(Defaults, false, false); Defaults->AllocateDefaultPins();
     UEdGraphPin* ClassPin = Defaults->FindPin(TEXT("Class"));

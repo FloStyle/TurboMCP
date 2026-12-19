@@ -146,9 +146,7 @@ namespace TurboMCPNodeId
 			return FString();
 		}
 
-		// The asset is the object the graph lives in: the Blueprint, or the
-		// material, or whatever else holds a graph.
-		const UObject* Asset = Graph->GetOuter();
+		const UObject* Asset = GetGraphAsset(Graph);
 		if (Asset == nullptr)
 		{
 			return FString();
@@ -166,6 +164,21 @@ namespace TurboMCPNodeId
 
 		const int32 Digits = UniqueKeyDigits(Graph, InNode->NodeGuid);
 		return Make(AssetPath, Graph->GetName(), InNode->NodeGuid, bLongForm, Digits);
+	}
+
+	const UObject* GetGraphAsset(const UEdGraph* InGraph)
+	{
+		if (InGraph == nullptr)
+		{
+			return nullptr;
+		}
+		// A collapsed graph's direct outer is its composite node. An ID that named
+		// that node could not be resolved by any tool, so the Blueprint is used.
+		if (const UBlueprint* Blueprint = InGraph->GetTypedOuter<UBlueprint>())
+		{
+			return Blueprint;
+		}
+		return InGraph->GetOuter();
 	}
 
 	FParsed Parse(const FString& InId)
@@ -607,9 +620,22 @@ namespace TurboMCPNodeId
     {
         if (!Node) return false;
         const FString Requested = Id.TrimStartAndEnd();
+        const FString NodeKey = Node->NodeGuid.ToString(EGuidFormats::DigitsLower);
         const FString Key = NormaliseKey(Requested);
-        if (!Key.IsEmpty()) return Node->NodeGuid.ToString(EGuidFormats::DigitsLower).StartsWith(Key);
-        return MakeForNode(Node, true) == Requested || MakeForNode(Node, false) == Requested;
+        if (!Key.IsEmpty()) return NodeKey.StartsWith(Key);
+
+        // The asset and graph parts are checked before the key is used, so a
+        // qualified ID can never select a node of another asset or graph.
+        const FParsed Parsed = Parse(Requested);
+        const FString ParsedKey = Parsed.IsComplete() ? NormaliseKey(Parsed.NodeKey) : FString();
+        if (ParsedKey.IsEmpty() || !NodeKey.StartsWith(ParsedKey)) return false;
+        const UEdGraph* Graph = Node->GetGraph();
+        const UObject* Asset = GetGraphAsset(Graph);
+        if (!Asset || !Graph->GetName().Equals(Parsed.GraphName, ESearchCase::IgnoreCase)) return false;
+        if (!Parsed.bIsLongForm) return Asset->GetName().Equals(Parsed.AssetName, ESearchCase::IgnoreCase);
+        const UPackage* Package = Asset->GetOutermost();
+        return Parsed.AssetName.Equals(Asset->GetPathName(), ESearchCase::IgnoreCase)
+            || (Package && Parsed.AssetName.Equals(Package->GetName() + TEXT(".") + Asset->GetName(), ESearchCase::IgnoreCase));
     }
 
 }

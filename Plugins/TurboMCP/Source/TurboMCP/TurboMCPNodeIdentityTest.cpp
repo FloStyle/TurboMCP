@@ -1,0 +1,112 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "Tools/TurboMCPToolsets.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "TurboMCPGraphAppend.h"
+#include "TurboMCPNodeId.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphNode_Comment.h"
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_Composite.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/Package.h"
+
+// Issue #64: one identifier rule in every tool. A collapsed graph node, a bare
+// key and two comment boxes that share a key prefix are the synthetic cases.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeIdentityTest, "TurboMCP.NodeId.SharedIdentityRule",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/NodeIdentity_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
+    UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_NodeIdentity"),
+        BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;
+    UEdGraph* Outer = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("IdentityOuter"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+    BP->UbergraphPages.Add(Outer);
+
+    // A collapsed graph is owned by its composite node, not by the Blueprint.
+    UK2Node_Composite* Composite = NewObject<UK2Node_Composite>(Outer);
+    Outer->AddNode(Composite, false, false);
+    Composite->CreateNewGuid();
+    UEdGraph* Collapsed = FBlueprintEditorUtils::CreateNewGraph(Composite, TEXT("IdentityCollapsed"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+    Composite->BoundGraph = Collapsed;
+    Outer->SubGraphs.Add(Collapsed);
+    UK2Node_CallFunction* Print = NewObject<UK2Node_CallFunction>(Collapsed);
+    Print->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, PrintString)));
+    Collapsed->AddNode(Print, false, false);
+    Print->CreateNewGuid();
+    Print->AllocateDefaultPins();
+
+    const FString Asset = BP->GetPathName();
+    const FString LongId = TurboMCPNodeId::MakeForNode(Print, true);
+    const FString ShortId = TurboMCPNodeId::MakeForNode(Print, false);
+    AddInfo(LongId);
+    TestEqual(TEXT("Collapsed graph ID names the Blueprint"), TurboMCPNodeId::Parse(LongId).AssetName, Asset);
+    TestEqual(TEXT("Short collapsed graph ID names the Blueprint"), TurboMCPNodeId::Parse(ShortId).AssetName, BP->GetName());
+    TestTrue(TEXT("Graph asset of a collapsed graph"), TurboMCPNodeId::GetGraphAsset(Collapsed) == BP);
+
+    const FString Resolved = UTurboMCPReadToolset::ReadTurboMCPNodeResolve(LongId);
+    AddInfo(Resolved);
+    TestTrue(TEXT("Node resolve accepts the collapsed graph ID"), Resolved.Contains(TEXT("1 resolved, 0 refused")));
+    const FString Context = UTurboMCPReadToolset::ReadTurboMCPNodeContext(TEXT(""), TEXT(""), LongId, 0);
+    TestFalse(TEXT("Node context accepts the collapsed graph ID"), Context.StartsWith(TEXT("error:")));
+
+    FTurboMCPGraphAppend::FPlan Plan;
+    FString Error;
+    const FString AppendText = FString::Printf(TEXT("(\"Function|/Script/Engine.KismetSystemLibrary:PrintString\" ; %s\n)"), *LongId);
+    if (TestTrue(TEXT("Append text with a collapsed graph ID parses"), FTurboMCPGraphAppend::Plan(Asset, Collapsed->GetName(), AppendText, Plan, Error)))
+    {
+        TestTrue(TEXT("Append resolves the collapsed graph ID as a link"), Plan.Nodes.Num() == 1 && Plan.Nodes[0].bLinksToExisting);
+        TestFalse(TEXT("Append does not refuse the collapsed graph ID"),
+            FString::Join(Plan.Refusals, TEXT("\n")).Contains(TEXT("does not identify the selected asset/graph")));
+    }
+    else AddError(Error);
+
+    // Pin default accepts the long ID, the short ID and a bare key, by the shared rule.
+    const FString BareKey = TurboMCPNodeId::MakeKey(Print->NodeGuid);
+    int32 Step = 0;
+    for (const FString& Id : {LongId, ShortId, BareKey})
+    {
+        const FString Value = FString::Printf(TEXT("IdentityValue%d"), ++Step);
+        const FString Written = UTurboMCPEditToolset::EditTurboMCPPinDefault(Asset, Collapsed->GetName(), Id, TEXT("InString"), Value);
+        AddInfo(Written);
+        TestTrue(TEXT("Pin default accepts every reader ID form"), Written.StartsWith(TEXT("changed:")));
+        TestEqual(TEXT("Pin default reads back"), Print->FindPin(TEXT("InString"))->DefaultValue, Value);
+    }
+    TestTrue(TEXT("A qualified ID of another graph is refused"), UTurboMCPEditToolset::EditTurboMCPPinDefault(
+        Asset, Collapsed->GetName(), TurboMCPNodeId::Make(Asset, Outer->GetName(), Print->NodeGuid, true, 8), TEXT("InString"), TEXT("x")).StartsWith(TEXT("unchanged: refused")));
+
+    // Two comment boxes that share seven key digits: an edit by full ID changes only the named box.
+    auto MakeBox = [&](const FGuid& Guid, const TCHAR* Text, int32 X)
+    {
+        UEdGraphNode_Comment* Box = NewObject<UEdGraphNode_Comment>(Outer, NAME_None, RF_Transactional);
+        Outer->AddNode(Box, false, false);
+        Box->NodeGuid = Guid;
+        Box->NodePosX = X; Box->NodePosY = 0; Box->NodeWidth = 200; Box->NodeHeight = 100;
+        Box->NodeComment = Text;
+        return Box;
+    };
+    UEdGraphNode_Comment* First = MakeBox(FGuid(0xabcdef01, 0x11111111, 0x22222222, 0x33333333), TEXT("First"), 0);
+    UEdGraphNode_Comment* Second = MakeBox(FGuid(0xabcdef02, 0x44444444, 0x55555555, 0x66666666), TEXT("Second"), 1000);
+    const FString SecondId = TurboMCPNodeId::MakeForNode(Second, true);
+    TestTrue(TEXT("Second box ID uses a unique key"), TurboMCPNodeId::Parse(SecondId).NodeKey.Len() > TurboMCPNodeId::StandardKeyDigits);
+    const FString Edited = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("set"), TEXT(""), SecondId, TEXT("Renamed"));
+    AddInfo(Edited);
+    TestTrue(TEXT("Set by full ID changes the box"), Edited.StartsWith(TEXT("changed:")));
+    TestEqual(TEXT("The named box changed"), Second->NodeComment, FString(TEXT("Renamed")));
+    TestEqual(TEXT("The other box with the same prefix is unchanged"), First->NodeComment, FString(TEXT("First")));
+    const FString Shared = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("delete"), TEXT(""), TEXT("abcdef"));
+    TestFalse(TEXT("A shared six-digit key is refused"), Shared.StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("Both boxes remain after the refusal"), Outer->Nodes.Contains(First) && Outer->Nodes.Contains(Second));
+    return !HasAnyErrors();
+}
+#endif

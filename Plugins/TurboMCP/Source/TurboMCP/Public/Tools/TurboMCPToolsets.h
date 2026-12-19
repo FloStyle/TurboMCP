@@ -229,7 +229,7 @@ public:
 	 * Lists reachable predecessors and bounded downstream execution hops, not runtime traces. Dynamic and delegate dispatch are not inferred. NextHops does not cap upstream traversal or total output.
 	 * @param Asset Blueprint path or unique short name. For Context, an empty string uses the asset from a complete NodeId; conflicting selectors refuse.
 	 * @param GraphName Exact unique graph name, or an empty string to use the graph from a complete NodeId. Conflicting or ambiguous selectors refuse; graph paths are not selectors.
-	 * @param NodeId Required exact full or short node ID emitted by the reader for this graph. Empty, stale or ambiguous IDs are refused; arbitrary GUID prefixes are not accepted here.
+	 * @param NodeId Required full or short node ID emitted by the reader for this graph, or a bare node key of at least six hexadecimal digits. Empty, stale or ambiguous IDs are refused.
 	 * @param NextHops Optional number of downstream execution edges to follow, 0..32; default 3. Zero includes the selected node and upstream context but no downstream hops. Values outside the range are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1001,14 +1001,14 @@ public:
 	static FString PreviewTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
     /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads dependent Blueprints and may run callbacks. Refuses referenced/inherited/generated variables and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Exact case-sensitive owned member name, not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPVariableRemove(const FString& Asset, const FString& Name);
 
     /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes and child default overrides refuse. Dynamic/native references are outside inspection. No save or checkout.
      * @param Asset Blueprint asset path or unique name; prefer a full object path.
-     * @param Name Exact case-sensitive owned member name. Inherited, local, component and widget-generated variables are not supported.
+     * @param Name Owned member name; letter case is ignored, as in variable add and remove. Inherited, local, component and widget-generated variables are not supported.
      * @param NewName New valid member identifier. Case-only renames are refused. Copy the returned confirmation token to EditTurboMCPVariableRename.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1926,7 +1926,7 @@ public:
 	static FString EditTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
     /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads dependent Blueprints and may run callbacks. Refuses referenced/inherited/generated variables and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Exact case-sensitive owned member name, not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
      * @param Confirm Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2511,7 +2511,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Validates the literal before editing and reads the pin back afterward. Successful changed/unchanged results identify the actual node, pin and normalized display value; display text is not serialized edit syntax. A failed read-back attempts to undo only this tool's transaction; restoration is not verified.
      * @param Asset Required Blueprint asset path or unique asset name accepted by the asset resolver; empty is invalid. Prefer a full path such as /Game/Blueprints/BP_Player.
      * @param GraphName Required graph name from the reader, such as EventGraph; matches the whole name without case sensitivity. Empty or ambiguous names are refused; whitespace is not trimmed.
-     * @param NodeId Required exact reader node ID, with or without its GUID suffix; surrounding whitespace is trimmed. Empty values, display labels and numeric indices are not supported.
+     * @param NodeId Required reader node ID in the short or long form, or a bare node key of at least six hexadecimal digits; surrounding whitespace is trimmed. A key that matches more than one node is refused. Empty values, display labels and numeric indices are not supported.
      * @param PinName Required exact input pin name from the reader; case-sensitive and not trimmed. The pin must be unconnected, non-execution, non-orphaned and accept editable defaults; empty is not a default selector.
      * @param Value Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. No value is supplied automatically.
      */
