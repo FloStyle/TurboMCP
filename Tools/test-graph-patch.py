@@ -312,10 +312,13 @@ def main():
 
     check("A SECOND IDENTICAL PATCH SAYS unchanged, which is what makes it a DIFF",
           second.startswith("unchanged:"), second[:200])
+    # Since 841f2c45 an identical patch stops before its transaction and states that no default differs, so
+    # its answer has no node count. "0 node(s) changed" is still accepted if the count comes back.
     second_changed = re.search(r"(\d+) node\(s\) changed", second)
     check("the second patch changed ZERO nodes",
-          second_changed is not None and int(second_changed.group(1)) == 0,
-          second_changed.group(1) if second_changed else "not found")
+          (second_changed is not None and int(second_changed.group(1)) == 0)
+          or ("all requested defaults already match" in second and "no transaction created" in second),
+          second_changed.group(0) if second_changed else second[:200])
     second_keys, _ = node_keys(session)
     check("the second patch left the node set identical", second_keys == after_keys,
           "%s vs %s" % (sorted(after_keys), sorted(second_keys)))
