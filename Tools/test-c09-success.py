@@ -122,21 +122,32 @@ print("created target: %s" % (new_short or "(not named in the report)"))
 check("the report names the created target", bool(new_short))
 check("the READER independently shows the created node", bool(new_short) and new_short in after,
       "looked for %s" % new_short)
-if new_short:
-    # *** WRITTEN FROM THIS READER'S OUTPUT, AFTER READING IT. ***
-    #
-    # MEASURED, printed verbatim from the readback:
-    #     execute (-> TurboMCPAcceptance:AppendChainProbe:422ca0) ; in 0
-    # The link is NOT the full asset path and NOT "(:id)". It is the GRAPH-QUALIFIED short form
-    # `<GraphName>:<id>`. The previous version of this check looked for "(-> <id>" and "<id>)", patterns taken
-    # from the SWAP suite's output rather than this reader's - the third round in a row that a probe of mine
-    # was written against an assumed format instead of the subject's. This one is written from the line above.
-    link_marker = "(-> %s:%s)" % (GRAPH, new_short)
-    matching = [ln.strip() for ln in after.splitlines() if link_marker in ln]
-    check("the READER shows a link from the created node", bool(matching),
-          "looked for %r in the readback; %d line(s) matched" % (link_marker, len(matching)))
 before_nodes = re.findall(r":%s:([0-9a-f]{6}) ; class" % GRAPH, before)
 after_nodes = re.findall(r":%s:([0-9a-f]{6}) ; class" % GRAPH, after)
+# A created target is a NEW node, and a repoint does not wire its execution input (docs/user/tools.md: "Move
+# consumers to another output, optionally creating a target"). So after this edit the created node and the
+# moved reader are not reachable from the function entry, and the reader lists them in its
+# "not reachable from any entry point" section by ID and title instead of in the entry form.
+unreached_nodes = []
+unreached_section = False
+for line in after.splitlines():
+    if re.search(r"node\(s\) are not reachable from any entry point:", line):
+        unreached_section = True
+        continue
+    if unreached_section:
+        found = re.match(r"^;\s+\S*:%s:([0-9a-f]{6})" % GRAPH, line)
+        if found:
+            unreached_nodes.append(found.group(1))
+print("unreached after the edit: %s" % unreached_nodes)
+if new_short:
+    # The reader prints no links for a node outside the entry form, so the new link is read from the created
+    # node's own pins: its `then` output must lead to the execution input of a node that existed before.
+    resolved = session.call(READ_TOOLSET, "ReadTurboMCPNodeResolve", {"nodeIds": target_id.group(1)})
+    then_line = next((ln for ln in resolved.splitlines() if re.search(r"\bout\b.* then \[pin-guid=", ln)), "")
+    linked = re.findall(r"\[\S*:%s:([0-9a-f]+):execute input\]" % GRAPH, then_line)
+    check("the READER shows a link from the created node",
+          len(linked) == 1 and any(linked[0].startswith(key) for key in before_nodes),
+          "then pin: %r; before=%s" % (then_line.strip()[-300:], before_nodes))
 # *** THE OLD CHECK COULD NOT EXPRESS ITS OWN CLAIM AND ITS PREMISE WAS FALSE. ***
 #
 # It compared the counts with `>=` under the name "gained exactly one node" - a condition that cannot say
@@ -147,14 +158,22 @@ after_nodes = re.findall(r":%s:([0-9a-f]{6}) ; class" % GRAPH, after)
 # replaced when `keepSource` does not retain it in this graph, so "gained exactly one" was never the right claim.
 # The honest assertion is the one this feature actually promises: the created node is PRESENT afterwards.
 check("the created node is present in the graph after the edit",
-      new_short in after_nodes,
-      "before=%s after=%s created=%s" % (before_nodes, after_nodes, new_short or "(none)"))
+      bool(new_short) and (new_short in after_nodes or new_short in unreached_nodes),
+      "before=%s after=%s unreached=%s created=%s"
+      % (before_nodes, after_nodes, unreached_nodes, new_short or "(none)"))
+# keepSource=true: no node that existed before the edit is gone.
+check("every node that existed before the edit is still in the graph",
+      all(key in after_nodes or key in unreached_nodes for key in before_nodes),
+      "before=%s after=%s unreached=%s" % (before_nodes, after_nodes, unreached_nodes))
+if failures:
+    print("--- the readback after the edit ---")
+    print(after[:4000])
 
 print()
 if failures:
     print("RESULT: FAIL (%d) -> %s" % (len(failures), ", ".join(failures)))
     sys.exit(1)
-print("RESULT: PASS (a real success reports changed/compile=passed/exit 0, and the reader confirms it)")
+print("RESULT: PASS (a real success reports changed/compile=not_run/exit 0, and the reader confirms it)")
 
 
 
