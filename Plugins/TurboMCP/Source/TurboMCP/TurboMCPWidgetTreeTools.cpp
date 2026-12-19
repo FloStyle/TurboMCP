@@ -14,6 +14,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "WidgetBlueprint.h"
 #include "TurboMCPWidgetOps.h"
@@ -313,9 +314,18 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
         TArray<FString> AppliedLines;
         Error = ApplySlotFields(NewSlot, SlotRequests, AppliedLines);
         if (!Error.IsEmpty())
+        {
+            // A widget with half its slot fields must not stay: undo the owned outer transaction.
+            const FString SlotState = DescribeSlotFields(NewSlot);
+            const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction();
+            if (bUndone && Blueprint->WidgetTree->FindWidget(FName(*NewName)) == nullptr)
+                return TEXT("error: Slot fields were not all applied: ") + Error
+                    + TEXT("\nThe owned undo removed the widget and its slot changes; rollback=complete. No save was requested.\n") + Details;
             return TEXT("partial: Widget was added, but its slot fields were not all applied: ") + Error
-                + TEXT("\nOne undo removes the widget and its slot changes. No save was requested.\n") + Details
-                + TEXT("\nslot after add:\n") + DescribeSlotFields(NewSlot);
+                + TEXT("\nThe rollback ") + (bUndone ? TEXT("did not remove the widget") : TEXT("could not run"))
+                + TEXT("; rollback=failed. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.\n") + Details
+                + TEXT("\nslot after add:\n") + SlotState;
+        }
         FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
         SlotResult = FString::Printf(TEXT("\nslot fields set (%d), read back after editor notification:\n"), SlotRequests.Num()) + FString::Join(AppliedLines, TEXT("\n"));
     }
