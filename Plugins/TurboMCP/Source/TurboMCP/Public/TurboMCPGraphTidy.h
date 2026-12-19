@@ -308,6 +308,11 @@ public:
     /** Measure a transient knot, restore source geometry, then plan routes. No live edits. */
     static bool PrepareOrthogonalRoutes(FPlan& Plan, double Clearance, FString& Error);
 
+    /** Measure a transient knot and restore the source graph geometry. Returns false with Error
+     * when the editor is busy, the clearance is outside 20 to 400, or the graph is not a K2 graph. */
+    static bool MeasureRerouteGeometry(const FPlan& Plan, double Clearance, FVector2D& OutKnotSize,
+        FVector2D& OutInputOffset, FVector2D& OutOutputOffset, FString& Error);
+
     static bool PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& KnotSize,
         const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error);
 
