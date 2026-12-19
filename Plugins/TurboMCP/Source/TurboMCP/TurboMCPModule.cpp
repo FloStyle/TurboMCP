@@ -11,6 +11,7 @@
 #include "TurboMCPToolsetsInternal.h"
 #include "UObject/FieldIterator.h"
 #include "TurboMCPPlayInput.h"
+#include "TurboMCPPlayCheck.h"
 #include "TurboMCPEditorLog.h"
 
 #include "Misc/CoreDelegates.h"
@@ -69,7 +70,12 @@ void FTurboMCPModule::StartupModule()
 void FTurboMCPModule::ShutdownModule()
 {
     if (!bEnabledForSession) return;
+    // Issue #61: remove every delegate, ticker and output device that the module added. The runtime hooks
+    // go first, while the editor log can still record what they report.
     TurboMCPPlayInput::Shutdown();
+    TurboMCPPlayCheck::Shutdown();
+    // The trace subscription removal (#61, TR-11) belongs here, after the play check and before the
+    // editor log stops. The trace worker supplies that one call.
     FTurboMCPEditorLog::Get().Stop();
 	if (LoadingPhasesCompleteHandle.IsValid())
 	{
