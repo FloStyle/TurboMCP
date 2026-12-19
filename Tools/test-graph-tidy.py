@@ -145,17 +145,19 @@ def connect(timeout_s=180):
     return None
 
 
+# The layout report gives its totals in one line: "whole-graph context: N nodes, M wires, K comment
+# boxes; total wire length X, longest Y graph units." It rounds the length to a whole unit.
 def wire_length(session, graph):
     out = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                        {"asset": ASSET, "graphName": graph})
-    match = re.search(r"total wire length:\s*(\d+(?:\.\d+)?)", out)
+    match = re.search(r"whole-graph context:[^\n]*?total wire length (\d+(?:\.\d+)?)", out)
     return float(match.group(1)) if match else None
 
 
 def node_count(session, graph):
     out = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                        {"asset": ASSET, "graphName": graph})
-    match = re.search(r"counts:\s*(\d+)\s+node", out)
+    match = re.search(r"whole-graph context: (\d+) nodes?,", out)
     return int(match.group(1)) if match else None
 
 
