@@ -1111,18 +1111,18 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "SourceControlToolset.GetAssetSourceControlState"
+          "SourceControl.SourceControlHelpers.CheckOut"
         ],
-        "source_notes": "Native has state but no checkout operation; no explicit save or dirty tool was found in the pinned 5.9 toolsets."
+        "source_notes": "Native CheckOut checks files out asynchronously; a file that the provider refuses fails the whole call. TurboMCP adds the preview and reports each asset. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
       "evidence": [
         {
           "kind": "source-interface-comparison",
-          "task": "R13",
-          "baseline": "396c9f059903aed5fec78ecd3d437a40c6415368",
-          "target": "5789fc07f00643fb37f85ede9894cd08f1cebcef",
-          "record": "docs/audit/native-overlap.json",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
           "runtime_parity": "unverified"
         }
       ],
@@ -2401,18 +2401,18 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "SourceControlToolset.GetAssetSourceControlState"
+          "SourceControl.SourceControlHelpers.QueryStates"
         ],
-        "source_notes": "Native has state but no checkout operation or preview."
+        "source_notes": "Native has no checkout preview. QueryStates gives the states that the preview reads. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
       "evidence": [
         {
           "kind": "source-interface-comparison",
-          "task": "R13",
-          "baseline": "396c9f059903aed5fec78ecd3d437a40c6415368",
-          "target": "5789fc07f00643fb37f85ede9894cd08f1cebcef",
-          "record": "docs/audit/native-overlap.json",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
           "runtime_parity": "unverified"
         }
       ],
@@ -3063,18 +3063,20 @@
       "epic_5_9": {
         "status": "partial-native-tools-found",
         "equivalent_tools": [
-          "SourceControlToolset.GetAssetSourceControlState"
+          "SourceControl.SourceControlHelpers.QueryStates",
+          "SourceControl.SourceControlHelpers.GetAssetSourceControlState",
+          "SourceControl.SourceControlHelpers.GetCheckedOutAssets"
         ],
-        "source_notes": "Single-asset state only; a disabled provider or failed refresh fails open instead of reporting unknown."
+        "source_notes": "QueryStates refreshes and returns the states of several files in one call. GetAssetSourceControlState raises when the state cannot be read, so it no longer fails open. TurboMCP keeps the provider capability report and the per-asset refusal rows. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
       "evidence": [
         {
           "kind": "source-interface-comparison",
-          "task": "R13",
-          "baseline": "396c9f059903aed5fec78ecd3d437a40c6415368",
-          "target": "5789fc07f00643fb37f85ede9894cd08f1cebcef",
-          "record": "docs/audit/native-overlap.json",
+          "task": "2.0.0 native overlap audit",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
           "runtime_parity": "unverified"
         }
       ],
