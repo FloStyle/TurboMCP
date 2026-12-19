@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `main` | Development | Review focused changes and require passing validation. Daily source snapshots come from this branch. |
 | `stable` | Accepted stable releases | Create it at the first approved stable release. Advance it only to later accepted version tags. No daily snapshot or unaccepted preview belongs here. |
-| `codex/ue59-preparation` | Unreal 5.9 candidate | Keep a separate worktree, engine checkout and evidence. Do not change the supported baseline or claim 5.9 support from this branch alone. |
+| `codex/ue59-preparation` | Unreal 5.9 candidate for 2.0.0 | Keep a separate worktree, engine checkout and evidence. From 2.0.0, 5.9.0 is the pinned engine (owner decision of 2026-12-19). Claim 5.9.0 support only with the 2.0.0 evidence in [the 2.0.0 record](release-2.0.0.md). |
 
 Short-lived `codex/*` task branches are not extra release channels. Remove them after integration.
 

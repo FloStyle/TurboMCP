@@ -2,7 +2,35 @@
 
 [Documentation](README.md)
 
-Current baseline: 5.8.4, commit f45729c0b6f097038e72b52d366a62baeca3275b (engine.lock.json).
+Current baseline from 2.0.0: Unreal 5.9.0, tag `5.9.0-release`, commit 3eff67728f3af055923319b71972e86b39cc77bd (engine.lock.json).
+
+## Status for 2.0.0 (2026-12-19)
+
+The owner decided on 2026-12-19 that TurboMCP 2.0.0 is a major version whose only supported engine is Unreal 5.9.0.
+
+| Engine | State from 2.0.0 |
+| --- | --- |
+| Unreal 5.9.0 source build, commit 3eff67728f3a | Pinned in `engine.lock.json`. The 2.0.0 build and test evidence is pending. See [the 2.0.0 record](release-2.0.0.md). |
+| Unreal 5.8.4 | Not verified. The 5.8.4 branches of the version adapters (`TURBOMCP_UE59_OR_LATER`) stay in the source as unverified code. Their removal is follow-up work. |
+| Installed (Launcher) 5.9.0 | Not verified. |
+
+TurboMCP 1.0.0 stays the released version for Unreal 5.8.4. See [the 1.0.0 record](release-1.0.0.md).
+
+`engine.lock.json` names no compatibility target. `python Tools/execute-tests.py --engine-target compatibility` therefore refuses, and names the missing entry. A later change can add a `compatibility_target` entry for the next engine under test.
+
+## Correction of 2026-12-19: widget toolsets in 5.9.0
+
+The 5.9 audits said that after the removal of `UMGToolSet`, TurboMCP is the only widget tree editor on 5.9. That was true for 5.9.0-preview-2 and is not true for 5.9.0.
+
+- The `UMGEditor` module registers `UMGEditor.WidgetBlueprintEditorSubsystem` (47 tools: tree editing, named slots, event bindings, widget animations, UI components, palette, compile, preview image) and `UMGEditor.UMGDebuggerSubsystem` (6 widget lifetime log tools).
+- No native widget tool writes slot properties. TurboMCP `EditTurboMCPWidgetAdd` and `EditTurboMCPWidgetProperty` do.
+- `UE59-DISABLED.md` of the engine names CommonUIToolset, CaptureManagerToolset, MetaHumanToolsetCore, MetaHumanAnimatorToolset, AllMetaHumanToolsets, MetaHumanGenerator, FabToolset, MassGameplayToolset and CrashDiagnosticsToolset as not in 5.9, and SemanticSearchToolset and UMGToolSet as not in the release. For CommonUIToolset the source of the same tag disagrees: `AllToolsets.uplugin` enables it, and its `CommonUIDebugging` dependency exists. Whether a 5.9.0 editor registers it is not verified.
+
+These facts come from the 5.9.0 source, not from a running editor. The source facts and the overlap table for each TurboMCP widget tool are in [the safety and overlap review](audit/ue59-safety-and-overlap-review.md#correction-of-2026-12-19-widget-tools-in-unreal-590). The table is a proposal for the owner.
+
+## History
+
+The text below is the 5.9 preparation record before 2.0.0. It keeps the state of each date.
 
 Proposed target (2026-11-28): tag 5.9.0-preview-2 at 2f66b3f91297f7ad9261f18a70c836fa5472d645. See the [5.9.0-preview-2 source comparison](audit/ue59-preview2-comparison-2026-11-28.md). The lock file stays at 5.8.4 for now.
 
@@ -43,7 +71,7 @@ A source check against the 5.9 tree found these results. The check does not repl
 
 ## Tests on the 5.9 engine
 
-`engine.lock.json` keeps 5.8.4 as the supported pin. Its `compatibility_target` entry names the 5.9 engine under test: tag `5.9.0-preview-2` at commit 2f66b3f91297f7ad9261f18a70c836fa5472d645, with `supported: false`.
+Before 2.0.0, `engine.lock.json` kept 5.8.4 as the supported pin. Its `compatibility_target` entry named the 5.9 engine under test: first tag `5.9.0-preview-2` at commit 2f66b3f91297f7ad9261f18a70c836fa5472d645, then tag `5.9.0-release`, with `supported: false`. From 2.0.0 the lock pins 5.9.0 and names no compatibility target, so the steps below apply only after a new target is added.
 
 To build and test on that engine, use a separate checkout whose `workspace.local.json` names the 5.9 engine. Then run the normal runner with one more option:
 
