@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix='tmcp-provenance-') as temp:
     assert data['EngineIdentity']==git(engine,'rev-parse','HEAD')
     assert data['SourceCommit']!=data['EngineIdentity']
     assert data['DirtyDiffPresent'] and len(data['DirtyDiffSha256'])==64
-    assert pathlib.Path(data['ArtifactPath'])==artifact
+    # samefile, not path equality: the verdict expands a Windows 8.3 short name in the temporary path.
+    assert os.path.samefile(data['ArtifactPath'],artifact)
     assert data['ArtifactBytes']==len(artifact.read_bytes())
 print('RESULT: PASS (distinct engine identity, staged changes, artifact path and bytes)')
