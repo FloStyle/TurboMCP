@@ -75,7 +75,12 @@ namespace
             Records.Add(Record);
         }
         Records.Sort();
-        FString State; for (const FString& Record : Records) Append(State, Record);
+        // The graph path and the record count come first, so the state of an empty graph is not
+        // empty. Apply reads an empty state as "no plan state" and refuses the plan as stale.
+        FString State;
+        Append(State, Graph->GetPathName());
+        Append(State, FString::FromInt(Records.Num()));
+        for (const FString& Record : Records) Append(State, Record);
         return State;
     }
 
