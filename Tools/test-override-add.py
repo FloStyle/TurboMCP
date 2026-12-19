@@ -226,10 +226,11 @@ def main():
                                  {"asset": ASSET, "functionOrEvent": TAKEN})
     print(taken_preview)
     print()
+    # Current wording: "Already overridden in 'EventGraph'. Edit will return unchanged".
     check("the preview says it is already overridden",
-          "ALREADY OVERRIDDEN" in taken_preview, taken_preview[:120])
+          "Already overridden" in taken_preview, taken_preview[:120])
     check("it says WHERE", "EventGraph" in taken_preview)
-    check("it says the edit will refuse", "will REFUSE" in taken_preview)
+    check("it says the edit will refuse", "Edit will return unchanged" in taken_preview)
 
     print()
     print("=== the edit creates it, and reads back what the editor now reports ===")
@@ -307,7 +308,8 @@ def main():
     # editor's own RemoveFunctionGraph. The graph's name is the function's name for an event
     # override in the event graph, which is what the Edit reported as `created:`.
     import re as _re2  # noqa: PLC0415
-    made = _re2.search(r"created: (\S+) in graph", edit)
+    # The edit names the new node as "created: <node ID>; graph=<graph>".
+    made = _re2.search(r"created: (\S+); graph=", edit)
     if made:
         removal = session.call(EDIT_TOOLSET, "EditTurboMCPOverrideRemove",
                                {"asset": ASSET, "functionOrEvent": FREE})
