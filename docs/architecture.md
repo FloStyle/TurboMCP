@@ -149,6 +149,8 @@ Do not use global Undo to recover an unrelated transaction.
 Track transaction ownership explicitly through the available engine API.
 End a transaction exactly once. A scoped destructor must not end it a second time.
 Canceling a transaction record is not restoration.
+Open every TurboMCP transaction with the context `TurboMCPTransactionGuard::TransactionContext`.
+`EditTurboMCPAssetUndo` accepts only a transaction with this context. A title is display text, not a marker.
 
 ## ARC04 — Compile baseline and diagnostics
 

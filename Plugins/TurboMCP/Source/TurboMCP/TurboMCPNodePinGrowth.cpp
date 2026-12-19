@@ -99,7 +99,7 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     const FString Report=FString::Printf(TEXT("pin count: %d -> %d\nadded pins: %s\nSequence counts output branches; arrays/operators count inputs. Existing pins, links and values are preserved. Compile separately before saving; no compile or save was requested."),Current,Desired,*Added);
     if (!Edit) return TEXT("unchanged\npreview (transient graph)\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo is unavailable.");
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP grow node pins")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP grow node pins")), nullptr);
     BP->Modify(); Graph->Modify(); Node->Modify();
     if (!Grow(BP,Node,Desired,Added))
     {

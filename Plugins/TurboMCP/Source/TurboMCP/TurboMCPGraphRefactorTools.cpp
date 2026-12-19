@@ -228,7 +228,7 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
         +TEXT("\ncompile/save=deferred");
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if(!Buffer || !GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable");
-    TUniquePtr<FScopedTransaction> Tx=MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP","GraphRefactor","TurboMCP graph refactor"));
+    TUniquePtr<FScopedTransaction> Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","GraphRefactor","TurboMCP graph refactor"), nullptr);
     if(!Tx->IsOutstanding() || Buffer->ActiveCount!=1 || Buffer->UndoBuffer.IsEmpty()) return TEXT("unchanged\nrefused: owned transaction unavailable");
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     BP->Modify(); Graph->Modify(); for(UEdGraphNode* N:Graph->Nodes) if(N) N->Modify();

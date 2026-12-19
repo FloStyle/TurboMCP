@@ -4562,7 +4562,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	const bool bWasDirtyBefore = Graph->GetOutermost()->IsDirty();
 	const int32 NodesBefore = Graph->Nodes.Num();
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "GraphTidy", "TurboMCP tidy graph"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphTidy", "TurboMCP tidy graph"), nullptr);
     if (!Transaction.IsOutstanding()) return TEXT("unchanged: could not open tidy undo transaction");
     if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph)) Blueprint->Modify();
     Graph->Modify();

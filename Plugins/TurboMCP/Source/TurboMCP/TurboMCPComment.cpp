@@ -702,7 +702,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
     {
         if (!Transaction)
         {
-            Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP","CommentEdit","TurboMCP comment edit"));
+            Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CommentEdit","TurboMCP comment edit"), nullptr);
             if (!Transaction->IsOutstanding()) return false;
             Blueprint->Modify();
             Graph->Modify();

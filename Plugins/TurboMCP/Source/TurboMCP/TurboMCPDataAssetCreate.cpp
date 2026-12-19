@@ -103,7 +103,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     UPackage* Package = nullptr;
     UDataAsset* Asset = nullptr;
     {
-        FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "DataAssetCreate", "Create Data Asset"));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataAssetCreate", "Create Data Asset"), nullptr);
         Package = CreatePackage(*PackagePath);
         if (!Package)
         {

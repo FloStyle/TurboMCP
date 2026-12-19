@@ -240,7 +240,7 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
     if (!Apply) return TEXT("preview: Remove one unused owned variable; no declaration or graph edit performed.\nvariable: ")+Name+TEXT("\nconfirm: ")+Token+Limits;
     if (Confirm!=Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
     const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP remove unused variable")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP remove unused variable")), nullptr);
     Blueprint->Modify();
     // Do not use RemoveMemberVariable: it also deletes variable nodes implicitly.
     Blueprint->NewVariables.RemoveAt(Index);
@@ -344,7 +344,7 @@ FString RemoveLocal(const FString& Asset, const FString& Function, const FString
     }
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
     const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP remove unused local variable")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP remove unused local variable")), nullptr);
     Blueprint->Modify();
     Entry->Modify();
     // The engine removal helper also deletes variable nodes. Remove only the declaration.
@@ -463,7 +463,7 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
         + FString::Join(Paths, TEXT("\n")) + TEXT("\nconfirm: ") + Token + Limits;
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing renamed.");
     const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP rename local variable")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP rename local variable")), nullptr);
     Blueprint->Modify(); Entry->Modify();
     Entry->LocalVariables[Index].VarName = NewVariableName;
     Entry->LocalVariables[Index].FriendlyName = FName::NameToDisplayString(NewName, Variable.VarType.PinCategory == FName(TEXT("bool")));
@@ -750,7 +750,7 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     TMap<UPackage*, bool> Dirty;
     for (UBlueprint* Blueprint : Affected)
     { Before.Add(Blueprint, State(Blueprint)); Dirty.FindOrAdd(Blueprint->GetOutermost()) = Blueprint->GetOutermost()->IsDirty(); }
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP rename member variable")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP rename member variable")), nullptr);
     for (UBlueprint* Blueprint : Affected) Blueprint->Modify();
     FBPVariableDescription& Declaration = Owner->NewVariables[Index];
     Declaration.VarName = NewVariableName;

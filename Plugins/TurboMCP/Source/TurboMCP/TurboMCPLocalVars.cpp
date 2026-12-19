@@ -909,7 +909,7 @@ namespace
         Captures.Sort([](const FLocalCapture& A, const FLocalCapture& B) { return A.Depth < B.Depth; });
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         if (!Buffer) return Refuse(TEXT("editor undo is unavailable"));
-        TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"));
+        TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
         const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
             ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(TEXT("could not acquire an owned undo record")); }

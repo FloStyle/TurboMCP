@@ -455,7 +455,7 @@ bool FTurboMCPGraphSwapCall::Apply(const FPlan& InPlan, FString& OutReport, FStr
 	}
     if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     { OutReport.Empty(); OutError = TEXT("unchanged: swap requires an idle editor outside an active transaction"); return false; }
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(FText::FromString(TEXT("TurboMCP swap call node")));
+    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP swap call node")), nullptr);
 	FApplyContext Context;
 	if (!ApplyCore(InPlan, Context, OutReport, OutError))
 	{

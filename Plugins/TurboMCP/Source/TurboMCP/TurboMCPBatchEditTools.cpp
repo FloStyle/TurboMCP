@@ -212,7 +212,7 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
  const FBatchSnapshot Snapshot(Blueprint);
  UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
  if (!Buffer) return Refusal(TEXT("requires an editor transaction buffer"));
- TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "BatchEdit", "TurboMCP batch edit"));
+ TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "BatchEdit", "TurboMCP batch edit"), nullptr);
  if (!Transaction->IsOutstanding() || Buffer->ActiveCount != 1 || Buffer->UndoBuffer.IsEmpty())
   return Refusal(TEXT("could not establish one owned transaction"));
  const FGuid OwnedId = Buffer->UndoBuffer.Last()->GetId();

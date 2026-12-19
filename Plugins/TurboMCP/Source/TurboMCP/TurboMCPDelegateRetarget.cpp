@@ -81,7 +81,7 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
     if (!Edit) return TEXT("unchanged\npreview: retarget existing Create Event\n")+Report+TEXT("\nIdentity, position, object input and delegate consumers are preserved. No compile or save.");
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if (!Buffer || !GEditor->CanTransact()) return Refuse(TEXT("Undo is unavailable."));
-    auto Tx=MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP","DelegateRetarget","TurboMCP retarget Create Event"));
+    auto Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","DelegateRetarget","TurboMCP retarget Create Event"), nullptr);
     if (!Tx->IsOutstanding() || Buffer->ActiveCount!=1 || Buffer->UndoBuffer.IsEmpty()) return Refuse(TEXT("Could not acquire an owned undo transaction."));
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     const FString LiveBefore=Structure(Graph);
