@@ -296,3 +296,5 @@ TurboMCP has no tools for these areas. Use the native toolsets.
 | Plugins, settings, tests, Live Coding | `PluginToolset`, `ConfigSettingsToolset`, `AutomationTestToolset`, `LiveCodingToolset` |
 
 The full inventory and the overlap of each TurboMCP tool are in the [5.9.0-release overlap audit](../audit/ue59-release-overlap-2026-12-19.md).
+
+To hide risky native tools for a whole project, see [Hide native tools in a project](native-tool-blocking.md).
