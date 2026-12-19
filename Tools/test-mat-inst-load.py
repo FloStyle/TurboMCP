@@ -245,7 +245,7 @@ def main():
         check("the inherited line for %s SAYS inherited, ON THE LINE ITSELF [%s]" % (name, line[:70]),
               "inherited" in line.lower())
         check("the inherited line for %s names the asset that declares it [%s]" % (name, line[:70]),
-              "declared at" in line.lower() and PARENT in line)
+              "resolved from" in line.lower() and PARENT in line)
         check("inherited %s is NOT in the overridden list, which is what makes it inherited" % name,
               name not in override_names)
 
