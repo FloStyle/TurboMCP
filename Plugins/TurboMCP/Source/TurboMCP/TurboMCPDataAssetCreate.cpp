@@ -12,6 +12,7 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #include "Serialization/JsonSerializer.h"
 #include "SourceControlOperations.h"
@@ -139,10 +140,22 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     FSavePackageArgs Args;
     Args.TopLevelFlags = RF_Public | RF_Standalone;
     Args.bSlowTask = false;
+    // The default error device is GError on Unreal 5.8, and on Windows any message to GError stops
+    // the editor (issue #60). This device keeps the engine reasons for the result instead.
+    FStringOutputDevice SaveErrors;
+    SaveErrors.SetAutoEmitLineTerminator(true);
+    Args.Error = &SaveErrors;
     const bool Saved = UPackage::SavePackage(Package, Asset, *Filename, Args);
     const int64 FileBytes = IFileManager::Get().FileSize(*Filename);
     if (!Saved || Package->IsDirty() || FileBytes <= 0)
-        return Result() + TEXT("\nsave: failed or unverified\nsource_control_add: not attempted\nThe created asset remains in memory; a partial file may exist. Inspect the destination before retrying.");
+    {
+        FString Reason = SaveErrors.TrimEnd().Replace(LINE_TERMINATOR, TEXT("; "));
+        // A bound keeps a long reference chain from filling the result.
+        if (Reason.Len() > 600) { Reason.LeftInline(600); Reason += TEXT("..."); }
+        return Result() + TEXT("\nsave: failed or unverified") +
+            (Reason.IsEmpty() ? FString() : TEXT("\nengine save message: ") + Reason) +
+            TEXT("\nsource_control_add: not attempted\nThe created asset remains in memory; a partial file may exist. Inspect the destination before retrying.");
+    }
     FString Output = Result() + FString::Printf(TEXT("\nsave: written (%lld bytes)\nfile: %s\nSaved contents have not been reloaded; undo does not remove the file."), FileBytes, *Filename);
     if (!AddToSourceControl) return Output + TEXT("\nsource_control_add: not requested");
     ISourceControlModule& SourceControl = ISourceControlModule::Get();
