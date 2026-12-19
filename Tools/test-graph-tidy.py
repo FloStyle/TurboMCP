@@ -73,6 +73,8 @@ ASSET = "TurboMCPAcceptance"
 RICH = "LayoutProbe"
 # A graph with nodes and no boxes, for the idempotence run.
 SANE = "SaneProbe"
+# A graph with six nodes and no box, for the blocks-mode geometry pages.
+PAGED = "KnotProbe"
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -237,14 +239,17 @@ def main():
     check("the default preview is bounded and omits rectangle rows",
           len(preview) <= 32500 and "score rect" not in preview,
           "characters=%d" % len(preview))
+    # The geometry pages use KnotProbe, a graph with no comment box. Whole-graph blocks mode refuses
+    # LayoutProbe ("Compact comment ... would overlap unrelated node"), because its nested boxes leave
+    # the block plan no room. These checks are about paging, not about that fit.
     page0 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                         {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
+                         {"asset": ASSET, "graphName": PAGED, "bForce": False, "nodeIds": [],
                           "layoutMode": "blocks", "geometryOffset": 0, "geometryLimit": 2})
     check("blocks preview returns a numbered geometry page",
           "geometry evidence: rows 0..1 of " in page0 and "score rect" in page0,
           page0[:550])
     page1 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                         {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
+                         {"asset": ASSET, "graphName": PAGED, "bForce": False, "nodeIds": [],
                           "layoutMode": "blocks", "geometryOffset": 2, "geometryLimit": 2})
     check("the next geometry page advances without repeating rows",
           "geometry evidence: rows 2..3 of " in page1,
