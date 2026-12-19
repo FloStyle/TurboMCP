@@ -24,6 +24,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeFindScopeTest, "TurboMCP.Read.Node
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPNodeFindScopeTest::RunTest(const FString& Parameters)
 {
+    // The project scope search loads every Blueprint of the test project. Some shared fixtures are broken
+    // on purpose, and their first load logs compile errors that do not belong to this test.
+    AddExpectedErrorPlain(TEXT("[Compiler]"), EAutomationExpectedErrorFlags::Contains, -1);
     const FString Folder = TEXT("/Game/Tests/NodeFindScope_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     TArray<UPackage*> Packages;
     ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
