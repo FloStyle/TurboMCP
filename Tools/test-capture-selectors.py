@@ -441,10 +441,12 @@ def main():
     check("the engine accepted at least one node",
           accepted is not None and int(accepted.group(2)) >= 1,
           accepted.group(0) if accepted else "")
+    # The probe now restores the selection it found instead of clearing it. Nothing was
+    # selected before, so the restored selection holds no object.
     check("the probe CLEARED the selection and says so",
-          "selected after the probe cleared it: 0 node(s)" in probe)
+          "selected BEFORE: none" in probe and "original selection restored: 0 object(s)" in probe)
     check("the probe says it is not the contract",
-          "the PROBE, not the contract" in probe)
+          "It does not capture an image or verify visual framing" in probe)
     check("the probe worked", not refused(probe))
 
     # A key that resolves to nothing changes NOTHING, which is the write-tool rule the
