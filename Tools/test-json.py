@@ -317,8 +317,11 @@ def main():
         check("it reports failure", tight_doc.get("ok") is False)
         check("it names the real size", "characters" in str(tight_doc.get("error", "")))
         check("it names the budget", "500" in str(tight_doc.get("error", "")))
+        # The current refusal names both ways out: a larger budget, or a lower detail level.
+        tight_error = str(tight_doc.get("error", ""))
         check("it says what to do instead",
-              "lower detail level" in str(tight_doc.get("error", "")))
+              "Raise TokenBudget" in tight_error and "request manifest detail" in tight_error,
+              tight_error[-300:])
         check("it carries no partial document", "variable_details" not in tight_doc)
 
     # The same call with room must still succeed, so the refusal is about the budget and
