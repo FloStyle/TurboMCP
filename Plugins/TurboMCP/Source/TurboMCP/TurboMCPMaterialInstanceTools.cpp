@@ -9,11 +9,16 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameters.h"
 #include "Engine/Texture.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPMaterialInstance.h"
+#include "TurboMCPRollback.h"
 #include "TurboMCPToolError.h"
+#include "TurboMCPTransactionGuard.h"
 
 FString UTurboMCPReadToolset::ReadTurboMCPMaterialInstance(const FString& Asset)
 {
@@ -98,6 +103,11 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
 	if (Overrides.Num() == 0)
 	{
 		return TEXT("error: no overrides given. Pass entries in the form Parameter = /Path/Texture.Asset.");
+	}
+	if (!IsInGameThread() || GEditor == nullptr || GEditor->IsPlaySessionInProgress()
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive())
+	{
+		return TEXT("error: texture overrides require an idle editor outside PIE and active transactions; nothing was written.");
 	}
 
 	FTurboMCPAssetResolver::FResolved Resolved;
@@ -187,32 +197,46 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
 		Override.Texture = Texture;
 	}
 
-    int32 ChangedCount = 0;
+    TArray<const FTextureOverride*> Pending;
+    Pending.Reserve(Planned.Num());
     for (const FTextureOverride& Override : Planned)
     {
         const bool bAlreadyLocal = Instance->TextureParameterValues.ContainsByPredicate(
             [&](const FTextureParameterValue& Value) { return Value.ParameterInfo == Override.Parameter && Value.ParameterValue == Override.Texture; });
-        if (bAlreadyLocal) continue;
-        Instance->Modify();
-        ++ChangedCount;
-        Instance->SetTextureParameterValueEditorOnly(Override.Parameter, Override.Texture);
-	}
-    if (ChangedCount == 0)
+        if (!bAlreadyLocal) Pending.Add(&Override);
+    }
+    if (Pending.IsEmpty())
         return FString::Printf(TEXT("unchanged: %s already stores all %d requested texture override(s); no compile or save was requested."), *Resolved.ObjectPath, Planned.Num());
+    const int32 ChangedCount = Pending.Num();
+    // The copy is the rollback reference: an undo return value does not prove restoration.
+    const TArray<FTextureParameterValue> Original = Instance->TextureParameterValues;
+    const bool bWasDirty = Instance->GetOutermost()->IsDirty();
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,
+        NSLOCTEXT("TurboMCP", "MaterialInstanceSet", "TurboMCP set texture overrides"), nullptr);
+    Instance->Modify();
+    for (const FTextureOverride* Override : Pending)
+        Instance->SetTextureParameterValueEditorOnly(Override->Parameter, Override->Texture);
     Instance->PostEditChange();
     for (const FTextureOverride& Override : Planned)
     {
         UTexture* Actual = nullptr;
-        if (!Instance->GetTextureParameterValue(Override.Parameter, Actual) || Actual != Override.Texture)
-            return FString::Printf(TEXT("partial: texture override '%s' did not read back as requested; changes may remain; no rollback was attempted; inspect the instance before saving or retrying."), *Override.Name);
+        if (Instance->GetTextureParameterValue(Override.Parameter, Actual) && Actual == Override.Texture) continue;
+        const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction();
+        if (bUndone && Instance->TextureParameterValues == Original)
+        {
+            Instance->GetOutermost()->SetDirtyFlag(bWasDirty);
+            return FString::Printf(TEXT("error: texture override '%s' did not read back as requested; the owned undo restored the previous overrides; rollback=complete; nothing was saved."), *Override.Name);
+        }
+        return FString::Printf(TEXT("partial: texture override '%s' did not read back as requested and the rollback %s; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
+            *Override.Name, bUndone ? TEXT("did not restore the previous overrides") : TEXT("could not run"));
     }
 
 	FTurboMCPMaterialInstance::FResult Result;
 	FString ReadError;
 	if (!FTurboMCPMaterialInstance::Read(Asset, Result, ReadError))
 	{
-		return FString::Printf(TEXT("partial: overrides were written but the instance report failed: %s; inspect before saving or retrying; no rollback was attempted."), *ReadError);
+		return FString::Printf(TEXT("partial: overrides were written as one undo step but the instance report failed: %s; inspect before saving or retrying; no rollback was attempted."), *ReadError);
 	}
-	return FString::Printf(TEXT("changed: %d texture override(s); effective texture values verified; rendered appearance not verified; save=not_requested\n%s"), ChangedCount,
+	return FString::Printf(TEXT("changed: %d texture override(s); effective texture values verified; rendered appearance not verified; one undo step; save=not_requested\n%s"), ChangedCount,
 		*FTurboMCPMaterialInstance::Render(Result));
 }
