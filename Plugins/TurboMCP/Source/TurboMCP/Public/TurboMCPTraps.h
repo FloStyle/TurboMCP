@@ -54,6 +54,16 @@ public:
 	 */
 	const FToolInfo* Find(const FString& InToolName) const;
 
+	/**
+	 * Notes for one tool of a named toolset, or null when nothing is recorded for it.
+	 *
+	 * Native toolsets reuse bare names (for example `Delete` in AssetToolset and in
+	 * SourceControlHelpers), so the file keys such tools as `<Toolset class>.<Tool>`.
+	 * The lookup tries the full `<Toolset>.<Tool>` name, then `<last toolset segment>.<Tool>`,
+	 * then the bare tool name. An empty toolset name tries the bare name only.
+	 */
+	const FToolInfo* FindForTool(const FString& InToolsetName, const FString& InBareToolName) const;
+
 	/** Every tool name that has notes. Used by the help tool to show coverage. */
 	const TMap<FString, FToolInfo>& GetAll() const { return Tools; }
 

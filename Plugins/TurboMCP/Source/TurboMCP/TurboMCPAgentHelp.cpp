@@ -782,7 +782,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			}
 
 			// Traps come from the data file, never from code (D-07).
-			const FTurboMCPTraps::FToolInfo* Info = Traps.Find(Bare);
+			const FTurboMCPTraps::FToolInfo* Info = Traps.FindForTool(Entry.Name, Bare);
 			if (Info != nullptr && Info->Parameters.Num() > 0)
 			{
 				// Supplemental notes describe engine-specific forms; the registry
