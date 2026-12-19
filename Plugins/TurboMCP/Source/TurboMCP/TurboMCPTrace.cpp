@@ -190,7 +190,7 @@ namespace TurboMCPTrace
 					TEXT("'%s' has an invalid node key. A key has at least six hexadecimal characters."), *InId);
 			}
 
-			// The ID names the graph outer by its object name in both forms: the part after the last '.' or '/'.
+			// The ID names the graph asset by its object name in both forms: the part after the last '.' or '/'.
 			// This name only skips graphs cheaply; MatchesNode below makes the decision.
 			FString OuterName = Parsed.AssetName;
 			int32 Separator = INDEX_NONE;
@@ -213,8 +213,13 @@ namespace TurboMCPTrace
 				for (TObjectIterator<UEdGraph> It; It; ++It)
 				{
 					const UEdGraph* Graph = *It;
-					if (!IsValid(Graph) || Graph->GetFName() != GraphName || Graph->GetOuter() == nullptr
-						|| Graph->GetOuter()->GetFName() != OuterFName)
+					if (!IsValid(Graph) || Graph->GetFName() != GraphName)
+					{
+						continue;
+					}
+					// The outer of a collapsed graph is its composite node, but the ID names the Blueprint.
+					const UObject* GraphAsset = TurboMCPNodeId::GetGraphAsset(Graph);
+					if (GraphAsset == nullptr || GraphAsset->GetFName() != OuterFName)
 					{
 						continue;
 					}
