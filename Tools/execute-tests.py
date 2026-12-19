@@ -12,7 +12,7 @@ import time
 import uuid
 from execution_runtime import ResourceLocks, canonical, run_owned
 from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine, DEFAULT_MCP_PORT, RUNNER_MCP_PORT, MCP_PORT_VARIABLE
-from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure
+from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure, restored_side_effects
 from engine_execution import preflight, finish_lease
 import engine_distribution
 import package_consumer
@@ -197,6 +197,10 @@ def main():
                     # run_owned has closed the Job Object before returning or raising.
                     preflight(engine,mcp_port)
                     report['restored_files']=restore(ROOT,run)
+                    # An expected editor write outside the fixtures, restored and named, not hidden.
+                    report['restored_side_effects']=restored_side_effects(run)
+                    for name in report['restored_side_effects']:
+                        print('RESTORED SIDE EFFECT: '+name+' (written by the editor during the run)',flush=True)
                     finish_lease(ROOT,env['TURBOMCP_OWNER_ID'])
             if identity(ROOT)!=request['tree_digest']:
                 report['status']='failed';report['reason']='Candidate files changed during validation; inspect before retrying'

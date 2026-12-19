@@ -6,6 +6,12 @@ from pathlib import Path
 import shutil
 import uuid
 
+#: Candidate files outside the fixture boundary that an editor run writes, and that the runner restores.
+#: Unreal 5.9.0 writes the shared preview scene profiles to DefaultEditor.ini when an asset editor with a
+#: preview scene closes: the SAdvancedPreviewDetailsTab destructor calls UAssetViewerSettings::Save, which
+#: calls TryUpdateDefaultConfigFile. No setting stops that write. Every other changed file still fails a run.
+EXPECTED_SIDE_EFFECTS=('TestProject/Config/DefaultEditor.ini',)
+
 
 def atomic_json(path, data):
     path=Path(path)
@@ -45,8 +51,16 @@ def snapshot(repo,run):
         destination=target/name;destination.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(path,destination);hashes[name]=digest(destination)
         if digest(path)!=hashes[name]:raise RuntimeError('Fixture changed while snapshotting')
+    side_effects={}
+    for name in EXPECTED_SIDE_EFFECTS:
+        path=repo/name
+        if path.is_symlink() or not path.resolve().is_relative_to(repo):raise ValueError('Linked side-effect file is refused')
+        if path.is_file():
+            destination=run/'side-effect-backup'/name;destination.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(path,destination);side_effects[name]=digest(destination)
+        else:side_effects[name]=None
     record={'schema':1,'repo':str(repo),'boundary':'TestProject/Content','state':'pending',
-            'owner_pid':os.getpid(),'files':hashes}
+            'owner_pid':os.getpid(),'files':hashes,'side_effects':side_effects}
     atomic_json(run/'recovery.json',record)
     return record
 
@@ -82,8 +96,34 @@ def restore(repo,run):
     actual=files(content)
     if set(actual)!=set(expected) or any(digest(actual[n])!=expected[n] for n in expected):
         raise RuntimeError('Fixture restoration did not match the snapshot')
+    record['restored_side_effects']=_restore_side_effects(repo,run,record.get('side_effects',{}))
     record['state']='restored';atomic_json(run/'recovery.json',record)
     return len(expected)
+
+
+def _restore_side_effects(repo,run,saved):
+    """Put each expected side-effect file back to its run-start state. Returns the names that changed."""
+    restored=[]
+    for name,expected in sorted(saved.items()):
+        if name not in EXPECTED_SIDE_EFFECTS:raise ValueError('Recovery names an unexpected side-effect file')
+        path=repo/name
+        if path.is_symlink() or not path.resolve().is_relative_to(repo):raise ValueError('Unsafe side-effect destination')
+        current=digest(path) if path.is_file() else None
+        if current==expected:continue
+        if expected is None:path.unlink()
+        else:
+            backup=run/'side-effect-backup'/name
+            if digest(backup)!=expected:raise ValueError('Side-effect backup changed; nothing restored')
+            path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(backup,path)
+        if (digest(path) if path.is_file() else None)!=expected:raise RuntimeError('Side-effect restoration did not match the snapshot')
+        restored.append(name)
+    return restored
+
+
+def restored_side_effects(run):
+    """The expected side-effect files that the restore of this run put back."""
+    record=json.loads((Path(run)/'recovery.json').read_text(encoding='utf8'))
+    return list(record.get('restored_side_effects',[]))
 
 
 def pending(repo):

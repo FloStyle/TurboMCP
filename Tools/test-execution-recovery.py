@@ -8,7 +8,7 @@ from execution_runtime import ResourceLocks
 from pathlib import Path
 import tempfile
 import unittest
-from execution_recovery import snapshot,restore,pending,collect_failure
+from execution_recovery import snapshot,restore,pending,collect_failure,restored_side_effects
 
 
 class RecoveryTests(unittest.TestCase):
@@ -82,6 +82,32 @@ with ResourceLocks(root/'locks',['shared-engine']):
         with self.assertRaises(ValueError):restore(self.repo,self.run)
         self.assertEqual((self.content/'fixture').read_bytes(),b'current')
         self.assertEqual(pending(self.repo),['run'])
+
+    def test_editor_config_write_is_restored_and_named(self):
+        # Unreal 5.9.0 writes DefaultEditor.ini when an asset editor with a preview scene closes.
+        config=self.repo/'TestProject/Config';config.mkdir(parents=True)
+        other=config/'DefaultEngine.ini';other.write_bytes(b'engine')
+        snapshot(self.repo,self.run)
+        (config/'DefaultEditor.ini').write_bytes(b'[/Script/AdvancedPreviewScene.SharedProfiles]')
+        other.write_bytes(b'changed by a run')
+        restore(self.repo,self.run)
+        self.assertFalse((config/'DefaultEditor.ini').exists())
+        self.assertEqual(restored_side_effects(self.run),['TestProject/Config/DefaultEditor.ini'])
+        self.assertEqual(other.read_bytes(),b'changed by a run','only the expected file is restored')
+
+    def test_existing_editor_config_gets_its_bytes_back(self):
+        config=self.repo/'TestProject/Config';config.mkdir(parents=True)
+        (config/'DefaultEditor.ini').write_bytes(b'original')
+        snapshot(self.repo,self.run)
+        (config/'DefaultEditor.ini').write_bytes(b'rewritten')
+        restore(self.repo,self.run)
+        self.assertEqual((config/'DefaultEditor.ini').read_bytes(),b'original')
+        self.assertEqual(restored_side_effects(self.run),['TestProject/Config/DefaultEditor.ini'])
+
+    def test_unchanged_editor_config_is_not_reported(self):
+        snapshot(self.repo,self.run)
+        restore(self.repo,self.run)
+        self.assertEqual(restored_side_effects(self.run),[])
 
     def test_foreign_checkout_refused(self):
         snapshot(self.repo,self.run)
