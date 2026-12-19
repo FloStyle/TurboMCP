@@ -154,6 +154,11 @@ namespace TurboMCPTrace
 				GUnmappedTracepoints.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
+			if (ExceptionNumber <= 8)
+			{
+				UE_LOG(LogTurboMCPTrace, Display, TEXT("TRACE EXCEPTION #%d mapped to %s guid=%s"),
+					ExceptionNumber, *SafeName(Node), *Node->NodeGuid.ToString());
+			}
 
 			FScopeLock Lock(&GMutex);
 
