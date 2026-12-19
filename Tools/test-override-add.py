@@ -55,7 +55,7 @@ def check(name, ok, detail=""):
 
 def override_counts(session):
     text = session.call(READ_TOOLSET, "ReadTurboMCPOverrides",
-                        {"asset": ASSET, "filter": "", "include": "", "limit": ""})
+                        {"asset": ASSET, "include": ""})
     for line in text.splitlines():
         if line.strip().startswith("counts:"):
             # `counts: 23 overridable, 5 already overridden here, 18 still available`
@@ -92,7 +92,7 @@ def reads_as_overridden(session, name):
     to guess.
     """
     text = session.call(READ_TOOLSET, "ReadTurboMCPOverrides",
-                        {"asset": ASSET, "filter": "", "include": "", "limit": ""})
+                        {"asset": ASSET, "include": ""})
     in_block = False
     for line in text.splitlines():
         if line[:1] not in (" ", "\t", "") and not line.startswith("read:"):
