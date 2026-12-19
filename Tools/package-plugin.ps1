@@ -280,7 +280,9 @@ New-StageDirectory $buildRoot
 $builtPlugin = Join-Path $buildRoot 'TurboMCP'
 if (@(Get-ChildItem -LiteralPath $buildRoot -Force).Count) { throw 'Package output must start absent' }
 $platformArguments = @('-HostPlatforms=Win64', '-TargetPlatforms=Win64')
-$buildArguments = @('BuildPlugin', "-Plugin=$descriptorPath", "-Package=$builtPlugin") + $platformArguments
+# -NoCompile uses the script modules that the engine build compiled. An installed engine always
+# does this. A source engine without the Setup.bat files cannot compile all script modules.
+$buildArguments = @('-NoCompile', 'BuildPlugin', "-Plugin=$descriptorPath", "-Package=$builtPlugin") + $platformArguments
 Write-Output ('BuildPlugin command: ' + (ConvertTo-PackageJson (@($uat) + $buildArguments) -Compress))
 & $uat @buildArguments
 if ($LASTEXITCODE -ne 0) { throw "Win64 BuildPlugin failed with exit $LASTEXITCODE" }
@@ -379,7 +381,7 @@ $manifest = [ordered]@{
     engine_version = $engineVersion
     platform = 'Win64'
     installed_consumer_acceptance = 'pending'
-    build_command = @('Engine/Build/BatchFiles/RunUAT.bat', 'BuildPlugin',
+    build_command = @('Engine/Build/BatchFiles/RunUAT.bat', '-NoCompile', 'BuildPlugin',
                       '-Plugin=<staged-plugin>/TurboMCP.uplugin', '-Package=<staged-output>/TurboMCP') + $platformArguments
     descriptor_changes = $observedChanges
     module_build_id = $moduleReceipt.BuildId
