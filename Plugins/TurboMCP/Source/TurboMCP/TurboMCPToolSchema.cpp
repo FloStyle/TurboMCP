@@ -597,10 +597,11 @@ bool FTurboMCPToolSchema::Plan(const FString& InToolsetName, const FString& InTo
 		return false;
 	}
 
-	// TRAPS, from the data file rather than from code (`D-07`). The name tried is the bare
-	// tool name first, because that is what the traps file keys on, then the full name.
+	// TRAPS, from the data file rather than from code (`D-07`). Native toolsets reuse bare
+	// names, so the lookup tries the toolset-qualified key before the bare name, then the
+	// published full name.
 	const FTurboMCPTraps& Traps = FTurboMCPTraps::Get();
-	const FTurboMCPTraps::FToolInfo* Info = Traps.Find(OutPlan.ResolvedTool);
+	const FTurboMCPTraps::FToolInfo* Info = Traps.FindForTool(Found->Name, OutPlan.ResolvedTool);
 	if (Info == nullptr)
 	{
 		Info = Traps.Find(OutPlan.Single.FullName);

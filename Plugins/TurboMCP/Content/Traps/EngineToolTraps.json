@@ -1,13 +1,14 @@
 {
   "_comment": "Original TurboMCP usage guidance for stock Unreal editor workflows.",
-  "toolsets_note": "Source checks of describe_toolsets and CaptureAssetImage used the Unreal 5.9.0 commit in engine.lock.json. The other entries were checked against Unreal 5.8.4. An advisory is not tool registration. Discover each exact provider, tool name and schema in the connected editor. Names left for compatibility do not promise stock availability.",
+  "toolsets_note": "Keys are bare tool names, or <Toolset class>.<Tool> where bare names collide between toolsets. All entries were checked against the Unreal 5.9.0 source at the commit in engine.lock.json, not in a running editor. An advisory is not tool registration. Discover each exact provider, tool name and schema in the connected editor.",
   "source": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8",
   "tools": {
     "list_toolsets": {
       "traps": [
         "With Tool Search enabled, start from the toolsets returned by the connected editor. Use the returned identifiers for the next discovery step.",
         "An enabled plugin and a runtime registration are separate checks. If you expect a provider and it is missing, check the editor session before guessing its tool names."
-      ]
+      ],
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor"
     },
     "describe_toolsets": {
       "traps": [
@@ -17,7 +18,8 @@
       "parameters": {
         "name": "toolset_names",
         "toolset_name": "toolset_names"
-      }
+      },
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor"
     },
     "call_tool": {
       "traps": [
@@ -29,131 +31,430 @@
         "toolset": "toolset_name",
         "tool": "tool_name",
         "args": "arguments"
+      },
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor"
+    },
+    "describe_tools": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Put the exact tool names in tool_names, which is a list. Use describe_toolsets first to learn the names.",
+        "For a TurboMCP tool, ReadTurboMCPToolHelp gives a shorter answer with the known traps."
+      ],
+      "parameters": {
+        "names": "tool_names",
+        "tool_name": "tool_names"
       }
     },
-    "write_graph_dsl": {
+    "BlueprintDslToolset.Write": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Use a graph text writer only when the connected provider advertises its grammar and edit mode. Get the exact asset and graph from a fresh read.",
-        "Find out whether the operation adds to or replaces the graph before executing. Stop if scope, reference handling or preservation of existing graph content is unclear.",
-        "Check the resulting nodes, links and defaults before using compile or save as separate verification steps."
+        "Get the asset and graph from a fresh Read. Edit refuses a stale revision, so call Read again after any other change.",
+        "The DSL text and the TurboMCP graph text are two formats. A TurboMCP node id is not a DSL reference, and a DSL revision is not a TurboMCP confirmation.",
+        "Write replaces the entries that the document names. Check what it keeps before you send a partial document.",
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record. For a reviewed change, use PreviewTurboMCPGraphPatch, then EditTurboMCPGraphPatch."
       ]
     },
-    "find_nodes": {
+    "BlueprintDslToolset.Edit": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "If this search is advertised, constrain it to the intended asset and graph. Treat labels as search hints and resolve multiple matches before choosing a node.",
-        "Keep the node reference returned by the live reader. Reacquire it after a graph-changing action if the provider can replace nodes."
+        "Get the asset and graph from a fresh Read. Edit refuses a stale revision, so call Read again after any other change.",
+        "The DSL text and the TurboMCP graph text are two formats. A TurboMCP node id is not a DSL reference, and a DSL revision is not a TurboMCP confirmation.",
+        "Write replaces the entries that the document names. Check what it keeps before you send a partial document.",
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record. For a reviewed change, use PreviewTurboMCPGraphPatch, then EditTurboMCPGraphPatch."
       ]
     },
-    "find_node_types": {
+    "BlueprintDslToolset.FindNodeReferences": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "If a node-type query is advertised, supply the target graph or pin context in the form its schema supports. A node usable in one graph may be unavailable in another.",
-        "Choose from the returned compatible actions. A display title alone does not identify a particular action or overload."
+        "The result is a DSL node reference for Write and Edit. It is not an input for BlueprintToolset.CreateNode or for TurboMCP tools.",
+        "For TurboMCP graph edits, use PreviewTurboMCPNodeType."
       ]
     },
-    "create_node": {
+    "BlueprintToolset.FindNodes": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Select an action compatible with the target graph from live discovery. Use the action reference and position shape that the provider exposes.",
-        "If the action accepts an existing pin, check whether it also creates a link before requesting a separate link.",
-        "Read the new node back before using its pins. Stop if its type, position or introduced links differ from the intended change.",
-        "Some Blueprint nodes infer pin types from connections. Read the pin types again before wiring a second input."
+        "The search covers one graph. Treat titles as hints and resolve several matches before you choose a node.",
+        "To search across assets, use ReadTurboMCPNodeFind."
       ]
     },
-    "connect_pins": {
+    "BlueprintToolset.FindNodeReferences": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Resolve both endpoints from the same live graph. Check their directions and types before asking the graph schema to connect them.",
-        "A schema can reject a link or require an extra conversion or a change to existing links. Inspect the final link set before calling another mutation."
+        "Supply the target graph. A node that one graph accepts can be unavailable in another graph.",
+        "Choose from the returned references. A display title alone does not identify one action or overload. For TurboMCP graph edits, use PreviewTurboMCPNodeType."
       ]
     },
-    "break_pins": {
+    "BlueprintToolset.CreateNode": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Check whether the advertised operation removes one link or all links on a pin. Use the narrowest supported operation for the requested edit.",
-        "Read both endpoints afterward and confirm that unrelated links survived.",
-        "A reroute owns its own input and output. When the intended wire passes through one, resolve the directly linked endpoints."
+        "Use AddEvent for an event and AddTimeline for a timeline, not CreateNode.",
+        "Read the new node back with GetNodeInfos before you use its pins. Some nodes infer pin types from their links, so read the types again before you wire a second input.",
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record. For a reviewed addition, use PreviewTurboMCPGraphAppend, then EditTurboMCPGraphAppend."
       ]
     },
-    "set_pin_value": {
+    "BlueprintToolset.ConnectPins": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Confirm you are editing the default on the intended input. A connected input can get its value from the link instead of the stored default.",
-        "Use the value type required by the live schema. Read back the default and verify that the expected links remain."
+        "Resolve both pins from the same live graph and check their directions and types first.",
+        "The schema can refuse a link or break an existing link. Read the final links before the next change.",
+        "For a reviewed link between TurboMCP node ids, use PreviewTurboMCPGraphConnect, then EditTurboMCPGraphConnect."
       ]
     },
-    "find_assets": {
+    "BlueprintToolset.DisconnectPins": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "If asset search is exposed, distinguish the folder filter from the returned package or object identity. Use the returned identity for the next operation.",
-        "Scope the search by folder or class where supported. If multiple assets match, verify the exact package and class before an edit."
+        "The tool breaks the link between the two named pins. Read both pins afterward and confirm that other links stay.",
+        "A reroute node has its own input and output. Name the pins that the link really joins.",
+        "For a reviewed removal, use PreviewTurboMCPGraphRemove, then EditTurboMCPGraphRemove."
       ]
     },
-    "save_assets": {
+    "BlueprintToolset.DeleteNode": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "If a save tool is exposed, select only the intended assets. Stock editor saving works at package scope, so check what else the target packages contain.",
-        "Check dirty state and source control before saving, then confirm the result per package. Do not treat a successful transport response as proof of a disk write."
+        "The tool deletes the node and its links with no preview. Read the graph first.",
+        "For a reviewed removal, use PreviewTurboMCPGraphRemove, then EditTurboMCPGraphRemove. To remove unreachable code, use PreviewTurboMCPGraphDead."
       ]
     },
-    "get_properties": {
+    "BlueprintToolset.SetPinValue": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "If property reads are available, locate the exact object and distinguish current instance values from class or asset defaults.",
-        "Take field names and supported types from reflection or the live schema. Read only the fields needed for the next decision."
+        "Edit only an input pin with no link. A linked input takes its value from the link, not from the default.",
+        "Use the value format of the pin type, then read the value back with GetPinValue.",
+        "TurboMCP can block this tool in the editor. Use EditTurboMCPPinDefault, which reads the value back."
       ]
     },
-    "set_properties": {
+    "BlueprintToolset.CompileBlueprint": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Identify the exact editable object and field before writing. An instance change and a change to defaults can have different effects.",
-        "Submit a value in the advertised type, then read the field back. Check side effects and package state separately before saving."
+        "Compile after the graph edits are complete. The tool raises with the compiler errors when the compile fails.",
+        "A compile does not save. Check the dirty state and the disk state separately.",
+        "TurboMCP can block this tool in the editor. EditTurboMCPCompile compiles up to 25 assets and reports the diagnostics without a raise."
       ]
     },
-    "is_dirty": {
+    "BlueprintToolset.ArrangeGraphLayered": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "A dirty flag describes the loaded package's editor state. It does not establish that a particular change was written to disk or checked in.",
-        "Check the exact package before and after the edit or save you are verifying."
+        "The tool moves every node of the graph and rebuilds comment boxes around their members. Use ArrangeNodes to arrange a subset.",
+        "For a planned layout that you can inspect first, use PreviewTurboMCPGraphTidy, then EditTurboMCPGraphTidy. LookTurboMCPLayoutReport measures the result."
       ]
     },
-    "compile_blueprint": {
+    "BlueprintToolset.ArrangeNodes": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Compile the intended Blueprint only after verifying the requested graph edit. Inspect compiler status and diagnostics for that asset.",
-        "Check the generated result, dirty state and disk state separately. Follow the connected editor's save policy rather than assuming one."
+        "The other nodes of the graph stay fixed and act as anchors. Read the positions back and check that the links stay.",
+        "For a planned layout, use PreviewTurboMCPGraphTidy, then EditTurboMCPGraphTidy."
       ]
     },
-    "add_function_graph": {
+    "BlueprintToolset.AddFunctionGraph": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Confirm the target Blueprint, the intended name and whether this is a new function or an override before choosing the advertised operation.",
-        "Read back the function graph and its signature rather than relying on a success message alone."
+        "If the name matches an inherited function, the tool makes an override. If the graph exists, the tool returns it and makes nothing.",
+        "Read the graph and its signature back. For a reviewed override, use PreviewTurboMCPOverrideAdd."
       ]
     },
-    "add_function_param": {
+    "BlueprintToolset.AddFunctionParam": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Confirm the function graph and whether the parameter is an input or output in the function signature. Use the provider's schema for direction and type.",
-        "Choose a container only if the advertised schema supports it, then inspect the new signature before editing call sites."
+        "Confirm the function graph and the direction of the parameter. Read the new signature back before you edit call sites."
       ]
     },
-    "add_object_function_param": {
+    "BlueprintToolset.AddObjectFunctionParam": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Use a class resolved in the connected editor. Distinguish an object reference parameter from a parameter whose value is a class.",
-        "Confirm input or output direction and read the exact type back from the function signature."
+        "Use a class that the editor resolves. An object reference parameter and a class parameter are different types.",
+        "Confirm the direction and read the exact type back from the signature."
       ]
     },
-    "add_variable": {
+    "BlueprintToolset.AddVariable": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Choose member or function-local scope first and check existing declarations before applying a name.",
-        "Check the type and the advertised default-value format. Verify the declaration and its default independently of later compile or save.",
-        "Confirm whether the result changes a class default or an instance override. Inspect an existing instance separately when that distinction matters."
+        "Choose member or local scope first, and check the existing names.",
+        "Read the declaration and its default back. For several variables in one reviewed step, use PreviewTurboMCPVarsAdd, then EditTurboMCPVarsAdd."
       ]
     },
-    "arrange": {
+    "BlueprintToolset.RemoveVariable": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Confirm the graph and node selection before layout. Use a layout-only operation if you intend to preserve graph behavior.",
-        "Check positions and ensure links remain as intended before saving."
+        "The tool removes the variable with no reference check of its own. Nodes that use it can become invalid.",
+        "EditTurboMCPVariableRemove refuses a variable that is still in use and lists its references first."
       ]
     },
-    "capture_asset_image": {
+    "AssetToolset.Delete": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Check whether the advertised tool produces an asset thumbnail or a viewport image. Select and verify the asset identity for a thumbnail.",
-        "For a stock level image, use the viewport capture route if the connected editor exposes it."
+        "The tool force-deletes: it calls ObjectTools::ForceDeleteObjects, so it also deletes an asset that other assets reference. Those references become empty.",
+        "On a folder, the tool deletes every asset under the folder. There is no preview, no confirmation and no undo.",
+        "Use PreviewTurboMCPAssetDelete, then EditTurboMCPAssetDelete. They refuse referenced, dirty, open and read-only assets."
       ]
     },
-    "CaptureAssetImage": {
+    "AssetToolset.ReloadAsset": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
       "traps": [
-        "Pass the asset path from the connected editor's discovery. This tool renders an asset thumbnail and can return an error for an invalid path.",
-        "For the current level, use CaptureEditorViewport or CaptureActiveEditorView of SceneCaptureToolset if the connected editor advertises them. CaptureAssetImage rejects level assets."
+        "The tool discards the unsaved changes of the package with no question.",
+        "Use PreviewTurboMCPAssetRevert, then EditTurboMCPAssetRevert, to see what is lost and to confirm it."
+      ]
+    },
+    "AssetToolset.SaveAsset": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool writes nothing when the package is not dirty, and still reports success. A success is not proof of a disk write.",
+        "Saving works on the whole package. Check what else the package holds, and check source control first.",
+        "EditTurboMCPSave writes the named packages also when their dirty flag is clear, and reports each package."
+      ]
+    },
+    "AssetToolset.IsDirty": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "A dirty flag describes the loaded package. It does not prove that a change reached the disk or source control.",
+        "To list every dirty content package, use ReadTurboMCPDirtyList."
+      ]
+    },
+    "AssetToolset.FindAssets": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool finds saved assets only. An asset that exists only in memory, for example a new asset, is not in the result.",
+        "Use the returned object path for the next call, not the folder filter."
+      ]
+    },
+    "AssetToolset.Duplicate": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool copies an asset or a whole folder. Check the destination first.",
+        "For one asset with a preview, use PreviewTurboMCPAssetDuplicate, then EditTurboMCPAssetDuplicate."
+      ]
+    },
+    "ObjectToolset.GetProperties": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Name the exact object. The values of an instance and of the class defaults can differ.",
+        "Read only the properties that the next decision needs."
+      ]
+    },
+    "ObjectToolset.SetProperties": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool opens a transaction and refuses unknown keys. Name the exact object: an instance change and a class default change have different effects.",
+        "Read the value back, and check the package state separately before a save.",
+        "For Blueprint class defaults and designer widget values with a preview, use PreviewTurboMCPPropertyValues, then EditTurboMCPPropertyValues."
+      ]
+    },
+    "DataTableToolset.SetRows": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool reads the whole table as JSON and writes it back. It refuses property names that the row struct does not have.",
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. Use PreviewTurboMCPDataTableRows, then EditTurboMCPDataTableRows, which record one undo step.",
+        "TurboMCP can block this tool in the editor."
+      ]
+    },
+    "DataTableToolset.AddRows": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool reads the whole table as JSON and writes it back with new default rows.",
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. Use PreviewTurboMCPDataTableRows, then EditTurboMCPDataTableRows, which record one undo step.",
+        "TurboMCP can block this tool in the editor."
+      ]
+    },
+    "DataTableToolset.RemoveRows": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool discards the data of the removed rows.",
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. Use PreviewTurboMCPDataTableRows, then EditTurboMCPDataTableRows, which record one undo step."
+      ]
+    },
+    "MaterialToolset.AddExpression": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. The tool calls Modify, which records nothing without a transaction.",
+        "Read the graph first with ReadTurboMCPMaterialLoad."
+      ]
+    },
+    "MaterialToolset.DeleteExpression": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. The tool calls Modify, which records nothing without a transaction.",
+        "Read the graph first with ReadTurboMCPMaterialLoad."
+      ]
+    },
+    "MaterialToolset.ConnectExpressions": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. The tool calls Modify, which records nothing without a transaction."
+      ]
+    },
+    "MaterialToolset.DeleteUnusedExpressions": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool deletes every expression that no material output uses.",
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. The tool calls Modify, which records nothing without a transaction."
+      ]
+    },
+    "MaterialToolset.LayoutExpressions": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool moves every expression of the graph. Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. The tool calls Modify, which records nothing without a transaction.",
+        "For a planned layout with comment boxes, use PreviewTurboMCPMaterialTidy, then EditTurboMCPMaterialTidy."
+      ]
+    },
+    "MaterialInstanceToolset.SetTextureParameter": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Over MCP no transaction surrounds this call, and the tool opens none, so expect no undo entry. The tool calls Modify, which records nothing without a transaction.",
+        "To set several texture overrides in one undo step, use EditTurboMCPMaterialInstanceSet."
+      ]
+    },
+    "SourceControlHelpers.SubmitChanges": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool submits every pending change under the source control locations, and can start the Submit Tool.",
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.SubmitChangelist": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.Revert": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool discards the unsaved changes of the loaded packages that it touches.",
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.Delete": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool discards the unsaved changes of the loaded packages that it touches.",
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.ResolveTheirs": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.SwitchBranch": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.MergeBranch": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.RestoreAsLatest": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.DeleteBranch": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool acts on the depot or the workspace, and you can not always undo it. Call it only when the user asks for this exact operation."
+      ]
+    },
+    "SourceControlHelpers.CheckOut": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "A file that the provider refuses fails the whole call.",
+        "To see the refusals per asset first, use PreviewTurboMCPVcsCheckout, then EditTurboMCPVcsCheckout."
+      ]
+    },
+    "ConsoleSubsystem.RunConsoleCommand": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool runs any exec command except py, with no confirmation. Some commands change the whole editor process.",
+        "Use PreviewTurboMCPDiagnosticConsole, then EditTurboMCPDiagnosticConsole, for a confirmed process-wide change."
+      ]
+    },
+    "ConsoleSubsystem.SetCVarValue": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "A console variable change affects the whole editor process.",
+        "Use PreviewTurboMCPDiagnosticConsole, then EditTurboMCPDiagnosticConsole, for a confirmed change."
+      ]
+    },
+    "EditorAppToolset.ExitEditor": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool closes the editor. Then no tool call is possible. Call it only when the user asks."
+      ]
+    },
+    "EditorAppToolset.CaptureAssetImage": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "Pass the asset path from the editor discovery. This tool renders an asset thumbnail and can return an error for an invalid path.",
+        "For the current level, use CaptureEditorViewport or CaptureActiveEditorView of SceneCaptureToolset. CaptureAssetImage rejects level assets.",
+        "For a Blueprint graph image, use LookTurboMCPCapture."
+      ]
+    },
+    "SlateInspectorToolset.Click": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool can act on editor windows, not only on the game. Check the target window with Windows first.",
+        "To activate a runtime button in Play In Editor, EditTurboMCPMenuActivate is an alternative."
+      ]
+    },
+    "SlateInspectorToolset.Type": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool can act on editor windows, not only on the game. Check the target window with Windows first.",
+        "To activate a runtime button in Play In Editor, EditTurboMCPMenuActivate is an alternative."
+      ]
+    },
+    "SlateInspectorToolset.PressKey": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool can act on editor windows, not only on the game. Check the target window with Windows first.",
+        "To activate a runtime button in Play In Editor, EditTurboMCPMenuActivate is an alternative."
+      ]
+    },
+    "SlateInspectorToolset.FillForm": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "The tool can act on editor windows, not only on the game. Check the target window with Windows first.",
+        "To activate a runtime button in Play In Editor, EditTurboMCPMenuActivate is an alternative."
+      ]
+    },
+    "PythonScriptingTools.execute_python": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record.",
+        "The script runs in one undo transaction of its own. Read the result and the editor state before a save."
+      ]
+    },
+    "ShellToolset.RunShellCommand": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record.",
+        "The command runs with the rights of the editor process."
+      ]
+    },
+    "ShellToolset.RunProcess": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record.",
+        "The command runs with the rights of the editor process."
+      ]
+    },
+    "FileSystemToolset.WriteTextFile": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record.",
+        "The tool can check out or mark files in source control."
+      ]
+    },
+    "FileSystemToolset.DeleteFile": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "traps": [
+        "This native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock and no call record.",
+        "The tool can check out or mark files in source control."
       ]
     }
   }
