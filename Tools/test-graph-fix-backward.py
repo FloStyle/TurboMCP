@@ -410,8 +410,17 @@ def main():
           "left alone" in kit_preview and "backward DATA" in kit_preview, kit_preview[:400])
     before_data = report_finding_count(before, "backward-data")
     after_data = report_finding_count(after, "backward-data")
+    # Since df5b0770 (R04) R1 carries an exclusive pure producer with its consumer, and that move can turn a
+    # backward data wire from the carried node forward. The preview still lists such a wire under "left
+    # alone", because the list is made before the carry is planned. So only a listed wire whose producer is
+    # NOT carried is sure to stay; the layout report must still find at least that many.
+    carried = set(re.findall(r"R1-pure\s+(\w{6})\s", kit_preview))
+    listed = re.findall(r"^\s+(\w{6})\.\w+ -> (\w{6})\.\w+\s*$", kit_preview, re.MULTILINE)
+    uncarried = [wire for wire in listed if wire[0] not in carried]
     check("the DATA wire is still there afterwards, because no rule covers it",
-          after_data >= before_data, "backward-data before %d, after %d" % (before_data, after_data))
+          len(uncarried) > 0 and before_data >= after_data >= len(uncarried),
+          "backward-data before %d, after %d; listed %s; carried %s"
+          % (before_data, after_data, listed, sorted(carried)))
 
     # IDEMPOTENT ON ITS OWN OUTPUT: the shapes it repairs are gone, so a second pass has nothing to do. This
     # is the `already tidy` case reached from a graph that genuinely needed work, which is stronger than
