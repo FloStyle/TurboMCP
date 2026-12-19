@@ -88,6 +88,15 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
 
     const FString SlotRead = UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(Asset, TEXT("PlacedText"), TEXT("slot"), TEXT("ZOrderTypo"));
     TestTrue(TEXT("Existing slot writer names an unknown field"), SlotRead.StartsWith(TEXT("error:")) && SlotRead.Contains(TEXT("ZOrderTypo")));
+    // The single-property writer refuses an unknown struct field instead of keeping the old value.
+    const FString Typo = UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Asset, TEXT("PlacedText"), TEXT("slot"),
+        TEXT("LayoutData.Offsets"), TEXT("(Lef=4,Top=20,Right=320,Bottom=80)"));
+    AddInfo(Typo);
+    TestTrue(TEXT("Property write names an unknown struct field"), Typo.StartsWith(TEXT("error:")) && Typo.Contains(TEXT("Lef")));
+    if (CanvasSlot)
+    {
+        TestEqual(TEXT("Refused property write keeps the offset"), CanvasSlot->GetPosition(), FVector2D(12, 20));
+    }
     const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCPEditToolset"), TEXT("EditTurboMCPWidgetAdd"));
     TestTrue(TEXT("Help documents slot fields"), Help.Contains(TEXT("SlotFieldsJSON")));
     return !HasAnyErrors();
