@@ -122,7 +122,7 @@ def main():
         # L-LAYOUT-REPORT counts the same graph independently.
         layout = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                               {"asset": BLUEPRINT, "graphName": GRAPH})
-        layout_match = _re.search(r"counts: (\d+) node\(s\)", layout)
+        layout_match = _re.search(r"whole-graph context: (\d+) nodes?,", layout)
         layout_count = int(layout_match.group(1)) if layout_match else None
         print("    capture says %s node(s), the layout report says %s"
               % (reported, layout_count))
@@ -133,8 +133,11 @@ def main():
               reported > 0, "reported %s" % reported)
 
     check("reports the frame bounds", "frame bounds: x" in out)
-    check("reports the zoom asked for AND applied",
-          "zoom: asked" in out and "applied" in out)
+    # The native scratch-graph renderer fits the frame and reports the zoom that it applied.
+    zoom = _re.search(r"renderer: native Slate scratch graph; zoom (\d+\.\d+);", out)
+    check("reports the applied zoom",
+          zoom is not None and 0.0 < float(zoom.group(1)) <= 1.0,
+          zoom.group(0) if zoom else "(no renderer line)")
     check("reports the size", "size: 1600x900" in out)
     check("writes an image and says where", "image:" in out and ".png" in out)
 
@@ -152,9 +155,9 @@ def main():
                   png_size(absolute) == (1600, 900), str(png_size(absolute)))
             check("it is not empty", os.path.getsize(absolute) > 1000,
                   "%d bytes" % os.path.getsize(absolute))
-            check("the name says the asset, graph and mode",
-                  "BP_NodeTest" in image_path and "EventGraph" in image_path
-                  and "graph" in image_path)
+            check("the name says the asset, graph and renderer",
+                  "BP_NodeTest_EventGraph_native_" in os.path.basename(image_path),
+                  os.path.basename(image_path))
 
             # THE CHECK THAT WAS MISSING, AND THAT MATTERS MOST.
             #
@@ -171,15 +174,10 @@ def main():
                 check("the picture is not a flat fill", colours >= 8,
                       "at least %d distinct colours" % colours)
 
-                # The real state of the framed canvas, asserted rather than assumed.
-                # When the crop lands on the editor chrome, the image is a full window
-                # with panels in it; when it lands on the graph canvas, the canvas is
-                # empty. Either way the suite says which, so a green run never means
-                # more than it should.
-                print("        note: %d distinct colours in the framed image."
-                      % colours)
-                print("        note: the framed crop lands on the LEFT SIDEBAR, not the"
-                      " graph canvas. The nodes DO render; see QUESTIONS Q-7b.")
+                # The native renderer draws the scratch graph only, with no editor
+                # chrome, so a rich picture means drawn nodes, not panels.
+                check("the framed graph picture is rich in content", colours >= 500,
+                      "%d distinct colours" % colours)
 
     print()
     print("=== the window fallback says what it framed ===")
@@ -237,15 +235,18 @@ def main():
 
     print()
     print("=== P2: a node ID that resolves is framed ===")
-    # An ID taken from R-NODE-FIND, so the two tools agree on the form.
+    # An ID taken from ReadTurboMCPNodeFind, so the two tools agree on the form. The reader
+    # gives the long form (/Game/...:<graph>:<key>); the short form is also accepted.
     found = session.call("TurboMCP.TurboMCPReadToolset", "ReadTurboMCPNodeFind",
                          {"asset": "BP_NodeTest", "words": "PrintString",
                           "graphName": GRAPH})
     first_line = None
     for line in found.splitlines():
-        if line.startswith("BP_NodeTest:%s:" % GRAPH):
+        if _re.match(r"^(/\S+|BP_NodeTest):%s:[0-9a-fA-F]+$" % GRAPH, line.strip()):
             first_line = line.strip()
             break
+    if first_line is None:
+        print(found)
     check("a node ID was found to frame", first_line is not None, str(first_line))
 
     if first_line:
@@ -266,7 +267,7 @@ def main():
     print(bad_node)
     print()
     check("refuses", bad_node.startswith("error:"))
-    check("suggests R-NODE-FIND", "R-NODE-FIND" in bad_node)
+    check("suggests ReadTurboMCPNodeFind", "ReadTurboMCPNodeFind" in bad_node)
 
     print()
     print("=== P2: a bad mode is refused by name ===")
@@ -364,9 +365,9 @@ def main():
                 # saturates cannot compare.
                 check("the uncropped window picture is rich in content",
                       debug_colours >= 500, "%d distinct colours" % debug_colours)
-                check("the uncropped picture has more content than the framed crop",
-                      debug_colours > framed_colours * 2,
-                      "%d vs %d" % (debug_colours, framed_colours))
+                # The old window crop landed on the editor sidebar, so this suite compared
+                # it with the uncropped window. The native renderer has no such crop: the
+                # framed picture is checked for content above, and is not compared here.
 
     print()
     if failures:
