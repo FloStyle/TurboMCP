@@ -309,19 +309,11 @@ namespace
 		// 5.9 finds a toolset by name in UE::ToolsetRegistry::IsBakedParamNullable and asserts
 		// that it has a manifest entry. That lookup finds this wrapper, so the wrapper must give
 		// the entry of the inner handler. Without it, the editor stops on the first tool call
-		// that converts an object reference. GetManifestEntry is protected in FToolset, so the
-		// call goes through a member pointer to the base function. The call stays virtual.
+		// that converts an object reference.
 		virtual const FToolsetManifestEntry* GetManifestEntry() const override
 		{
-			return Inner.IsValid() ? (Inner.Get()->*FManifestAccess::Get())() : nullptr;
+			return Inner.IsValid() ? GetManifestEntryOf(*Inner) : nullptr;
 		}
-
-	private:
-		struct FManifestAccess : FToolset
-		{
-			using FGetEntry = const FToolsetManifestEntry* (FToolset::*)() const;
-			static FGetEntry Get() { return &FManifestAccess::GetManifestEntry; }
-		};
 
 	public:
 #endif
