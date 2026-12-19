@@ -88,6 +88,13 @@ counted = call("ReadTurboMCPNodeFind", asset=asset, words="K2Node", graphName=""
 check("complete=true" in counted and f"matches_so_far={len(paged_ids)};" in counted, counted)
 folder = call("ReadTurboMCPNodeFind", asset="/Game/Tests", scope="folder", words="NoSuchUniqueNodeText92871", graphName="")
 check("eligible_assets=" in folder and "next_cursor:" in folder, folder)
+# NF-18: the default scope reads a content folder from Asset, and a quoted phrase is one term.
+auto_folder = call("ReadTurboMCPNodeFind", asset="/Game/Tests/", words="NoSuchUniqueNodeText92871", graphName="")
+check("in folder scope" in auto_folder and "eligible_assets=" in auto_folder, auto_folder)
+phrase = call("ReadTurboMCPNodeFind", asset=asset, words='"No Such  Phrase 92871"', graphName="", matchMode="any")
+check('["No Such Phrase 92871"]' in phrase and "Nothing matched" in phrase, phrase)
+unterminated = call("ReadTurboMCPNodeFind", asset=asset, words='"K2Node', graphName="")
+check(unterminated.startswith("error:") and "double quote" in unterminated, unterminated)
 if seen_cursors:
     stale = call("ReadTurboMCPNodeFind", asset=asset, words="DifferentQuery", graphName="", cursor=next(iter(seen_cursors)))
     check(stale.startswith("error:") and "Cursor" in stale, stale)

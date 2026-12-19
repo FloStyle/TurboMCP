@@ -36,10 +36,11 @@ namespace
 		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
 	}
 
-	/** The node key of a node, in the form the node id uses. */
+	/** The node key of a node, in the form the node id uses: unique in its graph. */
 	FString KeyOf(const UEdGraphNode* InNode)
 	{
-		return InNode != nullptr ? TurboMCPNodeId::MakeKey(InNode->NodeGuid) : FString();
+		return InNode != nullptr ? TurboMCPNodeId::MakeKey(InNode->NodeGuid,
+			TurboMCPNodeId::UniqueKeyDigits(InNode->GetGraph(), InNode->NodeGuid)) : FString();
 	}
 
 	/** Reads a graph out of a Blueprint by name, or the first graph when the name is empty. */
@@ -201,10 +202,21 @@ namespace
 
 		for (const FString& Key : InKeys)
 		{
+			// An ambiguous key is reported as missing, so a box never encloses a guessed node.
+			int32 KeyMatches = 0;
+			for (const UEdGraphNode* Node : InGraph->Nodes)
+			{
+				KeyMatches += TurboMCPNodeId::MatchesNode(Node, Key) ? 1 : 0;
+			}
+			if (KeyMatches != 1)
+			{
+				OutMissing.Add(KeyMatches > 1 ? Key + TEXT(" (ambiguous: use more key digits)") : Key);
+				continue;
+			}
 			bool bFound = false;
 			for (UEdGraphNode* Node : InGraph->Nodes)
 			{
-				if (Node != nullptr && (KeyOf(Node).Equals(Key, ESearchCase::IgnoreCase) || TurboMCPNodeId::MakeForNode(Node, true) == Key || TurboMCPNodeId::MakeForNode(Node, false) == Key))
+				if (TurboMCPNodeId::MatchesNode(Node, Key))
 				{
 					if (!bAny)
 					{
@@ -375,11 +387,11 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 	{
 		UEdGraphNode* Match = nullptr;
 		for (UEdGraphNode* Node : Graph->Nodes)
-			if (Cast<UEdGraphNode_Comment>(Node) && (KeyOf(Node).Equals(OutPlan.BoxKey, ESearchCase::IgnoreCase)
-				|| TurboMCPNodeId::MakeForNode(Node, true) == OutPlan.BoxKey || TurboMCPNodeId::MakeForNode(Node, false) == OutPlan.BoxKey))
-			{ if (Match) { OutError = TEXT("ambiguous comment ID"); return false; } Match = Node; }
+			if (Cast<UEdGraphNode_Comment>(Node) && TurboMCPNodeId::MatchesNode(Node, OutPlan.BoxKey))
+			{ if (Match) { OutError = TEXT("ambiguous comment ID: use more key digits or the full ID from ReadTurboMCPCommentList"); return false; } Match = Node; }
 		if (!Match) { OutError = TEXT("comment ID not found in the requested graph"); return false; }
 		OutPlan.BoxKey = KeyOf(Match);
+		OutPlan.BoxGuid = Match->NodeGuid;
 	}
 
 	OutPlan.Text = InText;
@@ -762,8 +774,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
 			UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-			if (Comment == nullptr
-				|| !KeyOf(Comment).Equals(InPlan.BoxKey, ESearchCase::IgnoreCase))
+			if (Comment == nullptr || Comment->NodeGuid != InPlan.BoxGuid)
 			{
 				continue;
 			}
@@ -813,8 +824,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
 			UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-			if (Comment == nullptr
-				|| !KeyOf(Comment).Equals(InPlan.BoxKey, ESearchCase::IgnoreCase))
+			if (Comment == nullptr || Comment->NodeGuid != InPlan.BoxGuid)
 			{
 				continue;
 			}
@@ -902,7 +912,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 	for (UEdGraphNode* Node : Graph->Nodes)
 	{
 		UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-		if (Comment == nullptr || (!InPlan.BoxKey.IsEmpty() && KeyOf(Comment) != InPlan.BoxKey))
+		if (Comment == nullptr || (InPlan.BoxGuid.IsValid() && Comment->NodeGuid != InPlan.BoxGuid))
 		{
 			continue;
 		}

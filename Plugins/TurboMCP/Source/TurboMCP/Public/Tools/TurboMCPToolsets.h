@@ -232,7 +232,7 @@ public:
 	 * Lists reachable predecessors and bounded downstream execution hops, not runtime traces. Dynamic and delegate dispatch are not inferred. NextHops does not cap upstream traversal or total output.
 	 * @param Asset Blueprint path or unique short name. For Context, an empty string uses the asset from a complete NodeId; conflicting selectors refuse.
 	 * @param GraphName Exact unique graph name, or an empty string to use the graph from a complete NodeId. Conflicting or ambiguous selectors refuse; graph paths are not selectors.
-	 * @param NodeId Required exact full or short node ID emitted by the reader for this graph. Empty, stale or ambiguous IDs are refused; arbitrary GUID prefixes are not accepted here.
+	 * @param NodeId Required full or short node ID emitted by the reader for this graph, or a bare node key of at least six hexadecimal digits. Empty, stale or ambiguous IDs are refused.
 	 * @param NextHops Optional number of downstream execution edges to follow, 0..32; default 3. Zero includes the selected node and upstream context but no downstream hops. Values outside the range are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -241,13 +241,13 @@ public:
 	/**
 	 * Search Blueprint nodes by text; may load assets, without requesting edits, compile or save.
 	 * Returns up to PageSize matches with continuation; scans at most 16 assets and 10000 nodes per call. Searches local graphs, including nested graphs when unscoped, but not inherited assets or native implementations. This is not a gameplay-tag reference search or proof of runtime execution.
-	 * @param Asset Blueprint path for asset scope, content folder for folder scope, or empty for project scope.
-	 * @param Words Required search terms separated by whitespace, commas or pipes, e.g. Print String. By default every term must match a title, function, variable, class, comment or pin name; matching uses case-insensitive substrings, not phrases. Empty input is refused.
+	 * @param Asset Blueprint path for asset scope, content folder such as /Game/UI for folder scope, or empty for project scope. With Scope auto, this value selects the scope.
+	 * @param Words Required search terms separated by whitespace, commas or pipes, e.g. Print String. Each term must match a title, function, variable, class, comment or pin name as a case-insensitive substring. A double-quoted phrase such as "Print String" is one term and matches only that phrase in one field, in all and any modes. Empty input or an unterminated quote is refused.
 	 * @param GraphName Required string; pass an empty string to search all local graphs, or one exact unique graph name such as EventGraph. Missing or ambiguous names are refused. Graph paths are not accepted selectors.
 	 * @param MatchMode all (default) requires every term; any accepts at least one term.
 	 * @param IncludeLiterals Include stored defaults on unlinked input pins. Does not evaluate runtime values.
 	 * @param NodeClass Exact node class name or full class path; any (default) disables this filter. No subclass expansion.
-	 * @param Scope asset (default), folder, or project (/Game and enabled project content plugins).
+	 * @param Scope auto (default), asset, folder, or project (/Game and enabled project content plugins). auto selects project for an empty Asset, folder for an existing content folder path, and asset otherwise. Unloaded Blueprints load only after a check of their hard dependencies: map, redirector or unknown dependencies skip the asset.
 	 * @param Recursive Include folder descendants; default true.
 	 * @param PageSize Maximum result rows per call, 1..40.
 	 * @param Cursor first (default) or empty for the first page, then the returned next_cursor. Keep the query and assets unchanged.
@@ -262,7 +262,7 @@ public:
 		const FString& MatchMode = TEXT("all"),
 		bool IncludeLiterals = false,
 		const FString& NodeClass = TEXT("any"),
-		const FString& Scope = TEXT("asset"),
+		const FString& Scope = TEXT("auto"),
 		bool Recursive = true,
 		int32 PageSize = 40,
 		const FString& Cursor = TEXT("first"),
@@ -1029,14 +1029,14 @@ public:
 	static FString PreviewTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
     /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Exact case-sensitive owned member name, not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPVariableRemove(const FString& Asset, const FString& Name);
 
     /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes, child default overrides and event dispatchers refuse; rename a dispatcher in the Blueprint editor. Dynamic/native references are outside inspection. No save or checkout.
      * @param Asset Blueprint asset path or unique name; prefer a full object path.
-     * @param Name Exact case-sensitive owned member name. Inherited, local, component and widget-generated variables are not supported.
+     * @param Name Owned member name; letter case is ignored, as in variable add and remove. Inherited, local, component and widget-generated variables are not supported.
      * @param NewName New valid member identifier. Case-only renames are refused. Copy the returned confirmation token to EditTurboMCPVariableRename.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1126,6 +1126,7 @@ public:
 	 * Results are ranked and capped; PreviewTurboMCPNodePins inspects a returned type.
 	 * Searches include member getter/setter terms, arithmetic words such as plus/minus, and reflected dispatcher names.
 	 * Check the declaring class before binding an event; similarly named dispatchers can belong to different classes.
+	 * Dispatcher IDs carry the declaring class: Dispatcher|<class>|Assign, Bind, Unbind, UnbindAll or Call|<dispatcher>. In an event graph, a bound event of a component or child widget is BoundEvent|<property>|<declaring class>|<delegate>; the property must exist in the compiled skeleton, and one binding per property and delegate is allowed.
 	 * Discovery does not prove that a target-object pin connection is compatible. Use the returned exact creation ID.
 	 * In function graphs, Function|Result creates another Return using the existing function output signature.
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or unresolved input is refused.
@@ -1976,7 +1977,7 @@ public:
 	static FString EditTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
     /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Exact case-sensitive owned member name, not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
      * @param Confirm Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2563,7 +2564,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Validates the literal before editing and reads the pin back afterward. Successful changed/unchanged results identify the actual node, pin and normalized display value; display text is not serialized edit syntax. A failed read-back attempts to undo only this tool's transaction; restoration is not verified.
      * @param Asset Required Blueprint asset path or unique asset name accepted by the asset resolver; empty is invalid. Prefer a full path such as /Game/Blueprints/BP_Player.
      * @param GraphName Required graph name from the reader, such as EventGraph; matches the whole name without case sensitivity. Empty or ambiguous names are refused; whitespace is not trimmed.
-     * @param NodeId Required exact reader node ID, with or without its GUID suffix; surrounding whitespace is trimmed. Empty values, display labels and numeric indices are not supported.
+     * @param NodeId Required reader node ID in the short or long form, or a bare node key of at least six hexadecimal digits; surrounding whitespace is trimmed. A key that matches more than one node is refused. Empty values, display labels and numeric indices are not supported.
      * @param PinName Required exact input pin name from the reader; case-sensitive and not trimmed. The pin must be unconnected, non-execution, non-orphaned and accept editable defaults; empty is not a default selector.
      * @param Value Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. No value is supplied automatically.
      */

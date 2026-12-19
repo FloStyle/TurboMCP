@@ -600,15 +600,16 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
         Owner = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
     }
     if (!Owner || !Ready(Owner)) return Refuse(TEXT("Blueprint is not ready. Compile successfully before previewing."));
-    const int32 Index = Owner->NewVariables.IndexOfByPredicate([&](const FBPVariableDescription& V) { return V.VarName.ToString().Equals(Name, ESearchCase::CaseSensitive); });
-    if (Index == INDEX_NONE) return Refuse(TEXT("Exact owned member not found. Inherited, local and generated variables are not supported."));
+    // FName equality ignores letter case, so member names follow the same rule as variable add, remove and the readers.
+    const int32 Index = Owner->NewVariables.IndexOfByPredicate([&](const FBPVariableDescription& V) { return V.VarName.ToString().Equals(Name, ESearchCase::IgnoreCase); });
+    if (Index == INDEX_NONE) return Refuse(TEXT("Owned member not found. Inherited, local and generated variables are not supported."));
     const FBPVariableDescription Variable = Owner->NewVariables[Index];
     // Unreal's member rename updates only the dispatcher call and bind nodes of the owner Blueprint.
     // Bound events in other Blueprints store the dispatcher by name only and keep the old name.
     if (Variable.VarType.PinCategory == FName(TEXT("mcdelegate")) || Variable.VarType.PinCategory == FName(TEXT("delegate")))
         return Refuse(TEXT("Event dispatcher and delegate renames are not supported: bound events in other Blueprints store the old name, and no TurboMCP tool migrates them. Rename the dispatcher in the Blueprint editor My Blueprint panel. Then find its users with ReadTurboMCPNodeFind and ReadTurboMCPRefs, and compile each one with EditTurboMCPCompile."));
     const FName NewVariableName(*NewName);
-    if (Name.Equals(NewName, ESearchCase::CaseSensitive)) return TEXT("unchanged: The member variable already has that name.");
+    if (Variable.VarName.ToString().Equals(NewName, ESearchCase::CaseSensitive)) return TEXT("unchanged: The member variable already has that name.");
     if (Variable.VarName == NewVariableName) return Refuse(TEXT("Case-only renames are not supported."));
     FKismetNameValidator Validator(Owner, Variable.VarName);
     if (NewName.IsEmpty() || NewName.Len() > 100 || NewVariableName.IsNone() || Validator.IsValid(NewName) != EValidatorResult::Ok)
@@ -739,9 +740,10 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     Affected.Sort([](const UBlueprint& A, const UBlueprint& B) { return A.GetPathName() < B.GetPathName(); });
     TArray<FString> AssetPaths;
     for (UBlueprint* Blueprint : Affected) AssetPaths.Add(Blueprint->GetPathName());
-    const FString Token = FMD5::HashAnsiString(*(Owner->GetPathName() + Name + NewName + Baseline));
+    const FString DeclaredName = Variable.VarName.ToString();
+    const FString Token = FMD5::HashAnsiString(*(Owner->GetPathName() + DeclaredName + NewName + Baseline));
     const FString Limits = TEXT("\nCoverage: registered dependencies and resident Blueprint graphs/bindings. Dynamic strings and native code are not verified. Inspection may load assets and run load callbacks. No save or checkout. Edit refreshes skeletons; compile affected assets separately before saving. Undo is not guaranteed across compilation.");
-    const FString Summary = FString::Printf(TEXT("\nmember: %s -> %s\naffected assets (%d):\n"), *Name, *NewName, Affected.Num())
+    const FString Summary = FString::Printf(TEXT("\nmember: %s -> %s\naffected assets (%d):\n"), *DeclaredName, *NewName, Affected.Num())
         + FString::Join(AssetPaths, TEXT("\n")) + FString::Printf(TEXT("\nreference nodes (%d):\n"), References.Num()) + FString::Join(Paths, TEXT("\n"));
     if (!Apply) return TEXT("preview: Rename one owned member and its supported references. No edits performed.") + Summary + TEXT("\nconfirm: ") + Token + Limits;
     if (Confirm != Token) return Refuse(TEXT("Confirmation is missing or stale. Preview again and copy its confirm token."));

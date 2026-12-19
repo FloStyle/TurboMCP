@@ -12,8 +12,10 @@
 #include "UObject/NameTypes.h"
 
 class UBlueprint;
+class UClass;
 class UEdGraph;
 class UEdGraphNode;
+class UObject;
 
 /**
  * Node IDs, the `<AssetName>:<GraphName>:<NodeKey>` form from `04_FORMATS.md`
@@ -80,6 +82,15 @@ namespace TurboMCPNodeId
 
 	/** Makes an ID for a node that already knows its graph and outer asset. */
 	FString MakeForNode(const UEdGraphNode* InNode, bool bLongForm = false);
+
+	/**
+	 * The asset that an ID names for a graph.
+	 *
+	 * This is the Blueprint for every Blueprint graph, also for a collapsed graph
+	 * whose direct outer is a composite node. For other graphs, for example a
+	 * material graph, it is the direct outer. Returns null for a null graph.
+	 */
+	const UObject* GetGraphAsset(const UEdGraph* InGraph);
 
 	/**
 	 * Splits an ID into its parts.
@@ -205,10 +216,46 @@ namespace TurboMCPNodeId
 	 * so the caller refuses rather than printing an ID that will not resolve.
 	 */
 	FString GetVariableNodeTypeId(const class UK2Node_Variable* InNode);
-    /** Match an exact qualified reader ID or a bare hexadecimal key of at least six digits.
-     * Callers must count matches and refuse ambiguity before editing. Qualified IDs
-     * are never reduced to keys, so a wrong asset or graph cannot match accidentally.
+    /**
+     * The one node selection rule for every tool.
+     *
+     * Accepts a bare hexadecimal key of at least six digits, or a complete ID in
+     * the short or the long form. A complete ID MUST name the node's own asset and
+     * graph; the asset and graph names ignore letter case, as the graph lookup
+     * does. The key in either form is a prefix of the node GUID, so a key with
+     * more digits than the reader printed also matches.
+     *
+     * Callers MUST count matches over the graph and refuse more than one.
      */
     bool MatchesNode(const UEdGraphNode* Node, const FString& Id);
+
+    /**
+     * The path that names a declaring class in a creation ID.
+     *
+     * A Blueprint class is named by its Blueprint asset path, as the variable IDs
+     * do; a native class by its class path. Skeleton and generated classes of one
+     * Blueprint give the same path. Returns an empty string for a null class.
+     */
+    FString DeclaringClassPath(const UClass* InClass);
+
+    /**
+     * The creation ID of a bound event of a component or a child widget:
+     * `BoundEvent|<property>|<declaring class of the delegate>|<delegate>`.
+     *
+     * The reader and node type discovery both use this function, so an ID read
+     * from a graph is an ID that graph append accepts. Returns an empty string
+     * when a part is missing.
+     */
+    FString MakeBoundEventTypeId(FName InComponentProperty, const UClass* InDelegateOwner, FName InDelegate);
+
+    /**
+     * The creation ID of an event dispatcher node:
+     * `Dispatcher|<declaring class>|<operation>|<dispatcher>`.
+     *
+     * The operation is Assign, Bind, Unbind, UnbindAll or Call, from the node
+     * class. The declaring class separates two classes that declare a dispatcher
+     * with the same name. Returns an empty string for any other node class.
+     */
+    FString MakeDispatcherTypeId(const UClass* InNodeClass, const UClass* InDeclaringClass, FName InDispatcher);
 
 }
