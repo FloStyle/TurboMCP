@@ -24,4 +24,11 @@ if entry["warnings"]:
     raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
 transcript=Path(__file__).resolve().parents[1]/'TestProject/Saved/TurboMCP/Workflow/datatable-public-review.txt'
 print(transcript.read_text(encoding='utf-8-sig'))
+# Issue #58: a row write refreshes the composite tables that read the edited table.
+name = "TurboMCP.DataTable.CompositeRefresh"
+raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+print(raw)
+entry, report = support["parse_run_tests_report"](raw, name)
+if entry["warnings"]:
+    raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
 print("RESULT: PASS")

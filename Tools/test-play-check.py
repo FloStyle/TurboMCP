@@ -64,6 +64,21 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def run_native(session, name):
+    """Run one native automation test and check its pinned report."""
+    import runpy
+    support = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-widget-roundtrip.py"))
+    session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(str(raw)[:900])
+    try:
+        support["parse_run_tests_report"](raw, name)
+    except (ValueError, TypeError) as exc:
+        check("the native test %s passes" % name, False, str(exc)[:240])
+    else:
+        check("the native test %s passes" % name, True)
+
+
 def skip(name, why):
     print("  SKIP %s" % name)
     print("       %s" % why)
@@ -195,6 +210,9 @@ def main():
     print("    %s" % drained.splitlines()[0] if drained else "    (no output)")
     check("nothing is left being watched before the suite starts",
           "pending" not in drained, drained[:200])
+    # Issues #61 and #62: locked records, capture close at session end, timing from the start witness.
+    for native in ("TurboMCP.Diagnostics.PlayCheckShutdown", "TurboMCP.Workflow.PlayCheckWindow"):
+        run_native(session, native)
 
     print()
     print("=== the refusals, which decide before they touch the engine ===")
