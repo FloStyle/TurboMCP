@@ -355,9 +355,11 @@ def main():
 
     # (c) A FORM THAT NAMES A NODE AND WRITES NO PIN VALUE CHANGES NOTHING, and must say so rather than report a
     # change of zero - the distinction this project cares about between "nothing found" and "a zero".
+    # The closing bracket goes on its own line. Since c3bdd7d4 the lexer treats everything after `;` as the
+    # comment, so `; <id>)` leaves the form open and the answer is a syntax error instead of this case.
     no_pins = session.call(EDIT_TOOLSET, "EditTurboMCPGraphPatch",
                            {"asset": ASSET, "graphName": GRAPH,
-                            "text": '(Development|PrintString ; %s.%s:%s:%s)'
+                            "text": '(Development|PrintString ; %s.%s:%s:%s\n)'
                             % (ASSET, ASSET, GRAPH, target_key)})
     print(no_pins[:600])
     print()
