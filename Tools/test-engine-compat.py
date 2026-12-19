@@ -1,7 +1,8 @@
 """Static guard: the Unreal 5.9 version adapters stay in place.
 
-The plugin compiles on Unreal 5.8.4 and 5.9. The differences between the two
-engine versions are in one header, Public/TurboMCPEngineCompat.h. This test
+The pinned engine is Unreal 5.9.0. The 5.8.4 branches stay in the source as
+unverified code until a later change removes them. The differences between the
+two engine versions are in one header, Public/TurboMCPEngineCompat.h. This test
 makes sure that:
 
 - no source file includes the 5.8-only async result header directly,

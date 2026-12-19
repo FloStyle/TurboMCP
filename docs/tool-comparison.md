@@ -4,6 +4,8 @@
 
 ## Evidence and scope
 
+Correction of 2026-12-19: this page records the 5.9 development snapshot. The 5.9.0 release has no `UMGToolSet` and no `WidgetAnimationToolset`. Its widget tools are in the `UMGEditor` module. See [the widget correction](audit/ue59-safety-and-overlap-review.md#correction-of-2026-12-19-widget-tools-in-unreal-590).
+
 Baseline: Epic source 5.8.3 at `396c9f059903aed5fec78ecd3d437a40c6415368`. Forward target: Epic 5.9 development at `5789fc07f00643fb37f85ede9894cd08f1cebcef`. TurboMCP: approved base `1aea14e402bcdedce85a25381916e06d707c20e7`, plugin tree `590661ec45c829264ea1743fccea994edb748092`. The upstream development head (`refs/heads/ue5-main`) was read once on 2026-10-17 and matched the forward target. The development target is not a released compatibility promise.
 
 The tables distinguish source declarations from runtime capability. A tool present in Epic source is not necessarily enabled in a default editor or shipped in an installed distribution. The native header scan covers AICallable declarations in headers under Experimental/Toolsets. R13 also found 598 candidate Python tool declarations in 29 files across 7 toolset plugins at 5.8.3, plus legacy MCP tool libraries, direct tool registration, `MCPClientToolset`, AgentSkill, tool-search meta-tools and 5.9 baked manifests. The 5.8.3 engine-shipped Python toolset modules are absent at 5.9. A missing entry is not proof that Epic lacks a feature.

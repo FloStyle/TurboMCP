@@ -22,18 +22,25 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(REPO, "engine.lock.json"), encoding="utf-8") as _lock_file:
     EXPECTED_ENGINE_VERSION = json.load(_lock_file)["version"]
 
-#: The engine targets that engine.lock.json names. ``baseline`` is the supported pin. ``compatibility`` is the
-#: next engine under test. It is never supported, and a run on it does not certify support.
+#: The engine targets that engine.lock.json can name. ``baseline`` is the supported pin. ``compatibility`` is
+#: the next engine under test, in the optional ``compatibility_target`` entry. It is never supported, and a run
+#: on it does not certify support.
 ENGINE_TARGETS = ("baseline", "compatibility")
 
 
 def expected_engine(target: str = "baseline") -> Tuple[str, str]:
-    """The version and the commit that engine.lock.json names for an engine target."""
+    """The version and the commit that engine.lock.json names for an engine target.
+
+    Raises:
+        ValueError: for an unknown target, or for ``compatibility`` when the lock names no compatibility target.
+    """
     if target not in ENGINE_TARGETS:
         raise ValueError("unknown engine target %r; use one of %s" % (target, ", ".join(ENGINE_TARGETS)))
     with open(os.path.join(REPO, "engine.lock.json"), encoding="utf-8") as handle:
         lock = json.load(handle)
-    entry = lock if target == "baseline" else lock["compatibility_target"]
+    entry = lock if target == "baseline" else lock.get("compatibility_target")
+    if entry is None:
+        raise ValueError("engine.lock.json names no compatibility target; use the baseline engine target")
     return entry["version"], entry["commit"]
 
 
