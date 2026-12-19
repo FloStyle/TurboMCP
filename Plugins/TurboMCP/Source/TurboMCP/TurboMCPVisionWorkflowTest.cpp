@@ -109,8 +109,12 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  if(!TestNotNull(TEXT("Blueprint"),BP))return false;
 
  // FT-118: read identities must create the same concrete user-defined struct nodes.
- UUserDefinedStruct* ReaderStruct = FStructureEditorUtils::CreateUserDefinedStruct(Package, TEXT("ReaderStruct"), RF_Transient);
+ // The action database keys struct actions by asset and ignores a transient object, so the
+ // struct gets the flags of the struct factory. The package is never saved. Before this, the
+ // test passed only when the database was first built after the struct existed.
+ UUserDefinedStruct* ReaderStruct = FStructureEditorUtils::CreateUserDefinedStruct(Package, TEXT("ReaderStruct"), RF_Public | RF_Transactional);
  if (!TestNotNull(TEXT("Disposable reader struct"), ReaderStruct)) return false;
+ TestTrue(TEXT("Reader struct is an asset for the action database"), ReaderStruct->IsAsset());
  FBlueprintActionDatabase::Get().RefreshAssetActions(ReaderStruct);
  UEdGraph* StructGraph = UBlueprintEditorLibrary::AddFunctionGraph(BP, TEXT("StructIdentityProbe"));
  auto* MakeStruct = NewObject<UK2Node_MakeStruct>(StructGraph);
@@ -155,6 +159,9 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  // GC-55/56/62: labelled getter -> Branch, explicit links, then a converted replacement.
  FEdGraphPinType SyntaxBool; SyntaxBool.PinCategory = UEdGraphSchema_K2::PC_Boolean;
  TestTrue(TEXT("Declare syntax fixture variable"), FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("SyntaxValue"), SyntaxBool));
+ // The fixture Blueprint never reached the asset registry, so the action database has no
+ // change hook for it. Refresh it as the other node type tests do, after the new member.
+ FBlueprintActionDatabase::Get().RefreshAssetActions(BP);
  UEdGraph* SyntaxGraph = UBlueprintEditorLibrary::AddFunctionGraph(BP, TEXT("WriterSyntaxProbe"));
  TArray<UK2Node_FunctionEntry*> SyntaxEntries; SyntaxGraph->GetNodesOfClass(SyntaxEntries);
  const FString SyntaxEntryId = TurboMCPNodeId::MakeForNode(SyntaxEntries[0]);
