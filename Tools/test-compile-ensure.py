@@ -100,6 +100,21 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def run_native(session, name):
+    """Run one native automation test and check its pinned report."""
+    import runpy
+    support = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-widget-roundtrip.py"))
+    session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(str(raw)[:900])
+    try:
+        support["parse_run_tests_report"](raw, name)
+    except (ValueError, TypeError) as exc:
+        check("the native test %s passes" % name, False, str(exc)[:240])
+    else:
+        check("the native test %s passes" % name, True)
+
+
 def fixture_report(session):
     """The fixture's own line, read back from the editor's log toolset."""
     text = session.call(LOG_TOOLSET, "GetLogEntries",
@@ -115,6 +130,8 @@ def main():
     # `DiscoverTests` FIRST, because `RunTests` refuses until the report tree exists - measured while writing
     # this suite: without it the toolset answers an error and nothing runs.
     print(session.call(AUTO_TOOLSET, "DiscoverTests", {})[:200])
+    # Issue #59: the per-call capture keeps the compile lines of its own call.
+    run_native(session, "TurboMCP.Diagnostics.CompileLogCapture")
 
     listed = session.call(AUTO_TOOLSET, "ListTests", {"nameFilter": "TurboMCP.T04", "tagFilter": ""})
     check("the T04 fixture test is discovered by the editor", FIXTURE_TEST in str(listed), str(listed)[:160])
