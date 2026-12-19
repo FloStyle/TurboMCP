@@ -336,6 +336,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-c09-success.py",
         "Tools/test-compile-ensure.py",
         "Tools/test-graph-knots.py",
         "Tools/test-monday-disk-loop.py",
@@ -4567,6 +4568,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-c09-success.py",
         "Tools/test-node-reader-output.py",
         "Tools/test-tool-text-inventory.py",
         "Tools/test-trace.py",
