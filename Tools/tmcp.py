@@ -41,6 +41,7 @@ import datetime
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -48,6 +49,12 @@ from tmcp_paths import mcp_url
 
 URL = mcp_url()
 PROTOCOL_VERSION = "2025-11-25"
+
+#: The start of the Unreal 5.9 server's answer when an editor slow task blocks a tool call. The server
+#: adds that the call made no changes.
+SLOW_TASK_REFUSAL = "Not run: the Unreal Editor is running a slow task"
+#: How long one tool call waits for a slow task to end before it returns the refusal.
+SLOW_TASK_WAIT_SECONDS = 60.0
 
 # The toolset that owns the agent help tools. TurboMCP's toolsets are reached
 # through call_tool, so every call needs the real toolset name.
@@ -481,20 +488,28 @@ def fetch_content(session, toolset, tool, args=None, mutates=None):
     requires the structured method to extract every block in order; having two code paths extract them
     differently is how one of them ends up seeing a partial answer.
     """
-    result = session.rpc(
-        "tools/call",
-        {
-            "name": "call_tool",
-            "arguments": {
-                "toolset_name": toolset,
-                "tool_name": tool,
-                "arguments": args or {},
+    deadline = time.monotonic() + SLOW_TASK_WAIT_SECONDS
+    while True:
+        result = session.rpc(
+            "tools/call",
+            {
+                "name": "call_tool",
+                "arguments": {
+                    "toolset_name": toolset,
+                    "tool_name": tool,
+                    "arguments": args or {},
+                },
             },
-        },
-        2,
-        mutates=mutates,
-    )
-    return split_content(result)
+            2,
+            mutates=mutates,
+        )
+        blocks, is_error, media = split_content(result)
+        # The 5.9 server refuses every tool while an editor slow task runs, for example the asset
+        # validation after a save, and states that the call made no changes. So a repeat is not a second
+        # write. A modal dialog refusal is not repeated: only a person can close the dialog.
+        if not (blocks and blocks[0].startswith(SLOW_TASK_REFUSAL)) or time.monotonic() >= deadline:
+            return blocks, is_error, media
+        time.sleep(0.5)
 
 
 def call_structured(session, toolset, tool, args=None, mutates=None, requires_result=None):

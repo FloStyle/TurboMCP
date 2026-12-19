@@ -33,7 +33,14 @@ DEFAULT_MCP_PORT = 8000
 #: The MCP port of the editor that the test runner starts. Other MCP clients on a machine poll the default
 #: port. While a native test holds the game thread, their late requests make the engine log
 #: `socket_send_failure`, and the automation framework counts that line as an error of the test.
+#: ``TURBOMCP_RUNNER_MCP_PORT`` replaces it for a second checkout on the same machine, because two runner
+#: editors cannot bind one port.
 RUNNER_MCP_PORT = 18000
+_runner_port_text = os.environ.get("TURBOMCP_RUNNER_MCP_PORT", "").strip()
+if _runner_port_text:
+    if not _runner_port_text.isdigit() or not 1 <= int(_runner_port_text) <= 65535:
+        raise ValueError("TURBOMCP_RUNNER_MCP_PORT must be a port number from 1 to 65535, not %r" % _runner_port_text)
+    RUNNER_MCP_PORT = int(_runner_port_text)
 
 #: The environment variable that gives one MCP port to the editor launcher and to every client tool.
 MCP_PORT_VARIABLE = "TURBOMCP_MCP_PORT"
@@ -54,8 +61,12 @@ def mcp_port() -> int:
 
 
 def mcp_url() -> str:
-    """The MCP endpoint of the editor on ``mcp_port()``."""
-    return "http://localhost:%d/mcp" % mcp_port()
+    """The MCP endpoint of the editor on ``mcp_port()``.
+
+    The engine server listens on 127.0.0.1 only. On Windows, "localhost" resolves to ::1 first, and the
+    refused IPv6 connect costs about 2 s on each request before the IPv4 retry.
+    """
+    return "http://127.0.0.1:%d/mcp" % mcp_port()
 
 
 def expected_engine(target: str = "baseline") -> Tuple[str, str]:

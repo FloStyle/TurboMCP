@@ -187,7 +187,7 @@ $Problems = @()
 # `ownership.ps1` reads TURBOMCP_MCP_PORT. The editor gets the same port on its command line, so the
 # clients of the runner and the editor agree without a change to the project settings.
 $McpPort    = $script:TurboMCPMcpPort
-$McpUrl     = "http://localhost:$McpPort/mcp"
+$McpUrl     = "http://127.0.0.1:$McpPort/mcp"
 
 $OwnerId = if ($env:TURBOMCP_OWNER_ID) { $env:TURBOMCP_OWNER_ID } else { "start-editor:$PID" }
 # The external plugin binary lives in the test project's Binaries folder. Computed before the -Stop

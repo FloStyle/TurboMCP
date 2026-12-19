@@ -435,7 +435,6 @@ def record_break_regression(call, evidence, persist):
 
 def record_event_regressions(call, evidence, persist, only_case=None):
     """Record J1/J2/J6 on fresh Actor event graphs, never substitute functions."""
-    engine_tools = 'editor_toolset.toolsets.blueprint.BlueprintTools'
     for case, entries, calls_per_entry in [('J1', 1, 3), ('J2', 1, 2), ('J6A', 3, 2), ('J6B', 3, 2)]:
         if only_case is not None and case != only_case:
             continue
@@ -443,8 +442,13 @@ def record_event_regressions(call, evidence, persist, only_case=None):
         asset, graph = '/Game/Tests/' + name, 'EventGraph'
         row = dict(asset=asset, graph=graph, acceptance=False, chains=[])
         evidence.setdefault('regressions', {})[case] = row
-        call('create', _toolset=engine_tools, folder_path='/Game/Tests', asset_name=name,
-             asset_type={'refPath': '/Script/Engine.Actor'})
+        # Unreal 5.9 removed the Python toolset editor_toolset.toolsets.blueprint.BlueprintTools, and
+        # its error answer did not stop the suite. The plugin's own create tool makes the same Actor
+        # Blueprint, and its answer names the created asset.
+        call('PreviewTurboMCPBlueprintCreate', parentClass='/Script/Engine.Actor', packagePath=asset)
+        created = call('EditTurboMCPBlueprintCreate', parentClass='/Script/Engine.Actor', packagePath=asset)
+        if '\nCreated Blueprint: ' + asset + '.' + name not in created:
+            raise RuntimeError(case + ': the Blueprint was not created: ' + created)
         factory_nodes = read_positions(call, asset, graph)
         if factory_nodes:
             call('EditTurboMCPGraphRemove',asset=asset,graphName=graph,nodes=json.dumps(list(factory_nodes)),links='[]')
