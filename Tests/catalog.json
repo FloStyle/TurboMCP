@@ -1136,10 +1136,24 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-engine-tool-traps",
+      "path": "Tools/test-engine-tool-traps.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-traps-plugin-identity",
       "path": "Tools/test-traps-plugin-identity.py",
       "tier": "offline",
       "timeout_seconds": 300,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-tool-routing",
+      "path": "Tools/test-tool-routing.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
       "acceptance": "not_mapped"
     },
     {

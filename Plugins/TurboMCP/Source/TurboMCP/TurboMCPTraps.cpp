@@ -222,3 +222,28 @@ const FTurboMCPTraps::FToolInfo* FTurboMCPTraps::Find(const FString& InToolName)
 {
 	return Tools.Find(InToolName);
 }
+
+const FTurboMCPTraps::FToolInfo* FTurboMCPTraps::FindForTool(
+	const FString& InToolsetName, const FString& InBareToolName) const
+{
+	if (!InToolsetName.IsEmpty())
+	{
+		if (const FToolInfo* FullMatch = Tools.Find(InToolsetName + TEXT(".") + InBareToolName))
+		{
+			return FullMatch;
+		}
+
+		// A toolset name is `<Module>.<Class>`; the file uses the class part, because it is
+		// what agents see in describe_toolsets and it does not change when a module moves.
+		int32 LastDot = INDEX_NONE;
+		if (InToolsetName.FindLastChar(TEXT('.'), LastDot) && LastDot < InToolsetName.Len() - 1)
+		{
+			const FString ClassPart = InToolsetName.Mid(LastDot + 1);
+			if (const FToolInfo* ClassMatch = Tools.Find(ClassPart + TEXT(".") + InBareToolName))
+			{
+				return ClassMatch;
+			}
+		}
+	}
+	return Tools.Find(InBareToolName);
+}

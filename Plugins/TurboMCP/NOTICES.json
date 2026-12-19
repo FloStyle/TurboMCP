@@ -8,6 +8,12 @@
       "status": "repository_notice",
       "provenance": "TurboMCP repository material under its stated MPL-2.0 project license. This records the repository notice, not an independent ownership certification."
     },
+    "Skills/native-routing/SKILL.md": {
+      "license": "MPL-2.0",
+      "copyright": "Copyright (c) 2026 FloStyle",
+      "status": "repository_notice",
+      "provenance": "TurboMCP repository material under its stated MPL-2.0 project license. This records the repository notice, not an independent ownership certification."
+    },
     "TurboMCP.uplugin": {
       "license": "MPL-2.0",
       "copyright": "Copyright (c) 2026 FloStyle",
