@@ -87,6 +87,17 @@ def connect():
     return None
 
 
+def is_heading(line):
+    """A comment line whose text STARTS with a section marker.
+
+    The tool now explains a section in comment lines that can contain a marker word, for example
+    "; Values below are inherited from a parent". Only the start of the comment text names a section.
+    """
+    stripped = line.strip()
+    return stripped.startswith(";") and any(
+        stripped.lstrip(";").strip().lower().startswith(marker) for marker in SECTION_MARKERS)
+
+
 def section(text, title):
     """The DATA lines of one heading section.
 
@@ -108,12 +119,11 @@ def section(text, title):
 
     # The set of headings the tool actually prints, taken from the text rather than hard-coded.
     headings = [line.strip()[1:].strip().lower() for line in lines
-                if line.strip().startswith(";") and any(
-                    marker in line.lower() for marker in SECTION_MARKERS)]
+                if is_heading(line)]
 
     try:
         start = next(i for i, line in enumerate(lines)
-                     if line.strip().startswith(";") and title.lower() in line.lower())
+                     if is_heading(line) and title.lower() in line.lower())
     except StopIteration:
         return []
 
@@ -122,7 +132,7 @@ def section(text, title):
         stripped = line.strip()
         if stripped.startswith(";"):
             # Its own heading ends nothing; a DIFFERENT heading ends the section.
-            if any(marker in stripped.lower() for marker in SECTION_MARKERS):
+            if is_heading(stripped):
                 break
             continue
         if stripped == "":
@@ -284,7 +294,7 @@ def main():
     check("reading a BASE MATERIAL as an instance is refused [%s]" % refused[:70],
           refused.startswith("error:"))
     check("the refusal says which tool to use instead [%s]" % refused[:70],
-          "R-MAT-LOAD" in refused)
+          "ReadTurboMCPMaterialLoad" in refused)
 
     print()
     print("=== an empty asset name is refused ===")
