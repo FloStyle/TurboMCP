@@ -2262,10 +2262,11 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
 	/**
 	 * Manage in-memory trace points; does not edit graph nodes, compile or save assets, and clearing recorded hits is not undoable.
-	 * Arming registers IDs without verifying that the nodes exist or will emit trace events. It does not start gameplay.
+	 * Arming resolves each ID to one node of a loaded graph and refuses the whole call if an ID matches no node or several. It does not verify that the node will emit trace events, and it does not start gameplay.
 	 * Hits require execution and available Blueprint instrumentation; zero hits do not prove that a node did not run.
+	 * The module listens to Blueprint trace events only while at least one point is armed; clearing the last point stops it.
 	 * @param Action Required command: arm, clear or status (case-insensitive). Empty is refused. Arm adds points; clear removes points and their recorded hits; status reports current trace state.
-	 * @param NodeId Comma-separated exact node IDs from ReadTurboMCPNodeFind, e.g. Asset:EventGraph:NodeKey. Arm requires at least one; clear with empty removes ALL points and hits. Status ignores this argument. Supply an empty string when unused.
+	 * @param NodeId Comma-separated node IDs from ReadTurboMCPNodeFind, in the long form (/Game/Path/Asset.Asset:EventGraph:NodeKey) or the short form (Asset:EventGraph:NodeKey). Arm requires at least one; clear with empty removes ALL points and hits. Status ignores this argument. Supply an empty string when unused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPTrace(const FString& Action, const FString& NodeId);
