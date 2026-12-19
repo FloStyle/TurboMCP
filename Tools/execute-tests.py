@@ -11,7 +11,7 @@ import sys
 import time
 import uuid
 from execution_runtime import ResourceLocks, canonical, run_owned
-from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine
+from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine, DEFAULT_MCP_PORT, RUNNER_MCP_PORT, MCP_PORT_VARIABLE
 from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure
 from engine_execution import preflight, finish_lease
 import engine_distribution
@@ -136,10 +136,14 @@ def main():
     env['TURBOMCP_RUNNER_LOG_ROOT']=str(run/'suites')
     env['TURBOMCP_OWNER_ID']='executor:'+str(os.getpid())
     if engine:env['TURBOMCP_ENGINE']=engine
+    # The runner editor serves MCP on its own port, so the polls of other MCP clients on port 8000 cannot
+    # reach it during a native test. The consumer phases keep the default port of their contract.
+    mcp_port=DEFAULT_MCP_PORT if consumer else RUNNER_MCP_PORT
+    env[MCP_PORT_VARIABLE]=str(mcp_port)
     # Set from the request only: inherited TURBOMCP_ variables were dropped above.
     env['TURBOMCP_ENGINE_TARGET']=target
     resources=['repo:'+canonical(ROOT)]
-    if engine:resources+=['engine:'+engine,'port:8000']
+    if engine:resources+=['engine:'+engine,'port:%d'%mcp_port]
     lockroot=Path(os.environ['LOCALAPPDATA'])/'TurboMCP/execution-locks'
     report={'request':request,'engine':engine,'engine_target':target,'results':[],'status':'running','privacy':'Local trusted-fixture execution; not an OS sandbox or network-isolation certificate'}
     if target!='baseline':
@@ -155,10 +159,10 @@ def main():
                     json.dump(context,handle)
             if engine:
                 if pending(ROOT):raise RuntimeError('Pending fixture recovery blocks engine execution: '+', '.join(pending(ROOT)))
-                preflight(engine)
+                preflight(engine,mcp_port)
                 if (ROOT/'.agent/turbo-mcp-lease.json').exists():
                     raise RuntimeError('Existing editor lease preserved; inspect before starting a new run')
-                atomic_json(run/'owner.json',{'engine':engine,'owner':env['TURBOMCP_OWNER_ID'],'pid':os.getpid()})
+                atomic_json(run/'owner.json',{'engine':engine,'owner':env['TURBOMCP_OWNER_ID'],'pid':os.getpid(),'mcp_port':mcp_port})
                 if not consumer:
                     snapshot(ROOT,run)
             atomic_json(run/'report.json',report)
@@ -191,7 +195,7 @@ def main():
                     if report['status']!='passed':
                         report['failure_evidence']=collect_failure(ROOT,run,report)
                     # run_owned has closed the Job Object before returning or raising.
-                    preflight(engine)
+                    preflight(engine,mcp_port)
                     report['restored_files']=restore(ROOT,run)
                     finish_lease(ROOT,env['TURBOMCP_OWNER_ID'])
             if identity(ROOT)!=request['tree_digest']:

@@ -27,6 +27,36 @@ with open(os.path.join(REPO, "engine.lock.json"), encoding="utf-8") as _lock_fil
 #: on it does not certify support.
 ENGINE_TARGETS = ("baseline", "compatibility")
 
+#: The MCP port of an editor that a person starts. It is the engine default.
+DEFAULT_MCP_PORT = 8000
+
+#: The MCP port of the editor that the test runner starts. Other MCP clients on a machine poll the default
+#: port. While a native test holds the game thread, their late requests make the engine log
+#: `socket_send_failure`, and the automation framework counts that line as an error of the test.
+RUNNER_MCP_PORT = 18000
+
+#: The environment variable that gives one MCP port to the editor launcher and to every client tool.
+MCP_PORT_VARIABLE = "TURBOMCP_MCP_PORT"
+
+
+def mcp_port() -> int:
+    """The MCP port in ``TURBOMCP_MCP_PORT``, or ``DEFAULT_MCP_PORT`` when the variable is empty.
+
+    Raises:
+        ValueError: when the variable is not a port number from 1 to 65535.
+    """
+    text = os.environ.get(MCP_PORT_VARIABLE, "").strip()
+    if not text:
+        return DEFAULT_MCP_PORT
+    if not text.isdigit() or not 1 <= int(text) <= 65535:
+        raise ValueError("%s must be a port number from 1 to 65535, not %r" % (MCP_PORT_VARIABLE, text))
+    return int(text)
+
+
+def mcp_url() -> str:
+    """The MCP endpoint of the editor on ``mcp_port()``."""
+    return "http://localhost:%d/mcp" % mcp_port()
+
 
 def expected_engine(target: str = "baseline") -> Tuple[str, str]:
     """The version and the commit that engine.lock.json names for an engine target.
