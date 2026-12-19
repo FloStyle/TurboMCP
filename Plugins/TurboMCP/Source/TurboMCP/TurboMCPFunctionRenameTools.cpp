@@ -4,7 +4,10 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPRollback.h"
 #include "Editor.h"
+#include "ScopedTransaction.h"
+#include "UObject/Package.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "EdGraph/EdGraph.h"
@@ -22,7 +25,7 @@ bool DerivesFrom(UClass* Class, UBlueprint* Owner)
         if(Current->ClassGeneratedBy==Owner) return true;
     return false;
 }
-FString RenameFunction(const FString& Asset,const FString& Function,const FString& NewName,bool Apply)
+FString RenameFunction(const FString& Asset,const FString& Function,const FString& NewName,bool Apply,bool bFailAfterRename=false)
 {
     if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: Function rename requires an idle editor outside play and active transactions. Nothing renamed.");
@@ -83,22 +86,47 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     for(UBlueprint* BP:Affected) Summary+=TEXT("\naffected asset: ")+BP->GetPathName();
     for(auto* Call:Calls) Summary+=TEXT("\ncall node: ")+Call->GetPathName()+TEXT(" | ")+Call->NodeGuid.ToString();
     for(auto* Delegate:Delegates) Summary+=TEXT("\ndelegate node: ")+Delegate->GetPathName()+TEXT(" | ")+Delegate->NodeGuid.ToString();
-    const FString Limits=TEXT("\nScope: direct registered referencers of the defining Blueprint and derived Blueprint classes, plus loaded Blueprint graphs. Unrelated transitive consumers are excluded. Dynamic strings, native code and unregistered/unavailable content are not verified. Preview loads candidates and may trigger engine load callbacks. Rename can refresh dependent classes; no automatic save or guaranteed rollback. Compile and inspect all listed assets before saving.");
+    const FString Limits=TEXT("\nScope: direct registered referencers of the defining Blueprint and derived Blueprint classes, plus loaded Blueprint graphs. Unrelated transitive consumers are excluded. Dynamic strings, native code and unregistered/unavailable content are not verified. Preview loads candidates and may trigger engine load callbacks. Rename can refresh dependent classes. The edit is one undo step; a failed edit undoes it and reports whether the references were restored. No automatic save. Compile and inspect all listed assets before saving.");
     if(!Apply) return TEXT("preview: Rename function and update discovered Blueprint references. No rename performed.")+Summary+Limits;
+    const FName OldName=Graph->GetFName();
+    TArray<TPair<UPackage*,bool>> WasDirty; WasDirty.Reserve(Affected.Num());
+    for(UBlueprint* BP:Affected) WasDirty.Emplace(BP->GetOutermost(),BP->GetOutermost()->IsDirty());
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","FunctionRename","TurboMCP rename function"),nullptr);
     for(UBlueprint* BP:Affected) BP->Modify();
+    // RenameGraph rewrites local variable scopes without Modify, so record the function nodes first.
+    TArray<UEdGraph*> Pages; Graph->GetAllChildrenGraphs(Pages); Pages.Add(Graph);
+    for(UEdGraph* Page:Pages) if(Page) for(UEdGraphNode* Node:Page->Nodes) if(Node) Node->Modify();
+    for(auto* Call:Calls) Call->Modify();
     // Delegate references use a stored function name; update them explicitly in
     // addition to the stock graph rename's call-node and local-scope handling.
     for(auto* Delegate:Delegates) {Delegate->Modify();Delegate->SetFunction(FName(*NewName));}
     FBlueprintEditorUtils::RenameGraph(Graph,NewName);
-    if(Graph->GetFName()!=FName(*NewName)) return TEXT("error: Unreal did not rename the function. Earlier reference updates may remain; inspect affected assets. Nothing saved.")+Summary;
-    for(UBlueprint* BP:Affected) FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
-    // Do not report a complete repair merely because the graph itself changed.
-    for(auto* Call:Calls)
-        if(!IsValid(Call) || Call->FunctionReference.GetMemberName()!=FName(*NewName))
-            return TEXT("error: Function renamed, but a discovered call could not be verified. Inspect and compile the listed assets before saving. No rollback or save performed.")+Summary;
-    for(auto* Delegate:Delegates)
-        if(!IsValid(Delegate) || Delegate->GetFunctionName()!=FName(*NewName))
-            return TEXT("error: Function renamed, but a discovered delegate reference could not be verified. Inspect the listed assets. No rollback or save performed.")+Summary;
+    FString Failure;
+    if(Graph->GetFName()!=FName(*NewName)) Failure=TEXT("Unreal did not rename the function");
+    else
+    {
+        for(UBlueprint* BP:Affected) FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+        // Do not report a complete repair merely because the graph itself changed.
+        for(auto* Call:Calls)
+            if(Failure.IsEmpty() && (!IsValid(Call) || Call->FunctionReference.GetMemberName()!=FName(*NewName)))
+                Failure=TEXT("Function renamed, but a discovered call could not be verified");
+        for(auto* Delegate:Delegates)
+            if(Failure.IsEmpty() && (!IsValid(Delegate) || Delegate->GetFunctionName()!=FName(*NewName)))
+                Failure=TEXT("Function renamed, but a discovered delegate reference could not be verified");
+        if(Failure.IsEmpty() && bFailAfterRename) Failure=TEXT("injected post-rename failure");
+    }
+    if(!Failure.IsEmpty())
+    {
+        // Delegate nodes are retargeted before RenameGraph; a failure must not leave them on a missing function.
+        const bool bUndone=FTurboMCPRollback::EndAndUndoActiveTransaction();
+        bool bRestored=bUndone && Graph->GetFName()==OldName;
+        for(auto* Call:Calls) bRestored=bRestored && IsValid(Call) && Call->FunctionReference.GetMemberName()==OldName;
+        for(auto* Delegate:Delegates) bRestored=bRestored && IsValid(Delegate) && Delegate->GetFunctionName()==OldName;
+        if(!bRestored)
+            return TEXT("partial: ")+Failure+TEXT(". The rollback ")+(bUndone?TEXT("did not restore every discovered reference"):TEXT("could not run"))+TEXT("; rollback=failed. Inspect and compile the listed assets before saving. Nothing saved.")+Summary;
+        for(const TPair<UPackage*,bool>& Package:WasDirty) Package.Key->SetDirtyFlag(Package.Value);
+        return TEXT("error: ")+Failure+TEXT(". The owned undo restored the function name and the discovered references; rollback=complete. Nothing saved.")+Summary;
+    }
     return TEXT("edited: Function renamed and discovered callers updated in memory. Nothing saved.")+Summary+Limits;
 }
 }
@@ -106,3 +134,59 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(const FString& As
 {return RenameFunction(Asset,Function,NewName,false);}
 FString UTurboMCPEditToolset::EditTurboMCPFunctionRename(const FString& Asset,const FString& Function,const FString& NewName)
 {return RenameFunction(Asset,Function,NewName,true);}
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "BlueprintEditorLibrary.h"
+#include "GameFramework/Actor.h"
+#include "Kismet2/KismetEditorUtilities.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFunctionRenameRollbackTest, "TurboMCP.Function.RenameRollback",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPFunctionRenameRollbackTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/RenameRollback_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    UBlueprint* Owner=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("BP_RenameRollback"),
+        BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass(),TEXT("TurboMCPRenameTest"));
+    if(!TestNotNull(TEXT("Fixture created"),Owner)) return false;
+    FAssetRegistryModule::AssetCreated(Owner);
+    ON_SCOPE_EXIT { FAssetRegistryModule::AssetDeleted(Owner); Owner->ClearFlags(RF_Public|RF_Standalone); Owner->MarkAsGarbage(); Package->SetDirtyFlag(false); Package->MarkAsGarbage(); };
+    UEdGraph* Function=UBlueprintEditorLibrary::AddFunctionGraph(Owner,TEXT("ReadOldState"));
+    UEdGraph* EventGraph=FBlueprintEditorUtils::FindEventGraph(Owner);
+    if(!TestNotNull(TEXT("Function graph created"),Function) || !TestNotNull(TEXT("Event graph exists"),EventGraph)) return false;
+    // Compile before the delegate node exists: an unbound delegate output is a compile error, and the
+    // rename refuses an owner in error. The rename only needs the stored function name of the node.
+    FKismetEditorUtilities::CompileBlueprint(Owner);
+    if(!TestTrue(TEXT("Fixture compiles"),Owner->Status!=BS_Error)) return false;
+    UK2Node_CreateDelegate* Delegate=NewObject<UK2Node_CreateDelegate>(EventGraph,NAME_None,RF_Transactional);
+    EventGraph->AddNode(Delegate,false,false); Delegate->CreateNewGuid(); Delegate->AllocateDefaultPins();
+    Delegate->SetFunction(TEXT("ReadOldState"));
+    Package->SetDirtyFlag(false);
+    const FString Asset=Owner->GetPathName();
+
+    // FA-20: a failure after the delegate retarget and the graph rename leaves both as they were.
+    const FString Failed=RenameFunction(Asset,TEXT("ReadOldState"),TEXT("ReadNewState"),true,/*bFailAfterRename=*/true);
+    AddInfo(Failed);
+    TestTrue(TEXT("Forced failure reports a complete rollback"),Failed.StartsWith(TEXT("error:")) && Failed.Contains(TEXT("rollback=complete")));
+    TestEqual(TEXT("Forced failure keeps the function name"),Function->GetFName(),FName(TEXT("ReadOldState")));
+    TestEqual(TEXT("Forced failure keeps the delegate on the old function"),Delegate->GetFunctionName(),FName(TEXT("ReadOldState")));
+    TestFalse(TEXT("Forced failure ends the owned transaction"),TurboMCPTransactionGuard::IsForeignTransactionActive());
+    TestFalse(TEXT("Forced failure restores the clean package"),Package->IsDirty());
+
+    // The successful edit is one undo step for the editor and for the agent undo tool.
+    const FString Renamed=UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset,TEXT("ReadOldState"),TEXT("ReadNewState"));
+    AddInfo(Renamed);
+    TestTrue(TEXT("Rename succeeds"),Renamed.StartsWith(TEXT("edited:")));
+    TestEqual(TEXT("Rename moves the delegate"),Delegate->GetFunctionName(),FName(TEXT("ReadNewState")));
+    const FString UndoPreview=UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset);
+    AddInfo(UndoPreview);
+    FString Prefix,Confirm;
+    if(!TestTrue(TEXT("Agent undo previews the rename"),UndoPreview.Split(TEXT("Confirm="),&Prefix,&Confirm))) return false;
+    TestTrue(TEXT("Agent undo runs"),UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset,Confirm).StartsWith(TEXT("changed:")));
+    TestEqual(TEXT("Undo restores the function name"),Function->GetFName(),FName(TEXT("ReadOldState")));
+    TestEqual(TEXT("Undo restores the delegate"),Delegate->GetFunctionName(),FName(TEXT("ReadOldState")));
+    return !HasAnyErrors();
+}
+#endif
