@@ -658,7 +658,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
                     Help += TEXT("\nlarge plans: use PlanOffset=0 and PlanLimit=1..20 for numbered planned node, reader, generated-box and route-knot coordinates. Continue at the reported next offset while the graph is unchanged. Request GeometryOffset/GeometryLimit in separate calls for measured score evidence; a page replans the current graph and never reserves a later edit.");
                 }
                 else if (Bare == TEXT("EditTurboMCPAssetUndo"))
-                    Help += TEXT("\neffects: undoes only the latest matching TurboMCP transaction. Requires its preview GUID; never skips unrelated edits. No explicit compile or save. Redo remains available after success.");
+                    Help += TEXT("\neffects: undoes only the latest matching TurboMCP transaction. Requires its preview GUID; never skips unrelated edits. No explicit compile or save. The undone record is removed, so editor Redo is not available.");
                 else if (Bare == TEXT("PreviewTurboMCPAssetRevert"))
                     Help += TEXT("\neffects: preview only; does not discard edits. Returns a one-use confirmation for EditTurboMCPAssetRevert, valid for 60 seconds and invalidated by memory or disk changes. Supports saved Blueprint and data-asset packages only; refuses open asset editors and detected live-world references. The edit discards ALL unsaved edits in the named package and may reset undo.");
                 else if (Bare == TEXT("EditTurboMCPAssetRevert"))

@@ -79,6 +79,8 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     const FString Undo = UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset,Confirm);
     AddInfo(Undo);
     TestTrue(TEXT("Confirmed undo executes"), Undo.StartsWith(TEXT("changed:")));
+    // UndoTransaction(false) removes the undone record, so the result must not offer a redo.
+    TestTrue(TEXT("Undo states that redo is not available"), Undo.Contains(TEXT("editor Redo is not available")));
     TestEqual(TEXT("Undo restores original value"), BP->BlueprintDescription, FString(TEXT("original")));
     TestTrue(TEXT("Replayed confirmation refuses"), UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset,Confirm).StartsWith(TEXT("error:")));
     {

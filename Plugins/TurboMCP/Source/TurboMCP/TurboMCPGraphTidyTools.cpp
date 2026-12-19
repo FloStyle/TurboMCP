@@ -150,7 +150,7 @@ namespace
 		const FString Id = Transaction->GetId().ToString();
 		if (!Edit) return TEXT("preview: undo ") + Transaction->GetTitle().ToString() + TEXT(" on ") + R.ObjectPath + TEXT("; Confirm=") + Id;
 		if (Confirm != Id) return TEXT("error: undo transaction changed or confirmation absent; preview again");
-		return GEditor->UndoTransaction(false) ? FString::Printf(TEXT("changed: latest TurboMCP transaction undone for %s; editor Redo remains available; compile=not_run; save=not_requested; saved disk contents were not reverted"), *R.ObjectPath) : TEXT("error: editor refused undo");
+		return GEditor->UndoTransaction(false) ? FString::Printf(TEXT("changed: latest TurboMCP transaction undone for %s; the undone record was removed, so editor Redo is not available; compile=not_run; save=not_requested; saved disk contents were not reverted"), *R.ObjectPath) : TEXT("error: editor refused undo");
 	}
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(const FString& Asset) { return AssetUndo(Asset, FString(), false); }
