@@ -141,8 +141,13 @@ def main():
     check("compile answers rather than erroring", not compiled.startswith("error:"),
           compiled[:120])
     check("it reports a per-asset line", ASSET in compiled, compiled[:200])
+    # Since 56caa7d8 the per-asset line states the package dirty flag and that the compile did not save:
+    # "unsaved changes; compile did not save" or "package not marked dirty; ...; compile did not save". The
+    # old clean answer "saved" claimed a disk state that the compile did not check.
+    asset_line = next((line for line in compiled.splitlines() if ASSET in line), "")
     check("it says whether the asset still has unsaved changes",
-          "unsaved" in compiled.lower() or "saved" in compiled.lower(), compiled[:300])
+          ("unsaved changes" in asset_line or "package not marked dirty" in asset_line)
+          and "compile did not save" in asset_line, asset_line or compiled[:300])
 
     # A name that resolves to nothing is refused by NAME rather than silently compiling nothing.
     unknown = session.call(EDIT_TOOLSET, "EditTurboMCPCompile", {"assets": "NoSuchAssetAtAll"})
