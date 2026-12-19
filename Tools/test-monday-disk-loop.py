@@ -70,7 +70,7 @@ def main():
     for asset, graph in (("BP_NodeTest", "EventGraph"), ("WBP_NodeTest", "EventGraph")):
         path = ROOT / "TestProject/Content/Tests" / (asset + ".uasset")
         demand(path.is_file() and not path.is_symlink(), "existing exact fixture " + asset)
-        args = {"asset": asset, "graphName": graph, "format": "", "detail": "full", "tokenBudget": ""}
+        args = {"asset": asset, "graphName": graph, "format": "", "detail": "full"}
         def read():
             value = call(READ_TOOLSET, "ReadTurboMCPGraphLoad", args)
             demand(value.startswith("read: ") and "truncated" not in value.lower(), "complete reader response")
