@@ -93,6 +93,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-binary-package",
+      "path": "Tools/test-binary-package.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "infrastructure-regression"
+    },
+    {
       "id": "test-blueprint-create",
       "path": "Tools/test-blueprint-create.py",
       "tier": "engine",
