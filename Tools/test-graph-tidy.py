@@ -73,6 +73,8 @@ ASSET = "TurboMCPAcceptance"
 RICH = "LayoutProbe"
 # A graph with nodes and no boxes, for the idempotence run.
 SANE = "SaneProbe"
+# A graph with six nodes and no box, for the blocks-mode geometry pages.
+PAGED = "KnotProbe"
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -145,18 +147,35 @@ def connect(timeout_s=180):
     return None
 
 
+# The layout report gives its totals in one line: "whole-graph context: N nodes, M wires, K comment
+# boxes; total wire length X, longest Y graph units." It rounds the length to a whole unit.
 def wire_length(session, graph):
     out = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                        {"asset": ASSET, "graphName": graph})
-    match = re.search(r"total wire length:\s*(\d+(?:\.\d+)?)", out)
+    match = re.search(r"whole-graph context:[^\n]*?total wire length (\d+(?:\.\d+)?)", out)
     return float(match.group(1)) if match else None
 
 
 def node_count(session, graph):
     out = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                        {"asset": ASSET, "graphName": graph})
-    match = re.search(r"counts:\s*(\d+)\s+node", out)
+    match = re.search(r"whole-graph context: (\d+) nodes?,", out)
     return int(match.group(1)) if match else None
+
+
+def without_image_names(preview):
+    """The preview with the file name stem of its preview images replaced by a constant.
+
+    Each preview writes its two images under a new GUID stem, so that a later preview never replaces a
+    file that a client still reads. The stem is the only part of the text that is not computed from the
+    graph.
+    """
+    return re.sub(r"(TurboMCP/Previews/)[0-9A-Fa-f]{32}(-(?:before|after)\.png)", r"\1<stem>\2", preview)
+
+
+def without_dirty_report(answer):
+    """The answer without the call recorder's "dirty_packages:" lines."""
+    return "\n".join(line for line in answer.splitlines() if not line.startswith("dirty_packages:")).rstrip()
 
 
 def box_corners(preview):
@@ -220,14 +239,17 @@ def main():
     check("the default preview is bounded and omits rectangle rows",
           len(preview) <= 32500 and "score rect" not in preview,
           "characters=%d" % len(preview))
+    # The geometry pages use KnotProbe, a graph with no comment box. Whole-graph blocks mode refuses
+    # LayoutProbe ("Compact comment ... would overlap unrelated node"), because its nested boxes leave
+    # the block plan no room. These checks are about paging, not about that fit.
     page0 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                         {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
+                         {"asset": ASSET, "graphName": PAGED, "bForce": False, "nodeIds": [],
                           "layoutMode": "blocks", "geometryOffset": 0, "geometryLimit": 2})
     check("blocks preview returns a numbered geometry page",
           "geometry evidence: rows 0..1 of " in page0 and "score rect" in page0,
           page0[:550])
     page1 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                         {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
+                         {"asset": ASSET, "graphName": PAGED, "bForce": False, "nodeIds": [],
                           "layoutMode": "blocks", "geometryOffset": 2, "geometryLimit": 2})
     check("the next geometry page advances without repeating rows",
           "geometry evidence: rows 2..3 of " in page1,
@@ -277,7 +299,8 @@ def main():
           "%s -> %s" % (nodes_before, nodes_after))
     check("previewing does not change the wire length", reader_before == reader_after,
           "%s -> %s" % (reader_before, reader_after))
-    check("the second preview is identical to the first", preview == preview_again,
+    check("the second preview is identical to the first",
+          without_image_names(preview) == without_image_names(preview_again),
           "a preview that differs from itself is not a preview")
 
     # -----------------------------------------------------------------------------------------
@@ -350,11 +373,11 @@ def main():
     print()
     print("=== a refusal NAMES its reason, and the Preview and the Edit AGREE (D-02) ===")
     for label, args in (
-        ("an empty asset", {"asset": "", "graphName": RICH, "bForce": False}),
+        ("an empty asset", {"asset": "", "graphName": RICH, "bForce": False, "nodeIds": []}),
         ("a name that is not an asset", {"asset": "NoSuchAssetAnywhere",
-                                         "graphName": RICH, "bForce": False}),
+                                         "graphName": RICH, "bForce": False, "nodeIds": []}),
         ("a graph that does not exist", {"asset": ASSET, "graphName": "NoSuchGraph",
-                                         "bForce": False}),
+                                         "bForce": False, "nodeIds": []}),
     ):
         preview_refusal = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy", args)
         edit_refusal = session.call(EDIT_TOOLSET, "EditTurboMCPGraphTidy", args)
@@ -363,7 +386,10 @@ def main():
               preview_refusal[:150])
         check("%s is refused by the edit too" % label, edit_refusal.startswith("error:"),
               edit_refusal[:150])
-        check("%s gets the SAME reason from both" % label, preview_refusal == edit_refusal,
+        # An Edit answer ends with the recorder's "dirty_packages:" line, a refusal included. That line
+        # reports package state around the call; it is not part of the reason.
+        check("%s gets the SAME reason from both" % label,
+              without_dirty_report(preview_refusal) == without_dirty_report(edit_refusal),
               "preview=%s edit=%s" % (preview_refusal[:80], edit_refusal[:80]))
 
     # -----------------------------------------------------------------------------------------
@@ -373,10 +399,12 @@ def main():
     # had a real size, which is the good case. What the capability promises is that the answer SAYS which
     # geometry it used - either one - because "the engine measured every node" and "the code forgot to
     # mention it" are indistinguishable to a caller unless the absence is stated too.
-    states_geometry = ("NO MEASURED SIZE" in preview) or ("every node has a size" in preview)
+    # Since the measured-geometry rule, `Plan` refuses a graph without Slate-measured sizes, so the only
+    # geometry statement left is the measured one.
+    states_geometry = "geometry: every node has a Slate-measured size" in preview
     check("the preview states which geometry it used", states_geometry, preview[-400:])
-    states_geometry_edit = (("NO MEASURED SIZE" in forced) or ("every node had a size" in forced)
-                            or ("NO MEASURED SIZE" in second) or ("every node had a size" in second))
+    states_geometry_edit = ("geometry: every node had a Slate-measured size" in forced
+                            or "geometry: every node had a Slate-measured size" in second)
     check("the edit states it too, so the written positions can be judged", states_geometry_edit,
           (forced[-300:] if forced else second[-300:]))
 
