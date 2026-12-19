@@ -13,6 +13,7 @@
 #include "TurboMCPWidgetTreeSync.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
 #include "Editor.h"
 #include "WidgetBlueprint.h"
 #include "TurboMCPWidgetOps.h"
@@ -691,11 +692,12 @@ FString StageSlotValue(UObject* Slot, const FSlotFieldRequest& Request, FStagedS
     Out.Field.Root->InitializeValue(Out.RootCopy);
     Out.Field.Root->CopyCompleteValue(Out.RootCopy, Out.Field.Root->ContainerPtrToValuePtr<void>(Slot));
     void* Proposed = WidgetLeafInCopy(Out.Field, Out.RootCopy);
-    FWidgetImportErrors Errors;
-    const TCHAR* End = Out.Field.Leaf->ImportText_Direct(*Request.Value, Proposed, Slot, PPF_None, &Errors);
-    if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Errors.Message.IsEmpty() || !IsFiniteWidgetValue(Out.Field.Leaf, Proposed))
+    // The engine import skips an unknown struct field, for example "(Lef=4)", without a message.
+    // ImportValue refuses that field, so a typo cannot report a slot value that was not set.
+    FString ImportError;
+    if (!TurboMCPDataAssetValues::ImportValue(Out.Field.Leaf, Request.Value, Proposed, Slot, ImportError))
         return FString::Printf(TEXT("Slot field %s has an invalid, incomplete or non-finite value: %s. Use Unreal property text; ReadTurboMCPWidgetProperty with Target=slot shows the format. %s"),
-            *Request.Path, *Request.Value, *Errors.Message);
+            *Request.Path, *Request.Value, *ImportError);
     Out.Proposed = ExportWidgetField(Out.Field.Leaf, Proposed, Slot);
     return FString();
 }
