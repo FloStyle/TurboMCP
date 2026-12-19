@@ -165,7 +165,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPBulkExport(const FString& Reader, cons
         if (IsNode)
             Raw = ReadTurboMCPNodeFind(S(TEXT("asset"),TEXT("")), S(TEXT("words"),TEXT("")), S(TEXT("graphName"),TEXT("")),
                 S(TEXT("matchMode"),TEXT("all")), B(TEXT("includeLiterals"),false), S(TEXT("nodeClass"),TEXT("any")),
-                S(TEXT("scope"),TEXT("asset")), B(TEXT("recursive"),true), N(TEXT("pageSize"),40), Cursor, B(TEXT("countOnly"),false), TEXT("json"));
+                S(TEXT("scope"),TEXT("auto")), B(TEXT("recursive"),true), N(TEXT("pageSize"),40), Cursor, B(TEXT("countOnly"),false), TEXT("json"));
         else if (IsWidget)
             Raw = ReadTurboMCPWidgetInventory(S(TEXT("rules"),TEXT("")), S(TEXT("folder"),TEXT("project")), B(TEXT("recursive"),true),
                 S(TEXT("matchMode"),TEXT("all")), N(TEXT("pageSize"),8), Cursor, B(TEXT("loadUnloaded"),true));
