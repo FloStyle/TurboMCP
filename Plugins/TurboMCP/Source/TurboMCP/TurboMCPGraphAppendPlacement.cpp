@@ -1077,9 +1077,12 @@ FTurboMCPGraphAppend::FPlacementOverlap FTurboMCPGraphAppend::CountPlacementOver
     };
 
     // Insertion moves existing tail nodes. The count must use their planned positions, not the old ones.
-    TMap<FString, const FExistingPosition*> MovedById;
-    MovedById.Reserve(InPlan.ExistingPositions.Num());
-    for (const FExistingPosition& Move : InPlan.ExistingPositions) MovedById.Add(Move.NodeId, &Move);
+    // Resolve each move once. MakeForNode on every node scans the full graph once per node.
+    TMap<const UEdGraphNode*, const FExistingPosition*> MovedByNode;
+    MovedByNode.Reserve(InPlan.ExistingPositions.Num());
+    for (const FExistingPosition& Move : InPlan.ExistingPositions)
+        if (const UEdGraphNode* MovedNode = TurboMCPGraphScratch::Find(const_cast<UEdGraph*>(InGraph), Move.NodeId))
+            MovedByNode.Add(MovedNode, &Move);
 
     TArray<FPlacementObstacle> Existing;
     Existing.Reserve(InGraph->Nodes.Num());
@@ -1088,9 +1091,8 @@ FTurboMCPGraphAppend::FPlacementOverlap FTurboMCPGraphAppend::CountPlacementOver
         // A comment box holds nodes by design, so a node on a box is not an overlap.
         if (Node == nullptr || Node->IsA<UEdGraphNode_Comment>()) continue;
         int64 X = Node->NodePosX, Y = Node->NodePosY;
-        if (!MovedById.IsEmpty())
-            if (const FExistingPosition* const* Move = MovedById.Find(TurboMCPNodeId::MakeForNode(Node, true)))
-            { X = (*Move)->NewX; Y = (*Move)->NewY; }
+        if (const FExistingPosition* const* Move = MovedByNode.Find(Node))
+        { X = (*Move)->NewX; Y = (*Move)->NewY; }
         Result.bEstimatedBounds |= Node->NodeWidth <= 0 || Node->NodeHeight <= 0;
         Existing.Add({X, Y, Node->NodeWidth > 0 ? Node->NodeWidth : PlacementWidth,
             Node->NodeHeight > 0 ? Node->NodeHeight : PlacementHeight});
