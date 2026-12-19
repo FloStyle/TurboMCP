@@ -139,6 +139,13 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
                     + Data.GetObjectPathString() + TEXT(". Map callers are unsupported; nothing changed.");
                 return false;
             }
+            // A caller saved before a rename references the old path, which is a redirector to a
+            // class package. Expand the redirector like a child class, so that caller is inspected.
+            if (Data.IsRedirector())
+            {
+                IsChildClass = true;
+                continue;
+            }
             UClass* Class = Data.GetClass();
             if (!Class)
             {
