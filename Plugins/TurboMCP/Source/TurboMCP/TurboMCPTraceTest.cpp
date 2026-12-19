@@ -18,6 +18,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -121,6 +122,25 @@ bool FTurboMCPTraceSubscriptionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the short form arms a point"), TurboMCPTrace::IsSubscribed());
 	RunTraceAction(TEXT("clear"), FString());
 	TestFalse(TEXT("a full clear unsubscribes"), TurboMCPTrace::IsSubscribed());
+
+	// A collapsed graph is owned by its composite node, but its node IDs name the Blueprint.
+	UK2Node_Composite* Composite = NewObject<UK2Node_Composite>(Graph, NAME_None, RF_Transactional);
+	Graph->AddNode(Composite, false, false);
+	Composite->CreateNewGuid();
+	UEdGraph* Collapsed = FBlueprintEditorUtils::CreateNewGraph(Composite, TEXT("TraceCollapsed"), UEdGraph::StaticClass(),
+		UEdGraphSchema_K2::StaticClass());
+	Composite->BoundGraph = Collapsed;
+	Graph->SubGraphs.Add(Collapsed);
+	UK2Node_CustomEvent* Inner = NewObject<UK2Node_CustomEvent>(Collapsed, NAME_None, RF_Transactional);
+	Inner->CustomFunctionName = TEXT("TraceInner");
+	Collapsed->AddNode(Inner, false, false);
+	Inner->CreateNewGuid();
+	Inner->AllocateDefaultPins();
+	const FString CollapsedId = TurboMCPNodeId::MakeForNode(Inner, /*bLongForm=*/false);
+	const FString ArmedCollapsed = RunTraceAction(TEXT("arm"), CollapsedId);
+	AddInfo(ArmedCollapsed);
+	TestTrue(TEXT("a node in a collapsed graph arms"), ArmedCollapsed.StartsWith(TEXT("armed: added 1 point(s)")));
+	RunTraceAction(TEXT("clear"), FString());
 
 	RunTraceAction(TEXT("arm"), LongId);
 	TurboMCPTrace::Shutdown();
