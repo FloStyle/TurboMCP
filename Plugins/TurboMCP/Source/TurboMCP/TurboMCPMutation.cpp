@@ -7,6 +7,8 @@
 #include "TurboMCPTransactionGuard.h"
 
 #include "EdGraph/EdGraph.h"
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
 #include "Editor/Transactor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/World.h"
@@ -262,6 +264,13 @@ ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Begin(const FText& InDesc
 
 	// Step 7: ONE owned transaction. Heap-allocated so that exactly one of Commit() or Restore() ends it.
 	Transaction = new FScopedTransaction(TurboMCPTransactionGuard::TransactionContext, InDescription, nullptr);
+	// Ownership is the record identity, so Restore() never undoes a record that another caller pushed.
+	OwnedTransactionId.Invalidate();
+	const UTransBuffer* Buffer = GEditor != nullptr ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+	if (Buffer != nullptr && Transaction->IsOutstanding() && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty())
+	{
+		OwnedTransactionId = Buffer->UndoBuffer.Last()->GetId();
+	}
 	return ETurboMCPMutationOutcome::Changed;
 }
 
@@ -322,18 +331,19 @@ ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Commit(FString& RefusalCo
 	// *** `FScopedTransaction` HAS NO Commit(): NOT CALLING Cancel() IS THE COMMIT. ***
 	// MEASURED on engine 5.8.3: `ScopedTransaction.h` exposes only `Cancel()`, `IsOutstanding()` and the
 	// destructor - so the first version's `Transaction->Commit()` did not compile. Destroying the object
-	// WITHOUT cancelling keeps the recorded changes; `Cancel()` is the restore path and belongs to Restore()
-	// below. That asymmetry is the whole reason this coordinator owns ONE heap object and ends it in exactly
+	// WITHOUT cancelling keeps the recorded changes; Restore() below ends the transaction and undoes the owned
+	// record. That asymmetry is the whole reason this coordinator owns ONE heap object and ends it in exactly
 	// one of two places, rather than letting a stack object's destructor decide.
 	delete Transaction;
 	Transaction = nullptr;
+	OwnedTransactionId.Invalidate();
 
 	Release();
 	return ETurboMCPMutationOutcome::Changed;
 }
 
-ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Restore(bool bVerified, FString& RefusalCode,
-                                                              FString& Refusal)
+ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Restore(TFunctionRef<bool()> VerifyRestored,
+                                                              FString& RefusalCode, FString& Refusal)
 {
 	RefusalCode.Empty();
 	Refusal.Empty();
@@ -348,25 +358,54 @@ ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Restore(bool bVerified, F
 		return ETurboMCPMutationOutcome::OutcomeUnknown;
 	}
 
-	// *** A CANCELED TRANSACTION RECORD IS NOT RESTORATION (ARC03), SO THE CALLER'S VERIFICATION DECIDES. ***
-	// `Cancel()` reverts the transaction's recorded changes; whether the ASSET is back to its original state is
-	// a separate question the caller answers with an independent comparison, which is what `bVerified` is. This
-	// coordinator refuses to report a restoration it did not verify, which is finding G05's entire point.
-	Transaction->Cancel();
-	delete Transaction;
+	// *** A CANCELED TRANSACTION RECORD IS NOT RESTORATION (ARC03, X-152). *** `UTransBuffer::Cancel` broadcasts,
+	// pops the record and restores the redo list; it calls no `Apply()` and touches no object
+	// (`EditorTransaction.cpp`, the same on 5.8.4 and 5.9). The revert is an undo of the owned record, and an
+	// undo reads only finalized records, so the transaction ends first. Only the outermost level can finalize it:
+	// nested inside other work, ending this level reverts nothing, and the outcome stays unknown.
+	UTransBuffer* Buffer = GEditor != nullptr ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+	const bool bOutermost = Buffer != nullptr && OwnedTransactionId.IsValid() && Buffer->ActiveCount == 1;
+	delete Transaction;  // Ends the owned transaction, exactly once.
 	Transaction = nullptr;
+	bool bReverted = false;
+	if (bOutermost)
+	{
+		const int32 Latest = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
+		const FTransaction* LatestRecord = Latest >= 0 ? Buffer->GetTransaction(Latest) : nullptr;
+		if (LatestRecord != nullptr && LatestRecord->GetId() == OwnedTransactionId)
+		{
+			// No redo: a failed edit must not come back with one Ctrl+Y.
+			bReverted = GEditor->UndoTransaction(/*bCanRedo=*/false);
+		}
+		else
+		{
+			// `UTransBuffer::End` drops a record without changes. Then there is nothing to revert.
+			bReverted = true;
+			for (int32 Index = 0; Index < Buffer->GetQueueLength(); ++Index)
+			{
+				const FTransaction* Record = Buffer->GetTransaction(Index);
+				if (Record != nullptr && Record->GetId() == OwnedTransactionId)
+				{
+					bReverted = false;
+					break;
+				}
+			}
+		}
+	}
+	OwnedTransactionId.Invalidate();
 	Release();
 
-	if (bVerified)
+	// The undo return value is not the proof: the caller compares the live state independently (ARC05).
+	if (bReverted && VerifyRestored())
 	{
 		return ETurboMCPMutationOutcome::Failed;  // failed, and restored - so the caller knows the asset is safe
 	}
 	RefusalCode = TEXT("rollback_unverified");
 	Refusal = FString::Printf(
-		TEXT("the edit for '%s' failed and the restoration could NOT be verified. The live state is not known: "
-		     "do not report this as unchanged, do not save, and refuse further plugin mutations until the "
-		     "session recovers (ARC05)."),
-		*Description.ToString());
+		TEXT("the edit for '%s' failed and %s. The live state is not known: do not report this as unchanged, do "
+		     "not save, and refuse further plugin mutations until the session recovers (ARC05)."),
+		*Description.ToString(),
+		bReverted ? TEXT("the restoration could NOT be verified") : TEXT("the owned transaction could not be undone"));
 	return ETurboMCPMutationOutcome::OutcomeUnknown;
 }
 
@@ -374,13 +413,15 @@ void FTurboMCPMutationTransaction::Finish()
 {
 	// No verdict is claimed. The transaction record is cancelled so the engine does not see an edit nobody
 	// finished, and the guard is released so every later edit is not refused - the two things a caller that
-	// cannot decide still owes the process.
+	// cannot decide still owes the process. The cancel reverts no object: a caller that changed something
+	// calls Restore().
 	if (Transaction != nullptr)
 	{
 		Transaction->Cancel();
 		delete Transaction;
 		Transaction = nullptr;
 	}
+	OwnedTransactionId.Invalidate();
 	Release();
 }
 
