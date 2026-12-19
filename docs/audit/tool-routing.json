@@ -19,6 +19,20 @@
       "evidence": []
     },
     {
+      "tool": "EditTurboMCPAssetDuplicate",
+      "family": "asset-and-data",
+      "epic_5_8_3": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "epic_5_9": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "preference": "unverified",
+      "evidence": []
+    },
+    {
       "tool": "EditTurboMCPAssetRevert",
       "family": "asset-and-data",
       "epic_5_8_3": {
@@ -76,6 +90,20 @@
     },
     {
       "tool": "EditTurboMCPBindNewEvent",
+      "family": "asset-and-data",
+      "epic_5_8_3": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "epic_5_9": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "preference": "unverified",
+      "evidence": []
+    },
+    {
+      "tool": "EditTurboMCPBlueprintCreate",
       "family": "asset-and-data",
       "epic_5_8_3": {
         "status": "unverified",
@@ -1312,6 +1340,20 @@
       "evidence": []
     },
     {
+      "tool": "PreviewTurboMCPAssetDuplicate",
+      "family": "asset-and-data",
+      "epic_5_8_3": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "epic_5_9": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "preference": "unverified",
+      "evidence": []
+    },
+    {
       "tool": "PreviewTurboMCPAssetRevert",
       "family": "asset-and-data",
       "epic_5_8_3": {
@@ -1369,6 +1411,20 @@
     },
     {
       "tool": "PreviewTurboMCPBindNewEvent",
+      "family": "asset-and-data",
+      "epic_5_8_3": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "epic_5_9": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "preference": "unverified",
+      "evidence": []
+    },
+    {
+      "tool": "PreviewTurboMCPBlueprintCreate",
       "family": "asset-and-data",
       "epic_5_8_3": {
         "status": "unverified",

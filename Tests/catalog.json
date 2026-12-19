@@ -93,6 +93,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-blueprint-create",
+      "path": "Tools/test-blueprint-create.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-blueprint-reference-default",
       "path": "Tools/test-blueprint-reference-default.py",
       "tier": "engine",
@@ -744,6 +751,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-variable-dispatcher-refusal",
+      "path": "Tools/test-variable-dispatcher-refusal.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-monday-disk-loop",
       "path": "Tools/test-monday-disk-loop.py",
       "tier": "engine",
@@ -1166,6 +1180,13 @@
     {
       "id": "test-widget-append-acceptance",
       "path": "Tools/test-widget-append-acceptance.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-widget-add-slot",
+      "path": "Tools/test-widget-add-slot.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
