@@ -1377,7 +1377,9 @@ namespace
 		Before->GetThenPin()->MakeLinkTo(First->GetExecPin());
 		First->GetThenPin()->MakeLinkTo(Second->GetExecPin());
 		Second->GetThenPin()->MakeLinkTo(After->GetExecPin());
-		MakeCommentBox(Graph, TEXT("SCOPED-TIDY-FIXED-BOX"), 260.0, -20.0, 1540.0, 1240.0);
+		// The box holds only the After anchor. Tidy refuses a selection that holds part of a box's
+		// members, so a box around the selected calls would turn this probe into a refusal test.
+		MakeCommentBox(Graph, TEXT("SCOPED-TIDY-FIXED-BOX"), 1560.0, -20.0, 560.0, 420.0);
 
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
