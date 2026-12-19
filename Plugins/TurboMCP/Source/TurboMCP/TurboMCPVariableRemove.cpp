@@ -100,7 +100,7 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
                     return false;
                 }
                 // A reader saved before a rename references the old path, which is a redirector to a
-                // class package. Expand the redirector like a class package, so that reader is inspected.
+                // class package. Expand the redirector like a class package, so the scan inspects that reader.
                 if (Data.IsRedirector())
                 {
                     IsChildClass = true;
