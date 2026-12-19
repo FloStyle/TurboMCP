@@ -71,8 +71,12 @@ def json_body(text):
         return None
 
 
-def text_names(text, section):
+def text_names(text, section, keep_decoration=False):
     """The names under a `section: count` line in the text output.
+
+    `keep_decoration` returns each line whole. The event and function lists need it: since 68d5b32e an event
+    line is `Name(params) [event in graph: Graph]` in BOTH renderings, so cutting the text at `[` would compare
+    a shortened text entry with a whole JSON entry.
 
     Two earlier versions of this were wrong, and both failed in ways that looked like the
     tool disagreeing with itself rather than the reader being wrong:
@@ -119,7 +123,7 @@ def text_names(text, section):
         # [CanvasPanel] visibility=...` — while a graph or variable line is a bare name.
         # Only the NAME is returned, so the two renderings are compared on names rather
         # than on a whole decoration string the JSON does not repeat.
-        if "[" in stripped:
+        if "[" in stripped and not keep_decoration:
             stripped = stripped.split("[", 1)[0].strip()
         names.append(stripped)
     return names
@@ -284,7 +288,7 @@ def main():
         # Events and functions: the JSON list must match the text list IN ORDER. The text
         # may cap a long list, so the JSON is required to be a prefix rather than equal.
         for label, key in (("events", "events"), ("functions", "functions")):
-            in_text = text_names(sig_text, label)
+            in_text = text_names(sig_text, label, keep_decoration=True)
             in_json = list(sig.get(key, []))
             print("    %-9s text=%s" % (label, in_text))
             print("    %-9s json=%s" % ("", in_json))
