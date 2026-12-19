@@ -33,6 +33,10 @@ ASSET = '/Game/TurboMCPConsumer/BFL_InstallSmoke'
 OBJECT = ASSET + '.BFL_InstallSmoke'
 PARENT = '/Script/Engine.BlueprintFunctionLibrary'
 READ_TOOL = 'ReadTurboMCPAssetDescribe'
+# The editor stops when the local cache path has 119 or more characters (GMaxCacheRootLen in
+# FileSystemCacheStore.cpp). A short folder name keeps the owned path below that limit.
+CACHE_DIRECTORY = 'DDC'
+MAX_CACHE_PATH = 118
 CREATE_TOOL = 'EditTurboMCPFunctionLibraryCreate'
 
 
@@ -353,11 +357,20 @@ def write_new(path, content):
         handle.write(content)
 
 
+def consumer_cache(owned):
+    """Return the owned local cache folder, or refuse a path that the editor stops on."""
+    cache = owned / CACHE_DIRECTORY
+    if len(str(cache)) > MAX_CACHE_PATH:
+        raise RuntimeError(f'Consumer cache path has {len(str(cache))} characters; the editor stops at '
+                           f'{MAX_CACHE_PATH + 1}. Use a shorter repository path: {cache}')
+    return cache
+
+
 def generate_project(owned, phase):
     name = PROJECTS[phase]
     project = owned / (name + '.uproject')
     config = owned / 'Config'
-    for directory in (config, owned / 'Content', owned / 'Temp', owned / 'DerivedDataCache'):
+    for directory in (config, owned / 'Content', owned / 'Temp', consumer_cache(owned)):
         directory.mkdir()
     descriptor = {'FileVersion': 3, 'Plugins': [{'Name': 'TurboMCP', 'Enabled': True}]}
     if phase == 'cpp':
@@ -922,7 +935,7 @@ def execute_phase(repo, engine, run, request, phase, evidence):
     ignored = {'UBT_EXTRA_ARGS', 'UNREALBUILDTOOL_TMP', 'UE_ADDITIONAL_PLUGIN_PATHS'}
     env = {key: value for key, value in os.environ.items() if key.upper() not in ignored}
     env.update(TEMP=str(owned / 'Temp'), TMP=str(owned / 'Temp'))
-    env['UE-LOCALDATACACHEPATH'] = str(owned / 'DerivedDataCache')
+    env['UE-LOCALDATACACHEPATH'] = str(consumer_cache(owned))
     modules = {plugin / DLL: data['dll_sha256']}
     if phase == 'cpp':
         env = ubt_environment(engine, env)

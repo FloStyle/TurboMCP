@@ -2,7 +2,8 @@
 
 UBT targets a .NET version that is not installed machine-wide, so a direct call
 must use the runtime the engine ships. These cases cover selection, the PATH and
-DOTNET_ROOT it sets, and the loud failure when the engine has no runtime.
+DOTNET_ROOT it sets, and the loud failure when the engine has no runtime. The
+last case checks the limit of the local cache path that the consumer editor gets.
 """
 
 import os
@@ -54,10 +55,24 @@ def main():
             failures += 1
             print('FAIL: the caller environment was modified')
 
+        # The editor stops on a local cache path of 119 or more characters.
+        short = pathlib.Path('C:/' + 'r' * 40)
+        if package_consumer.consumer_cache(short) != short / package_consumer.CACHE_DIRECTORY:
+            failures += 1
+            print('FAIL: a short consumer cache path was not accepted')
+        try:
+            package_consumer.consumer_cache(pathlib.Path('C:/' + 'r' * 120))
+        except RuntimeError:
+            pass
+        else:
+            failures += 1
+            print('FAIL: a consumer cache path the editor refuses was accepted')
+
     if failures:
         print('RESULT: FAIL (%d case(s))' % failures)
         return 1
-    print('RESULT: PASS (highest bundled runtime, PATH prefix, preserved environment, missing runtime refused)')
+    print('RESULT: PASS (highest bundled runtime, PATH prefix, preserved environment, missing runtime refused, '
+          'cache path limit)')
     return 0
 
 
