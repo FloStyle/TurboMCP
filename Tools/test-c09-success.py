@@ -102,7 +102,12 @@ print("outcome=%s code=%s changed=%s compile=%s rollback=%s save=%s exit=%d"
 
 check("A REAL SUCCESS reports outcome=changed", edited.result.outcome == "changed", edited.result.outcome)
 check("a real success reports changed=true", edited.result.changed is True, str(edited.result.changed))
-check("a real success reports compile=passed", edited.result.compile == "passed", edited.result.compile)
+# Since 672c71d4 a graph edit does not compile: the result says compile=not_run and tells the caller to run
+# EditTurboMCPCompile. A compile that had run and failed would say compile=failed, so not_run is still a fact.
+check("a real success reports compile=not_run, because a graph edit does not compile",
+      edited.result.compile == "not_run", edited.result.compile)
+check("and the report tells the caller to compile explicitly",
+      "EditTurboMCPCompile" in edited.body, edited.body[:400])
 check("a real success reports rollback=not_needed", edited.result.rollback == "not_needed",
       edited.result.rollback)
 check("a real success reports save=not_requested", edited.result.save == "not_requested", edited.result.save)
