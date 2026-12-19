@@ -43,6 +43,31 @@ class FTurboMCPStopProbe : public IAutomationLatentCommand
         FFileHelper::SaveStringToFile(Evidence, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TurboMCP/Workflow/pie-stop.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
         Test->AddInfo(Text);
     }
+    // X-153 and NOV04-37: the dispatch applies the play-session rules before a tool body runs.
+    void ProbePlaySessionGates()
+    {
+        auto Registry = UToolsetRegistrySubsystem::Get();
+        if (Registry.HasError()) { Test->AddError(Registry.GetError()); return; }
+        auto Read = Registry.GetValue()->ToolsetRegistry.Find(TEXT("TurboMCP.TurboMCPReadToolset"));
+        auto Edit = Registry.GetValue()->ToolsetRegistry.Find(TEXT("TurboMCP.TurboMCPEditToolset"));
+        if (!Read || !Edit) { Test->AddError(TEXT("TurboMCP toolsets are unavailable.")); return; }
+        auto Scan = Read->ExecuteTool(TEXT("ReadTurboMCPNodeFind"), TEXT("{}"));
+        if (Test->TestTrue(TEXT("A refused read completes synchronously"), Scan.IsReady()))
+        {
+            const auto Result = Scan.Get();
+            Test->TestTrue(TEXT("A scan read refuses during play and names a read that runs"),
+                Result.HasError() && Result.GetError().Contains(TEXT("play session"))
+                && Result.GetError().Contains(TEXT("ReadTurboMCPGraphLoad")) && Result.GetError().Contains(TEXT("did not execute")));
+        }
+        auto Write = Edit->ExecuteTool(TEXT("EditTurboMCPGraphCollapse"),
+            TEXT("{\"Asset\":\"/Game/DoesNotExist\",\"GraphName\":\"EventGraph\",\"NodeIds\":[],\"MemberName\":\"Blocked\",\"MemberKind\":\"function\"}"));
+        if (Test->TestTrue(TEXT("A refused edit completes synchronously"), Write.IsReady()))
+        {
+            const auto Result = Write.Get();
+            Test->TestTrue(TEXT("An edit refusal during play names the play-state check"),
+                Result.HasError() && Result.GetError().Contains(TEXT("ReadTurboMCPEditQueue")));
+        }
+    }
 public:
     FTurboMCPStopProbe(FAutomationTestBase* InTest, UBlueprint* InBlueprint) : Test(InTest), Blueprint(InBlueprint)
     {
@@ -75,6 +100,7 @@ public:
                 if (!Actor) { Test->AddError(TEXT("Teardown actor spawn failed.")); GEditor->RequestEndPlayMap(); return true; }
             }
             Record(Case == 0 ? TEXT("Clean control: PIE running before stop.") : TEXT("Error case: PIE running with null-reference EndPlay actor."));
+            if (Case == 0) ProbePlaySessionGates();
             auto Registry = UToolsetRegistrySubsystem::Get();
             if (Registry.HasError()) { Test->AddError(Registry.GetError()); GEditor->RequestEndPlayMap(); return true; }
             auto Toolset = Registry.GetValue()->ToolsetRegistry.Find(TEXT("EditorToolset.EditorAppToolset"));

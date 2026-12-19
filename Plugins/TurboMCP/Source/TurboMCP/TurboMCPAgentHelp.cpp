@@ -43,6 +43,14 @@ namespace
 	constexpr int32 HelpBudgetChars = 2000;
 	constexpr int32 IndexBudgetChars = 4000;
 
+	/**
+	 * Budget of one name listing page, and of the one line after each name. The largest
+	 * TurboMCP toolset (Edit, about 80 tools) fits on one page at 64 characters a line, where
+	 * the engine toolset description of the same toolset is about 130000 characters (TH-18).
+	 */
+	constexpr int32 NamesBudgetChars = 8000;
+	constexpr int32 NameLineChars = 64;
+
 	/** Where a too-long single description is cut when it has no sentence stop. */
 	constexpr int32 MaxSentenceFallbackChars = 160;
 
@@ -293,9 +301,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolIndex()
 	Result += FString::Printf(TEXT("\n%d toolsets in total, %d of them TurboMCP, %d available tools"),
 		Toolsets.Num(), TurboMCPCount, ToolCount);
 
-	const FString Guide = TEXT("\nUse ReadTurboMCPToolHelp with an exact ToolsetName and empty ToolName to list its tools. ")
-		TEXT("Continue with the returned list:<offset>. To search, use ToolName=find:0:<words> and set ToolsetName ")
-		TEXT("to one toolset or leave it empty to search all. Pass a bare tool name for its parameters and traps.");
+	const FString Guide = TEXT("\nUse ReadTurboMCPToolHelp with an exact ToolsetName and ToolName=names for every tool name with one line. ")
+		TEXT("Empty ToolName gives compact pages; continue with the returned list:<offset>. To search, use ToolName=find:0:<words> and set ToolsetName ")
+		TEXT("to one toolset or leave it empty to search all. Pass a bare tool name for its parameters and traps, or schema:<bare name> for its full schema.");
 	int32 Shown = 0;
 	for (const FToolsetEntry& Toolset : Toolsets)
 	{
@@ -339,7 +347,20 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		ListOffset = FCString::Atoi(*OffsetText);
 		WantedTool.Empty();
 	}
-
+	// names and names:<offset> list every tool of one toolset with one line each (TH-18).
+	bool bNamesMode = false;
+	if (WantedTool == TEXT("names") || WantedTool.StartsWith(TEXT("names:")))
+	{
+		const FString OffsetText = WantedTool == TEXT("names") ? FString(TEXT("0")) : WantedTool.Mid(6);
+		if (WantedToolset.IsEmpty() || OffsetText.IsEmpty() || OffsetText.Len() > 8)
+			return TEXT("error: use ToolsetName with ToolName=names, or names:<nonnegative offset> from the previous page");
+		for (TCHAR Ch : OffsetText)
+			if (Ch < TEXT('0') || Ch > TEXT('9'))
+				return TEXT("error: names offset must contain decimal digits only");
+		ListOffset = FCString::Atoi(*OffsetText);
+		bNamesMode = true;
+		WantedTool.Empty();
+	}
 
 
 	if (!UToolsetRegistry::IsAvailable())
@@ -385,7 +406,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 	// Only treat the toolset argument as a joined `Toolset.Tool` when the tool
 	// name was left empty AND the argument does not name a toolset as given. That
 	// keeps both supported: a toolset name with dots, and one joined name.
-	if (WantedTool.IsEmpty() && !WantedToolset.IsEmpty() && !IsKnownToolset(WantedToolset))
+	if (!bNamesMode && WantedTool.IsEmpty() && !WantedToolset.IsEmpty() && !IsKnownToolset(WantedToolset))
 	{
 		FString JoinedToolset;
 		FString JoinedTool;
@@ -433,6 +454,39 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		}
 		return Error + TEXT(" ReadTurboMCPToolIndex lists registered toolsets.");
 	}
+
+    // schema:<tool> returns the registry object of one tool. The engine meta-tool of Unreal 5.8
+    // describes a whole toolset only, which is about 130000 characters for the Edit toolset (TH-18).
+    if (WantedTool.StartsWith(TEXT("schema:")))
+    {
+        const FString SchemaTool = WantedTool.Mid(7).TrimStartAndEnd();
+        if (SchemaTool.IsEmpty() || SchemaTool.Len() > 256)
+            return TEXT("error: use ToolName=schema:<bare tool name>; ToolsetName may be empty to search all toolsets");
+        const TSharedPtr<FJsonObject>* Found = nullptr;
+        TArray<FString> Owners;
+        for (const FToolsetEntry& Entry : Toolsets)
+        {
+            if (!ToolsetMatches(Entry.Name)) continue;
+            for (const TSharedPtr<FJsonObject>& Tool : Entry.Tools)
+            {
+                if (!BareToolName(Field(Tool, TEXT("name"))).Equals(SchemaTool, ESearchCase::IgnoreCase)) continue;
+                Owners.Add(Entry.Name);
+                if (Found == nullptr) Found = &Tool;
+            }
+        }
+        if (Found == nullptr)
+            return FString::Printf(TEXT("error: no available tool named '%s' in the requested toolset scope. Use ToolName=names with a ToolsetName to list exact names."),
+                *SchemaTool.Left(96).Replace(TEXT("\r"), TEXT("\\r")).Replace(TEXT("\n"), TEXT("\\n")));
+        if (Owners.Num() > 1)
+            return TEXT("error: the tool name is in more than one toolset: ") + FString::Join(Owners, TEXT(", ")) + TEXT(". Pass the exact ToolsetName.");
+        FString SchemaJson;
+        const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+            TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&SchemaJson);
+        if (!FJsonSerializer::Serialize(Found->ToSharedRef(), Writer))
+            return TEXT("error: the registry schema of this tool could not be serialized");
+        return FString::Printf(TEXT("read: full registry schema of %s.%s, %d characters, not shortened\n"),
+            *Owners[0], *BareToolName(Field(*Found, TEXT("name"))), SchemaJson.Len()) + SchemaJson;
+    }
 
     // Read-only discovery over the live registry; sorted pages do not imply routing preference.
     // Syntax: find:<offset>:<words>. Keep the query intact after the first separator.
@@ -484,6 +538,41 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
         return Result;
     }
 
+	// Name mode: every tool of the named toolset, one line each, on as few pages as the budget allows.
+	if (bNamesMode && ScopedToolset != nullptr)
+	{
+		const FToolsetEntry& Entry = *ScopedToolset;
+		if (ListOffset > 0 && ListOffset >= Entry.Tools.Num())
+			return FString::Printf(TEXT("error: names offset %d is outside this toolset's %d tools; restart with ToolName=names"), ListOffset, Entry.Tools.Num());
+		FString Names = FString::Printf(TEXT("read: %s, %d tools, names from offset %d"), *Entry.Name, Entry.Tools.Num(), ListOffset);
+		Names.Reserve(NamesBudgetChars);
+		// Reserve the continuation and the routing footer so that they are never cut.
+		constexpr int32 FooterReserve = 300;
+		int32 Next = ListOffset;
+		for (; Next < Entry.Tools.Num(); ++Next)
+		{
+			const TSharedPtr<FJsonObject>& Tool = Entry.Tools[Next];
+			FString Line = FirstSentence(Field(Tool, TEXT("description")));
+			Line.ReplaceInline(TEXT("\r"), TEXT(" "));
+			Line.ReplaceInline(TEXT("\n"), TEXT(" "));
+			Line.RemoveFromEnd(TEXT("."));
+			if (Line.Len() > NameLineChars) Line = Line.Left(NameLineChars - 3).TrimEnd() + TEXT("...");
+			const FString Row = FString::Printf(TEXT("\n%s - %s"), *BareToolName(Field(Tool, TEXT("name"))), *Line);
+			if (Names.Len() + Row.Len() > NamesBudgetChars - FooterReserve)
+			{
+				if (Next == ListOffset)
+					return TEXT("error: a tool name exceeds the names budget; use ToolName=find:0:<words> instead");
+				break;
+			}
+			Names += Row;
+		}
+		if (Next < Entry.Tools.Num())
+			Names += FString::Printf(TEXT("\n%d more. Continue with the same ToolsetName and ToolName=\"names:%d\"."), Entry.Tools.Num() - Next, Next);
+		else Names += TEXT("\nEnd of toolset.");
+		Names += TEXT("\nFor one tool: ToolName=<bare name> gives compact help and traps; ToolName=schema:<bare name> gives its full registry schema.");
+		return Names;
+	}
+
 	// Summary mode: one page of the named toolset.
 	if (WantedTool.IsEmpty() && ScopedToolset != nullptr)
 	{
@@ -514,7 +603,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		if (Next < Entry.Tools.Num())
 			Summary += FString::Printf(TEXT("\n%d more. Continue with the same ToolsetName and ToolName=\"list:%d\"."), Entry.Tools.Num() - Next, Next);
 		else Summary += TEXT("\nEnd of toolset.");
-		Summary += TEXT("\nPass a listed bare tool name for full parameters and traps.");
+		Summary += TEXT("\nPass a listed bare tool name for full parameters and traps. ToolName=names lists every tool with one line.");
 
 		return Summary;
 	}
@@ -538,6 +627,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			FString Help = FString::Printf(TEXT("read: %s.%s"), *Entry.Name, *Bare);
 			Help += FString::Printf(TEXT("\nkind: %s   source: %s"),
 				*KindForTool(Entry.Name, Bare), *SourceOf(Entry.Name));
+            // The play-session rule decides whether the call runs at all, so it precedes optional detail.
+            if (Entry.Name.StartsWith(TEXT("TurboMCP.")) && KindForTool(Entry.Name, Bare) == TEXT("Read"))
+            {
+                const FString PlayRule = TurboMCPToolPolicy::DescribePlaySessionRule(Bare);
+                if (!PlayRule.IsEmpty()) Help += TEXT("\n") + PlayRule;
+            }
             // Keep execution and destructive effects before optional detail and truncation.
             if (Entry.Name.StartsWith(TEXT("TurboMCP.")))
             {
@@ -733,7 +828,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             const int32 DetailBudget = FMath::Max(0, HelpBudgetChars - RequiredSummary.Len());
             if (Help.Len() > DetailBudget)
             {
-                const FString Notice = TEXT("\n[Compact help shortened. Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" with this toolset_name") TURBOMCP_DESCRIBE_TOOLSET_ARGUMENTS TEXT(" for full parameter descriptions and constraints.]");
+                // Point to the one-tool schema: the engine meta-tool returns the whole toolset (TH-18).
+                const FString Notice = FString::Printf(TEXT("\n[Compact help shortened. Call ReadTurboMCPToolHelp with this ToolsetName and ToolName=schema:%s for full parameter descriptions and constraints.]"), *Bare);
                 FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len()));
                 int32 LastLine = INDEX_NONE;
                 if (Prefix.FindLastChar(TEXT('\n'), LastLine)) Prefix.LeftInline(LastLine);

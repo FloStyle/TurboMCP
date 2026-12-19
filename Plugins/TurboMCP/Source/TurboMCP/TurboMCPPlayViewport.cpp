@@ -20,7 +20,9 @@ FString TurboMCPPlayViewport::Capture()
     {
         if (Context.WorldType == EWorldType::PIE && Context.World()) { World = Context.World(); ++Count; }
     }
-    if (Count != 1) return FString::Printf(TEXT("error: Target=pie requires exactly one live in-process PIE world; found %d. Start one play session, then retry. No editor viewport was substituted."), Count);
+    if (Count == 0) return TEXT("error: Target=pie requires exactly one live in-process PIE world; found 0. Start one play session, then retry. No editor viewport was substituted.");
+    // NOV05-15 (CP-19): viewport capture has no world selector yet; screen mode captured the client window in the field.
+    if (Count != 1) return FString::Printf(TEXT("error: Target=pie requires exactly one live in-process PIE world; found %d. Viewport capture has no world selector. Focus the client window and use Mode=screen to capture the active window, or play with one world. No editor viewport was substituted."), Count);
     UGameViewportClient* Client = World->GetGameViewport();
     if (!Client || !Client->GetGameLayerManager().IsValid()) return TEXT("error: The PIE world has no available game UI layer. Wait for play startup, then retry.");
     const TSharedRef<SWidget> Layer = Client->GetGameLayerManager()->AsWidget();

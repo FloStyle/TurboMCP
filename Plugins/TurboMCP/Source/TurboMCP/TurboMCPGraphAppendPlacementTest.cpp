@@ -713,6 +713,74 @@ static bool CheckExplicitTailTranslation(FAutomationTestBase& Test)
     return !Test.HasAnyErrors();
 }
 
+// ED-30: the append result states how many new nodes intersect an existing node or another new node.
+static bool CheckPlacementOverlapCount(FAutomationTestBase& Test)
+{
+    UEdGraph* Graph = NewObject<UEdGraph>(GetTransientPackage());
+    auto AddNode = [Graph](int32 X, int32 Y, int32 W, int32 H)
+    {
+        UEdGraphNode* Node = NewObject<UEdGraphNode>(Graph);
+        Node->CreateNewGuid(); Node->NodePosX = X; Node->NodePosY = Y;
+        Node->NodeWidth = W; Node->NodeHeight = H;
+        Graph->AddNode(Node, false, false);
+        return Node;
+    };
+    AddNode(0, 0, 200, 100);
+    UEdGraphNode* Moved = AddNode(3000, 0, 200, 100);
+    UEdGraphNode_Comment* Box = NewObject<UEdGraphNode_Comment>(Graph);
+    Box->CreateNewGuid(); Box->NodePosX = 900; Box->NodePosY = 900; Box->NodeWidth = 2000; Box->NodeHeight = 2000;
+    Graph->AddNode(Box, false, false);
+
+    FTurboMCPGraphAppend::FPlan Plan;
+    {
+        const FTurboMCPGraphAppend::FPlacementOverlap Empty = FTurboMCPGraphAppend::CountPlacementOverlaps(Graph, Plan);
+        Test.TestFalse(TEXT("No planned position means no count"), Empty.bCounted);
+        Test.TestTrue(TEXT("No count gives no result line"), FTurboMCPGraphAppend::DescribePlacementOverlap(Empty).IsEmpty());
+    }
+    auto AddForm = [&Plan](int32 X, int32 Y, bool bLink)
+    {
+        FTurboMCPGraphAppend::FNewNode Form;
+        Form.bLinksToExisting = bLink; Form.MeasuredWidth = 200; Form.MeasuredHeight = 100;
+        const int32 Index = Plan.Nodes.Add(Form);
+        if (!bLink)
+        {
+            FTurboMCPGraphAppend::FPlannedPosition Position;
+            Position.FormIndex = Index; Position.X = X; Position.Y = Y; Position.bEstimatedSize = false;
+            Plan.PlannedPositions.Add(Position);
+        }
+    };
+    AddForm(100, 50, false);    // Intersects the first existing node.
+    AddForm(1000, 1000, false); // Inside the comment box only; intersects the next new node.
+    AddForm(1100, 1050, false);
+    AddForm(0, 0, true);        // A link-only form creates nothing and is not counted.
+    AddForm(1600, 0, false);    // Clear of every rectangle.
+
+    FTurboMCPGraphAppend::FPlacementOverlap Count = FTurboMCPGraphAppend::CountPlacementOverlaps(Graph, Plan);
+    Test.TestTrue(TEXT("Planned positions are counted"), Count.bCounted);
+    Test.TestEqual(TEXT("Only created forms are checked"), Count.NewNodes, 4);
+    Test.TestEqual(TEXT("Each overlapping new node counts once"), Count.Overlapping, 3);
+    Test.TestEqual(TEXT("One new node intersects an existing node"), Count.WithExisting, 1);
+    Test.TestEqual(TEXT("Two new nodes intersect each other"), Count.WithNew, 2);
+    Test.TestFalse(TEXT("Stored and measured sizes are not estimates"), Count.bEstimatedBounds);
+    const FString Line = FTurboMCPGraphAppend::DescribePlacementOverlap(Count);
+    Test.TestTrue(TEXT("Result line states the counts"),
+        Line.Contains(TEXT("overlap: 3 of 4 new node(s)")) && Line.Contains(TEXT("1 with existing nodes, 2 with other new nodes")));
+
+    // An insertion move of an existing node changes what the new nodes meet.
+    FTurboMCPGraphAppend::FExistingPosition Move;
+    Move.NodeId = TurboMCPNodeId::MakeForNode(Moved, true);
+    Move.OldX = 3000; Move.OldY = 0; Move.NewX = 1650; Move.NewY = 20;
+    Plan.ExistingPositions.Add(Move);
+    Count = FTurboMCPGraphAppend::CountPlacementOverlaps(Graph, Plan);
+    Test.TestEqual(TEXT("A planned move is used in place of the stored position"), Count.WithExisting, 2);
+    Test.TestEqual(TEXT("Counting does not move the node"), Moved->NodePosX, 3000);
+
+    Moved->NodeWidth = 0;
+    Test.TestTrue(TEXT("A missing stored size is flagged as an estimate"),
+        FTurboMCPGraphAppend::CountPlacementOverlaps(Graph, Plan).bEstimatedBounds);
+    return !Test.HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FTurboMCPGraphAppendPlacementTest,
 	"TurboMCP.GraphAppend.Placement",
@@ -722,6 +790,7 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
 {
     if (!CheckPerAnchorPlacement(*this)) return false;
     if (!CheckExplicitTailTranslation(*this)) return false;
+    if (!CheckPlacementOverlapCount(*this)) return false;
 
 	FFixture Fixture;
 	FScopedFixtureCleanup Cleanup(Fixture);

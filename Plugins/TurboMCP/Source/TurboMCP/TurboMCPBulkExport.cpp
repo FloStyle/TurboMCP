@@ -3,6 +3,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPToolPolicy.h"
+#include "Editor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
@@ -136,6 +137,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPBulkExport(const FString& Reader, cons
         return TEXT("error: Limits must be MaxPages 1..1000, MaxSeconds 1..120 and MaxMegabytes 1..64.");
     FString Reason;
     if (!TurboMCPToolPolicy::IsAllowed(Reader, Reason)) return TEXT("error: ") + Reader + TEXT(": ") + Reason;
+    // The export runs its reader in this call, so the reader's play-session rule applies here too.
+    if (GEditor && GEditor->IsPlaySessionInProgress() && !TurboMCPToolPolicy::IsReadAllowedDuringPlay(Reader, Reason))
+        return TEXT("error: ") + Reason;
     TSharedPtr<FJsonObject> Query;
     if (QueryJSON.Len() > 65536 || !ParseObject(QueryJSON, Query)) return TEXT("error: QueryJSON must be one JSON object, at most 65536 characters.");
     if (!ValidateQuery(Query, Reader, Reason)) return TEXT("error: ") + Reason;

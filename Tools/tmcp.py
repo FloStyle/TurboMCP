@@ -7,6 +7,12 @@ Usage:
     python Tools/tmcp.py --tool ReadTurboMCPStatus
     python Tools/tmcp.py --tool ReadTurboMCPToolHelp --args '{"ToolsetName":"TurboMCP.TurboMCPReadToolset","ToolName":"ReadTurboMCPToolIndex"}'
     python Tools/tmcp.py --raw --tool ReadTurboMCPToolIndex
+    python Tools/tmcp.py --tool ReadTurboMCPToolHelp --args '{"ToolsetName":"TurboMCP.TurboMCPEditToolset","ToolName":"names"}'
+    python Tools/tmcp.py --tool ReadTurboMCPToolHelp --args '{"ToolsetName":"TurboMCP.TurboMCPEditToolset","ToolName":"schema:EditTurboMCPGraphAppend"}'
+
+ToolName=names lists every tool of one toolset with one line. ToolName=schema:<tool> returns the full
+schema of one tool. The engine meta-tool describe_toolset answers for a whole toolset, which is about
+130000 characters for the Edit toolset.
 
 Exits non-zero when the server is unreachable, the tool errors, or the answer
 looks like an error line, so it can be used as a check rather than read by eye.

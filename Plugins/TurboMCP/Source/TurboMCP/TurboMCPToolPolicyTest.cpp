@@ -158,4 +158,57 @@ bool FTurboMCPUnknownToolTest::RunTest(const FString&)
     TestFalse(TEXT("Unknown policy entry carries no restart instruction"), Reason.Contains(TEXT("restart")));
     return true;
 }
+
+// X-153: one play-session rule for reads, and each refusal names declared reads that run during play.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlaySessionReadsTest, "TurboMCP.Discovery.PlaySessionReads",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPlaySessionReadsTest::RunTest(const FString&)
+{
+    TSet<FString> ReadNames;
+    for (TFieldIterator<UFunction> Function(UTurboMCPReadToolset::StaticClass()); Function; ++Function)
+        if (Function->HasMetaData(TEXT("AICallable"))) ReadNames.Add(Function->GetName());
+    if (!TestTrue(TEXT("Read toolset declares tools"), ReadNames.Num() > 0)) return false;
+
+    FString Reason;
+    for (const TCHAR* Named : { TEXT("ReadTurboMCPBlueprintLoad"), TEXT("ReadTurboMCPGraphLoad"),
+        TEXT("ReadTurboMCPDataAssetProperty"), TEXT("ReadTurboMCPWidgetTree"), TEXT("ReadTurboMCPAssetSearch"),
+        TEXT("ReadTurboMCPPlayInputState"), TEXT("ReadTurboMCPStatus") })
+    {
+        TestTrue(FString::Printf(TEXT("%s runs during play"), Named), TurboMCPToolPolicy::IsReadAllowedDuringPlay(Named, Reason));
+        TestTrue(TEXT("An allowed read has no refusal text"), Reason.IsEmpty());
+    }
+
+    int32 Refused = 0;
+    for (const FString& Name : ReadNames)
+    {
+        if (TurboMCPToolPolicy::IsReadAllowedDuringPlay(Name, Reason))
+        {
+            TestTrue(Name + TEXT(" help states that it runs during play"),
+                TurboMCPToolPolicy::DescribePlaySessionRule(Name).StartsWith(TEXT("play session: runs")));
+            continue;
+        }
+        ++Refused;
+        TestTrue(Name + TEXT(" refusal names itself and the play session"), Reason.StartsWith(Name) && Reason.Contains(TEXT("play session")));
+        TestTrue(Name + TEXT(" help states the refusal"),
+            TurboMCPToolPolicy::DescribePlaySessionRule(Name).StartsWith(TEXT("play session: refused. ") + Name));
+        // Every read that the refusal names must exist and must itself run during play.
+        int32 Named = 0;
+        for (const FString& Other : ReadNames)
+        {
+            if (Other == Name || !Reason.Contains(Other)) continue;
+            ++Named;
+            FString OtherReason;
+            TestTrue(Name + TEXT(" names a read that runs during play: ") + Other,
+                TurboMCPToolPolicy::IsReadAllowedDuringPlay(Other, OtherReason));
+        }
+        TestTrue(Name + TEXT(" refusal names at least one declared read"), Named > 0);
+    }
+    TestEqual(TEXT("Exactly the two scan reads refuse during play"), Refused, 2);
+    TestFalse(TEXT("Node search scans refuse during play"), TurboMCPToolPolicy::IsReadAllowedDuringPlay(TEXT("ReadTurboMCPNodeFind"), Reason));
+    TestTrue(TEXT("Node search refusal names the graph reader"), Reason.Contains(TEXT("ReadTurboMCPGraphLoad")));
+    TestFalse(TEXT("Widget inventory scans refuse during play"), TurboMCPToolPolicy::IsReadAllowedDuringPlay(TEXT("ReadTurboMCPWidgetInventory"), Reason));
+    TestTrue(TEXT("Widget inventory refusal names the tree reader"), Reason.Contains(TEXT("ReadTurboMCPWidgetTree")));
+    TestTrue(TEXT("Edits have no read rule line"), TurboMCPToolPolicy::DescribePlaySessionRule(TEXT("EditTurboMCPGraphAppend")).IsEmpty());
+    return !HasAnyErrors();
+}
 #endif

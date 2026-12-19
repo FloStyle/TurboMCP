@@ -506,6 +506,10 @@ def main():
     check("the preview of a valid text summarises rather than claiming it already changed",
           preview.split("\n", 1)[0].startswith("preview:"), preview[:100])
     check("IT SAYS IT CHANGES NOTHING", "No append was applied to the target graph." in preview, preview[:240])
+    # ED-30: the placement section states the overlap of the new nodes with the graph.
+    check("the preview states the overlap count of the new nodes",
+          re.search(r"\noverlap: \d+ of \d+ new node\(s\) intersect another node", preview) is not None,
+          preview[-700:])
 
     count_after_preview, _ = node_count(session)
     check("THE PREVIEW DID NOT ADD A NODE", count_after_preview == before_count,
@@ -525,6 +529,9 @@ def main():
     check("the first line starts with changed, as the spec requires",
           edited.split("\n", 1)[0].startswith("changed:"), edited[:100])
     check("it reports the read back matched", "read back matches" in edited, edited[:300])
+    check("the edit states the overlap count of the new nodes",
+          re.search(r"\noverlap: \d+ of \d+ new node\(s\) intersect another node", edited) is not None,
+          edited[-700:])
     check("it reports how many nodes it added, parsed rather than assumed",
           re.search(r"(\d+)\s+node\(s\) added", edited) is not None, edited[:200])
 

@@ -131,6 +131,21 @@ public:
 		int32 NewWidth = 0;
 	};
 
+	/**
+	 * Overlap of the planned created footprints. A created node counts once in Overlapping
+	 * when its rectangle intersects an existing node or another created node. Comment boxes
+	 * are not counted. A missing dimension uses the placement estimate.
+	 */
+	struct FPlacementOverlap
+	{
+		bool bCounted = false;
+		int32 NewNodes = 0;
+		int32 Overlapping = 0;
+		int32 WithExisting = 0;
+		int32 WithNew = 0;
+		bool bEstimatedBounds = false;
+	};
+
 	/** What the plan decided, so `Apply` can act without deciding anything. */
 	struct FPlan
 	{
@@ -177,6 +192,9 @@ public:
 		/** True when at least one existing or created bound dimension was estimated. */
 		bool bPlacementUsedEstimatedSize = false;
 
+		/** Overlap of the final planned footprints. Set by Plan after placement measurement. */
+		FPlacementOverlap Overlap;
+
 		/** True when the text would be applied: no refusals AND something to do. */
 		bool bAcceptable() const { return Refusals.Num() == 0 && !bNothingToDo; }
 	};
@@ -222,6 +240,16 @@ public:
 	static bool PlanTailTranslation(const UEdGraph* Graph, const TArray<FString>& MovableNodeIds,
 		const TArray<FPlacementObstacle>& NewBounds, TArray<FExistingPosition>& OutMoves,
 		FString& OutError);
+
+	/**
+	 * Counts created forms whose planned rectangle intersects an existing node or another created form.
+	 * Uses the planned positions, the measured or estimated created sizes, and the planned insertion
+	 * moves of existing nodes. Writes nothing. Returns bCounted=false when no position was planned.
+	 */
+	static FPlacementOverlap CountPlacementOverlaps(const UEdGraph* InGraph, const FPlan& InPlan);
+
+	/** One result line for an overlap count, or an empty string when nothing was counted. */
+	static FString DescribePlacementOverlap(const FPlacementOverlap& InOverlap);
 
 	/** Validate existing comment membership on a scratch graph; grow only the named box rightward. */
 	static bool PlanInsertionComment(UEdGraph* Graph, const FString& ContainingCommentId,

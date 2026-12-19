@@ -669,7 +669,8 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 
 		Out += FString::Printf(
 			TEXT("\n; pass tool= to get one tool's signature and its trap notes. ")
-			TEXT("R-TOOL-SCHEMA is capped: a single tool's help stays under %d characters."),
+			TEXT("R-TOOL-SCHEMA is capped: a single tool's help stays under %d characters. ")
+			TEXT("For a shorter list, call ReadTurboMCPToolHelp with ToolName=names; for one full schema, ToolName=schema:<tool>."),
 			MaxToolChars);
 		return Out;
 	}
@@ -709,6 +710,8 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 	}
 
     Out += TEXT("\nCompact summary: descriptions are shortened; nested schemas and constraints may be omitted. Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" with the full toolset name") TURBOMCP_DESCRIBE_TOOLSET_ARGUMENTS TEXT(" for the authoritative schema before constructing arguments.");
+    // The meta-tool above answers for a whole toolset; this route answers for this one tool (TH-18).
+    Out += FString::Printf(TEXT("\nOne-tool schema: ReadTurboMCPToolHelp with ToolsetName=%s and ToolName=schema:%s."), *InPlan.ResolvedToolset, *Tool.Name);
 	Out += FString::Printf(TEXT("\nparameters: %d"), Tool.Params.Num());
 
 	// The cap. The signature, the description and the trap notes are the parts a caller acts
