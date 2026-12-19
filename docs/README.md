@@ -24,6 +24,7 @@ Start with [Contributing](../CONTRIBUTING.md), then [workspace setup](workspace.
 - [English-language policy](language.md): rules, automated checks and review limits.
 
 - [Reusable agent skills](agent-skills.md): field reporting, session checks and maintainer triage.
+- [Feedback flow](feedback-flow.md): session report items, local friction statistics and issue drafts.
 
 ## Understand the design
 

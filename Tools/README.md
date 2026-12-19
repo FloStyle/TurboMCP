@@ -15,6 +15,8 @@ workspace.local.json. Start with the [execution and recovery guide](../docs/audi
 | `python Tools/doctor.py` | Verify engine revision and project discovery |
 | `python Tools/update-todo.py` | Regenerate the task index |
 | `python Tools/export-public.py --preview --output .local/public-preview` | Prepare a complete source export for review |
+| `python Tools/friction-report.py --project <project>` | Friction statistics per tool from the local call log; `--json` for the feedback flow |
+| `python Tools/feedback-items.py validate <items.jsonl>` | Check session report items; `next-id`, `signature` and `drafts` write local issue drafts only |
 
 Omit `--execute` to inspect a test request. Set `--max-seconds` for an explicit
 total deadline. Logs, snapshots and feedback remain under ignored .local paths.

@@ -26,6 +26,12 @@ Item IDs use a registered two- or three-letter uppercase prefix and at least two
 
 Only one writer may allocate IDs and update the glossary at a time. If another writer is active, stop. Recheck filenames, IDs and the glossary immediately before exclusive file creation; a collision requires a new allocation. If exclusive creation is unavailable, stop instead of risking an overwrite. Do not claim this procedural rule is a cross-process lock.
 
+## Structured items first
+
+Before the Markdown report, write one JSON Lines file next to it: the report filename with the extension .items.jsonl. Write one line per item, in the closed schema of [the item format](references/items-format.md). Each line holds the item ID, type, severity, public tool name, refusal code, reproduction status, workaround, state after and short sanitized free text. The refusal code comes from the tool answer when it shows one; otherwise write other, or none when the tool did not refuse. Never put raw arguments, responses or project identifiers in an item.
+
+If the TurboMCP repository is available, run python Tools/feedback-items.py validate <items-file> and python Tools/feedback-items.py next-id <PREFIX> <items-files> for ID allocation. The script names a file, a line and a rule, never the rejected text. Correct the item and validate again. Then compose the Markdown report from the validated items, so the two files agree.
+
 ## Compose and verify
 
 Read [the report format](references/report-format.md). Capture all tool names actually used, failures, refusals, workarounds, manual steps and useful successful behavior. Separate plugin limitations from client context loss, permissions, missing prerequisites or incomplete observations; unknown attribution stays unknown. Record occurrence counts and duration only when observed. Never manufacture performance numbers.
@@ -34,7 +40,7 @@ Prepare an item checklist from the sanitized observations. Write one complete re
 
 Update only the glossary's used-prefix counters, necessary new prefix or term entries, and Last update line, after the report is saved and checked. Preserve other glossary text. If the update fails, leave the report intact, report the mismatch and do not reuse IDs. Never rewrite historical reports, even if they contain old formatting.
 
-Tell Flo the filename and at most three leading findings, using sanitized wording. The report remains local and marked Pending human review. The user decides whether employer policy permits transfer and reviews the exact content before moving it. A lint pass never authorizes transfer.
+Tell Flo the filenames of the report and of its items file and at most three leading findings, using sanitized wording. The report remains local and marked Pending human review. The user decides whether employer policy permits transfer and reviews the exact content before moving it. A lint pass never authorizes transfer.
 
 ## Consolidation, only when requested
 
