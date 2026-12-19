@@ -1,6 +1,6 @@
 # Security
 
-TurboMCP 1.0.0 is stable for Windows on the pinned Unreal Engine 5.8.4 source build. Fixes target `main`, and the `stable` branch carries released versions. Launcher builds and Unreal 5.9 are not certified yet.
+TurboMCP 1.0.0 is stable for Windows on the Unreal Engine 5.8.4 source build. TurboMCP 2.0.0 is in preparation: its only supported engine is the pinned Unreal Engine 5.9.0 source build, and Unreal 5.8.4 is not verified from 2.0.0. Fixes target `main`, and the `stable` branch carries released versions. Launcher builds are not certified.
 
 ## Report privately
 

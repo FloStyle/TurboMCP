@@ -4,9 +4,11 @@ More context and more tools for Unreal Editor MCP workflows.
 
 TurboMCP is an addon to stock Unreal MCP. It helps an AI assistant inspect complex Blueprints, understand project data, make focused edits and investigate failures. It keeps Unreal's native toolset structure and uses the editor's APIs.
 
-**1.0.0 stable:** Windows with the pinned Unreal Engine 5.8.4 source build (`f45729c0`). Launcher builds and Unreal 5.9 are not certified yet. See the [1.0.0 release](https://github.com/FloStyle/TurboMCP/releases/tag/v1.0.0).
+**2.0.0 in preparation:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. The 2.0.0 evidence is pending; see the [2.0.0 record](docs/release-2.0.0.md).
 
-**[Website and getting started](https://flostyle.github.io/TurboMCP/)** | [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Open issues](https://github.com/FloStyle/TurboMCP/issues) | [1.0.0 plan](docs/release-1.0.0.md) | [User wiki](https://github.com/FloStyle/TurboMCP/wiki) | [Documentation](docs/README.md)
+**1.0.0 stable:** Windows with the Unreal Engine 5.8.4 source build (`f45729c0`). Launcher builds are not certified. See the [1.0.0 release](https://github.com/FloStyle/TurboMCP/releases/tag/v1.0.0).
+
+**[Website and getting started](https://flostyle.github.io/TurboMCP/)** | [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Open issues](https://github.com/FloStyle/TurboMCP/issues) | [2.0.0 record](docs/release-2.0.0.md) | [1.0.0 plan](docs/release-1.0.0.md) | [User wiki](https://github.com/FloStyle/TurboMCP/wiki) | [Documentation](docs/README.md)
 
 ## What it adds
 
@@ -45,7 +47,7 @@ Use version control. Check the reported operation outcome and read the result ba
 | --- | --- |
 | `main` | Active development and reviewed fixes. Successful pushes can produce daily source prereleases. |
 | `stable` | Accepted stable releases. It starts at 1.0.0 (`ef1d1e1f`). |
-| `codex/ue59-preparation` | Unreal 5.9 compatibility candidate. Separate engine and tests; no support claim yet. |
+| `codex/ue59-preparation` | Unreal 5.9 candidate for 2.0.0. Its fixes are the 2.0.0 scope. The 2.0.0 evidence is pending. |
 
 Temporary work branches are merged and removed. The [Git workflow](docs/git-workflow.md) explains the three long-lived roles.
 

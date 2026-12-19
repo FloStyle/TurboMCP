@@ -14,7 +14,7 @@ The selector reads the approved sequence and refuses blocked, unready, already-o
 
 ## Investment decisions
 
-Fix false success, data-loss risk, misleading observations and unusable tests before adding features. Keep 5.8.4 pinned. Compare 5.9 native tools before expanding enum/struct/source-control/widget-animation or building a proxy. Do not remove existing useful workflows merely because native names overlap. General multi-asset batching and broad new authoring stay deferred until the native comparison and a concrete missing workflow justify their maintenance cost.
+Fix false success, data-loss risk, misleading observations and unusable tests before adding features. From 2.0.0, Unreal 5.9.0 is the pin and 5.8.4 is not verified (owner decision of 2026-12-19). Compare 5.9 native tools before expanding enum/struct/source-control/widget-animation or building a proxy. Do not remove existing useful workflows merely because native names overlap. General multi-asset batching and broad new authoring stay deferred until the native comparison and a concrete missing workflow justify their maintenance cost.
 
 ## Baseline execution order
 
