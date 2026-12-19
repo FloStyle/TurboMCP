@@ -147,7 +147,7 @@ Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. Each run used `python Tools/exec
 
 ### Result of every engine suite
 
-The table gives the result of each of the 144 catalogued engine suites on 5.9.0: 130 pass, 13 fail, and test-widget-persistence is blocked as expected. `earlier` means the result of the first pass above, which this pass did not run again.
+The table gives the result of each of the 144 catalogued engine suites on 5.9.0: 130 pass, 13 fail, and test-widget-persistence is blocked as expected. The [third pass](#final-verification-on-590-release-2026-12-19-third-pass) replaces this table. `earlier` means the result of the first pass above, which this pass did not run again.
 
 | Suite | Result | Run | Notes |
 | --- | --- | --- | --- |
@@ -327,6 +327,187 @@ Analysis of the three items of the first pass:
 - The 5.8 Python toolset `editor_toolset.toolsets.asset.AssetTools` does not exist; the 5.9.0 C++ `EditorToolset.AssetToolset` has `FindAssets` (a filter struct, object paths) and `GetReferencers`.
 - The compact `ReadTurboMCPToolHelp` answer can omit parameter descriptions; `ToolName=schema:<tool>` gives all of them.
 
+## Final verification on 5.9.0-release (2026-12-19, third pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. Candidate commit of the final sweep: `0bc18010` (plugin tree `7b8734fa`). The records commits after `0bc18010` change no plugin, test or runner file. Each run used `python Tools/execute-tests.py --profile engine --suites <suites> --execute` with Windows PowerShell 5.1 first on `PATH` as `pwsh.exe` and `UE-CmdLineArgs=-DDC=(ProjectPak,EnginePak,Local(DeprecationWarning=false))`. The runner editor served MCP on `127.0.0.1:18000`.
+
+Build: `Build.bat TurboMCPTestEditor Win64 Development` on `79f6006f` (plugin tree `7b8734fa`, the same as `0bc18010`): zero errors, zero warnings. Each runner build was up to date and had no warning.
+
+| Run | Candidate commit | Suites | Result |
+| --- | --- | --- | --- |
+| `bc7eac72` | `79f6006f` | 37 | 36 passed. test-fixture-privacy-inventory refused (`git_package_set_mismatch`). |
+| `31f58cb2` | `79f6006f` | 36 | 35 passed. test-graph-repoint failed after test-graph-append-chain. |
+| `3a1427f6` | `79f6006f` | 35 | 35 passed. |
+| `1e11c29c` | `79f6006f` | 36 | 33 passed, test-tidy-loop-cascade failed (expected), test-widget-persistence blocked (expected), test-tool-controls failed (see below). |
+| `fe2c9c1b` | `0bc18010` | 4 | 4 passed: test-fixture-privacy-inventory, test-graph-append-chain, test-graph-repoint, test-tool-controls. |
+| `09f716bf` | `0bc18010` | 37 | 37 passed. |
+| `00bf8302` | `0bc18010` | 36 | 36 passed. |
+| `6e5b6937` | `0bc18010` | 35 | 35 passed. |
+| `c5588cca` | `0bc18010` | 36 | 34 passed, test-tidy-loop-cascade failed (expected), test-widget-persistence blocked (expected). |
+
+The last four runs are the final sweep: all 144 catalogued engine suites on `0bc18010`. Result: 142 pass, 1 fail, 1 blocked. Both non-passing results are expected.
+
+### Final result of every engine suite
+
+| Suite | Result | Run | Notes |
+| --- | --- | --- | --- |
+| test-agent-help | Pass | `09f716bf` |  |
+| test-append-failure | Pass | `09f716bf` |  |
+| test-asset-cost | Pass | `09f716bf` |  |
+| test-asset-describe-metadata | Pass | `09f716bf` |  |
+| test-asset-recovery | Pass | `09f716bf` |  |
+| test-asset-tools | Pass | `09f716bf` |  |
+| test-backward-review | Pass | `09f716bf` |  |
+| test-batch-edit | Pass | `09f716bf` |  |
+| test-batch-rollback | Pass | `09f716bf` |  |
+| test-batch-sequence | Pass | `09f716bf` |  |
+| test-batch-tools | Pass | `09f716bf` |  |
+| test-bind-event-workflow | Pass | `09f716bf` |  |
+| test-bind-function-review | Pass | `09f716bf` |  |
+| test-blueprint-create | Pass | `09f716bf` |  |
+| test-blueprint-reference-default | Pass | `09f716bf` |  |
+| test-bp-lint | Pass | `09f716bf` |  |
+| test-bulk-export | Pass | `09f716bf` |  |
+| test-c09-success | Pass | `09f716bf` | Fixed since the second pass: test drift (`2a682f6f`, `6dddea02`). |
+| test-call-cost | Pass | `09f716bf` |  |
+| test-call-log | Pass | `09f716bf` |  |
+| test-call-log-file | Pass | `09f716bf` |  |
+| test-call-log-sink | Pass | `09f716bf` |  |
+| test-call-swap-workflow | Pass | `09f716bf` |  |
+| test-capture | Pass | `09f716bf` |  |
+| test-capture-asset | Pass | `09f716bf` |  |
+| test-capture-framing | Pass | `09f716bf` |  |
+| test-capture-selection-state | Pass | `09f716bf` |  |
+| test-capture-selectors | Pass | `09f716bf` |  |
+| test-checkout-output | Pass | `09f716bf` |  |
+| test-collapse-function | Pass | `09f716bf` |  |
+| test-comment-boxes | Pass | `09f716bf` |  |
+| test-comments | Pass | `09f716bf` |  |
+| test-common-button-workflow | Pass | `09f716bf` |  |
+| test-compile-ensure | Pass | `09f716bf` |  |
+| test-copy-failure | Pass | `09f716bf` |  |
+| test-custom-event | Pass | `09f716bf` |  |
+| test-data-asset-create | Pass | `00bf8302` |  |
+| test-data-asset-safety | Pass | `00bf8302` |  |
+| test-data-asset-tools | Pass | `00bf8302` |  |
+| test-data-value-planning | Pass | `00bf8302` |  |
+| test-datatable | Pass | `00bf8302` |  |
+| test-datatable-quality | Pass | `00bf8302` |  |
+| test-datatable-rows | Pass | `00bf8302` |  |
+| test-diagnostic-console | Pass | `00bf8302` |  |
+| test-edit-readiness | Pass | `00bf8302` |  |
+| test-editor-log | Pass | `00bf8302` |  |
+| test-enum-add | Pass | `00bf8302` |  |
+| test-enum-creation | Pass | `00bf8302` |  |
+| test-event-connect-workflow | Pass | `00bf8302` |  |
+| test-field-open-diagnostic | Pass | `00bf8302` |  |
+| test-fixture-privacy-inventory | Pass | `09f716bf` | Fixed in this pass (`1d074cce`): the inventory named the blobs of the acceptance packages before `3eb882ec`. |
+| test-function | Pass | `00bf8302` |  |
+| test-function-flags | Pass | `00bf8302` |  |
+| test-function-remove-review | Pass | `00bf8302` |  |
+| test-graph-append | Pass | `00bf8302` |  |
+| test-graph-append-chain | Pass | `00bf8302` | Fixed since the second pass: rebuilt acceptance asset (`3eb882ec`), rendering editor (`647437e3`). |
+| test-graph-check | Pass | `00bf8302` |  |
+| test-graph-copy-review | Pass | `00bf8302` |  |
+| test-graph-dead | Pass | `00bf8302` |  |
+| test-graph-edit-workflow | Pass | `00bf8302` |  |
+| test-graph-fix-backward | Pass | `00bf8302` | Fixed since the second pass (`7f91df87`, `8a7c59b8`, `9cf11a44`, `3f36e613`). Needs test-kit-ta17-ta19 in the same request; 4 checks skipped with a measured reason. |
+| test-graph-knots | Pass | `00bf8302` | Fixed since the second pass (`f5b6f18d`): only the deliberate cycle errors of the acceptance asset are accepted. |
+| test-graph-patch | Pass | `00bf8302` | Fixed since the second pass: test drift (`8d3e3a0d`, `9d2502f9`, `dc55a46a`). |
+| test-graph-reader-child-fixture | Pass | `00bf8302` |  |
+| test-graph-replace | Pass | `00bf8302` |  |
+| test-graph-repoint | Pass | `00bf8302` | Failed in run `31f58cb2` after test-graph-append-chain: fixture isolation defect, fixed in this pass (`0bc18010`). |
+| test-graph-roundtrip | Pass | `00bf8302` |  |
+| test-graph-structure | Pass | `00bf8302` |  |
+| test-graph-swap-call | Pass | `00bf8302` | Passes on the committed acceptance asset since `3eb882ec`. |
+| test-graph-text-guards | Pass | `00bf8302` |  |
+| test-graph-tidy | Pass | `00bf8302` | Fixed since the second pass: test drift (`1b621e88`, `ebb60564`, `494d58bd`, `e8fe3fe8`). |
+| test-graph-tidy-scope | Pass | `00bf8302` | Fixed since the second pass (`128dd8ee`, `2720c85f`). |
+| test-input-entry | Pass | `6e5b6937` |  |
+| test-json | Pass | `6e5b6937` | Fixed since the second pass: test drift (`7f90819b`, `8328b41d`, `7723af79`, `e75fa6e9`, `6a67d479`, `7d5e735c`). The JSON and text event lines now compare as whole lines. |
+| test-kit-ta17-ta19 | Pass | `00bf8302` |  |
+| test-knots-review | Pass | `6e5b6937` |  |
+| test-layout | Pass | `6e5b6937` |  |
+| test-layout-output | Pass | `6e5b6937` |  |
+| test-local-vars | Pass | `6e5b6937` |  |
+| test-localvars-analysis | Pass | `6e5b6937` |  |
+| test-localvars-promotion | Pass | `6e5b6937` |  |
+| test-mat-inst-load | Pass | `6e5b6937` |  |
+| test-material | Pass | `6e5b6937` |  |
+| test-material-blocks | Pass | `6e5b6937` |  |
+| test-material-instance-quality | Pass | `6e5b6937` |  |
+| test-material-label-promote | Pass | `6e5b6937` |  |
+| test-material-texture-parameters | Pass | `6e5b6937` |  |
+| test-material-tidy | Pass | `6e5b6937` |  |
+| test-member-rename | Pass | `6e5b6937` |  |
+| test-monday-disk-loop | Pass | `6e5b6937` | Fixed since the second pass (`95811bf5`). |
+| test-native-datatable-undo | Pass | `6e5b6937` |  |
+| test-native-widget-toolset | Pass | `6e5b6937` |  |
+| test-node-pins-owner | Pass | `6e5b6937` |  |
+| test-node-reader-output | Pass | `6e5b6937` |  |
+| test-node-search-json | Pass | `6e5b6937` |  |
+| test-override-add | Pass | `6e5b6937` |  |
+| test-override-remove-workflow | Pass | `6e5b6937` |  |
+| test-override-workflow | Pass | `6e5b6937` |  |
+| test-overrides | Pass | `6e5b6937` |  |
+| test-panel | Pass | `6e5b6937` |  |
+| test-panel-history | Pass | `6e5b6937` |  |
+| test-panel-reach | Pass | `6e5b6937` | Fixed since the second pass (`f5ce792f`, `670906b7`): no timeout. |
+| test-play-check | Pass | `6e5b6937` |  |
+| test-positions-review | Pass | `6e5b6937` |  |
+| test-purchase-workflow | Pass | `6e5b6937` |  |
+| test-pure-checks | Pass | `6e5b6937` |  |
+| test-read-budget-floor | Pass | `6e5b6937` |  |
+| test-refs | Pass | `c5588cca` |  |
+| test-refs-batch | Pass | `c5588cca` |  |
+| test-replace-plan | Pass | `c5588cca` |  |
+| test-repoint-failure | Pass | `c5588cca` |  |
+| test-save-thumbnail-option | Pass | `c5588cca` |  |
+| test-save-undo-workflow | Pass | `c5588cca` |  |
+| test-scoped-tidy | Pass | `c5588cca` |  |
+| test-sequence-review | Pass | `c5588cca` |  |
+| test-split-value-review | Pass | `c5588cca` |  |
+| test-struct | Pass | `c5588cca` |  |
+| test-struct-quality | Pass | `c5588cca` |  |
+| test-tidy-loop-cascade | Fail | `c5588cca` | Expected fail: open product work, issues #6 and #7. `tidy_loop_cascade.py` stops on "Combined cascade routing crosses an unrelated generated box". |
+| test-tool-controls | Pass | `c5588cca` | Failed once in run `1e11c29c` (see below); passes in runs `fe2c9c1b` and `c5588cca`. |
+| test-tool-text-inventory | Pass | `c5588cca` |  |
+| test-trace | Pass | `c5588cca` |  |
+| test-type-discovery | Pass | `c5588cca` |  |
+| test-uncovered-tools | Pass | `c5588cca` | Fixed since the second pass (`af4df2c0`). |
+| test-variable-dispatcher-refusal | Pass | `6e5b6937` |  |
+| test-variable-flags | Pass | `c5588cca` |  |
+| test-vars-add | Pass | `c5588cca` |  |
+| test-vcs | Pass | `c5588cca` |  |
+| test-vcs-write | Pass | `c5588cca` | Fixed since the second pass (`7179a6cd`, `6cf95eb6`). |
+| test-vision-workflow | Pass | `c5588cca` |  |
+| test-widget-add-slot | Pass | `c5588cca` |  |
+| test-widget-append-acceptance | Pass | `c5588cca` |  |
+| test-widget-binding-workflow | Pass | `c5588cca` |  |
+| test-widget-inventory | Pass | `c5588cca` |  |
+| test-widget-navigation-read | Pass | `c5588cca` |  |
+| test-widget-persistence | Blocked | `c5588cca` | Expected: the native admission gateway fails closed until R04-FOLLOWUP-PERSISTENCE. Not acceptance evidence. |
+| test-widget-preview | Pass | `c5588cca` |  |
+| test-widget-preview-inputs | Pass | `c5588cca` |  |
+| test-widget-retarget | Pass | `c5588cca` |  |
+| test-widget-roundtrip | Pass | `c5588cca` |  |
+| test-widget-tree | Pass | `c5588cca` |  |
+| test-widget-tree-sync | Pass | `c5588cca` |  |
+| test-widget-variable-workflow | Pass | `c5588cca` |  |
+| test-widgets-as-vars | Pass | `c5588cca` |  |
+
+### Fixes of the third pass
+
+- `1d074cce`: `Tests/fixture-privacy-inventory.json` names the Git blobs and SHA-256 hashes of `TurboMCPAcceptance.uasset` and `TurboMCPGraphReaderChild.uasset` of `3eb882ec`. The package set and the review source commit stay the same.
+- `0bc18010`: runner defect in the fixture isolation. `prepare_restore` (`TestProject/Content/Python/init_unreal.py`) raised when the editor refused to delete an unsaved package that a suite created (for example `CopyCompatible_<id>`, `PinGrowth_<id>`). `Tools/fixture-isolation.py` received the exception text, found no error word in it, and parsed no JSON. The restore plan then had no dirty paths, so the runner did not reload the edited baseline packages. An answer with a byte order mark lost the list in the same way. In run `31f58cb2`, test-graph-append-chain left two appended nodes in the loaded `TurboMCPAcceptance`, and test-graph-repoint then repointed to a node whose `then` pin was already linked. Now an unsaved extra that the editor cannot delete stays loaded and is named in `kept_unsaved_extras`; a disk extra that cannot be deleted still fails the restore; `fixture-isolation.py` accepts only the JSON object of the tool. Run `fe2c9c1b` restores `TurboMCPAcceptance` after test-graph-append-chain (1 file), and test-graph-repoint passes.
+
+### Order dependencies and intermittent results
+
+- test-graph-fix-backward needs test-kit-ta17-ta19 in the same request: the commandlet suite builds the kit fixtures first.
+- test-fixture-privacy-inventory must not share a request with test-kit-ta17-ta19: the commandlet leaves new kit packages on disk for the rest of the request (`disk_package_set_mismatch`).
+- test-graph-repoint after test-graph-append-chain: fixed by `0bc18010`, see above.
+- test-tool-controls failed once in run `1e11c29c`. `TurboMCP.Workflow.ToolControls` takes a screen capture, and `LookTurboMCPCapture` answered "no active top-level Slate window is available". The runner editor had no active window at that moment. The suite passed in runs `fe2c9c1b` and `c5588cca`. This is desktop focus, not a product defect.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -335,9 +516,10 @@ Analysis of the three items of the first pass:
 - Closed on 2026-12-19: the test drift of test-capture-asset, test-capture and test-panel (`66e78725`, `558d4015`).
 - Closed on 2026-12-19: `Tools/make-test-widget.py` ran on 5.9.0 through test-native-widget-toolset, and a native `DataTableToolset` row write over MCP leaves no undo entry (test-native-datatable-undo).
 - Closed on 2026-12-19: the fixture admission on 5.9 and the access violation of test-widget-roundtrip, as recorded by the first pass.
-- Open: 15 engine suites fail on 5.9.0 and one is blocked as expected. Each row of [the suite table](#result-of-every-engine-suite) gives the cause or says that it is not analysed. Most failures are test drift that is also on `main`. Candidates for product defects: test-c09-success (the created repoint node is not in the read-back), test-graph-fix-backward (no comment box refusal), test-json (the JSON and text event lists differ).
-- Open: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` is older than `Tools/make-acceptance-asset.ps1`: it compiles with 7 errors, and test-graph-swap-call passes only after a rebuild. The fixture profile starts a `-nullrhi` editor, so suites that measure placement cannot use it.
+- Closed on 2026-12-19: the failures of the second pass. The final sweep on `0bc18010` gives 142 pass, 1 fail and 1 blocked of 144 engine suites. All 12 suites of the second pass that had test or runner drift pass, and test-graph-swap-call passes on the committed acceptance asset. See [the third pass](#final-verification-on-590-release-2026-12-19-third-pass).
+- Open: test-tidy-loop-cascade fails on open product work (issues #6 and #7). test-widget-persistence is blocked by design until R04-FOLLOWUP-PERSISTENCE.
+- Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
 - Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). The 5.9.0 `LiveCodingToolset` (`EnableLiveCoding`, `IsLiveCodingReady`, `CompileLiveCoding`) can start a Live Coding compile with no user interaction. A toolset class replacement needs a layout change of a tracked toolset header inside a runner session, and the runner refuses changed candidate files. No reviewed harness exists, so the reload did not run and S7 stays unverified at run time.
-- Open: PowerShell 7 is not installed on this machine. `python Tools/validate.py` passes 50 of 51 entries with Windows PowerShell 5.1; test-execution-runtime needs PowerShell 7 because `Tools/package-plugin.ps1` uses .NET Core APIs. For the same reason `package-plugin.ps1` and the consumer profile did not run.
+- Open: PowerShell 7 is not installed on this machine. `python Tools/validate.py` passes 50 of 51 entries with Windows PowerShell 5.1 (last run on `0bc18010`); test-execution-runtime needs PowerShell 7 because `Tools/package-plugin.ps1` uses .NET Core APIs. For the same reason `package-plugin.ps1` and the consumer profile did not run.
 - Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
 - The Windows prompt about an unverified publisher of `UnrealEditor.exe` did not appear in the runs of 2026-12-19.
