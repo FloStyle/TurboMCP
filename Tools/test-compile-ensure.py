@@ -38,9 +38,11 @@ compilation while compiling other blueprints` (`:2243`).
     which are the two severities a report must read. That is the premise `T04` rests on, and it is now
     measured rather than assumed;
   - `deviceSaw=83`, `firstCall owner=125868 this=85736 inGame=no`: **THE LOG IS NOT DELIVERED ON THE GAME
-    THREAD.** `FTurboMCPLogCapture` keeps only messages raised on the thread that created it
-    (`TurboMCPLogCapture.cpp:62-68`), and a tool call runs on the game thread - so THAT RULE WOULD DISCARD
-    EVERY ONE OF THESE. This suite asserts the measurement; it does not claim the capture sees them.
+    THREAD.** That is the fixture's own BUFFERED device: the redirector feeds a buffered device from
+    its log thread. Issue #59 made `FTurboMCPLogCapture` unbuffered, so it gets each line on the thread
+    that logged it, and its owner-thread rule now keeps the lines of its own call. The native test
+    `TurboMCP.Diagnostics.CompileLogCapture` proves that for a compile; this suite only asserts the
+    fixture's measurement.
 
 *** THE C++ TEST REPORTS THE ENGINE'S ERROR LINES AS ITS OWN, AND THAT IS DELIBERATE. *** An `Error` line
 raised inside an automation test is a test error unless it is declared expected, and BOTH ways of declaring
@@ -189,6 +191,13 @@ def main():
     check("when the report names the engine log it also gives the count of what came from it",
           (not names_engine_log) or gives_counts,
           "names=%s counts=%s" % (names_engine_log, gives_counts))
+
+    # CO-11: an ensure during the compile is stated with a count and its first line. The check is on the
+    # shape only, because this call cannot force an ensure inside its own window.
+    names_ensure = "engine ensure(s) fired during this compile" in compiled
+    ensure_shape = re.search(r"engine ensure\(s\) fired during this compile: \d+; first: \S", compiled)
+    check("when the report states an ensure it gives the count and the first line",
+          (not names_ensure) or bool(ensure_shape), compiled[:300])
 
     print()
     print("=== 5. the fixture's assets exist, so it was not compiling nothing ===")
