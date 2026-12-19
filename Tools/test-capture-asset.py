@@ -457,8 +457,10 @@ def main():
 
         check("%s: it says what it framed is the whole editor tab" % kind,
               "the whole editor tab" in out)
-        check("%s: it says the render is the editor widget, not a screen grab" % kind,
-              "NOT a grab of the screen" in out)
+        # Since 4e42a2eb the tool captures the live editor widget through Slate, not through
+        # FWidgetRenderer. The result states that method and the frame lag it can show.
+        check("%s: it says the picture is the live editor widget, captured through Slate" % kind,
+              "Captured the live editor widget through Slate" in out)
         # AND IT NAMES THE KIND IT RESOLVED, which is the other half of "each editor kind
         # is either supported or refused BY NAME": a success that did not say WHICH kind
         # it was would leave the caller to infer it.
