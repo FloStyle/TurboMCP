@@ -18,6 +18,8 @@ WHAT EACH CASE DISCRIMINATES
     exactly ONE effect happened. A client that replayed would produce two, which is what the audit measured.
     C02 checks reconnect independently: an explicitly safe request can retry after response loss,
     while an ambiguous tool call reconnects without repeating the request.
+    C04 checks the 5.9 slow task refusal: the server states that nothing ran, so the client repeats the
+    call; a modal dialog refusal returns at once.
 """
 
 import importlib.util
@@ -204,6 +206,35 @@ def main():
         record("C03 unknown outcome exception required", False)
     record("C03 after-effect evidence retains successful reconnect",
            raised.diagnostic["reconnect"] == "succeeded" and raised.diagnostic["replayed"] is False)
+
+    # --- C04: a slow task refusal is repeated, a modal dialog refusal is not -----------------------
+    # The 5.9 server refuses every tool while a slow task runs and states that nothing ran, so the
+    # client waits and repeats the call. Only a person can close a modal dialog, so that refusal returns.
+    class BlockedProbe(tmcp.Session):
+        def __init__(self, first_text, blocked_answers):
+            super().__init__()
+            self.first_text = first_text
+            self.blocked_answers = blocked_answers
+            self.requests = 0
+
+        def rpc(self, method, params=None, request_id=1, mutates=None):
+            self.requests += 1
+            text = self.first_text if self.requests <= self.blocked_answers else "changed: done"
+            return {"content": [{"type": "text", "text": text}], "isError": text != "changed: done"}
+
+    original_sleep = tmcp.time.sleep
+    tmcp.time.sleep = lambda seconds: None
+    try:
+        slow = BlockedProbe(tmcp.SLOW_TASK_REFUSAL + ", which blocks editor tools. This call made no changes.", 2)
+        slow_text = slow.call(tmcp.EDIT_TOOLSET, "EditTurboMCPProbe", {})
+        record("C04 a slow task refusal is repeated until the call runs",
+               slow.requests == 3 and slow_text.endswith("changed: done"), "%d request(s)" % slow.requests)
+        modal = BlockedProbe("Not run: the Unreal Editor is showing a modal dialog, which blocks editor tools.", 1)
+        modal_text = modal.call(tmcp.EDIT_TOOLSET, "EditTurboMCPProbe", {})
+        record("C04 a modal dialog refusal returns at once",
+               modal.requests == 1 and "modal dialog" in modal_text, "%d request(s)" % modal.requests)
+    finally:
+        tmcp.time.sleep = original_sleep
 
     # --- the CLI's exit code for an unknown outcome ----------------------------------------------
     record("C02 the CLI exit code for an unknown outcome is 2 and is distinct from failure",
