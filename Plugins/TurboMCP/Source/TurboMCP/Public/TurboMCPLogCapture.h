@@ -38,7 +38,6 @@
  * without `-NoLogThread`, so the counts are complete when the call reads them.
  * Lines from other threads only pay one thread id compare.
  */
- */
 class FTurboMCPLogCapture : public FOutputDevice
 {
 public:
