@@ -4,6 +4,7 @@
 // TurboMCPMutation.cpp - the shared mutation coordinator. See TurboMCPMutation.h for why it exists.
 
 #include "TurboMCPMutation.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "EdGraph/EdGraph.h"
 #include "Editor/Transactor.h"
@@ -260,7 +261,7 @@ ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Begin(const FText& InDesc
 	bGuardHeld = true;
 
 	// Step 7: ONE owned transaction. Heap-allocated so that exactly one of Commit() or Restore() ends it.
-	Transaction = new FScopedTransaction(InDescription);
+	Transaction = new FScopedTransaction(TurboMCPTransactionGuard::TransactionContext, InDescription, nullptr);
 	return ETurboMCPMutationOutcome::Changed;
 }
 

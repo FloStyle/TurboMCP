@@ -8,6 +8,7 @@
 #include "TurboMCPMaterialTidy.h"
 
 #include "TurboMCPRollback.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
 #include "TurboMCPAssetResolver.h"
@@ -477,7 +478,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 	const TArray<FString> CompileErrorsBefore = UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
 
 	// Group geometry edits in a transaction; failure paths request undo without certifying restoration.
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "MaterialTidy", "TurboMCP: tidy a material"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialTidy", "TurboMCP: tidy a material"), nullptr);
 
 	int32 Moved = 0;
 	int32 BoxesWritten = 0;

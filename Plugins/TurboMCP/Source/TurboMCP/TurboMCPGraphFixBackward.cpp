@@ -1588,8 +1588,8 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
     }
 	// ONE TRANSACTION, SO ONE UNDO PUTS THE GRAPH BACK (`P4`). A transaction is an undo entry rather
 	// than a rollback mechanism - the rollback here is that nothing was written before the decision.
-	const FScopedTransaction Transaction(
-		FText::FromString(TEXT("TurboMCP: repair backward layout")));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,
+		FText::FromString(TEXT("TurboMCP: repair backward layout")), nullptr);
 	if (!Transaction.IsOutstanding()) return TEXT("error: no undo transaction is available; unchanged");
     Resolved.Blueprint->Modify();
     Graph->Modify();

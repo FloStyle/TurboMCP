@@ -25,6 +25,11 @@ namespace TurboMCPTransactionGuard
 		}
 	}
 
+	bool IsTurboMCPTransaction(const FTransaction& Transaction)
+	{
+		return Transaction.GetContext().Context.Equals(TransactionContext, ESearchCase::CaseSensitive);
+	}
+
 	FScopedHostCapture::FScopedHostCapture(UTransactor* InCaptureBuffer)
 	{
 		check(IsInGameThread());

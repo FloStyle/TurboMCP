@@ -788,7 +788,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
     if (Mode == 1) { Result.Outcome = ETurboMCPResultOutcome::Planned; return Respond(TEXT("preview: Validated temporary values; live properties unchanged.\n") + Detail); }
     if (Target.Property->Identical(Target.Address, Planned.Get(), PPF_None))
     { Result.Outcome = ETurboMCPResultOutcome::Unchanged; return Respond(TEXT("unchanged: The requested value is already present.\n") + Detail); }
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "DataAssetProperty", "Edit data-asset property"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataAssetProperty", "Edit data-asset property"), nullptr);
     Asset->SetFlags(RF_Transactional); Asset->Modify();
     if (Target.Owner != Asset) { Target.Owner->SetFlags(RF_Transactional); Target.Owner->Modify(); }
     Target.Owner->PreEditChange(Target.NotifyProperty);

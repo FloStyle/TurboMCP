@@ -86,7 +86,7 @@ FString CustomEvent(const FString& Asset, const FString& GraphName, const FStrin
     if (Right>MAX_int32-1024) return TEXT("unchanged: no safe horizontal placement range remains.");
     if (!Apply) return FString::Printf(TEXT("preview: create local custom event %s in %s with %d input(s). Existing nodes stay fixed. No graph edits, compile or save."),*Name,*GraphName,Parameters.Num());
     const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP","CustomEventAdd","Add custom event"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CustomEventAdd","Add custom event"), nullptr);
     Blueprint->Modify(); Graph->Modify();
     UK2Node_CustomEvent* Event=NewObject<UK2Node_CustomEvent>(Graph,NAME_None,RF_Transactional);
     Event->CustomFunctionName=FName(*Name);

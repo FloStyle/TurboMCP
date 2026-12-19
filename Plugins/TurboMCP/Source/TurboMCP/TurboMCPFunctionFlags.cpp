@@ -213,7 +213,7 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
             }
         }
     }
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "FunctionFlags", "Change Blueprint function flags"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "FunctionFlags", "Change Blueprint function flags"), nullptr);
     for (UBlueprint* Blueprint : Plan.Affected) Blueprint->Modify();
     Plan.Graph->Modify();
     Plan.Entry->Modify();

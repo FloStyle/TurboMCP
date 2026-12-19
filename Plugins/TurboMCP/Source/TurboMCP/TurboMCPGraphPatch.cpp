@@ -410,7 +410,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
     }
 
 	// ---- 2. ONE TRANSACTION ---------------------------------------------------------------------------
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "GraphPatch", "TurboMCP patch a graph"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphPatch", "TurboMCP patch a graph"), nullptr);
 	Blueprint->Modify();
 	Graph->Modify();
 

@@ -105,7 +105,7 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphPositions(const FString& Asset, c
 		if (Found->NodePosX != int32(X) || Found->NodePosY != int32(Y)) Moves.Add({Found, int32(X), int32(Y)});
 	}
 	if (Moves.IsEmpty()) return FString::Printf(TEXT("unchanged: requested=%d; moved=0; already_matching=%d; all positions already match; compile=not_run; save=not_requested"), Items.Num(), Items.Num());
-	const FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP batch node positions")));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP batch node positions")), nullptr);
 	BP->Modify(); Graph->Modify();
 	for (const FMove& Move : Moves) { Move.Node->Modify(); Move.Node->NodePosX = Move.X; Move.Node->NodePosY = Move.Y; }
 	Graph->NotifyGraphChanged();
@@ -120,6 +120,10 @@ namespace
 {
 	FString AssetUndo(const FString& Asset, const FString& Confirm, bool Edit)
 	{
+		// A host capture redirects GEditor->Trans to the host buffer and keeps its transaction
+		// open, so the editor history is out of reach and the capture would refuse an undo.
+		if (TurboMCPTransactionGuard::IsCallInHostCapture())
+			return TEXT("error: this call runs inside the undo capture of the host; use the undo of the host; no undo was run");
 		if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
 			return TEXT("error: undo requires idle editor outside PIE and transactions");
 		FTurboMCPAssetResolver::FResolved R;
@@ -130,7 +134,7 @@ namespace
 		UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
 		const int32 Index = Buffer ? Buffer->GetQueueLength()-Buffer->GetUndoCount()-1 : -1;
 		const FTransaction* Transaction = Index>=0 ? Buffer->GetTransaction(Index) : nullptr;
-		if (!Transaction || !Transaction->GetTitle().ToString().Contains(TEXT("TurboMCP")))
+		if (!Transaction || !TurboMCPTransactionGuard::IsTurboMCPTransaction(*Transaction))
 			return TEXT("error: latest undo entry is not TurboMCP; no unrelated edit was undone");
 		TArray<UObject*> Objects; Transaction->GetTransactionObjects(Objects); bool Found=false;
 		for (UObject* Object : Objects)
@@ -535,7 +539,7 @@ namespace
   const FString Summary=FString::Printf(TEXT("%d nodes/comments translated by (%d,%d); internal spacing, sizes, pins and links preserved"),Selected.Num(),DeltaX,DeltaY);
   if(!Edit) return TEXT("preview: proposed movement; ")+Summary+DestinationSummary+CrossPreview+PlacementDetails+TEXT("; no live node positions changed; graph widgets measured; compilation and save not requested");
   if(DeltaX==0 && DeltaY==0) return TEXT("unchanged: zero offset")+CrossPreview;
-  FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP move graph group")));
+  FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,FText::FromString(TEXT("TurboMCP move graph group")),nullptr);
   if(!Transaction.IsOutstanding()) return TEXT("error: no undo transaction; unchanged");
   BP->Modify(); Graph->Modify();
   for(UEdGraphNode* N:Selected) { N->Modify(); N->NodePosX+=DeltaX; N->NodePosY+=DeltaY; }

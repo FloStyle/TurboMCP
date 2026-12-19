@@ -1068,8 +1068,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	}
 
 	// THE PASS IS MADE IN ONE TRANSACTION, because `P4` says every Edit is one undo.
-	const FScopedTransaction Transaction(
-		FText::FromString(TEXT("TurboMCP: place reroute knots")));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,
+		FText::FromString(TEXT("TurboMCP: place reroute knots")), nullptr);
 
 	// Keep dirty state when restoration has not been independently verified.
 
