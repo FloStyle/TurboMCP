@@ -375,26 +375,6 @@ bool IsEditableWidgetValue(const FProperty* Property)
     return IsSafeWidgetField(Property) && (IsWidgetValueType(Property) || IsWidgetReferenceType(Property));
 }
 
-bool IsFiniteWidgetValue(const FProperty* Property, const void* Value)
-{
-    if (const FNumericProperty* Number = CastField<FNumericProperty>(Property))
-        if (Number->IsFloatingPoint()) return FMath::IsFinite(Number->GetFloatingPointPropertyValue(Value));
-    if (const FStructProperty* Struct = CastField<FStructProperty>(Property))
-        for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
-            if (!IsFiniteWidgetValue(*It, It->ContainerPtrToValuePtr<void>(Value))) return false;
-    return true;
-}
-
-struct FWidgetImportErrors : FOutputDevice
-{
-    FString Message;
-    virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type Verbosity, const FName& Category) override
-    {
-        if (!Message.IsEmpty()) Message += TEXT("; ");
-        Message += Text;
-    }
-};
-
 struct FWidgetFieldPath
 {
     FProperty* Root = nullptr;
@@ -599,11 +579,11 @@ FString WidgetPropertyOperation(const FString& Asset, const FString& Widget, con
     }
     else
     {
-        FWidgetImportErrors Errors;
-        const TCHAR* End = Property->ImportText_Direct(**Input, ProposedValue, Object, PPF_None, &Errors);
-        if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Errors.Message.IsEmpty() ||
-            !IsFiniteWidgetValue(Property, ProposedValue))
-            return TEXT("error: Value is invalid, incomplete or non-finite. Nothing changed. Read the current value for its Unreal text format. ") + Errors.Message;
+        // The engine import skips an unknown struct field, for example "(Lef=4)", without a message.
+        // ImportValue refuses that field, so a typo cannot report a value that was not set.
+        FString ImportError;
+        if (!TurboMCPDataAssetValues::ImportValue(Property, *Input, ProposedValue, Object, ImportError))
+            return TEXT("error: Value is invalid, incomplete or non-finite. Nothing changed. Read the current value for its Unreal text format. ") + ImportError;
     }
     const FString Proposed = ExportWidgetField(Property, ProposedValue, Object);
     const FString LoadNote = bReference ? TEXT(" Exact reference validation can load the named asset and run native load hooks; no asset was saved.\n") : TEXT("");
