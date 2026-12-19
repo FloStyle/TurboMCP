@@ -43,7 +43,7 @@ def graph_text(session):
 def marker_key(text, marker):
     """The key on the PrintString form that owns this unique marker."""
     # Bind the literal to its own PrintString header; never scan across nodes.
-    headers = list(re.finditer(r"(?m)^\s*\(Development\|PrintString ; ([^ ;\r\n]+)", text))
+    headers = list(re.finditer(r"(?m)^\s*\((?:Development\|PrintString|Function\|/Script/Engine\.KismetSystemLibrary:PrintString) ; ([^ ;\r\n]+)", text))
     matches = []
     for index, header in enumerate(headers):
         end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
