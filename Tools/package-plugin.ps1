@@ -4,6 +4,10 @@
 param([Parameter(Mandatory)][string] $Engine)
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 runs on .NET Framework, where ZipFile writes backslash entry
+# names unless this switch is off. PowerShell 7 always writes slashes.
+[AppContext]::SetSwitch('Switch.System.IO.Compression.ZipFile.UseBackslash', $false)
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & python (Join-Path $PSScriptRoot 'execution_runtime.py') --authorize $repo $Engine
 if ($LASTEXITCODE -ne 0) { throw 'Owned execution context required' }
@@ -22,8 +26,98 @@ function Read-Git([string] $Root, [string[]] $Arguments) {
     return $lines
 }
 
+function ConvertTo-PackageJsonTree($Value) {
+    if ($Value -is [Management.Automation.PSCustomObject]) {
+        # Case-sensitive keys in source order, like ConvertFrom-Json -AsHashtable.
+        $map = [Collections.Specialized.OrderedDictionary]::new()
+        foreach ($property in $Value.PSObject.Properties) {
+            $map[$property.Name] = ConvertTo-PackageJsonTree $property.Value
+        }
+        return $map
+    }
+    if ($Value -is [Array]) {
+        return , [object[]]@(foreach ($item in $Value) { , (ConvertTo-PackageJsonTree $item) })
+    }
+    return $Value
+}
+
+function ConvertFrom-PackageJson([string] $Text) {
+    # Windows PowerShell 5.1 has no -AsHashtable. Its objects become the same ordered dictionaries.
+    if ($PSVersionTable.PSVersion.Major -ge 6) { return ($Text | ConvertFrom-Json -AsHashtable) }
+    return (ConvertTo-PackageJsonTree ($Text | ConvertFrom-Json))
+}
+
 function Read-Json([string] $Path) {
-    return (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable)
+    return (ConvertFrom-PackageJson (Get-Content -LiteralPath $Path -Raw -Encoding UTF8))
+}
+
+function ConvertTo-PackageJsonString([string] $Text) {
+    # The escape set of Newtonsoft.Json, which PowerShell 7 uses by default.
+    $escaped = [regex]::Replace($Text, '["\\\x00-\x1f\u0085\u2028\u2029]', {
+        param($match)
+        switch ([int][char]$match.Value) {
+            8 { '\b' } 9 { '\t' } 10 { '\n' } 12 { '\f' } 13 { '\r' } 34 { '\"' } 92 { '\\' }
+            default { '\u{0:x4}' -f $_ }
+        }
+    })
+    return '"' + $escaped + '"'
+}
+
+function Format-PackageJson($Value, [string] $Indent, [bool] $Compress) {
+    if ($null -eq $Value) { return 'null' }
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    switch ([Type]::GetTypeCode($Value.GetType()).ToString()) {
+        'String' { return (ConvertTo-PackageJsonString $Value) }
+        'Boolean' { if ($Value) { return 'true' } else { return 'false' } }
+        { $_ -in @('SByte', 'Byte', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64') } {
+            return $Value.ToString($invariant)
+        }
+        { $_ -in @('Single', 'Double', 'Decimal') } {
+            # PowerShell 7 reads every JSON fraction as a double and writes it with a decimal place.
+            $number = ([double]$Value).ToString('R', $invariant)
+            if ($number -notmatch '[.e]') { $number += '.0' }
+            return $number
+        }
+    }
+    $inner = $Indent + '  '
+    $newLine = [Environment]::NewLine
+    if ($Value -is [Collections.IDictionary]) {
+        # GetEnumerator, because a key named Keys or Count hides those dictionary properties.
+        $items = @(foreach ($entry in $Value.GetEnumerator()) {
+            $name = ConvertTo-PackageJsonString ([string]$entry.Key)
+            $text = Format-PackageJson $entry.Value $inner $Compress
+            if ($Compress) { $name + ':' + $text } else { $inner + $name + ': ' + $text }
+        })
+        $open = '{'
+        $close = '}'
+    } elseif ($Value -is [Collections.IEnumerable]) {
+        $items = @(foreach ($item in $Value) {
+            $text = Format-PackageJson $item $inner $Compress
+            if ($Compress) { $text } else { $inner + $text }
+        })
+        $open = '['
+        $close = ']'
+    } else {
+        throw "Packaging JSON cannot write a value of type $($Value.GetType().FullName)"
+    }
+    if (-not $items.Count) { return $open + $close }
+    if ($Compress) { return $open + ($items -join ',') + $close }
+    return $open + $newLine + ($items -join (',' + $newLine)) + $newLine + $Indent + $close
+}
+
+function ConvertTo-PackageJson($Value, [switch] $Compress) {
+    # Windows PowerShell 5.1 has another layout and escapes HTML characters.
+    # Its writer gives the PowerShell 7 layout, so both editions write the same manifest.
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
+        return (ConvertTo-Json -InputObject $Value -Depth 35 -Compress:$Compress)
+    }
+    return (Format-PackageJson $Value '' $Compress.IsPresent)
+}
+
+function Write-PackageJson($Value, [string] $Path) {
+    # UTF-8 without a byte order mark on both editions. Windows PowerShell 5.1 adds one with -Encoding UTF8.
+    $text = (ConvertTo-PackageJson $Value) + [Environment]::NewLine
+    [IO.File]::WriteAllText($Path, $text, [Text.UTF8Encoding]::new($false))
 }
 
 function New-StageDirectory([string] $Path) {
@@ -126,7 +220,7 @@ function Assert-EngineIdentity {
     # installed Launcher engine by its promoted build, changelist and BuildId.
     $identity = & python (Join-Path $PSScriptRoot 'engine_distribution.py') --repo $repo --engine $Engine --json
     if ($LASTEXITCODE -ne 0) { throw 'Packaging engine identity check failed' }
-    return ($identity | ConvertFrom-Json -AsHashtable)
+    return (ConvertFrom-PackageJson ($identity -join "`n"))
 }
 
 $context = [IO.Path]::GetFullPath($env:TURBOMCP_EXECUTION_CONTEXT)
@@ -187,7 +281,7 @@ $builtPlugin = Join-Path $buildRoot 'TurboMCP'
 if (@(Get-ChildItem -LiteralPath $buildRoot -Force).Count) { throw 'Package output must start absent' }
 $platformArguments = @('-HostPlatforms=Win64', '-TargetPlatforms=Win64')
 $buildArguments = @('BuildPlugin', "-Plugin=$descriptorPath", "-Package=$builtPlugin") + $platformArguments
-Write-Output ('BuildPlugin command: ' + (ConvertTo-Json -InputObject (@($uat) + $buildArguments) -Compress))
+Write-Output ('BuildPlugin command: ' + (ConvertTo-PackageJson (@($uat) + $buildArguments) -Compress))
 & $uat @buildArguments
 if ($LASTEXITCODE -ne 0) { throw "Win64 BuildPlugin failed with exit $LASTEXITCODE" }
 Assert-SourceIdentity $commit
@@ -300,7 +394,7 @@ if ($engineIdentity.distribution -eq 'installed-launcher') {
 } else {
     $manifest.engine_commit = $engineIdentity.commit
 }
-$manifest | ConvertTo-Json -Depth 35 | Set-Content -LiteralPath (Join-Path $delivery 'manifest.json') -Encoding UTF8
+Write-PackageJson $manifest (Join-Path $delivery 'manifest.json')
 # A same-volume directory move exposes both verified files and refuses an existing destination.
 $artifactBoundary = (Assert-OrdinaryItem $artifactRoot).FullName
 $stagePath = (Assert-OrdinaryItem $stage).FullName
