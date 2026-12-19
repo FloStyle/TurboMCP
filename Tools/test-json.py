@@ -489,9 +489,17 @@ def main():
          "code": '(event EventBeginPlay\n  (|RerouteNode)\n'
                  '  (Development|PrintString :InString "x"))'})
     print("    %s" % str(refusal)[:200])
-    check("the engine's DSL refuses to create a reroute node",
-          "does not exist" in str(refusal) or "could not be created" in str(refusal),
-          str(refusal)[:120])
+    if "Toolset 'editor_toolset.toolsets.blueprint.BlueprintTools' not found" in str(refusal):
+        # Unreal 5.9 removed the 5.8 Python BlueprintTools toolset. Its successor, the C++ BlueprintDslToolset,
+        # is in the experimental BlueprintToolsets plugin, which is off by default and not enabled in the test
+        # project. The measurement is about that engine toolset, not about TurboMCP, so it is recorded as not
+        # measured here instead of being passed or failed.
+        print("  SKIP the engine's DSL refuses to create a reroute node")
+        print("       NOT MEASURED: this engine has no editor_toolset.toolsets.blueprint.BlueprintTools.")
+    else:
+        check("the engine's DSL refuses to create a reroute node",
+              "does not exist" in str(refusal) or "could not be created" in str(refusal),
+              str(refusal)[:120])
 
     # The refusal must not have damaged the graph. A tool that refuses AFTER writing something
     # would be worse than one that accepts, so the count is checked rather than assumed.
