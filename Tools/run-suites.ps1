@@ -211,7 +211,7 @@ function Resolve-SuiteVerdict {
     try {
         if (-not (Test-Path $script:SuiteLogRoot)) { New-Item -ItemType Directory -Path $script:SuiteLogRoot -Force | Out-Null }
         $logPath = Join-Path $script:SuiteLogRoot "$SuiteName.log"
-        Set-Content -Path $logPath -Value ($output -join "`n") -Encoding utf8
+        Write-TurboMCPUtf8File -Path $logPath -Text ($output -join "`n")
     } catch {
         # A log that cannot be written must not change the verdict, but the refusal is not silent: the
         # verdict records the path attempt in Detail instead of pretending the log exists.
@@ -841,7 +841,8 @@ try {
         total         = $Results.Count
         suites        = $manifestSuites
     }
-    $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $manifestPath -Encoding utf8
+    # No byte order mark in either shell: Python reads the manifest as plain UTF-8.
+    Write-TurboMCPUtf8File -Path $manifestPath -Text ($manifest | ConvertTo-Json -Depth 6)
     $manifestWritten = $true
     Write-Output ("  manifest: {0}" -f $manifestPath)
 } catch {
