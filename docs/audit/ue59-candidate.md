@@ -66,7 +66,7 @@ The 5.9 MCP server renames the meta-tool `describe_toolset` to `describe_toolset
 
 - The fixture admission on 5.9: the helper process of the 5.9 editor does not see the suite runner. `Tools/execution_runtime.py` now names the walked chain and the interpreter in the refusal. Find the cause in the 5.9 process launch before the save and undo test can run.
 - Main defects that also occur on 5.9. The access violation in test-widget-roundtrip happens only after test-capture-asset. That suite leaves a Widget Blueprint Designer open. The designer palette then reads a widget class that the round trip removed (`FWidgetCatalogViewModel::BuildClassWidgetList` to `UField::GetDisplayNameText`, 5.8.4 call stack). The suites need to close the editors that they open. The test drift of test-capture-asset, test-capture and test-panel also needs fixes on main.
-- On 2026-12-04, Windows started to ask "L'éditeur n'a pas pu être vérifié" (the publisher could not be verified) before it ran the locally built 5.9 `UnrealEditor.exe`. The 5.9 runs wait until the maintainer answers this prompt.
+- On 2026-12-04, Windows started to ask whether to run a program whose publisher could not be verified, before it ran the locally built 5.9 `UnrealEditor.exe`. The 5.9 runs wait until the maintainer answers this prompt.
 - S7: the recorder fix for the Live Coding replacement is on this branch. Test it with a Live Coding reload of a TurboMCP toolset class. See the [safety and overlap review](ue59-safety-and-overlap-review.md).
 - `Tools/make-test-widget.py` uses the native `UMGToolSet` tools, so it does not work on 5.9.
 - The rest of the 5.9 test session: media blocks, null values, undo capture and fixtures.
