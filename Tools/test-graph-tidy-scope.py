@@ -36,7 +36,7 @@ def check(name, ok, detail=""):
 
 def graph_text(session):
     return session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad", {
-        "asset": ASSET, "graphName": GRAPH, "detail": "full", "format": "", "tokenBudget": ""
+        "asset": ASSET, "graphName": GRAPH, "detail": "full", "format": ""
     })
 
 

@@ -73,7 +73,7 @@ def graph_text(session):
     """The reader's own answer for the graph, which is the independent witness for every claim below."""
     return session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                         {"asset": ASSET, "graphName": GRAPH, "detail": "full",
-                         "format": "", "tokenBudget": ""})
+                         "format": ""})
 
 
 def node_keys(session):

@@ -120,7 +120,7 @@ def main():
     # leaves it there; this one must not.
     before = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                           {"asset": ASSET, "graphName": GRAPH, "detail": "signatures",
-                           "format": "", "tokenBudget": ""})
+                           "format": ""})
 
     pins_args = {"asset": ASSET, "graphName": GRAPH,
                  "typeId": ids[0]}
@@ -137,7 +137,7 @@ def main():
 
     after = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                          {"asset": ASSET, "graphName": GRAPH, "detail": "signatures",
-                          "format": "", "tokenBudget": ""})
+                          "format": ""})
     # Compare the complete bounded readback rather than an obsolete summary
     # count. Equal error messages are not preservation evidence.
     check("READING THE PINS DID NOT CHANGE THE GRAPH",

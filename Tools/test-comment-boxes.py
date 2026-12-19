@@ -58,7 +58,7 @@ def node_keys(session, want=2):
     """Node keys from the graph, taken from the ids the reader prints."""
     text = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                         {"asset": ASSET, "graphName": GRAPH, "detail": "full",
-                         "format": "", "tokenBudget": ""})
+                         "format": ""})
     keys = []
     for match in re.finditer(r"%s:(\w{6})\s*;" % re.escape(GRAPH), text):
         key = match.group(1)

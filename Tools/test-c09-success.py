@@ -68,7 +68,7 @@ if session is None:
     print("RESULT: BLOCKED (the editor did not answer within 180s)")
     sys.exit(2)
 
-read_args = {"asset": ASSET, "graphName": GRAPH, "detail": "full", "format": "", "tokenBudget": ""}
+read_args = {"asset": ASSET, "graphName": GRAPH, "detail": "full", "format": ""}
 
 before = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad", read_args)
 keys = re.findall(r":%s:([0-9a-f]{6}) ; class K2Node_CallFunction" % GRAPH, before)
