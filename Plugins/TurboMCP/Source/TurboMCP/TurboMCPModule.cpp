@@ -27,6 +27,7 @@
 #include "Logging.h"
 #include "TurboMCPAnalyticsProvider.h"
 #include "TurboMCPFocusGuard.h"
+#include "TurboMCPTelemetry.h"
 #include "Panel/STurboMCPPanel.h"
 #include "Tools/TurboMCPToolsets.h"
 #define LOCTEXT_NAMESPACE "FTurboMCPModule"
@@ -61,6 +62,9 @@ void FTurboMCPModule::StartupModule()
 	// unattended, so a human launching the editor to work in it is unaffected.
 	FTurboMCPFocusGuard::Install();
 
+	// Opt-in per project; see docs/design/v2-telemetry-and-friction.md.
+	FTurboMCPTelemetryEmitter::StartForEditor();
+
 	// Persist loaded-build context in the editor log for later disconnect correlation.
     // File/compiler times are diagnostic identifiers, not proof of a Git revision.
     const FString ModuleBinary = FModuleManager::Get().GetModuleFilename(TEXT("TurboMCP"));
@@ -73,6 +77,7 @@ void FTurboMCPModule::ShutdownModule()
     if (!bEnabledForSession) return;
     // Issue #61: remove every delegate, ticker and output device that the module added. The runtime hooks
     // go first, while the editor log can still record what they report.
+    FTurboMCPTelemetryEmitter::StopForEditor();
     TurboMCPPlayInput::Shutdown();
     TurboMCPPlayCheck::Shutdown();
     // A live trace subscription would call into unloaded module code (#61).

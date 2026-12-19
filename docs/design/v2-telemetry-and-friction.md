@@ -238,20 +238,24 @@ agents share one editor, the 5-call and 120-second bounds limit false fallbacks 
 ### 5.4 Tool families for the fallback rule
 
 `docs/audit/tool-routing.json` gives a family to each TurboMCP tool, but engine tools have no
-family. A small keyword table gives one family to both sides. The C++ table and the Python table
-are the same; a Python test compares them. The first matching row wins. The match is
-case-insensitive on the tool stem (TurboMCP) or on `<toolset>.<tool>` (engine).
+family. A small keyword table gives one family to both sides. The C++ table
+(`TurboMCPTelemetryCore.cpp`) and the Python table (`friction-report.py`) are the same; a Python
+test compares them. The text is the tool stem after `TurboMCP` (TurboMCP calls) or
+`<toolset>.<tool>` with bare names (engine calls). The text and each keyword split into CamelCase
+words. A keyword matches a run of whole words, case-insensitive. The first matching row wins.
 
 | Order | Family | Keywords |
 | --- | --- | --- |
-| 1 | `material` | `Material` |
-| 2 | `widget` | `Widget`, `UMG`, `CommonUI`, `MVVM`, `Slate`, `Menu` |
+| 1 | `material` | `Material`, `Materials` |
+| 2 | `widget` | `Widget`, `Widgets`, `UMG`, `CommonUI`, `MVVM`, `Slate`, `Menu` |
 | 3 | `vision` | `Capture`, `Screenshot`, `Viewport` |
 | 4 | `play` | `Play`, `PIE`, `Input` |
-| 5 | `diagnostics` | `Log`, `Trace`, `Stat`, `Diagnostic`, `Console`, `Perf`, `Profil` |
-| 6 | `asset-and-data` | `Asset`, `DataTable`, `DataAsset`, `Enum`, `Struct`, `SourceControl`, `Vcs`, `Checkout`, `Save`, `Package`, `Refs` |
-| 7 | `graph` | `Graph`, `Blueprint`, `Node`, `Pin`, `Function`, `Variable`, `Event`, `Knot`, `Comment`, `Tidy` |
+| 5 | `diagnostics` | `Log`, `Logs`, `Trace`, `Stat`, `Stats`, `Diagnostic`, `Diagnostics`, `Console`, `Perf`, `Profiler` |
+| 6 | `asset-and-data` | `Asset`, `Assets`, `DataTable`, `DataAsset`, `Enum`, `Struct`, `SourceControl`, `Vcs`, `Checkout`, `Save`, `Package`, `Refs`, `Redirector` |
+| 7 | `graph` | `Graph`, `Blueprint`, `Node`, `Nodes`, `Pin`, `Pins`, `Function`, `Variable`, `Variables`, `Vars`, `Event`, `Knot`, `Knots`, `Comment`, `Comments`, `Tidy` |
 | 8 | `other` | No keyword matched. `other` never matches a fallback |
+
+Whole words keep `Stat` out of `StateTree` and `PIE` out of `Pipeline`.
 
 ### 5.5 Names that leave the process
 
