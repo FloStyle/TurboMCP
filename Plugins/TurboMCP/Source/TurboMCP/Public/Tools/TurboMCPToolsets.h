@@ -238,13 +238,13 @@ public:
 	/**
 	 * Search Blueprint nodes by text; may load assets, without requesting edits, compile or save.
 	 * Returns up to PageSize matches with continuation; scans at most 16 assets and 10000 nodes per call. Searches local graphs, including nested graphs when unscoped, but not inherited assets or native implementations. This is not a gameplay-tag reference search or proof of runtime execution.
-	 * @param Asset Blueprint path for asset scope, content folder for folder scope, or empty for project scope.
-	 * @param Words Required search terms separated by whitespace, commas or pipes, e.g. Print String. By default every term must match a title, function, variable, class, comment or pin name; matching uses case-insensitive substrings, not phrases. Empty input is refused.
+	 * @param Asset Blueprint path for asset scope, content folder such as /Game/UI for folder scope, or empty for project scope. With Scope auto, this value selects the scope.
+	 * @param Words Required search terms separated by whitespace, commas or pipes, e.g. Print String. Each term must match a title, function, variable, class, comment or pin name as a case-insensitive substring. A double-quoted phrase such as "Print String" is one term and matches only that phrase in one field, in all and any modes. Empty input or an unterminated quote is refused.
 	 * @param GraphName Required string; pass an empty string to search all local graphs, or one exact unique graph name such as EventGraph. Missing or ambiguous names are refused. Graph paths are not accepted selectors.
 	 * @param MatchMode all (default) requires every term; any accepts at least one term.
 	 * @param IncludeLiterals Include stored defaults on unlinked input pins. Does not evaluate runtime values.
 	 * @param NodeClass Exact node class name or full class path; any (default) disables this filter. No subclass expansion.
-	 * @param Scope asset (default), folder, or project (/Game and enabled project content plugins).
+	 * @param Scope auto (default), asset, folder, or project (/Game and enabled project content plugins). auto selects project for an empty Asset, folder for an existing content folder path, and asset otherwise. Unloaded Blueprints load only after a check of their hard dependencies: map, redirector or unknown dependencies skip the asset.
 	 * @param Recursive Include folder descendants; default true.
 	 * @param PageSize Maximum result rows per call, 1..40.
 	 * @param Cursor first (default) or empty for the first page, then the returned next_cursor. Keep the query and assets unchanged.
@@ -259,7 +259,7 @@ public:
 		const FString& MatchMode = TEXT("all"),
 		bool IncludeLiterals = false,
 		const FString& NodeClass = TEXT("any"),
-		const FString& Scope = TEXT("asset"),
+		const FString& Scope = TEXT("auto"),
 		bool Recursive = true,
 		int32 PageSize = 40,
 		const FString& Cursor = TEXT("first"),
