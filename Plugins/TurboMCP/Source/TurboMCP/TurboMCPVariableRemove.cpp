@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPFunctionDependencyScan.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Blueprint.h"
@@ -67,48 +68,68 @@ FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed)
 
 // Discovery may load dependent Blueprints. It never edits or removes references.
 // Incomplete discovery is a refusal, not evidence that a variable is unused.
-FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Variable)
+// A reader of the variable serializes a reference to the class that holds it: the owner or a
+// Blueprint child. So only the direct referencers of those class packages can read it, and only a
+// child class extends the frontier. The full transitive referencer closure of a widely used
+// Blueprint reached the old 256-package limit without finding any reader.
+FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Variable, int32& OutPackagesInspected)
 {
     IAssetRegistry& Registry=FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-    if (Registry.IsLoadingAssets()) return TEXT("error: Asset discovery is still running; retry preview after it finishes. Nothing removed.");
-    TArray<FName> Packages={Owner->GetOutermost()->GetFName()};
-    TSet<FName> Seen; Seen.Add(Packages[0]);
-    for (int32 Index=0; Index<Packages.Num(); ++Index)
-    {
-        TArray<FName> Referencers; Registry.GetReferencers(Packages[Index],Referencers);
-        for (FName Package:Referencers) if (!Seen.Contains(Package))
+    if (Registry.IsLoadingAssets() || Registry.IsGathering()) return TEXT("error: Asset discovery is still running; retry preview after it finishes. Nothing removed.");
+    // Loaded children seed the frontier because registry inheritance data can lag unsaved edits.
+    TArray<FName> ClassPackages{Owner->GetOutermost()->GetFName()};
+    for (TObjectIterator<UBlueprint> It; It; ++It)
+        if (IsValid(*It) && *It != Owner && !It->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) && DerivesFrom(It->ParentClass, Owner))
+            ClassPackages.AddUnique(It->GetOutermost()->GetFName());
+    const FTurboMCPFunctionPackageScan Scan = FTurboMCPFunctionDependencyScan::CollectPackages(ClassPackages,
+        [&Registry](FName Package, TArray<FName>& Referencers) { Registry.GetReferencers(Package, Referencers); },
+        [&Registry, Owner](FName Package, FString& InspectError)
         {
-            if (Seen.Num()>=256) return TEXT("error: More than 256 dependency packages require inspection. Use the editor; nothing removed.");
-            Seen.Add(Package); Packages.Add(Package);
-        }
-    }
-    for (FName Package:Packages)
-    {
-        TArray<FAssetData> Assets; Registry.GetAssetsByPackageName(Package,Assets);
-        // The in-memory owner fixture need not have registry metadata. Other missing
-        // packages cannot be treated as inspected, reference-free dependencies.
-        if (Assets.IsEmpty() && Package != Owner->GetOutermost()->GetFName())
-            return TEXT("error: Referencer registry metadata is unavailable for ") + Package.ToString() + TEXT(". Nothing removed.");
-        for (const FAssetData& Data:Assets)
-        {
-            if (Data.AssetClassPath.GetAssetName()==FName(TEXT("World")))
-                return TEXT("error: A dependent map requires manual reference inspection: ")+Data.GetObjectPathString();
-            UClass* Class=Data.GetClass();
-            if (!Class) return TEXT("error: Cannot classify dependent asset: ")+Data.GetObjectPathString();
-            if (Class->IsChildOf(UBlueprint::StaticClass()))
+            TArray<FAssetData> Assets; Registry.GetAssetsByPackageName(Package, Assets);
+            if (Assets.IsEmpty())
             {
-                // FindObject is non-loading. Already resident objects remain inspectable.
-                UBlueprint* Resident = FindObject<UBlueprint>(nullptr, *Data.GetObjectPathString());
-                if (IsValid(Resident)) continue;
-                const FString Blocker = ReferenceLoadBlocker(Registry, Package);
-                if (!Blocker.IsEmpty())
-                    return TEXT("error: Cannot safely inspect ") + Data.GetObjectPathString()
-                        + TEXT(": ") + Blocker + TEXT(". Nothing removed.");
-                if (!Cast<UBlueprint>(Data.GetAsset()))
-                    return TEXT("error: Cannot load dependent Blueprint: ") + Data.GetObjectPathString();
+                InspectError = TEXT("error: Referencer registry metadata is unavailable for ") + Package.ToString() + TEXT(". Nothing removed.");
+                return false;
             }
-        }
-    }
+            bool IsChildClass = false;
+            for (const FAssetData& Data : Assets)
+            {
+                if (Data.AssetClassPath.GetAssetName() == FName(TEXT("World")))
+                {
+                    InspectError = TEXT("error: A dependent map requires manual reference inspection: ") + Data.GetObjectPathString();
+                    return false;
+                }
+                UClass* Class = Data.GetClass();
+                if (!Class)
+                {
+                    InspectError = TEXT("error: Cannot classify dependent asset: ") + Data.GetObjectPathString();
+                    return false;
+                }
+                if (!Class->IsChildOf(UBlueprint::StaticClass())) continue;
+                // FindObject is non-loading. Already resident objects remain inspectable.
+                UBlueprint* Blueprint = FindObject<UBlueprint>(nullptr, *Data.GetObjectPathString());
+                if (!IsValid(Blueprint))
+                {
+                    const FString Blocker = ReferenceLoadBlocker(Registry, Package);
+                    if (!Blocker.IsEmpty())
+                    {
+                        InspectError = TEXT("error: Cannot safely inspect ") + Data.GetObjectPathString()
+                            + TEXT(": ") + Blocker + TEXT(". Nothing removed.");
+                        return false;
+                    }
+                    Blueprint = Cast<UBlueprint>(Data.GetAsset());
+                    if (!Blueprint)
+                    {
+                        InspectError = TEXT("error: Cannot load dependent Blueprint: ") + Data.GetObjectPathString();
+                        return false;
+                    }
+                }
+                IsChildClass |= Blueprint != Owner && DerivesFrom(Blueprint->ParentClass, Owner);
+            }
+            return IsChildClass;
+        });
+    if (!Scan.Error.IsEmpty()) return Scan.Error;
+    OutPackagesInspected = Scan.Candidates.Num();
     for (TObjectIterator<UBlueprint> It; It; ++It)
     {
         UBlueprint* Blueprint=*It;
@@ -198,18 +219,24 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
     const int32 Index=Blueprint->NewVariables.IndexOfByPredicate([&](const FBPVariableDescription& V){return V.VarName.ToString()==Name;});
     if (Index==INDEX_NONE) return TEXT("error: Exact owned member variable not found. Inherited, local, component and widget-generated variables are not removable here.");
     const FBPVariableDescription Variable=Blueprint->NewVariables[Index];
+    // The reference scan below reads variable nodes only. Dispatcher call, bind and bound-event
+    // nodes do not report the dispatcher through them, so a used dispatcher would look unused.
+    if (Variable.VarType.PinCategory==FName(TEXT("mcdelegate")) || Variable.VarType.PinCategory==FName(TEXT("delegate")))
+        return TEXT("error: Event dispatchers and delegate variables are not removable here: their call, bind and bound-event nodes are outside this reference check. Remove the dispatcher in the Blueprint editor after ReadTurboMCPNodeFind shows no user. Nothing removed.");
     if (!Variable.VarGuid.IsValid() || !Blueprint->SkeletonGeneratedClass || Blueprint->Status==BS_Error)
         return TEXT("error: Variable identity or skeleton is unavailable. Compile successfully and preview again; nothing removed.");
     if (Blueprint->ParentClass && FindFProperty<FProperty>(Blueprint->ParentClass,Variable.VarName))
         return TEXT("error: This name also belongs to an inherited property. Nothing removed.");
     for (const FBPVariableDescription& V:Blueprint->NewVariables)
         if (V.HasMetaData(TEXT("FieldNotify"))) return TEXT("error: Field-notify metadata requires manual dependency review. Nothing removed.");
-    const FString ReferenceError=InspectReferences(Blueprint,Variable);
+    int32 PackagesInspected=0;
+    const FString ReferenceError=InspectReferences(Blueprint,Variable,PackagesInspected);
     if (!ReferenceError.IsEmpty()) return ReferenceError;
     const FString BeforeDeclarations=Declarations(Blueprint);
     const FString BeforeGraphs=GraphState(Blueprint);
     const FString Token=FMD5::HashAnsiString(*(Blueprint->GetPathName()+Name+BeforeDeclarations+BeforeGraphs));
-    const FString Limits=TEXT("\nInspected registered dependencies and loaded Blueprint graphs/bindings. Dynamic strings, native code and unavailable content are not proven safe. Inspection can load assets and run load callbacks. Structural refresh may compile dependencies; no save and no guaranteed undo across compilation.");
+    const FString Limits=FString::Printf(TEXT("\nregistered packages inspected: %d (this Blueprint, its child Blueprints and their direct referencers). Every loaded Blueprint graph and widget binding was also inspected. Consumers of those referencers cannot read the variable without a direct reference, so they are not loaded."), PackagesInspected)
+        +TEXT(" Dynamic strings, native code and unavailable content are not proven safe. Inspection can load assets and run load callbacks. Structural refresh may compile dependencies; no save and no guaranteed undo across compilation.");
     if (!Apply) return TEXT("preview: Remove one unused owned variable; no declaration or graph edit performed.\nvariable: ")+Name+TEXT("\nconfirm: ")+Token+Limits;
     if (Confirm!=Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
     const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
@@ -576,14 +603,18 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     const int32 Index = Owner->NewVariables.IndexOfByPredicate([&](const FBPVariableDescription& V) { return V.VarName.ToString().Equals(Name, ESearchCase::CaseSensitive); });
     if (Index == INDEX_NONE) return Refuse(TEXT("Exact owned member not found. Inherited, local and generated variables are not supported."));
     const FBPVariableDescription Variable = Owner->NewVariables[Index];
+    // Unreal's member rename updates only the dispatcher call and bind nodes of the owner Blueprint.
+    // Bound events in other Blueprints store the dispatcher by name only and keep the old name.
+    if (Variable.VarType.PinCategory == FName(TEXT("mcdelegate")) || Variable.VarType.PinCategory == FName(TEXT("delegate")))
+        return Refuse(TEXT("Event dispatcher and delegate renames are not supported: bound events in other Blueprints store the old name, and no TurboMCP tool migrates them. Rename the dispatcher in the Blueprint editor My Blueprint panel. Then find its users with ReadTurboMCPNodeFind and ReadTurboMCPRefs, and compile each one with EditTurboMCPCompile."));
     const FName NewVariableName(*NewName);
     if (Name.Equals(NewName, ESearchCase::CaseSensitive)) return TEXT("unchanged: The member variable already has that name.");
     if (Variable.VarName == NewVariableName) return Refuse(TEXT("Case-only renames are not supported."));
     FKismetNameValidator Validator(Owner, Variable.VarName);
     if (NewName.IsEmpty() || NewName.Len() > 100 || NewVariableName.IsNone() || Validator.IsValid(NewName) != EValidatorResult::Ok)
         return Refuse(TEXT("NewName must be a valid, unused member identifier of 1 to 100 characters."));
-    if (!Variable.VarGuid.IsValid() || Variable.VarType.PinCategory == FName(TEXT("mcdelegate")) || Variable.VarType.PinCategory == FName(TEXT("delegate")))
-        return Refuse(TEXT("The declaration has no stable identity or is a delegate; use the editor for this rename."));
+    if (!Variable.VarGuid.IsValid())
+        return Refuse(TEXT("The declaration has no stable identity; use the editor for this rename."));
     for (int32 I = 0; I < Owner->NewVariables.Num(); ++I)
         if (I != Index && (Owner->NewVariables[I].VarName == Variable.VarName || Owner->NewVariables[I].VarGuid == Variable.VarGuid))
             return Refuse(TEXT("Member declaration identity is ambiguous."));

@@ -737,6 +737,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-variable-dispatcher-refusal",
+      "path": "Tools/test-variable-dispatcher-refusal.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-monday-disk-loop",
       "path": "Tools/test-monday-disk-loop.py",
       "tier": "engine",
