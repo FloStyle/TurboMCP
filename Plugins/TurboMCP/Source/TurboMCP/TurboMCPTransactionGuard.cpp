@@ -16,8 +16,13 @@ namespace TurboMCPTransactionGuard
 
 		UTransactor* ActiveHostCapture()
 		{
+			// The thread test comes first, so another thread never resolves the weak pointer.
+			if (!IsInGameThread())
+			{
+				return nullptr;
+			}
 			UTransactor* Capture = GHostCapture.Get();
-			if (Capture == nullptr || !IsInGameThread() || GEditor == nullptr || GEditor->Trans != Capture)
+			if (Capture == nullptr || GEditor == nullptr || GEditor->Trans != Capture)
 			{
 				return nullptr;
 			}
