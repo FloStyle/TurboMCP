@@ -34,6 +34,8 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("Widget Blueprint fixture"), BP)) return false;
     UTextBlock* Label = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
     Cast<UCanvasPanel>(BP->WidgetTree->RootWidget)->AddChildToCanvas(Label);
+    // The 5.9 widget compiler requires a variable GUID for every widget that an editor operation adds.
+    BP->OnVariableAdded(Label->GetFName());
     FEdGraphPinType PointsType;
     PointsType.PinCategory = UEdGraphSchema_K2::PC_Struct;
     PointsType.PinSubCategoryObject = TBaseStructure<FTransform>::Get();
