@@ -4,6 +4,10 @@
 
 This record completes step 1 of the [5.9 preparation queue](../engine-compatibility.md#preparation-queue--2026-11-14). It also gives the source facts for steps 2, 3 and 4. It is a source audit only. We did not build the plugin on 5.9, start the 5.9 editor, or do tests on 5.9. Support stays `supported: false`.
 
+## Correction of 2026-12-19
+
+This audit is correct for 5.9.0-preview-2 only. In the 5.9.0 release (tag `5.9.0-release`, commit `3eff67728f3af055923319b71972e86b39cc77bd`), the `UMGEditor` module registers the widget tools of the old `UMGToolSet` as two toolsets: `UMGEditor.WidgetBlueprintEditorSubsystem` (47 tools, tree editing and widget animations included) and `UMGEditor.UMGDebuggerSubsystem` (6 tools). The statements below that TurboMCP has the only widget tree editing tools on 5.9 are therefore not true for 5.9.0. The preview-2 `WidgetAnimationToolset` is not in 5.9.0. The source facts, the toolsets of 5.9.0 and the overlap table are in [the safety and overlap review](ue59-safety-and-overlap-review.md#correction-of-2026-12-19-widget-tools-in-unreal-590). From 2.0.0, 5.9.0 is the pinned engine.
+
 ## Compared revisions
 
 | Role | Ref | Commit |

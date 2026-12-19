@@ -1,6 +1,6 @@
 # Release process
 
-[1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
+[2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
 
 ## Daily source snapshots
 
@@ -16,11 +16,15 @@ Several successful pushes on one day update the same daily tag and page. A day w
 
 The repository and its published source releases are public. The workflow does not change repository visibility.
 
+## In preparation: 2.0.0
+
+TurboMCP 2.0.0 is a major version. Its only supported engine is the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0. `release/status.json` records the 2.0.0 candidate as not ready. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence that the release still needs.
+
 ## Released: 1.0.0
 
-`v1.0.0` is released at commit `ef1d1e1f`, built and tested against the pinned Unreal Engine 5.8.4 source build (`f45729c0`). The package is `TurboMCP-1.0.0-Win64-UE5.8.4-ef1d1e1fbd15-04d2c06d468a4e249f41cea3b567f5cf.zip`, SHA-256 `59b28032ae6d8f72fc079e601f937efb89ed8e9b5870452f99a42e59db6c02fe`. Both clean consumers passed on that exact archive (run `b8dd28b1`). The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch starts at that commit.
+`v1.0.0` is released at commit `ef1d1e1f`, built and tested against the Unreal Engine 5.8.4 source build (`f45729c0`) that was pinned at that time. The package is `TurboMCP-1.0.0-Win64-UE5.8.4-ef1d1e1fbd15-04d2c06d468a4e249f41cea3b567f5cf.zip`, SHA-256 `59b28032ae6d8f72fc079e601f937efb89ed8e9b5870452f99a42e59db6c02fe`. Both clean consumers passed on that exact archive (run `b8dd28b1`). The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch starts at that commit.
 
-Launcher builds and Unreal 5.9 are not certified yet. See the [1.0.0 checklist](release-1.0.0.md) for the accepted scope and the deferred work.
+Launcher builds are not certified. See the [1.0.0 checklist](release-1.0.0.md) for the accepted scope and the deferred work.
 
 ## Source and installation packages
 

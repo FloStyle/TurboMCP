@@ -6,7 +6,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Check the toolchain classifier against fixture rules.
 
-The fixture mirrors the shape of Unreal 5.8.4's Windows_SDK.json. The cases
+The fixture mirrors the shape of Unreal 5.9.0's Windows_SDK.json. The cases
 separate the two numbers UnrealBuildTool tracks: the banned and minimum ranges
 apply to the compiler version, and the preferred ranges apply to the MSVC family.
 """
@@ -23,10 +23,10 @@ toolchain = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(toolchain)
 
 FIXTURE = {
-    'MainVersion': '10.0.22621.0',
+    'MainVersion': '10.0.26100.0',
     'MinimumVisualCppVersion': '14.38.33130',
     'PreferredVisualCppVersions': ['14.50.35717-14.50.99999', '14.44.35207-14.44.99999'],
-    'BannedVisualCppVersions': ['14.50.0-14.50.35722', '14.44.0-14.44.35210',
+    'BannedVisualCppVersions': ['14.51.0-14.51.99999', '14.50.0-14.50.35722', '14.44.0-14.44.35210',
                                 '14.40.0-14.43.99999', '14.39.0-14.39.99999'],
 }
 
@@ -36,6 +36,7 @@ CASES = [
     ('14.44.35209', '14.44.35207', 'banned'),
     ('14.43.34808', '14.43.34808', 'banned'),
     ('14.50.35720', '14.50.35717', 'banned'),
+    ('14.51.36000', '14.51.36000', 'banned'),
     ('14.38.33130', '14.38.33130', 'allowed'),
 ]
 
@@ -111,7 +112,7 @@ def main():
         print('RESULT: FAIL (%d case(s))' % failures)
         return 1
     print('RESULT: PASS (preferred versions 14.50.35728 and 14.44.35230, banned versions '
-          '14.44.35209, 14.43.34808 and 14.50.35720, allowed 14.38.33130, below minimum, '
+          '14.44.35209, 14.43.34808, 14.50.35720 and 14.51.36000, allowed 14.38.33130, below minimum, '
           'log parsing, CLI exits)')
     return 0
 

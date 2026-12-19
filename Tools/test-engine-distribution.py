@@ -16,10 +16,10 @@ sys.path.insert(0, str(HERE))
 
 import engine_distribution  # noqa: E402
 
-PIN = {'version': '5.8.4', 'commit': 'f45729c0b6f097038e72b52d366a62baeca3275b'}
+PIN = {'version': '5.9.0', 'commit': '3eff67728f3af055923319b71972e86b39cc77bd'}
 
 
-def make_engine(root, version='5.8.4', promoted=1, changelist=58902052, build_id='55116800'):
+def make_engine(root, version='5.9.0', promoted=1, changelist=58902052, build_id='55116800'):
     parts = version.split('.')
     build = root / 'Engine' / 'Build'
     build.mkdir(parents=True, exist_ok=True)
@@ -27,7 +27,7 @@ def make_engine(root, version='5.8.4', promoted=1, changelist=58902052, build_id
         'MajorVersion': int(parts[0]), 'MinorVersion': int(parts[1]), 'PatchVersion': int(parts[2]),
         'Changelist': changelist, 'CompatibleChangelist': 55116800,
         'IsLicenseeVersion': 0, 'IsPromotedBuild': promoted,
-        'BranchName': '++UE5+Release-5.8'}), encoding='utf-8')
+        'BranchName': '++UE5+Release-5.9'}), encoding='utf-8')
     binaries = root / 'Engine' / 'Binaries' / 'Win64'
     binaries.mkdir(parents=True, exist_ok=True)
     (binaries / 'UnrealEditor.modules').write_text(json.dumps({'BuildId': build_id, 'Modules': {}}),
@@ -106,7 +106,7 @@ def main():
         engine = base / 'launcher'
         make_engine(engine)
         identity = engine_distribution.identify(engine, 'installed-launcher', PIN)
-        if identity != {'distribution': 'installed-launcher', 'version': '5.8.4',
+        if identity != {'distribution': 'installed-launcher', 'version': '5.9.0',
                         'build_id': '55116800', 'changelist': 58902052}:
             failures += 1
             print('FAIL: Launcher identity was %r' % (identity,))
@@ -124,7 +124,7 @@ def main():
             'a Launcher engine without a changelist')
 
         wrong = base / 'wrong-version'
-        make_engine(wrong, version='5.8.3')
+        make_engine(wrong, version='5.8.4')
         failures += expect_error(
             lambda: engine_distribution.identify(wrong, 'installed-launcher', PIN),
             'an engine whose version differs from the pin')

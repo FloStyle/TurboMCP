@@ -1,12 +1,7 @@
 {
   "schema": 1,
   "repository": "https://github.com/EpicGames/UnrealEngine.git",
-  "version": "5.8.4",
-  "commit": "f45729c0b6f097038e72b52d366a62baeca3275b",
-  "compatibility_target": {
-    "version": "5.9.0",
-    "tag": "5.9.0-release",
-    "commit": "3eff67728f3af055923319b71972e86b39cc77bd",
-    "supported": false
-  }
+  "version": "5.9.0",
+  "tag": "5.9.0-release",
+  "commit": "3eff67728f3af055923319b71972e86b39cc77bd"
 }

@@ -180,11 +180,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.SetProperties"
+        ],
+        "source_notes": "Generic object property write; for a Blueprint it writes the class default object. No native dry run. TurboMCP adds the preview pair. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPCompile",
@@ -1123,11 +1136,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.CreateAndAddWidget"
+        ],
+        "source_notes": "Native adds at a child index or as the root, in an add and a rename transaction, with no slot input. TurboMCP adds slot fields in one marked transaction with read-back. On 5.9 both call the subsystem AddWidget. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPWidgetBindAdd",
@@ -1151,11 +1177,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.BindToEventProperty"
+        ],
+        "source_notes": "Native returns a Boolean and is hidden for a restricted host. TurboMCP adds the preview pair, the pins and the node ID. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPWidgetProperty",
@@ -1165,11 +1204,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.SetProperties"
+        ],
+        "source_notes": "Generic object property write on the widget or its slot object; a slot write through it is not verified. No native dry run. TurboMCP adds the preview pair, read-back and unknown-field refusal. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPWidgetRemove",
@@ -1179,11 +1231,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.RemoveWidget"
+        ],
+        "source_notes": "On 5.9 TurboMCP calls the same subsystem function and adds the preview pair and its edit guards. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPWidgetRename",
@@ -1193,11 +1258,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.RenameWidget"
+        ],
+        "source_notes": "On 5.9 TurboMCP calls the same subsystem function and adds its edit guards. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "EditTurboMCPWidgetRetarget",
@@ -1235,11 +1313,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.ToggleWidgetAsVariable"
+        ],
+        "source_notes": "Native sets one widget for each call and is hidden for a restricted host. TurboMCP calls the same subsystem function for several widgets. Neither opens an undo transaction. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "LookTurboMCPCapture",
@@ -1319,11 +1410,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.ExportWidgetPreviewToPNG"
+        ],
+        "source_notes": "Native renders the compiled Blueprint at its design size with its defaults. TurboMCP adds sample values, a function call and a size. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "PreviewTurboMCPAssetDelete",
@@ -2532,11 +2636,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.GetProperties"
+        ],
+        "source_notes": "Generic object property read; for a Blueprint it reads the class default object. TurboMCP limits the read to the explicit shared style defaults. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPDataAssetProperty",
@@ -2972,11 +3089,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.ListWidgetBlueprints"
+        ],
+        "source_notes": "Native lists the Widget Blueprints of a folder only. TurboMCP searches by class, references, overrides and graph nodes. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPWidgetProperty",
@@ -2986,11 +3116,24 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "EditorToolset.ObjectToolset.GetProperties"
+        ],
+        "source_notes": "Generic object property read on the widget or on the slot object that GetWidgets names. No widget-specific native property reader. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     },
     {
       "tool": "ReadTurboMCPWidgetTree",
@@ -3000,11 +3143,25 @@
         "equivalent_tools": []
       },
       "epic_5_9": {
-        "status": "unverified",
-        "equivalent_tools": []
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.GetWidgets",
+          "UMGEditor.WidgetBlueprintEditorSubsystem.GetNamedSlots"
+        ],
+        "source_notes": "Native returns the full tree with widget, parent, slot object, variable and inherited flags and UI components. TurboMCP returns selected hierarchy data as text with no compile or save. Toolset names follow FFunctionLibraryToolset::GetToolsetClassName; not checked in a running editor."
       },
       "preference": "unverified",
-      "evidence": []
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "2.0.0 widget correction",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/ue59-safety-and-overlap-review.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
     }
   ],
   "source_comparison": {
