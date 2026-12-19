@@ -38,9 +38,9 @@ def demand(ok, message):
 def layout_state(text):
     """The layout report's counts, extent and overlap-finding count.
 
-    Zero stored node sizes make the extent positional; that is enough to prove the
-    new column is to the right and the existing corner did not move. It is not a
-    per-node rectangle read, which this MCP surface does not expose.
+    The extent includes the new nodes, so it shows that the new column reaches
+    right of the old layout. Whether existing nodes moved is read per node from
+    LookTurboMCPGraphPositions instead.
     """
     # The report gives counts and extent in its whole-graph context line, and one finding row per
     # overlap ("overlap: class=...").
@@ -57,6 +57,20 @@ def layout_state(text):
         "max_y": int(extent.group(4)),
         "overlaps": overlap_rows,
     }
+
+def stored_positions(call, asset, graph):
+    """Each node's stored top-left position, by node id, read from all pages of the positions tool."""
+    result, offset = {}, 0
+    while True:
+        page = call(LOOK_TOOLSET, "LookTurboMCPGraphPositions",
+                    {"asset": asset, "graphName": graph, "nodeIds": "", "maxNodes": 256, "offset": offset})
+        for match in re.finditer(r"^(\S+) x=(-?\d+) y=(-?\d+) width=\d+ height=\d+$", page, re.M):
+            result[match.group(1)] = (int(match.group(2)), int(match.group(3)))
+        continuation = re.search(r"next_offset=(-?\d+)", page)
+        demand(continuation is not None, "positions page states its continuation")
+        offset = int(continuation.group(1))
+        if offset == -1:
+            return result
 
 def main():
     context = json.loads(Path(os.environ["TURBOMCP_EXECUTION_CONTEXT"]).read_text(encoding="utf-8"))
@@ -99,6 +113,8 @@ def main():
             widget_before = call(READ_TOOLSET, "ReadTurboMCPWidgetTree", {"asset": asset})
             layout_before = layout_state(call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                                               {"asset": asset, "graphName": graph}))
+            positions_before = stored_positions(call, asset, graph)
+            demand(len(positions_before) == layout_before["nodes"], "positions list every existing node")
             source_pins = call(PREVIEW_TOOLSET, "PreviewTurboMCPNodePins",
                                {"asset": asset, "graphName": graph, "typeId": CONCAT_TYPE_ID})
             demand("ReturnValue" in source_pins,
@@ -147,9 +163,11 @@ def main():
                    "layout node count grew by two")
             demand(layout_after["wires"] == layout_before["wires"] + 2,
                    "layout wire count grew by two")
-            demand((layout_after["min_x"], layout_after["min_y"])
-                   == (layout_before["min_x"], layout_before["min_y"]),
-                   "existing layout corner is unchanged")
+            # Local placement puts a pure source beside its consumer, so a new node can lie left of the
+            # old extent. The stored position of each existing node is what must not change.
+            positions_after = stored_positions(call, asset, graph)
+            demand(all(positions_after.get(node) == xy for node, xy in positions_before.items()),
+                   "existing nodes keep their stored positions")
             demand(layout_after["max_x"] > layout_before["max_x"],
                    "new nodes are placed to the right of the existing layout")
             demand(layout_after["overlaps"] == layout_before["overlaps"],
