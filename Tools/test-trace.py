@@ -114,9 +114,22 @@ def probe_node_id(session, blueprint_name):
     """
     One armable node id out of the PIE fixture's Blueprint, or None.
 
-    The FIRST id in the reader's output is the entry node that carries the exec chain, which is the node that
-    runs when the world starts. Later ids can be data producers that never execute on their own.
+    The entry node that carries an exec chain is the node that runs when the world starts. The reader
+    lists every event, and an event with no exec chain, such as an unused ReceiveActorBeginOverlap, never
+    fires in the fixture, so an event that the reader marks as having no exec chain is skipped.
     """
+    text = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
+                        {"asset": blueprint_name, "graphName": "EventGraph",
+                         "detail": "bodies", "format": "", "revision": "", "entryFilter": ""})
+    lines = text.splitlines()
+    pattern = re.compile(r"(%s:EventGraph:[0-9a-fA-F]+)" % re.escape(blueprint_name))
+    for index, line in enumerate(lines):
+        match = pattern.search(line)
+        if not match or not line.lstrip().startswith("(event"):
+            continue
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if "has no exec chain" not in following:
+            return match.group(1)
     found = node_ids(session, blueprint_name)
     return found[0] if found else None
 
