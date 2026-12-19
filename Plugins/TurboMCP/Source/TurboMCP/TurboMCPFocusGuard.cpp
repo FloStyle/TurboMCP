@@ -179,7 +179,7 @@ void FTurboMCPFocusGuard::Remove()
 
 	if (GActivationHandle.IsValid())
 	{
-		// Issue #61: the engine shuts Slate down before it unloads modules, and `Get()` then fails its check.
+		// The engine shuts Slate down before it unloads modules, and `Get()` then fails its check.
 		// The delegate went with the application, so only the handle is left to drop.
 		if (FSlateApplication::IsInitialized())
 		{

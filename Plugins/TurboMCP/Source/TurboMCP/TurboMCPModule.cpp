@@ -71,11 +71,11 @@ void FTurboMCPModule::StartupModule()
 void FTurboMCPModule::ShutdownModule()
 {
     if (!bEnabledForSession) return;
-    // Issue #61: remove every delegate, ticker and output device that the module added. The runtime hooks
+    // Remove every delegate, ticker and output device that the module added. The runtime hooks
     // go first, while the editor log can still record what they report.
     TurboMCPPlayInput::Shutdown();
     TurboMCPPlayCheck::Shutdown();
-    // A live trace subscription would call into unloaded module code (#61).
+    // A live trace subscription would call into unloaded module code.
     TurboMCPTrace::Shutdown();
     FTurboMCPEditorLog::Get().Stop();
 	if (LoadingPhasesCompleteHandle.IsValid())

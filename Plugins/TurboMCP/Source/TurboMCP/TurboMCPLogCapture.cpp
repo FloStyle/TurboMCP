@@ -138,7 +138,7 @@ void FTurboMCPLogCapture::RecordLine(
 		Message = Message.Left(MaxStoredLineChars).TrimEnd() + TEXT("...");
 	}
 
-	// CO-11: a compile must state that an ensure fired. The condition line and
+	// A compile must state that an ensure fired. The condition line and
 	// the message line arrive as two log lines, or as one line with a newline
 	// when a debugger is attached.
 	if (Message.StartsWith(TEXT("Ensure condition failed:")))
