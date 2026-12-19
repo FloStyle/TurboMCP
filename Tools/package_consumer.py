@@ -638,8 +638,12 @@ def build_consumer(project, engine, build_id, env, evidence):
     seed = engine / 'Engine/Intermediate/Build/XmlConfigCache.bin'
     if ordinary(seed, optional=True) and not cache.exists():
         cache.write_bytes(seed.read_bytes())
+    # Unreal 5.9 compiles with virtual paths (bUseVFS). -NoUBA turns off the UBA detours that
+    # resolve them, and cl.exe then cannot open its response files. Keep UBA local, without
+    # remote agents and without a shared cache, so the log shows each local action.
     command = [str(ubt), name + 'Editor', 'Win64', 'Development', f'-Project={project}', f'-Module={name}',
-               '-NoHotReload', '-NoEngineChanges', '-NoUBA', '-NoXGE', '-NoFASTBuild', '-NoSNDBS',
+               '-NoHotReload', '-NoEngineChanges', '-UBADisableRemote', '-UBACache=', '-NoXGE', '-NoFASTBuild',
+               '-NoSNDBS',
                f'-Log={owned / "ubt.log"}']
     if cache.exists():
         command.append(f'-XmlConfigCache={cache}')
