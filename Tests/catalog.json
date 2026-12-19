@@ -786,6 +786,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-native-datatable-undo",
+      "path": "Tools/test-native-datatable-undo.py",
+      "tier": "engine",
+      "timeout_seconds": 300,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-native-widget-toolset",
       "path": "Tools/test-native-widget-toolset.py",
       "tier": "engine",
