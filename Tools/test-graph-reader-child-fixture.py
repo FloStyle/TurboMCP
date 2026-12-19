@@ -54,8 +54,9 @@ def main():
         "asset": ASSET, "graphName": GRAPH, "text": text,
     })
     print(checked)
+    # Since 66f84990 GraphCheck bounds its claim: no findings, writer acceptance not verified.
     check("GraphCheck accepts the reader output with zero findings",
-          "0 finding(s)" in checked and "would be accepted" in checked, checked[:700])
+          "0 finding(s)" in checked and "No issues found by these checks" in checked, checked[:700])
 
     print()
     if failures:
