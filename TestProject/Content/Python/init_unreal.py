@@ -61,21 +61,30 @@ class FixtureIsolationToolset(unreal.ToolsetDefinition):
             packages.clear()
 
         removed = []
+        kept = []
         # Deleting the changed package after unload is the final handle-release fallback. The
         # runner immediately copies the exact baseline file back, so this is not a logical deletion.
         for path in sorted(set(asset_paths)):
             if unreal.EditorAssetLibrary.does_asset_exist(path):
                 if not unreal.EditorAssetLibrary.delete_asset(path):
                     raise RuntimeError(f"could not release changed fixture asset through the editor: {path}")
-        for path in sorted(set(remove_paths + dirty_extras)):
+        disk_extras = set(remove_paths)
+        for path in sorted(disk_extras | set(dirty_extras)):
             if unreal.EditorAssetLibrary.does_asset_exist(path) or unreal.find_package(path) is not None:
                 if not unreal.EditorAssetLibrary.delete_asset(path):
-                    raise RuntimeError(f"could not delete fixture asset through the editor: {path}")
+                    if path in disk_extras:
+                        raise RuntimeError(f"could not delete fixture asset through the editor: {path}")
+                    # A dirty extra has no file, so it cannot leak into the next suite's disk state.
+                    # An exception here would also drop dirty_paths, and the runner would then skip
+                    # the reload of every edited baseline package.
+                    kept.append(path)
+                    continue
                 removed.append(path)
         return {
             "prepared": str(len(packages)),
             "dirty_paths": ",".join(dirty_paths),
             "removed": ",".join(removed),
+            "kept_unsaved_extras": ",".join(kept),
         }
 
     @tool_call
