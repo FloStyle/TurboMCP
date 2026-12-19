@@ -476,8 +476,10 @@ def main():
 
     # CHECK 15: THE BOX GUARD REFUSES AND NAMES THE BOX. `boxes: 1 seen` proves the fixture HAS a box, so a
     # refusal cannot be explained by there being nothing to guard.
-    refusal = re.search(r"(\w{6}): placing it right of (\w{6}) would take it out of its comment box",
-                        probe_preview)
+    # Since ff74d265 (R04) the guard keeps every comment membership, so the refusal covers a move into a box
+    # and a move across a box edge as well as a move out of one. The words changed; the two node keys stay.
+    refusal = re.search(r"(\w{6}): placing it right of (\w{6}) would change its comment membership "
+                        r"or cross a comment boundary", probe_preview)
     check("check 15: a move is refused for leaving its comment box, and the box is NAMED",
           refusal is not None, probe_preview[:600] if refusal is None else refusal.group(0))
 
