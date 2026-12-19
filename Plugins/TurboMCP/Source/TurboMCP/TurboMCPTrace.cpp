@@ -9,6 +9,7 @@
 #include "TurboMCPNodeId.h"
 
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
@@ -19,6 +20,7 @@
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
 
 #include <atomic>
 
@@ -28,7 +30,9 @@ namespace TurboMCPTrace
 {
 	namespace
 	{
-		TMap<FString, FArmed> GArmed;
+		// Keyed by the node object, so the callback matches a node without building an ID string for each
+		// executed node. FArmed::Node rejects a new node at the address of a deleted armed node.
+		TMap<const UEdGraphNode*, FArmed> GArmed;
 
 		TArray<FHit> GHits;
 
@@ -43,6 +47,7 @@ namespace TurboMCPTrace
 		constexpr int32 MaxExceptionKinds = 16;
 		std::atomic<int32> GExceptionCounts[MaxExceptionKinds];
 		std::atomic<int32> GTotalExceptions{0};
+		std::atomic<int32> GUnmappedTracepoints{0};
 
 		FCriticalSection GMutex;
 
@@ -62,6 +67,7 @@ namespace TurboMCPTrace
 				Count.store(0, std::memory_order_relaxed);
 			}
 			GTotalExceptions.store(0, std::memory_order_relaxed);
+			GUnmappedTracepoints.store(0, std::memory_order_relaxed);
 		}
 
 		void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame,
@@ -101,30 +107,30 @@ namespace TurboMCPTrace
 				return;
 			}
 			const int32 OpcodeOffset = static_cast<int32>(CodeAddress - ScriptStart - 1);
-			UEdGraphNode* Node = FKismetDebugUtilities::FindSourceNodeForCodeLocation(
+			const UEdGraphNode* Node = FKismetDebugUtilities::FindSourceNodeForCodeLocation(
 				ActiveObject, StackFrame.Node, OpcodeOffset, /*bAllowImpreciseHit=*/false);
 			if (Node == nullptr)
 			{
+				GUnmappedTracepoints.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
 
-			const FString NodeId = TurboMCPNodeId::MakeForNode(Node);
-
-			FHit Hit;
-			Hit.NodeId = NodeId;
-			Hit.NodeTitle = TurboMCPNodeId::GetNodeTitle(Node);
-			Hit.ContextName = SafeName(ActiveObject);
-			Hit.TimeSeconds = FPlatformTime::Seconds();
-			Hit.ThreadId = FPlatformTLS::GetCurrentThreadId();
-
 			FScopeLock Lock(&GMutex);
 
-			FArmed* Armed = GArmed.Find(NodeId);
-			if (Armed == nullptr)
+			// Most executed nodes are not armed: this lookup is the whole cost for them.
+			FArmed* Armed = GArmed.Find(Node);
+			if (Armed == nullptr || Armed->Node.Get() != Node)
 			{
 				return;
 			}
 			++Armed->HitCount;
+
+			FHit Hit;
+			Hit.NodeId = Armed->NodeId;
+			Hit.NodeTitle = Armed->NodeTitle;
+			Hit.ContextName = SafeName(ActiveObject);
+			Hit.TimeSeconds = FPlatformTime::Seconds();
+			Hit.ThreadId = FPlatformTLS::GetCurrentThreadId();
 
 			if (GHits.Num() >= MaxHits)
 			{
@@ -134,7 +140,7 @@ namespace TurboMCPTrace
 
 			UE_LOG(LogTurboMCPTrace, Display,
 				TEXT("TRACE HIT node=%s title=%s context=%s thread=%u hits=%d"),
-				*NodeId, *Hit.NodeTitle, *Hit.ContextName, Hit.ThreadId, Armed->HitCount);
+				*Hit.NodeId, *Hit.NodeTitle, *Hit.ContextName, Hit.ThreadId, Armed->HitCount);
 			GHits.Add(MoveTemp(Hit));
 		}
 
@@ -159,6 +165,92 @@ namespace TurboMCPTrace
 			GHandle.Reset();
 			UE_LOG(LogTurboMCPTrace, Display,
 				TEXT("TRACE UNSUBSCRIBED from FBlueprintCoreDelegates::OnScriptException"));
+		}
+
+		/**
+		 * Finds the one node of a loaded graph that an ID names, in the long or the short form.
+		 *
+		 * Only loaded graphs are searched: a load can run project code, and a node that runs is loaded already.
+		 * Returns an empty string on success, or the reason for the refusal.
+		 */
+		FString ResolveLoadedNode(const FString& InId, const UEdGraphNode*& OutNode)
+		{
+			OutNode = nullptr;
+
+			const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(InId);
+			if (!Parsed.IsComplete())
+			{
+				return FString::Printf(
+					TEXT("'%s' is not a complete node ID. Use <AssetName>:<GraphName>:<NodeKey>, or the long form with the asset path."),
+					*InId);
+			}
+			if (TurboMCPNodeId::NormaliseKey(Parsed.NodeKey).IsEmpty())
+			{
+				return FString::Printf(
+					TEXT("'%s' has an invalid node key. A key has at least six hexadecimal characters."), *InId);
+			}
+
+			// The ID names the graph outer by its object name in both forms: the part after the last '.' or '/'.
+			// This name only skips graphs cheaply; MatchesNode below makes the decision.
+			FString OuterName = Parsed.AssetName;
+			int32 Separator = INDEX_NONE;
+			if (OuterName.FindLastChar(TEXT('.'), Separator))
+			{
+				OuterName.RightChopInline(Separator + 1);
+			}
+			if (OuterName.FindLastChar(TEXT('/'), Separator))
+			{
+				OuterName.RightChopInline(Separator + 1);
+			}
+
+			// FNAME_Find creates no name. When a name does not exist, no object can have it.
+			const FName GraphName(*Parsed.GraphName, FNAME_Find);
+			const FName OuterFName(*OuterName, FNAME_Find);
+			TArray<UEdGraphNode*> KeyMatches;
+			TArray<const UEdGraphNode*, TInlineAllocator<2>> Matches;
+			if (!GraphName.IsNone() && !OuterFName.IsNone())
+			{
+				for (TObjectIterator<UEdGraph> It; It; ++It)
+				{
+					const UEdGraph* Graph = *It;
+					if (!IsValid(Graph) || Graph->GetFName() != GraphName || Graph->GetOuter() == nullptr
+						|| Graph->GetOuter()->GetFName() != OuterFName)
+					{
+						continue;
+					}
+					TurboMCPNodeId::FindNodesByKey(Graph, Parsed.NodeKey, KeyMatches);
+					for (const UEdGraphNode* Node : KeyMatches)
+					{
+						// The shared helper compares the asset part in both forms, so a copy of the graph in
+						// another asset or in the transient package does not match.
+						if (TurboMCPNodeId::MatchesNode(Node, InId))
+						{
+							Matches.AddUnique(Node);
+						}
+					}
+				}
+			}
+
+			if (Matches.Num() == 0)
+			{
+				return FString::Printf(
+					TEXT("'%s' resolves to no node of a loaded graph. Get a current ID from ReadTurboMCPNodeFind, which also loads the asset."),
+					*InId);
+			}
+			if (Matches.Num() > 1)
+			{
+				FString Reason = FString::Printf(
+					TEXT("'%s' fits %d loaded nodes, so it is ambiguous. Arm the long form of one of them:"),
+					*InId, Matches.Num());
+				for (const UEdGraphNode* Node : Matches)
+				{
+					Reason += TEXT("\n    ") + TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true);
+				}
+				return Reason;
+			}
+
+			OutNode = Matches[0];
+			return FString();
 		}
 	}
 
@@ -201,11 +293,35 @@ namespace TurboMCPTrace
 			}
 		}
 
-		if (OutPlan.Action == TEXT("arm") && OutPlan.NodeIds.Num() == 0)
+		if (OutPlan.Action == TEXT("arm"))
 		{
-			OutError = TEXT("arm needs at least one node ID. A point with no ID cannot be matched by anything, "
-				"so arming it would record nothing and look like a node that never ran.");
-			return false;
+			if (OutPlan.NodeIds.Num() == 0)
+			{
+				OutError = TEXT("arm needs at least one node ID. A point with no ID cannot be matched by anything, "
+					"so arming it would record nothing and look like a node that never ran.");
+				return false;
+			}
+
+			// An ID that matches no node would get zero hits forever and look like a node that never ran (#57).
+			FString Refusals;
+			for (const FString& Id : OutPlan.NodeIds)
+			{
+				const UEdGraphNode* Node = nullptr;
+				const FString Reason = ResolveLoadedNode(Id, Node);
+				if (!Reason.IsEmpty())
+				{
+					Refusals += TEXT("\n  ") + Reason;
+					continue;
+				}
+				OutPlan.Nodes.AddUnique(TWeakObjectPtr<const UEdGraphNode>(Node));
+			}
+			if (!Refusals.IsEmpty())
+			{
+				OutError = TEXT("arm refused; no point was armed. Each ID must name one node of a loaded graph, ")
+					TEXT("in the long form (/Game/Path/Asset.Asset:Graph:key) or the short form (Asset:Graph:key):")
+					+ Refusals;
+				return false;
+			}
 		}
 
 		OutPlan.bAccepted = true;
@@ -241,19 +357,28 @@ namespace TurboMCPTrace
 				}
 				else
 				{
-					int32 Removed = 0;
+					// A point stays clearable by its ID after its node is deleted, so the match uses the stored forms.
+					TArray<FString> RemovedIds;
 					for (const FString& Id : InPlan.NodeIds)
 					{
-						Removed += GArmed.Remove(Id) > 0 ? 1 : 0;
+						for (auto It = GArmed.CreateIterator(); It; ++It)
+						{
+							if (It.Value().NodeId == Id || It.Value().ShortId == Id)
+							{
+								RemovedIds.Add(It.Value().NodeId);
+								It.RemoveCurrent();
+								break;
+							}
+						}
 					}
 					const int32 HitsBefore = GHits.Num();
-					GHits.RemoveAll([&InPlan](const FHit& Hit)
+					GHits.RemoveAll([&RemovedIds](const FHit& Hit)
 					{
-						return InPlan.NodeIds.Contains(Hit.NodeId);
+						return RemovedIds.Contains(Hit.NodeId);
 					});
 					Out = FString::Printf(
 						TEXT("cleared: removed %d of %d named point(s), and %d of %d recorded hit(s). Removed trace history cannot be restored with Undo."),
-						Removed, InPlan.NodeIds.Num(), HitsBefore - GHits.Num(), HitsBefore);
+						RemovedIds.Num(), InPlan.NodeIds.Num(), HitsBefore - GHits.Num(), HitsBefore);
 				}
 				bEmpty = GArmed.Num() == 0;
 			}
@@ -271,21 +396,40 @@ namespace TurboMCPTrace
 
 		if (InPlan.Action == TEXT("arm"))
 		{
+			// The ID strings are built before the lock, so the callback never waits on this work.
+			TArray<FArmed> Entries;
+			Entries.Reserve(InPlan.Nodes.Num());
+			for (const TWeakObjectPtr<const UEdGraphNode>& Weak : InPlan.Nodes)
+			{
+				const UEdGraphNode* Node = Weak.Get();
+				if (Node == nullptr)
+				{
+					continue;
+				}
+				FArmed& Entry = Entries.AddDefaulted_GetRef();
+				Entry.NodeId = TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true);
+				Entry.ShortId = TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/false);
+				Entry.NodeTitle = TurboMCPNodeId::GetNodeTitle(Node);
+				Entry.Node = Node;
+			}
+
 			int32 Added = 0;
 			int32 Already = 0;
 			int32 Total = 0;
+			FString Lines;
 			{
 				FScopeLock Lock(&GMutex);
-				for (const FString& Id : InPlan.NodeIds)
+				for (FArmed& Entry : Entries)
 				{
-					if (GArmed.Contains(Id))
+					const UEdGraphNode* Node = Entry.Node.Get();
+					Lines += FString::Printf(TEXT("\n  %s  %s"), *Entry.NodeId, *Entry.NodeTitle);
+					const FArmed* Existing = GArmed.Find(Node);
+					if (Existing != nullptr && Existing->Node.Get() == Node)
 					{
 						++Already;
 						continue;
 					}
-					FArmed Entry;
-					Entry.NodeId = Id;
-					GArmed.Add(Id, Entry);
+					GArmed.Add(Node, MoveTemp(Entry));
 					++Added;
 				}
 				Total = GArmed.Num();
@@ -296,11 +440,12 @@ namespace TurboMCPTrace
 			}
 			return FString::Printf(
 				TEXT("armed: added %d point(s), %d were already armed, %d armed in total. ")
-				TEXT("Registered IDs in memory; no graph nodes were added and no compile or save was requested. ")
-				TEXT("IDs are not validated against the graph. Hits require execution and available instrumentation; ")
+				TEXT("Each ID resolved to one loaded node; hits and status name it by its long form:%s\n")
+				TEXT("Registered points in memory; no graph nodes were added and no compile or save was requested. ")
+				TEXT("Hits require execution and available instrumentation; ")
 				TEXT("use ReadTurboMCPTrace to inspect them. Zero hits do not prove that a node did not run. ")
 				TEXT("The trace subscription ends when the last point is cleared."),
-				Added, Already, Total);
+				Added, Already, Total, *Lines);
 		}
 
 		return Status();
@@ -341,6 +486,9 @@ namespace TurboMCPTrace
 				Out += FString::Printf(TEXT("\n  type %d (%s) : %d"), Kind,
 					Kind < static_cast<int32>(UE_ARRAY_COUNT(Names)) ? Names[Kind] : TEXT("unknown"), Count);
 			}
+			// Unmapped events are not zero events: the node ran, but its debug data named no graph node.
+			Out += FString::Printf(TEXT("\n  %d tracepoint event(s) mapped to no graph node"),
+				GUnmappedTracepoints.load(std::memory_order_relaxed));
 		}
 		else if (IsSubscribed())
 		{
@@ -356,14 +504,18 @@ namespace TurboMCPTrace
 			return Out;
 		}
 
-		TArray<FString> Keys;
-		GArmed.GetKeys(Keys);
-		Keys.Sort();
-
-		for (const FString& Key : Keys)
+		TArray<const FArmed*> Points;
+		Points.Reserve(GArmed.Num());
+		for (const auto& Pair : GArmed)
 		{
-			const FArmed& Armed = GArmed[Key];
-			Out += FString::Printf(TEXT("\n  %s : %d hit(s)"), *Key, Armed.HitCount);
+			Points.Add(&Pair.Value);
+		}
+		Points.Sort([](const FArmed& A, const FArmed& B) { return A.NodeId < B.NodeId; });
+
+		for (const FArmed* Armed : Points)
+		{
+			Out += FString::Printf(TEXT("\n  %s : %d hit(s)%s"), *Armed->NodeId, Armed->HitCount,
+				Armed->Node.IsValid() ? TEXT("") : TEXT("  [node deleted or unloaded; clear it and arm a current ID]"));
 		}
 
 		if (GHits.Num() > 0)
@@ -379,7 +531,7 @@ namespace TurboMCPTrace
 		{
 			Out += FString::Printf(
 				TEXT("\nNo hits were recorded for %d armed point(s). This does not prove the nodes did not execute; ")
-				TEXT("check the node IDs and trace-event delivery. The subscription is %s."),
+				TEXT("check trace-event delivery. The subscription is %s."),
 				GArmed.Num(), IsSubscribed() ? TEXT("live") : TEXT("NOT live"));
 		}
 
