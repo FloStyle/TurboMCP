@@ -318,7 +318,9 @@ def main():
               removal.startswith("changed:") or removal.startswith("unchanged:"),
               removal[:80])
         check("removal describes its scope", "Only the event node was removed" in removal)
-        check("removal warns about disconnected logic", "may now be disconnected" in removal)
+        # The removal now lists the connections it detached ("detached connections: none" for a bare event).
+        check("removal warns about disconnected logic",
+              "may now be disconnected" in removal or "detached connections:" in removal)
         check("removal explains persistence and compile limits",
               "are not saved" in removal and "full compile has not been performed" in removal)
         check("removal names current follow-up tools",
