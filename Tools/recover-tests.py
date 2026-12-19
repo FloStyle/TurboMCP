@@ -9,7 +9,7 @@ import sys
 from execution_runtime import ResourceLocks,canonical
 from execution_recovery import atomic_json,restore,collect_failure
 from engine_execution import preflight,finish_lease
-from tmcp_paths import find_engine
+from tmcp_paths import find_engine, DEFAULT_MCP_PORT
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -28,12 +28,14 @@ def main():
     if not args.execute:
         print('PLAN: inspect the owner, acquire checkout/engine/port locks, preserve evidence, restore owned fixtures');return 0
     locks=Path(os.environ['LOCALAPPDATA'])/'TurboMCP/execution-locks'
-    with ResourceLocks(locks,['repo:'+canonical(ROOT),'engine:'+engine,'port:8000']):
+    # A run before the runner port records no port: its editor used the default port.
+    port=int(owner.get('mcp_port',DEFAULT_MCP_PORT))
+    with ResourceLocks(locks,['repo:'+canonical(ROOT),'engine:'+engine,'port:%d'%port]):
         env=dict(os.environ,TMCP_RECOVERY_PID=str(int(owner['pid'])))
         result=subprocess.run(['pwsh','-NoProfile','-Command',
             "if(Get-Process -Id ([int]$env:TMCP_RECOVERY_PID) -ErrorAction SilentlyContinue){exit 9}"],env=env,timeout=20)
         if result.returncode:raise RuntimeError('Recorded owner PID is alive; recovery refused')
-        preflight(engine)
+        preflight(engine,port)
         lease=ROOT/'.agent/turbo-mcp-lease.json'
         if lease.exists() and json.loads(lease.read_text(encoding='utf-8-sig')).get('OwnerId')!=owner['owner']:
             raise RuntimeError('Foreign lease preserved; recovery refused')

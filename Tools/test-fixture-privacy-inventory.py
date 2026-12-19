@@ -11,7 +11,7 @@ import sys
 
 from execution_runtime import canonical, require_context
 from tmcp import READ_TOOLSET, Session, StructuredAnswer, URL, call_structured, describe_toolset, split_content
-from tmcp_paths import find_engine
+from tmcp_paths import find_engine, mcp_port, mcp_url
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -144,8 +144,8 @@ def evidence_directory():
 def owned_editor(engine, source, engine_commit):
     lease = read_json(ROOT / ".agent/turbo-mcp-lease.json")
     expected_owner = os.environ.get("TURBOMCP_OWNER_ID")
-    require(URL == "http://localhost:8000/mcp" and bool(expected_owner)
-            and lease["OwnerId"] == expected_owner and lease["McpPort"] == 8000
+    require(URL == mcp_url() and bool(expected_owner)
+            and lease["OwnerId"] == expected_owner and lease["McpPort"] == mcp_port()
             and type(lease["EditorPid"]) is int and lease["EditorPid"] > 0
             and canonical(lease["RepoRoot"]) == canonical(ROOT)
             and canonical(lease["Project"]) == canonical(PROJECT)

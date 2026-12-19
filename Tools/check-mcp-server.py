@@ -12,6 +12,8 @@ but Python is what is known to work here, and it can do real JSON-RPC.
 Usage:
     python scripts/check-mcp-server.py
     python scripts/check-mcp-server.py --url http://localhost:8000/mcp
+
+The default URL uses the port in TURBOMCP_MCP_PORT, else 8000. The test runner sets that variable.
 """
 
 import argparse
@@ -22,6 +24,8 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+
+from tmcp_paths import mcp_url
 
 # The engine advertises this as its latest supported version
 # (ModelContextProtocol.h: ProtocolVersion).
@@ -198,7 +202,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--url", default="http://localhost:8000/mcp", help="MCP endpoint"
+        "--url", default=mcp_url(), help="MCP endpoint; the default port comes from TURBOMCP_MCP_PORT"
     )
     parser.add_argument(
         "--project", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),

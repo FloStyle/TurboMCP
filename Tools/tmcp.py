@@ -44,7 +44,9 @@ import sys
 import urllib.error
 import urllib.request
 
-URL = "http://localhost:8000/mcp"
+from tmcp_paths import mcp_url
+
+URL = mcp_url()
 PROTOCOL_VERSION = "2025-11-25"
 
 # The toolset that owns the agent help tools. TurboMCP's toolsets are reached

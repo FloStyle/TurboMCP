@@ -26,9 +26,22 @@
 
 <#
 .SYNOPSIS
-    The MCP port every TurboMCP editor on this machine binds.
+    The MCP port that this repository's editor binds.
+
+.DESCRIPTION
+    `TURBOMCP_MCP_PORT` gives the port, else the engine default 8000. `Tools/execute-tests.py` sets the
+    variable to the runner port (`RUNNER_MCP_PORT` in `Tools/tmcp_paths.py`), because other MCP clients on
+    the machine poll port 8000.
 #>
 $script:TurboMCPMcpPort = 8000
+if (-not [string]::IsNullOrWhiteSpace($env:TURBOMCP_MCP_PORT)) {
+    $parsedPort = 0
+    if (-not [int]::TryParse($env:TURBOMCP_MCP_PORT.Trim(), [ref] $parsedPort) -or
+        $parsedPort -lt 1 -or $parsedPort -gt 65535) {
+        throw "TURBOMCP_MCP_PORT must be a port number from 1 to 65535, not '$($env:TURBOMCP_MCP_PORT)'"
+    }
+    $script:TurboMCPMcpPort = $parsedPort
+}
 
 function Get-TurboMCPLeasePath {
     <#

@@ -7,11 +7,18 @@ ignores the port and auto-start values and shows no error.
 
 This test makes sure that every place that writes the old section also writes the
 new section with the same keys and values.
+
+It also checks the MCP port of the test runner. The runner editor serves MCP on
+RUNNER_MCP_PORT, so the polls of other MCP clients on port 8000 cannot reach it.
+The project settings and the clients keep port 8000 when TURBOMCP_MCP_PORT is empty.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
+
+import tmcp_paths
 
 ROOT = Path(__file__).resolve().parent.parent
 OLD = "[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]"
@@ -47,6 +54,41 @@ def section_values(text, header):
     return values
 
 
+def port_with(value):
+    """mcp_port() with TURBOMCP_MCP_PORT set to value, or the ValueError text."""
+    saved = os.environ.get(tmcp_paths.MCP_PORT_VARIABLE)
+    os.environ[tmcp_paths.MCP_PORT_VARIABLE] = value
+    try:
+        return tmcp_paths.mcp_port()
+    except ValueError as error:
+        return "ValueError: %s" % error
+    finally:
+        if saved is None:
+            os.environ.pop(tmcp_paths.MCP_PORT_VARIABLE, None)
+        else:
+            os.environ[tmcp_paths.MCP_PORT_VARIABLE] = saved
+
+
+def check_runner_port():
+    check("the runner port is not the default port",
+          tmcp_paths.RUNNER_MCP_PORT != tmcp_paths.DEFAULT_MCP_PORT)
+    check("an empty TURBOMCP_MCP_PORT gives the default port", port_with("") == tmcp_paths.DEFAULT_MCP_PORT)
+    check("TURBOMCP_MCP_PORT gives the port", port_with("18000") == 18000)
+    check("a port that is not a number is refused", str(port_with("80a")).startswith("ValueError"))
+    check("port 0 is refused", str(port_with("0")).startswith("ValueError"))
+    runner = (ROOT / "Tools/execute-tests.py").read_text(encoding="utf-8")
+    check("execute-tests.py gives the runner port to its children",
+          "env[MCP_PORT_VARIABLE]=str(mcp_port)" in runner and "RUNNER_MCP_PORT" in runner)
+    launcher = (ROOT / "Tools/start-editor.ps1").read_text(encoding="utf-8")
+    check("start-editor.ps1 passes the port to the editor",
+          '-ModelContextProtocolPort=$McpPort' in launcher and "$script:TurboMCPMcpPort" in launcher)
+    ownership = (ROOT / "Tools/ownership.ps1").read_text(encoding="utf-8")
+    check("ownership.ps1 reads TURBOMCP_MCP_PORT", "$env:TURBOMCP_MCP_PORT" in ownership)
+    for client in ("Tools/tmcp.py", "Tools/check-mcp-server.py"):
+        text = (ROOT / client).read_text(encoding="utf-8")
+        check("%s reads the port from tmcp_paths" % client, "mcp_url()" in text)
+
+
 def main():
     for path in FILES:
         text = path.read_text(encoding="utf-8")
@@ -57,6 +99,9 @@ def main():
         check("%s writes the 5.9 section" % rel, new is not None)
         check("%s writes the same MCP values in both sections" % rel,
               old is not None and old == new and "ServerPortNumber" in old)
+        check("%s keeps the default port for users" % rel,
+              new is not None and new.get("ServerPortNumber") == str(tmcp_paths.DEFAULT_MCP_PORT))
+    check_runner_port()
     if failures:
         print("FAIL: %d check(s)" % len(failures))
         return 1
