@@ -14,6 +14,7 @@
 #include "HAL/CriticalSection.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "TurboMCPRefusal.h"
 
 /**
  * The call log behind `E-CALL-LOG` and `R-CALL-LOG`.
@@ -116,7 +117,28 @@ public:
 
 		/** True when the call reported an error. */
 		bool bError = false;
+
+		/** The refusal code of an `end` record (docs/design/v2-telemetry-and-friction.md section 4). */
+		ETurboMCPRefusal Refusal = ETurboMCPRefusal::None;
+
+		/** First 8 bytes of the SHA-1 of the UTF-8 arguments, on a plugin `end` record. Zero when not computed. */
+		uint64 ArgumentsHash = 0;
 	};
+
+	/**
+	 * A function that receives every record, also when the disk log is off. The telemetry emitter
+	 * installs it. It runs on the writer's thread, outside the log lock.
+	 */
+	using FObserver = void (*)(const FEntry& InEntry);
+
+	/** Installs or clears (nullptr) the one observer. Thread safe. */
+	static void SetObserver(FObserver InObserver);
+
+	/** True when an observer is installed. */
+	static bool HasObserver();
+
+	/** The `args_hash` value of a text, so the native and the Python readers agree. */
+	static uint64 HashArguments(const FString& InArguments);
 
 	/** One coherent read of the records and the revision that produced them. */
 	struct FSnapshot
@@ -210,8 +232,11 @@ public:
 		FScopedCall(const FString& InToolset, const FString& InTool, const FString& InArguments);
 		~FScopedCall();
 
-		/** Records what came out. Call before the scope ends. */
-		void Finish(const FString& InResult, bool bInError);
+		/**
+		 * Records what came out. Call before the scope ends. `InRefusal` names the code of a refusal
+		 * that the caller decided itself. `None` lets the log classify the answer.
+		 */
+		void Finish(const FString& InResult, bool bInError, ETurboMCPRefusal InRefusal = ETurboMCPRefusal::None);
 
 	private:
 		FString Toolset;

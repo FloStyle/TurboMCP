@@ -92,6 +92,8 @@ Required keys:
 
 Add a diagnostics array when individual failures need stable codes and target paths.
 Add `effects` for UI changes, script execution, files, and known external effects.
+Add `refusal` to a `refused` or `failed` line, with one code of the closed set in [the telemetry design](design/v2-telemetry-and-friction.md) section 4.
+The refusal code does not change the human text of the refusal.
 Do not represent unobserved effects as false. Use unknown where necessary.
 
 Reserve space for metadata before applying an output budget.
@@ -432,6 +434,13 @@ Check append and rotation failures. Surface them without changing an edit's fact
 Serialize rotation and append together.
 Bound oversized records and state what was omitted.
 Do not claim logs prove an edit's final state.
+
+Usage telemetry (2.0.0, owner exception of 2026-12-19) is opt-in per project and off by default.
+It sends aggregated counts through the engine StudioTelemetry module only.
+It never sends arguments, results, asset paths or error text.
+An allowlist check drops any other field before the engine receives the event.
+`TURBOMCP_TELEMETRY=0` turns it off for one user. TurboMCP adds no service, URL, credential or HTTP client.
+See [the telemetry design](design/v2-telemetry-and-friction.md).
 
 ## ARC15 — Repository workflow and release authority
 
