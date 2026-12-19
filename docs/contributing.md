@@ -38,7 +38,7 @@ The integration owner supplies one reviewed assignment, approved base and clean 
 
 Do not switch another agent's branch or edit its checkout. Queue overlapping file or fixture changes through the integration owner. Binary fixture conflicts require manual review.
 
-Engine builds and editor tests need a shared schedule. Do not share an editor, port or build output between workers. Use Tools/execute-tests.py: its shared kernel locks serialize the engine and fixed port across cooperating worktrees. Per-checkout leases are bookkeeping. One integration owner schedules access; this is not an OS security sandbox.
+Engine builds and editor tests need a shared schedule. Do not share an editor, port or build output between workers. Use Tools/execute-tests.py: its shared kernel locks serialize the engine and fixed port across cooperating worktrees. The editor of the runner serves MCP on port 18000 (`RUNNER_MCP_PORT` in `Tools/tmcp_paths.py`), not on the default port 8000, so MCP clients that poll port 8000 cannot reach it during a test. The runner gives the port to its clients through `TURBOMCP_MCP_PORT`. Per-checkout leases are bookkeeping. One integration owner schedules access; this is not an OS security sandbox.
 
 ## Verify and integrate
 
