@@ -4,7 +4,7 @@
 
 // Version adapters for the engine APIs that differ between Unreal 5.8 and 5.9.
 // Keep every engine-version switch of the plugin in this header, so that one
-// file shows the full difference. See docs/audit/ue59-workplan.md (C2, C4).
+// file shows the full difference.
 
 #include "Misc/EngineVersionComparison.h"
 
@@ -21,7 +21,7 @@
 #define TURBOMCP_DESCRIBE_TOOLSET_ARGUMENTS TEXT("")
 #endif
 
-// C4: 5.9 moves the async string result of UToolsetRegistry::ExecuteTool to the
+// 5.9 moves the async string result of UToolsetRegistry::ExecuteTool to the
 // AsyncFunctionResult module and renames the class.
 #if TURBOMCP_UE59_OR_LATER
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"

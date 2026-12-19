@@ -171,7 +171,7 @@ namespace
 
 #if TURBOMCP_UE59_OR_LATER
 	/**
-	 * S7 (docs/audit/ue59-safety-and-overlap-review.md). After a Live Coding reload, Unreal 5.9 replaces
+	 * After a Live Coding reload, Unreal 5.9 replaces
 	 * a registered toolset that is no longer valid (`FToolsetRegistry::ReplaceReinstancedToolsets`). The
 	 * replacement is a plain engine handler without the recording wrapper. `RegisterToolset` broadcasts
 	 * the registry change event after the replacement, and `HandleRegistryChanged` then wraps it again.
@@ -337,7 +337,7 @@ namespace
 		virtual FString GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
 #endif
 
-		// C2: 5.9 adds a per-call context. It is passed to the inner toolset unchanged, so that
+		// 5.9 adds a per-call context. It is passed to the inner toolset unchanged, so that
 		// cancellation and call attribution keep working through the wrapper.
 #if TURBOMCP_UE59_OR_LATER
 		virtual TFuture<FToolResult> ExecuteToolInternal(
@@ -375,7 +375,7 @@ namespace
                 Call->Finish(Error, true);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
-            // One play-session rule for every read, decided here before a tool body runs (X-153).
+            // One play-session rule for every read, decided here before a tool body runs.
             if (ToolName.StartsWith(TEXT("ReadTurboMCP")) && IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress()
                 && !TurboMCPToolPolicy::IsReadAllowedDuringPlay(ToolName, PolicyReason))
             {
@@ -403,7 +403,7 @@ namespace
                 if (IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress())
                 {
                     Error += TEXT("\nThis call made no changes and was not queued. Earlier edits made by other tools may still be unsaved; this refusal does not undo them. TurboMCP does not control the engine property writer. Stop play, call ReadTurboMCPDirtyList and inspect the changed assets, then compile and explicitly save the assets you want to keep.");
-                    // NOV04-37: the stock stop tool can return a script error in place of its stop state.
+                    // The stock stop tool can return a script error in place of its stop state.
                     Error += TEXT("\nA stop request that returned an error does not prove that play ended. Call ReadTurboMCPEditQueue: retry this edit only when it reports play session: not running.");
                 }
                 Call->Finish(Error, true);
@@ -426,7 +426,7 @@ namespace
             {
                 TGuardValue<FString*> CaptureScope(ActiveSaveOutcome, bSave ? &SaveOutcome : nullptr);
 #if TURBOMCP_UE59_OR_LATER
-                // S1: a host (the Epic AI Assistant) can run this call inside its undo capture.
+                // A host (the Epic AI Assistant) can run this call inside its undo capture.
                 // The mark lets the edit guards accept that one capture transaction. The engine
                 // installs and removes the capture inside this synchronous call.
                 TurboMCPTransactionGuard::FScopedHostCapture HostCapture(Context.CaptureBuffer.Get());
@@ -486,7 +486,7 @@ namespace
 		// the events that this function causes.
 		TGuardValue<bool> ChangingRegistry(GChangingRegistry, true);
 
-		// A wrapper whose inner toolset was reinstanced is not valid. The registry replaces it (S7),
+		// A wrapper whose inner toolset was reinstanced is not valid. The registry replaces it,
 		// so this file drops its reference too.
 		GInstalledWrappers.RemoveAll([](const TSharedPtr<FToolset>& Wrapper)
 		{
@@ -499,9 +499,9 @@ namespace
 		{
 			// *** THE HANDLER IS FOUND BY ITS NAME. *** Unreal 5.9 removes `FToolset::GetToolsetClass()`,
 			// so the class pointer is no longer available from a registered handler. In 5.8.4 and in
-			// 5.9.0-preview-2 the engine names a function-library toolset with the same
+			// 5.9.0 the engine names a function-library toolset with the same
 			// `FFunctionLibraryToolset::GetToolsetClassName` body, and `TurboMCPToolsets::GetToolsetName`
-			// gives the same result (see docs/audit/ue59-preview2-comparison-2026-11-28.md, C1).
+			// gives the same result.
 			// A name that does not resolve leaves the toolset unwrapped and is counted in the log line.
 			const FString ExpectedName = TurboMCPToolsets::GetToolsetName(Class.Get());
 			TSharedPtr<FToolset> Inner = ExpectedName.IsEmpty() ? nullptr : Registry.Find(ExpectedName);
@@ -546,7 +546,7 @@ namespace
 	}
 
 #if TURBOMCP_UE59_OR_LATER
-	/** S7: wraps a TurboMCP toolset again after the registry replaced its wrapper. */
+	/** Wraps a TurboMCP toolset again after the registry replaced its wrapper. */
 	void HandleRegistryChanged()
 	{
 		if (GChangingRegistry || !IsInGameThread() || !UToolsetRegistry::IsAvailable())
@@ -600,8 +600,8 @@ void InstallTurboMCPCallRecording()
 	const int32 WrappedCount = WrapRegisteredToolsets(Registry);
 
 #if TURBOMCP_UE59_OR_LATER
-	// S7: bind once, so that a toolset the registry replaces after a Live Coding reload gets its
-	// wrapper again. See `GRegistryChangedHandle`.
+	// Bind once, so that a toolset the registry replaces after a Live Coding reload gets its
+	// wrapper again.
 	if (!GRegistryChangedHandle.IsValid())
 	{
 		GRegistryChangedHandle = Registry.OnToolsetRegistered().AddStatic(&HandleRegistryChanged);

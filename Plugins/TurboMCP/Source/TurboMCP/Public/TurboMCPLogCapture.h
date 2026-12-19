@@ -32,8 +32,8 @@
  *
  * The device MUST be unbuffered (`CanBeUsedOnMultipleThreads` returns true).
  * The redirector gives a buffered device its lines on the dedicated log thread
- * (`OutputDeviceRedirector.cpp`, `TryStartDedicatedPrimaryThread`), so the
- * thread filter above then rejected every line (issue #59). An unbuffered
+ * (`OutputDeviceRedirector.cpp`, `TryStartDedicatedPrimaryThread`), and the
+ * thread filter above rejects every line of a buffered device. An unbuffered
  * device gets each line synchronously on the thread that logged it, with or
  * without `-NoLogThread`, so the counts are complete when the call reads them.
  * Lines from other threads only pay one thread id compare.

@@ -7,7 +7,7 @@
 /** Bounded enabled-session editor output, separate from tool-call recording.
  * The output device never logs from Serialize or while holding its mutex.
  * A local instance can exercise retention without registering with GLog.
- * The device sees every line of every thread, so the lock covers only pointer moves (issue #65, X-149):
+ * The device sees every line of every thread, so the lock covers only pointer moves:
  * a record is built before the lock, is immutable once stored, and Read copies pointers, not text.
  */
 class FTurboMCPEditorLog : public FOutputDevice

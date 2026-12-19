@@ -25,7 +25,8 @@ bool TurboMCPToolPolicy::IsReadAllowedDuringPlay(const FString& Name, FString& R
 {
     for (const FPlayRefusedRead& Entry : PlayRefusedReads)
     {
-        if (Name.Equals(Entry.Tool, ESearchCase::CaseSensitive))
+        // The registry and the Bulk Export reader match a tool name in any case, so this rule does too.
+        if (Name.Equals(Entry.Tool, ESearchCase::IgnoreCase))
         {
             Reason = FString::Printf(TEXT("%s can load packages across a folder or the project in one call, so TurboMCP refuses it during a play session. During play, use %s. Or stop play and retry."),
                 Entry.Tool, Entry.DuringPlay);

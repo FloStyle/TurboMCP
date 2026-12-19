@@ -46,7 +46,7 @@ namespace
 	/**
 	 * Budget of one name listing page, and of the one line after each name. The largest
 	 * TurboMCP toolset (Edit, about 80 tools) fits on one page at 64 characters a line, where
-	 * the engine toolset description of the same toolset is about 130000 characters (TH-18).
+	 * the engine toolset description of the same toolset is about 130000 characters.
 	 */
 	constexpr int32 NamesBudgetChars = 8000;
 	constexpr int32 NameLineChars = 64;
@@ -347,7 +347,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		ListOffset = FCString::Atoi(*OffsetText);
 		WantedTool.Empty();
 	}
-	// names and names:<offset> list every tool of one toolset with one line each (TH-18).
+	// names and names:<offset> list every tool of one toolset with one line each.
 	bool bNamesMode = false;
 	if (WantedTool == TEXT("names") || WantedTool.StartsWith(TEXT("names:")))
 	{
@@ -456,7 +456,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 	}
 
     // schema:<tool> returns the registry object of one tool. The engine meta-tool of Unreal 5.8
-    // describes a whole toolset only, which is about 130000 characters for the Edit toolset (TH-18).
+    // describes a whole toolset only, which is about 130000 characters for the Edit toolset.
     if (WantedTool.StartsWith(TEXT("schema:")))
     {
         const FString SchemaTool = WantedTool.Mid(7).TrimStartAndEnd();
@@ -828,7 +828,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             const int32 DetailBudget = FMath::Max(0, HelpBudgetChars - RequiredSummary.Len());
             if (Help.Len() > DetailBudget)
             {
-                // Point to the one-tool schema: the engine meta-tool returns the whole toolset (TH-18).
+                // Point to the one-tool schema: the engine meta-tool returns the whole toolset.
                 const FString Notice = FString::Printf(TEXT("\n[Compact help shortened. Call ReadTurboMCPToolHelp with this ToolsetName and ToolName=schema:%s for full parameter descriptions and constraints.]"), *Bare);
                 FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len()));
                 int32 LastLine = INDEX_NONE;

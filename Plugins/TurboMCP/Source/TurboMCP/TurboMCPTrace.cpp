@@ -37,7 +37,7 @@ namespace TurboMCPTrace
 		TArray<FHit> GHits;
 
 		// Valid only while GArmed is not empty. The engine calls the delegate for every executed Blueprint
-		// node, so a subscription with no armed point slows all Blueprint code for nothing (issue #56).
+		// node, so a subscription with no armed point slows all Blueprint code for nothing.
 		FDelegateHandle GHandle;
 
 		constexpr int32 MaxHits = 1024;
@@ -307,7 +307,7 @@ namespace TurboMCPTrace
 				return false;
 			}
 
-			// An ID that matches no node would get zero hits forever and look like a node that never ran (#57).
+			// An ID that matches no node would get zero hits forever and look like a node that never ran.
 			FString Refusals;
 			for (const FString& Id : OutPlan.NodeIds)
 			{
