@@ -44,3 +44,22 @@ print('RESULT: PASS (plugin notices and release provenance refusal)')
 
 line_endings = dict(files); line_endings['LICENSE'] = b'license\r\n'
 assert plugin_notices.validate(line_endings, b'license\n', True) == []
+
+# A binary package adds build products. Only the build_products notice admits them, one path level per '*'.
+products = {'patterns': ['Binaries/Win64/UnrealEditor-TurboMCP.dll', 'Intermediate/Inc/UHT/*'],
+            'license': 'MPL-2.0', 'copyright': 'Example owner', 'provenance': 'Fixture', 'status': 'unverified'}
+binary = dict(files); manifest = json.loads(binary['NOTICES.json']); manifest['build_products'] = products
+binary['NOTICES.json'] = json.dumps(manifest).encode()
+binary['Binaries/Win64/UnrealEditor-TurboMCP.dll'] = b'MZ'
+binary['Intermediate/Inc/UHT/Test.gen.cpp'] = b'// Generated code without a source notice\n'
+assert plugin_notices.validate_package(binary, b'license') == (['build_products'], ['Binaries/Win64/UnrealEditor-TurboMCP.dll', 'Intermediate/Inc/UHT/Test.gen.cpp'])
+binary_controls = []
+r = dict(binary); r['Intermediate/Inc/UHT/Deeper/Test.gen.cpp'] = b'x'; binary_controls.append((r, False))
+r = dict(binary); r['Binaries/Win64/Other.dll'] = b'MZ'; binary_controls.append((r, False))
+r = dict(binary); m2 = json.loads(r['NOTICES.json']); del m2['build_products']['provenance']; r['NOTICES.json'] = json.dumps(m2).encode(); binary_controls.append((r, False))
+binary_controls.append((binary, True))
+for r, release in binary_controls:
+    try: plugin_notices.validate_package(r, b'license', release)
+    except ValueError: pass
+    else: raise AssertionError('Invalid binary package notice accepted')
+print('RESULT: PASS (binary package build products need their own notice)')

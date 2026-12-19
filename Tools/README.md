@@ -15,6 +15,7 @@ workspace.local.json. Start with the [execution and recovery guide](../docs/audi
 | `python Tools/doctor.py` | Verify engine revision and project discovery |
 | `python Tools/update-todo.py` | Regenerate the task index |
 | `python Tools/export-public.py --preview --output .local/public-preview` | Prepare a complete source export for review |
+| `python Tools/binary_package.py --tree <package> --commit <sha> --engine-version <x.y.z> --engine <root>` | Check a BuildPlugin package; add `--archive <dir>` to write the release ZIP and its SHA-256 ([binary package](../docs/binary-package.md)) |
 
 Omit `--execute` to inspect a test request. Set `--max-seconds` for an explicit
 total deadline. Logs, snapshots and feedback remain under ignored .local paths.

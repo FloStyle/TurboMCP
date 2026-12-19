@@ -47,7 +47,7 @@ Architecture and design describe required behavior. The audit and acceptance evi
 
 - [Epic 5.8.3 / TurboMCP / Epic 5.9 comparison](tool-comparison.md).
 - [Engine compatibility](engine-compatibility.md) and [native feature comparison](audit/native-overlap.md).
-- [Installed-engine investigation](installed-engine.md).
+- [Installed-engine investigation](installed-engine.md) and [binary package](binary-package.md): when Unreal loads the precompiled DLL, and how to build, check and install the archive.
 - [Release guide](release.md) and [release manager checklist](release-manager.md).
 
 Agent workflow is defined in [AGENTS.md](../AGENTS.md). Historical task evidence does not override current contracts or authorize additional work.
