@@ -137,7 +137,31 @@ bool FTurboMCPPlayCheckShutdownTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckWindowTest, "TurboMCP.Workflow.PlayCheckWindow",
+namespace
+{
+	/**
+	 * Keeps the fixture category out of the test result instead of declaring its lines expected.
+	 * The automation message filter lowers an expected line to Verbose before GLog sees it, so the play
+	 * check device under test would never get the warning that it must report.
+	 */
+	class FTurboMCPPlayCheckWindowTestBase : public FAutomationTestBase
+	{
+	public:
+		FTurboMCPPlayCheckWindowTestBase(const FString& InName, const bool bInComplexTask)
+			: FAutomationTestBase(InName, bInComplexTask)
+		{
+		}
+
+		virtual TArray<FString> GetSuppressedLogCategories() override
+		{
+			TArray<FString> Categories = FAutomationTestBase::GetSuppressedLogCategories();
+			Categories.AddUnique(TEXT("LogTurboMCPPlayCheckFixture"));
+			return Categories;
+		}
+	};
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckWindowTest, FTurboMCPPlayCheckWindowTestBase, "TurboMCP.Workflow.PlayCheckWindow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPlayCheckWindowTest::RunTest(const FString&)
 {
@@ -146,9 +170,6 @@ bool FTurboMCPPlayCheckWindowTest::RunTest(const FString&)
 		AddError(TEXT("a play session or a play check watch already exists; this test owns only its own session"));
 		return false;
 	}
-
-	AddExpectedErrorPlain(TEXT("play-check-in-session-marker"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("play-check-after-session-marker"), EAutomationExpectedErrorFlags::Contains, 1);
 
 	const FString Start = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(
 		FString::Printf(TEXT("%.1f"), PlayCheckBudgetSeconds), TEXT(""));
