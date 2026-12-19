@@ -1,15 +1,18 @@
 """Offline test: the runner can build and test on the compatibility engine without changing the pin.
 
-engine.lock.json names two engine targets. The baseline is the supported pin. The compatibility target is the
-next engine under test (Unreal 5.9 for now). `python Tools/execute-tests.py --engine-target compatibility`
-selects it for the build, engine and fixture profiles only. This test makes sure that:
+engine.lock.json can name two engine targets. The baseline is the supported pin. The optional compatibility
+target is the next engine under test. `python Tools/execute-tests.py --engine-target compatibility` selects it
+for the build, engine and fixture profiles only. From 2.0.0 the pin is Unreal 5.9.0 and the lock names no
+compatibility target. This test makes sure that:
 
-- the lock file keeps the compatibility target unsupported,
+- a lock without a compatibility target refuses the compatibility target by name,
+- a lock with a compatibility target keeps it unsupported and different from the pin,
 - the request field is optional, so a baseline request is unchanged,
 - packages, consumers and the offline profiles refuse the compatibility target,
 - the engine lookup and the engine checks read the target only from the runner.
 
-The test reads the source and validates requests. It starts no engine.
+The cases with a compatibility target read a synthetic lock in a scratch folder. The test reads the source and
+validates requests. It starts no engine.
 """
 
 import importlib.util
@@ -50,24 +53,95 @@ def refused(runner, request):
     return ""
 
 
+#: A synthetic compatibility target for the cases that need one. It must differ from the pin in version and commit.
+SYNTHETIC_TARGET = {"version": "5.10.0", "tag": "synthetic", "commit": "0" * 40, "supported": False}
+
+
 def main():
     lock = json.loads((ROOT / "engine.lock.json").read_text(encoding="utf-8"))
-    target = lock.get("compatibility_target", {})
-    check("the lock file names a compatibility target with a version and a full commit",
-          isinstance(target.get("version"), str) and len(target.get("commit", "")) == 40)
-    check("the compatibility target is not supported", target.get("supported") is False)
-    check("the compatibility target differs from the supported pin",
-          target.get("commit") != lock["commit"] and target.get("version") != lock["version"])
-
+    check("the lock file names the pin with a version and a full commit",
+          isinstance(lock.get("version"), str) and len(lock.get("commit", "")) == 40)
     check("expected_engine gives the pin for the baseline",
           tmcp_paths.expected_engine("baseline") == (lock["version"], lock["commit"]))
-    check("expected_engine gives the compatibility target",
-          tmcp_paths.expected_engine("compatibility") == (target.get("version"), target.get("commit")))
     try:
         tmcp_paths.expected_engine("other")
         check("expected_engine refuses an unknown target", False)
     except ValueError:
         check("expected_engine refuses an unknown target", True)
+
+    runner = load_runner()
+    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    digest = runner.identity(ROOT)
+    catalog = json.loads((ROOT / "Tests/catalog.json").read_text(encoding="utf-8"))["suites"]
+    suite = next(Path(s["path"]).stem for s in catalog if s["tier"] == "engine")
+
+    def request(profile, suites=(), **extra):
+        value = {"schema": 1, "commit": commit, "tree_digest": digest, "profile": profile,
+                 "suites": list(suites), "max_seconds": 60}
+        value.update(extra)
+        return value
+
+    if "compatibility_target" not in lock:
+        try:
+            tmcp_paths.expected_engine("compatibility")
+            check("expected_engine refuses the compatibility target that the lock does not name", False)
+        except ValueError as error:
+            check("expected_engine refuses the compatibility target that the lock does not name",
+                  "no compatibility target" in str(error), str(error))
+        message = refused(runner, request("build", engine_target="compatibility"))
+        check("the runner refuses the compatibility target that the lock does not name",
+              "no compatibility target" in message, message)
+        check("a baseline request is valid without a compatibility target", refused(runner, request("build")) == "")
+
+    # The remaining cases need a compatibility target. They read a synthetic lock, or the real one if it names one.
+    scratch = ROOT / ".local" / "test-engine-target" / uuid.uuid4().hex
+    saved_repo = tmcp_paths.REPO
+    if "compatibility_target" not in lock:
+        scratch.mkdir(parents=True)
+        (scratch / "engine.lock.json").write_text(
+            json.dumps(dict(lock, compatibility_target=SYNTHETIC_TARGET)), encoding="utf-8")
+        tmcp_paths.REPO = str(scratch)
+    try:
+        check_target(runner, request, suite)
+    finally:
+        tmcp_paths.REPO = saved_repo
+        shutil.rmtree(scratch.parent, ignore_errors=True)
+
+    source = (ROOT / "Tools/execute-tests.py").read_text(encoding="utf-8")
+    drop = source.find("if not k.startswith('TURBOMCP_')")
+    sets = source.find("env['TURBOMCP_ENGINE_TARGET']=target")
+    check("the runner sets the engine target after it drops inherited TURBOMCP_ variables", 0 <= drop < sets)
+    check("the runner report records the target and the missing support",
+          "'engine_target':target" in source and "not certified" in source)
+    doctor = (ROOT / "Tools/doctor.py").read_text(encoding="utf-8")
+    check("doctor checks the commit of the selected target",
+          "TURBOMCP_ENGINE_TARGET" in doctor and "expected_engine(target)" in doctor and "sha!=commit" in doctor)
+    common = (ROOT / "Tools/common.ps1").read_text(encoding="utf-8")
+    check("the PowerShell engine lookup uses the compatibility version only for that target",
+          "$env:TURBOMCP_ENGINE_TARGET -eq 'compatibility'" in common
+          and "$compatibility.Value.version" in common)
+    check("the PowerShell engine lookup refuses a compatibility target that the lock does not name",
+          "PSObject.Properties['compatibility_target']" in common and "names no compatibility target" in common)
+
+    if failures:
+        print("FAIL: %d check(s)" % len(failures))
+        return 1
+    print("PASS: the compatibility engine target is optional, explicit, checked and unsupported")
+    return 0
+
+
+def check_target(runner, request, suite):
+    """The cases for a lock that names a compatibility target. tmcp_paths.REPO selects the lock file."""
+    with open(os.path.join(tmcp_paths.REPO, "engine.lock.json"), encoding="utf-8") as handle:
+        lock = json.load(handle)
+    target = lock["compatibility_target"]
+    check("the compatibility target has a version and a full commit",
+          isinstance(target.get("version"), str) and len(target.get("commit", "")) == 40)
+    check("the compatibility target is not supported", target.get("supported") is False)
+    check("the compatibility target differs from the supported pin",
+          target.get("commit") != lock["commit"] and target.get("version") != lock["version"])
+    check("expected_engine gives the compatibility target",
+          tmcp_paths.expected_engine("compatibility") == (target.get("version"), target.get("commit")))
 
     # The engine lookup picks the candidate whose version matches the target, and refuses the others.
     fake = ROOT / ".local" / "test-engine-target" / uuid.uuid4().hex
@@ -104,19 +178,7 @@ def main():
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = value
-        shutil.rmtree(fake.parent, ignore_errors=True)
-
-    runner = load_runner()
-    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-    digest = runner.identity(ROOT)
-    catalog = json.loads((ROOT / "Tests/catalog.json").read_text(encoding="utf-8"))["suites"]
-    suite = next(Path(s["path"]).stem for s in catalog if s["tier"] == "engine")
-
-    def request(profile, suites=(), **extra):
-        value = {"schema": 1, "commit": commit, "tree_digest": digest, "profile": profile,
-                 "suites": list(suites), "max_seconds": 60}
-        value.update(extra)
-        return value
+        shutil.rmtree(fake, ignore_errors=True)
 
     check("a baseline request without the field is valid", refused(runner, request("build")) == "")
     check("an explicit baseline target is valid",
@@ -130,26 +192,6 @@ def main():
         check("the %s profile refuses the compatibility target" % profile, "compatibility" in message, message)
     check("an unknown engine target is refused",
           "Unknown engine target" in refused(runner, request("build", engine_target="other")))
-
-    source = (ROOT / "Tools/execute-tests.py").read_text(encoding="utf-8")
-    drop = source.find("if not k.startswith('TURBOMCP_')")
-    sets = source.find("env['TURBOMCP_ENGINE_TARGET']=target")
-    check("the runner sets the engine target after it drops inherited TURBOMCP_ variables", 0 <= drop < sets)
-    check("the runner report records the target and the missing support",
-          "'engine_target':target" in source and "not certified" in source)
-    doctor = (ROOT / "Tools/doctor.py").read_text(encoding="utf-8")
-    check("doctor checks the commit of the selected target",
-          "TURBOMCP_ENGINE_TARGET" in doctor and "expected_engine(target)" in doctor and "sha!=commit" in doctor)
-    common = (ROOT / "Tools/common.ps1").read_text(encoding="utf-8")
-    check("the PowerShell engine lookup uses the compatibility version only for that target",
-          "$env:TURBOMCP_ENGINE_TARGET -eq 'compatibility'" in common
-          and "$lock.compatibility_target.version" in common)
-
-    if failures:
-        print("FAIL: %d check(s)" % len(failures))
-        return 1
-    print("PASS: the compatibility engine target is explicit, checked and unsupported")
-    return 0
 
 
 if __name__ == "__main__":
