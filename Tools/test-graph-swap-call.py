@@ -40,7 +40,7 @@ def main():
     before = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad", {
         "asset": ASSET, "graphName": GRAPH, "detail": "full", "format": "",
     })
-    match = re.search(r"\(Development\|PrintString ; ([^\n]*:%s:([0-9a-f]{6})) ; class K2Node_CallFunction" % GRAPH, before)
+    match = re.search(r"\((?:Development\|PrintString|Function\|/Script/Engine\.KismetSystemLibrary:PrintString) ; ([^\n]*:%s:([0-9a-f]{6})) ; class K2Node_CallFunction" % GRAPH, before)
     if not match:
         print("RESULT: FAIL (no PrintString call node in fixture)")
         return 1

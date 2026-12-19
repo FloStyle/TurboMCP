@@ -76,7 +76,7 @@ def main():
             demand(value.startswith("read: ") and "truncated" not in value.lower(), "complete reader response")
             return value
         before = read()
-        headers = re.findall(r"\(Development\|PrintString ; ([^ ;\r\n]+)", before)
+        headers = re.findall(r"\((?:Development\|PrintString|Function\|/Script/Engine\.KismetSystemLibrary:PrintString) ; ([^ ;\r\n]+)", before)
         if not headers and asset == "WBP_NodeTest":
             found = call(READ_TOOLSET, "ReadTurboMCPNodeFind", {"asset": asset, "graphName": graph, "words": "Tick"})
             headers = list(dict.fromkeys(re.findall(r"(?:/Game/Tests/WBP_NodeTest\.)?WBP_NodeTest:EventGraph:[0-9a-f]{6,32}", found)))
