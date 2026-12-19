@@ -185,14 +185,16 @@ def box_depths(preview):
     return depths
 
 
+# bForce and NodeIds have no C++ default, so the 5.9.0 registry requires them. An empty NodeIds
+# list selects every node.
 def tidy_preview(session, graph, force=False):
     return session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                        {"asset": ASSET, "graphName": graph, "bForce": force})
+                        {"asset": ASSET, "graphName": graph, "bForce": force, "nodeIds": []})
 
 
 def tidy_edit(session, graph, force=False):
     return session.call(EDIT_TOOLSET, "EditTurboMCPGraphTidy",
-                        {"asset": ASSET, "graphName": graph, "bForce": force})
+                        {"asset": ASSET, "graphName": graph, "bForce": force, "nodeIds": []})
 
 
 def main():
@@ -219,19 +221,19 @@ def main():
           len(preview) <= 32500 and "score rect" not in preview,
           "characters=%d" % len(preview))
     page0 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                         {"asset": ASSET, "graphName": RICH, "layoutMode": "blocks",
-                          "geometryOffset": 0, "geometryLimit": 2})
+                         {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
+                          "layoutMode": "blocks", "geometryOffset": 0, "geometryLimit": 2})
     check("blocks preview returns a numbered geometry page",
           "geometry evidence: rows 0..1 of " in page0 and "score rect" in page0,
           page0[:550])
     page1 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                         {"asset": ASSET, "graphName": RICH, "layoutMode": "blocks",
-                          "geometryOffset": 2, "geometryLimit": 2})
+                         {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
+                          "layoutMode": "blocks", "geometryOffset": 2, "geometryLimit": 2})
     check("the next geometry page advances without repeating rows",
           "geometry evidence: rows 2..3 of " in page1,
           page1[:550])
     bad_page = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
-                            {"asset": ASSET, "graphName": RICH,
+                            {"asset": ASSET, "graphName": RICH, "bForce": False, "nodeIds": [],
                              "geometryOffset": 1, "geometryLimit": 0})
     check("invalid pagination is refused", bad_page.startswith("error:"), bad_page[:180])
     tidy_before = re.search(r"total wire length ([\d.]+) ->", preview)
