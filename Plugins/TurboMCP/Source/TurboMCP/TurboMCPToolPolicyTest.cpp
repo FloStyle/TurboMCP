@@ -206,6 +206,7 @@ bool FTurboMCPPlaySessionReadsTest::RunTest(const FString&)
     TestEqual(TEXT("Exactly the two scan reads refuse during play"), Refused, 2);
     TestFalse(TEXT("Node search scans refuse during play"), TurboMCPToolPolicy::IsReadAllowedDuringPlay(TEXT("ReadTurboMCPNodeFind"), Reason));
     TestTrue(TEXT("Node search refusal names the graph reader"), Reason.Contains(TEXT("ReadTurboMCPGraphLoad")));
+    TestFalse(TEXT("A scan read in another case also refuses during play"), TurboMCPToolPolicy::IsReadAllowedDuringPlay(TEXT("readturbomcpnodefind"), Reason));
     TestFalse(TEXT("Widget inventory scans refuse during play"), TurboMCPToolPolicy::IsReadAllowedDuringPlay(TEXT("ReadTurboMCPWidgetInventory"), Reason));
     TestTrue(TEXT("Widget inventory refusal names the tree reader"), Reason.Contains(TEXT("ReadTurboMCPWidgetTree")));
     TestTrue(TEXT("Edits have no read rule line"), TurboMCPToolPolicy::DescribePlaySessionRule(TEXT("EditTurboMCPGraphAppend")).IsEmpty());
