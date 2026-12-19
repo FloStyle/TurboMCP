@@ -147,7 +147,7 @@ Total: 122 toolsets, 2394 tools.
 
 | # | Earlier statement | Release fact | Evidence |
 | --- | --- | --- | --- |
-| K1 | Preview-2 audit: TurboMCP widget tools are the only widget tree editors after the removal of `UMGToolSet`. | `UWidgetBlueprintEditorSubsystem` (47 tools) and `UUMGDebuggerSubsystem` (6 tools) are toolset providers in an engine module. A sibling record gives the detailed widget correction. | `Source/Editor/UMGEditor/Public/WidgetBlueprintEditorSubsystem.h`, `Public/Debugging/UMGDebuggerSubsystem.h`; `UE59-DISABLED.md` |
+| K1 | Preview-2 audit: TurboMCP widget tools are the only widget tree editors after the removal of `UMGToolSet`. | `UWidgetBlueprintEditorSubsystem` (47 tools) and `UUMGDebuggerSubsystem` (6 tools) are toolset providers in an engine module. The [widget correction](ue59-safety-and-overlap-review.md#correction-of-2026-12-19-widget-tools-in-unreal-590) gives the details. | `Source/Editor/UMGEditor/Public/WidgetBlueprintEditorSubsystem.h`, `Public/Debugging/UMGDebuggerSubsystem.h`; `UE59-DISABLED.md` |
 | K2 | Preview-2 audit and `native-overlap.md` rows 11 and 12: `WidgetAnimationToolset` with 10 tools. | No such plugin. The widget subsystem has 17 widget animation tools, for example `CreateWidgetAnimation`, `AddWidgetToAnimation`, `GetWidgetAnimationBindings`. | `WidgetBlueprintEditorSubsystem.h` |
 | K3 | `native-overlap.md` row 7 and `tool-routing.json`: native source control has no checkout. Rows 9 and 10: single-asset state that fails open. | `CheckOut`, `Add`, batch `QueryStates` with refresh, and `GetAssetSourceControlState` that raises when the state cannot be read. The toolset is `SourceControl.SourceControlHelpers`, not part of EditorToolset. | `Source/Developer/SourceControl/Public/SourceControlHelpers.h` |
 | K4 | Preview-2 audit: ConsoleToolset and LogsToolset. | No such plugins. `UConsoleSubsystem` and `ULogSubsystem` in the `Engine` module give these tools, with `AIRuntimeCallable`. | `Source/Runtime/Engine/Private/Console/ConsoleSubsystem.h`, `LogSubsystem.h` |
@@ -270,7 +270,7 @@ The MCP server opens no transaction around a tool call. `ObjectFunctionToolCall.
 
 ### Widgets
 
-- (a) Retire nothing until the sibling widget record and a run exist. Hide candidates: EditWidgetRename, EditWidgetsAsVars, P/E WidgetAdd, P/E WidgetRemove. `RenameWidget` also updates animation, MVVM and event bindings. A user loses the preview and the TurboMCP read-back.
+- (a) Retire nothing until a run exists. The [widget correction](ue59-safety-and-overlap-review.md#correction-of-2026-12-19-widget-tools-in-unreal-590) has the table for each widget tool. Hide candidates: EditWidgetRename, EditWidgetsAsVars, P/E WidgetAdd, P/E WidgetRemove. `RenameWidget` also updates animation, MVVM and event bindings. A user loses the preview and the TurboMCP read-back.
 - (b) None from source. `WidgetBlueprintEditorSubsystem.cpp` has 18 `FScopedTransaction` uses, for example in `WrapWidgets`. `RemoveWidget`, `RenameWidget` and `CreateAndAddWidget` open none in their own body and call `FWidgetBlueprintEditorUtils`, so their undo over MCP needs a run. `ExportWidgetPreviewToPNG` writes a file, and `CaptureWidgetThumbnail` changes the asset. A restricted host hides `ToggleWidgetAsVariable` and `BindToEventProperty` (`GetToolsToHide_Implementation` in `WidgetBlueprintEditorSubsystem.cpp`).
 - (c) Point to widget animations (17 tools), `MoveWidget`, `WrapWidgets`, the `ReplaceWidgetWith*` tools, named slots, UI components, `MVVMToolset`, `WidgetStaticAnalysisToolset` and `UMGDebuggerSubsystem`. TurboMCP covers none of these.
 
@@ -379,6 +379,62 @@ Ordered by value. Each change is a proposal.
 | 8 | Add an engine-aware default to `TurboMCPToolPolicy`. On 5.9, when the native toolset is registered, a short list of duplicates starts disabled. `ToolOverrides` can enable each one again. First list: P/E InterfaceAdd, P/E InterfaceRemove, P/E FunctionFlags, ReadToolSchema. | Medium | Medium. Users lose the preview of these edits. The behavior differs between engines, so tests must run on both engines. |
 | 9 | Add one section "Native toolsets on Unreal 5.9" to the ReadToolHelp index and to `docs/user/tools.md`. Give one line per native-only area and the rule that native tools skip the TurboMCP guards. | Small | Low |
 | 10 | Document an opt-in project recipe in `docs/user`: a `DefaultGame.ini` section `[/Script/ToolsetRegistry.ToolsetRegistrySettings]` with anchored `+BlockedNames=` patterns for the `Execute` source control tools, `ShellToolset` and the FileSystemToolset write tools. | Small | Low. A substring pattern can match too much. The recipe must use anchored `/regex/` patterns, as TurboMCP does. A non-empty `AllowedNames` hides TurboMCP, so the recipe must warn against it. |
+
+## Implementation status of 2026-12-19
+
+The integrator approved the changes that need no owner decision. They are on branch `docs/v2-ue59-overlap`, one commit per change. No build and no editor run tested them.
+
+| Change | State | Commit |
+| --- | --- | --- |
+| 1 Re-key the trap data | Done. 62 entries keyed by bare name or `<Toolset class>.<Tool>`; `FTurboMCPTraps::FindForTool` tries the full, class and bare keys. Test: `Tools/test-engine-tool-traps.py`. The 5.9.0 registry and `SetObjectProperties` refuse unknown struct keys, so no trap claims a silent skip. | `714273c6` |
+| 2 Routing skill | Done: `Plugins/TurboMCP/Skills/native-routing/SKILL.md` and its notice. The package does not copy the folder yet: add `Plugins/TurboMCP/Config/FilterPlugin.ini` with `[FilterPlugin]` and `/Skills/...`, or copy it in the binary package script. | `8e731f98`, `20dd46b8` |
+| 3 `ReadTurboMCPPlayCheck` access mode | Done: `Execute`. | `982e76c4` |
+| 4 Native block patterns | Checked, no change. See the decision table below. | none |
+| 5 Correct the audit data | Done for `native-overlap.md` and the source control rows of `tool-routing.json`. | `bc6ed9a4` |
+| 6 Fill `epic_5_9` | Done: 105 rows `source-mapped`, 15 mapped rows keep `partial-native-tools-found`. `Tools/validate-repo.py` checks the status. Test: `Tools/test-tool-routing.py`. | `af33b5ef` |
+| 7 Runtime comparison | Open. Needs a 5.9 editor. | none |
+| 8 Duplicates disabled by default | Owner decision. See the decision table below. | none |
+| 9 Native toolsets in the help | Done in `ReadTurboMCPToolHelp` and `docs/user/tools.md`. | `3e3e2214` |
+| 10 Project recipe | Done: [Hide native tools in a project](../user/native-tool-blocking.md). | `1916bc33` |
+
+The summary counts at the top of this record describe the state before these changes. For example, the trap data now reaches the 5.9.0 names.
+
+## Owner decisions
+
+### Native block patterns
+
+`RegisterToolsets` in `TurboMCPModule.cpp` installs five block patterns. The check against the 5.9.0 source found no broken name:
+
+- `/(^|\.)DataTableToolset\.(AddRows|SetRows|RenameRows)$/` and `/(^|\.)BlueprintToolset\.(SetPinValue|CompileBlueprint)$/` match the 5.9.0 full names, for example `EditorToolset.DataTableToolset.SetRows` and `BlueprintToolsets.BlueprintToolset.SetPinValue`.
+- The three 5.8 patterns (`DataTableTools`, `BlueprintTools`, `ProgrammaticToolset`) match no 5.9.0 tool. They stay for the retained 5.8 code path. Their removal belongs to the 5.8 debt item of `technical-debt.md`.
+
+The candidates below change policy, so this record proposes them and changes no code.
+
+| Candidate | What a user gains | What a user loses |
+| --- | --- | --- |
+| Block `AssetToolset.Delete` | No force delete over MCP. Agents must use Preview and Edit `AssetDelete`, which refuse referenced, dirty, open and read-only assets. | Folder deletes and deletes of referenced assets over MCP. The editor UI stays the route for them. The trap already warns, so the block adds enforcement only. |
+| Block `DataTableToolset.RemoveRows` | All four native row writes are blocked alike. Every row removal goes through Preview and Edit `DataTableRows`, with one undo step. | Almost nothing: `EditTurboMCPDataTableRows` also removes rows. |
+| Block `BlueprintDslToolset.Write` and `Edit` | Every Blueprint graph write goes through the TurboMCP guards. The `SetPinValue` block stops being partial, because DSL writes can also set pin defaults. | The native transactional write of a whole graph document, and the DSL authoring forms that TurboMCP does not have, for example timelines. Agents that know the DSL lose their main route. |
+| Allow `BlueprintDslToolset.Write` and `Edit` (current state) | Native graph authoring stays available. The trap and the skill steer agents to `GraphPatch` first. | The `SetPinValue` block stays partial. |
+| Unblock `BlueprintToolset.SetPinValue` | Native graph workflows (`CreateNode`, `ConnectPins`, `SetPinValue`) work end to end. The 5.9.0 tool opens a transaction. | Agents can skip the read-back of `EditTurboMCPPinDefault`, and the TurboMCP recovery lock does not apply. |
+| Unblock `BlueprintToolset.CompileBlueprint` | The native compile raises with the compiler errors, so a native workflow can compile without TurboMCP. | Agents can skip `EditTurboMCPCompile`, which compiles up to 25 assets and reports diagnostics without a raise. |
+
+### TurboMCP duplicates disabled by default on 5.9
+
+The mechanism would be a 5.9 default in `TurboMCPToolPolicy`: a tool starts disabled when its native twin is registered, and `ToolOverrides` enables it again. This record proposes the list and changes no code.
+
+| TurboMCP tools | Native twin | What a user gains | What a user loses |
+| --- | --- | --- | --- |
+| Preview and Edit `InterfaceAdd`, `InterfaceRemove` | `BlueprintToolset.AddInterface`, `RemoveInterface` (`bPreserveFunctions`) | 4 fewer tools in discovery | The preview step and the TurboMCP result format |
+| Preview and Edit `FunctionFlags` | `BlueprintToolset.SetFunctionFlags` | 2 fewer tools; the native tool covers more flags | The preview step |
+| Preview and Edit `LocalVariableAdd`, `LocalVariableRename` | `BlueprintToolset.AddVariable`, `RenameVariable` with `Graph` | 4 fewer tools | The preview step; the rename limit to exact local getters and setters |
+| Preview and Edit `DispatcherAdd` | `BlueprintToolset.AddEventDispatcher`, `SetDispatcherSignature` | 2 fewer tools | One-call creation with parameters, and the preview |
+| `ReadTurboMCPToolSchema` | `ReadTurboMCPToolHelp` with `schema:<name>`, `describe_tools` | 1 fewer tool, no duplicate help route | One compact schema view |
+| `ReadTurboMCPToolIndex` | `list_toolsets` | 1 fewer tool | Tool counts after the TurboMCP policy |
+| `ReadTurboMCPVcsState`, Preview and Edit `VcsCheckout` | `SourceControlHelpers.QueryStates`, `CheckOut` | 3 fewer tools | The checkout preview, the per-asset refusal rows and the provider capability report |
+| `ReadTurboMCPEditorLog` | `LogSubsystem.GetLogEntries` | 1 fewer tool; filters and other log files | The bounded capture of the plugin session |
+| `ReadTurboMCPSlateText` | `SlateInspectorToolset.Snapshot`, `WidgetFinderSubsystem.Query` | 1 fewer tool | Text and ancestor visibility in one call with no wait |
+| `EditTurboMCPMaterialInstanceSet` | `MaterialInstanceToolset.SetTextureParameter` and the other setters | 1 fewer tool; more parameter types | One undo step for several textures. The native setters leave no undo entry over MCP. |
 
 ## 5. Limits
 
