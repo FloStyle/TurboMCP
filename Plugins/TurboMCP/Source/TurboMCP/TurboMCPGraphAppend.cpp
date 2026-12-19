@@ -854,7 +854,12 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
         FString ScratchReport, MeasureError;
         if (!Preflight(OutPlan, ScratchReport, MeasureError, &OutPlan)) OutPlan.Refusals.Add(MeasureError);
     }
-    if (OutPlan.bPlacementRequested && OutPlan.bAcceptable()) OutPlan.PlacementSourceState = PlacementSourceState(Graph);
+    if (OutPlan.bPlacementRequested && OutPlan.bAcceptable())
+    {
+        OutPlan.PlacementSourceState = PlacementSourceState(Graph);
+        // Count after measurement, so the result states the footprints that Apply writes.
+        OutPlan.Overlap = CountPlacementOverlaps(Graph, OutPlan);
+    }
 	return true;
 }
 
@@ -941,6 +946,7 @@ FString FTurboMCPGraphAppend::RenderPreview(const FPlan& InPlan)
 		}
 		Out += TEXT("\n; existing bounds keep each stored positive dimension and estimate only a missing ");
 		Out += TEXT("one; footprint labels distinguish scratch-measured nodes from estimated fallback geometry.");
+		Out += DescribePlacementOverlap(InPlan.Overlap);
 	}
 
 	Out += RenderExistingGeometry(InPlan);
@@ -1850,6 +1856,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		Out += TEXT("\n; existing bounds keep each stored positive dimension and estimate only a missing ");
 		Out += TEXT("one; placement retains the plan footprint evidence; missing existing bounds remain estimated. ");
 		Out += TEXT("Live Slate geometry has not been verified.");
+		// The scratch run inside Plan happens before the count exists; only the live report carries it.
+		if (!bScratch) Out += DescribePlacementOverlap(InPlan.Overlap);
 	}
 
     // Report only performed operations; compilation and persistence remain explicit.

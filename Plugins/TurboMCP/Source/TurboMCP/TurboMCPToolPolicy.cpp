@@ -10,6 +10,39 @@ namespace
     TMap<FString,bool> ActiveOverrides;
     bool Enabled=false;
     FString RecoveryAsset;
+
+    // A scan can load many packages in one call. Each load runs in the editor process next to the
+    // play world, with load hooks that the caller cannot predict. One named asset is the caller's choice.
+    struct FPlayRefusedRead { const TCHAR* Tool; const TCHAR* DuringPlay; };
+    const FPlayRefusedRead PlayRefusedReads[] = {
+        {TEXT("ReadTurboMCPNodeFind"),
+            TEXT("ReadTurboMCPGraphLoad for one named graph, or ReadTurboMCPBlueprintLoad for one named Blueprint")},
+        {TEXT("ReadTurboMCPWidgetInventory"),
+            TEXT("ReadTurboMCPAssetSearch to find Widget Blueprints without a load, then ReadTurboMCPWidgetTree for one named Widget Blueprint")},
+    };
+}
+bool TurboMCPToolPolicy::IsReadAllowedDuringPlay(const FString& Name, FString& Reason)
+{
+    for (const FPlayRefusedRead& Entry : PlayRefusedReads)
+    {
+        if (Name.Equals(Entry.Tool, ESearchCase::CaseSensitive))
+        {
+            Reason = FString::Printf(TEXT("%s can load packages across a folder or the project in one call, so TurboMCP refuses it during a play session. During play, use %s. Or stop play and retry."),
+                Entry.Tool, Entry.DuringPlay);
+            return false;
+        }
+    }
+    Reason.Reset();
+    return true;
+}
+FString TurboMCPToolPolicy::DescribePlaySessionRule(const FString& Name)
+{
+    if (!Name.StartsWith(TEXT("ReadTurboMCP"), ESearchCase::CaseSensitive)) return FString();
+    FString Reason;
+    if (!IsReadAllowedDuringPlay(Name, Reason)) return TEXT("play session: refused. ") + Reason;
+    if (Name == TEXT("ReadTurboMCPBulkExport"))
+        return TEXT("play session: runs with Reader=ReadTurboMCPRefsBatch. The ReadTurboMCPNodeFind and ReadTurboMCPWidgetInventory readers refuse during play.");
+    return TEXT("play session: runs. During play, a read loads only the assets that the call names. Play code can change loaded assets in memory, so a value can differ from the saved asset.");
 }
 FString TurboMCPToolPolicy::Domain(const FString& Name)
 {

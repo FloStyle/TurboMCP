@@ -8,6 +8,7 @@ than just printing output:
   T-HELP-2  one tool's help is under 2000 characters and carries its traps
   T-HELP-3  a wrong toolset name points to the registered toolset index
   T-HELP-5  unknown names get actionable discovery and policy-aware suggestions
+  TH-18     a name listing with one line per tool, and the full schema of one tool
 
 Exits non-zero if a check fails.
 """
@@ -19,10 +20,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tmcp import PREVIEW_TOOLSET, READ_TOOLSET, Session, describe_tool_name, describe_toolset  # noqa: E402
+from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, describe_tool_name, describe_toolset  # noqa: E402
 
 HELP_BUDGET = 2000
 INDEX_BUDGET = 4000
+NAMES_BUDGET = 8000
+NAME_LINE = 64
 
 failures = []
 
@@ -209,6 +212,50 @@ def main():
     for cursor in ("list:-1", "list:99999999", "find:-1:graph", "find:0:"):
         refused = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": READ_TOOLSET, "toolName": cursor})
         check("invalid cursor/query refused: " + cursor, refused.startswith("error:"))
+    print("=== TH-18: name listing and one-tool schema ===")
+    check("index points to the name listing and the one-tool schema",
+          "ToolName=names" in index and "schema:<bare name>" in index)
+    edit_schema = describe_toolset(s, EDIT_TOOLSET)
+    edit_tools = {row["name"].rsplit(".", 1)[-1] for row in edit_schema["tools"]}
+    named = set()
+    cursor = "names"
+    for page_number in range(20):
+        page = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": EDIT_TOOLSET, "toolName": cursor})
+        check("names page stays within its budget", len(page) <= NAMES_BUDGET, "%d characters" % len(page))
+        rows = re.findall(r"^(EditTurboMCP\w+|ReadTurboMCP\w+) - (.+)$", page, re.M)
+        check("names page makes progress", bool(rows) and not named.intersection(name for name, _ in rows))
+        check("each name has one short line", all(len(line) <= NAME_LINE for _, line in rows))
+        named.update(name for name, _ in rows)
+        next_page = re.search(r'ToolName="(names:\d+)"', page)
+        if not next_page:
+            check("names listing ends explicitly", "End of toolset." in page and "schema:<bare name>" in page)
+            break
+        cursor = next_page.group(1)
+    else:
+        check("names listing terminates", False)
+    check("names listing covers every available edit tool", named == edit_tools,
+          str(sorted(named.symmetric_difference(edit_tools))))
+    check("the edit toolset names fit one page", page_number == 0, "%d pages" % (page_number + 1))
+    full = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": EDIT_TOOLSET, "toolName": "schema:EditTurboMCPGraphAppend"})
+    head, _, body = full.partition("\n")
+    check("one-tool schema names the tool", head.startswith("read: full registry schema of " + EDIT_TOOLSET + ".EditTurboMCPGraphAppend"), head)
+    try:
+        tool_schema = json.loads(body)
+    except ValueError:
+        tool_schema = {}
+    check("one-tool schema is the registry object with its input schema",
+          isinstance(tool_schema.get("inputSchema"), dict) and "placement" in json.dumps(tool_schema.get("inputSchema")).lower(), body[:300])
+    check("one-tool schema is much smaller than the toolset description",
+          len(full) * 5 < len(json.dumps(edit_schema)), "%d vs %d" % (len(full), len(json.dumps(edit_schema))))
+    for bad in ("names:", "names:x", "names:99999999", "schema:", "schema:NoSuchToolUnique987"):
+        refused = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": EDIT_TOOLSET, "toolName": bad})
+        check("invalid names/schema request refused: " + bad, refused.startswith("error:"), refused[:200])
+    unscoped = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": "", "toolName": "names"})
+    check("names requires a toolset", unscoped.startswith("error:"), unscoped[:200])
+    unscoped_schema = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": "", "toolName": "schema:ReadTurboMCPStatus"})
+    check("schema searches all toolsets when ToolsetName is empty",
+          unscoped_schema.startswith("read: full registry schema of " + READ_TOOLSET + ".ReadTurboMCPStatus"), unscoped_schema[:200])
+
     search = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": "", "toolName": "find:0:TurboMCP"})
     print(search)
     check("search obeys compact budget", len(search) <= HELP_BUDGET)
