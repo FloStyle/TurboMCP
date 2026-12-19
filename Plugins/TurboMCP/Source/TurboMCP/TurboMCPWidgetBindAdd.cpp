@@ -10,15 +10,18 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Containers/UnrealString.h"
+#include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
+#include "ScopedTransaction.h"
 #include "WidgetBlueprint.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPTransactionGuard.h"
 
 // Validate designer-binding compatibility before replacing any existing metadata.
 FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
@@ -32,6 +35,11 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
 	{
 		return TEXT("error: a widget name and a property name are both required. The property ")
 			TEXT("is a bindable property, for example Text on a TextBlock.");
+	}
+	if (!IsInGameThread() || GEditor == nullptr || GEditor->IsPlaySessionInProgress()
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive())
+	{
+		return TEXT("unchanged: binding edits require an idle editor outside PIE and active transactions. No binding changed.");
 	}
 
 	FTurboMCPAssetResolver::FResolved Resolved;
@@ -114,11 +122,14 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
     FDelegateEditorBinding Binding;
     Binding.ObjectName=TargetWidget->GetName();Binding.PropertyName=FName(*CanonicalProperty);
     Binding.FunctionName=TargetFunction->GetFName();Binding.Kind=EBindingKind::Function;
+    // The replaced binding is gone after RemoveAll; only the undo record keeps it.
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,
+        NSLOCTEXT("TurboMCP", "WidgetBindAdd", "TurboMCP bind widget property"), nullptr);
     WidgetBlueprint->Modify();
     WidgetBlueprint->Bindings.RemoveAll(Matches);
     WidgetBlueprint->Bindings.Add(Binding);
     FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
-    return FString::Printf(TEXT("changed: bound %s.%s to %s in %s\ndelegate: %s\nreplaced functions: %s\nValidated the reflected signature%s. This does not prove runtime behavior.\nBinding metadata changed in memory. No full compile, save or dedicated undo transaction was performed. Compile with EditTurboMCPCompile, then inspect the displayed value before saving."),
+    return FString::Printf(TEXT("changed: bound %s.%s to %s in %s\ndelegate: %s\nreplaced functions: %s\nValidated the reflected signature%s. This does not prove runtime behavior.\nBinding metadata changed in memory as one undo step. No full compile or save was performed. Compile with EditTurboMCPCompile, then inspect the displayed value before saving."),
         *Binding.ObjectName,*CanonicalProperty,*TargetFunction->GetName(),*Resolved.ObjectPath,*Delegate->GetName(),
         Previous.IsEmpty()?TEXT("none"):*FString::Join(Previous,TEXT(", ")),NeedsPure?TEXT(" and pure/const requirement"):TEXT(""));
 }

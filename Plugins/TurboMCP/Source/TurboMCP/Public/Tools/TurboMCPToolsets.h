@@ -2080,7 +2080,7 @@ public:
 	static FString EditTurboMCPWidgetRetarget(const FString& Asset);
 
 	/**
-     * Add or replace a single-cast designer binding after checking the reflected function signature and property purity. No full compile, save or dedicated undo transaction.
+     * Add or replace a single-cast designer binding after checking the reflected function signature and property purity. One undo step; no full compile or save.
      * Invalid targets leave existing bindings intact. Identical requests return unchanged. Multicast events require graph binding tools instead.
      * @param Asset Existing Widget Blueprint path or unique name, for example /Game/UI/WBP_Menu.
      * @param Widget Existing widget name from ReadTurboMCPWidgetTree; matching ignores case.
