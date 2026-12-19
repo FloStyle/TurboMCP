@@ -56,8 +56,14 @@ the only mechanism that sets it (`SourceControlSettings.cpp:58-65`) and which `T
 pass through. So this suite stops and starts the editor twice and RESTORES a provider-less one at the end,
 asserting the restore rather than assuming it. Under `Tools/run-suites.ps1` the harness is subordinate to a
 healthy editor, so the restarts are this suite's own and are reported in its output.
+
+Under the suite runner (`TURBOMCP_RUNNER_OWNS_FIXTURES=1`) a suite cannot stop the runner editor. Phase B then
+starts a second editor with `-SCCProvider=Git` on the next MCP port, sends its calls to that port, and stops
+that editor by its process ID before the cross-check. The runner editor keeps no provider, and phase C asserts
+that.
 """
 
+import atexit
 import hashlib
 import os
 import re
@@ -68,11 +74,16 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import tmcp  # noqa: E402
 from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session  # noqa: E402
 import tmcp_editor  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import tmcp_paths  # noqa: E402
+
+# The suite runner owns its editor and does not let a suite stop it. Phase B then starts a SECOND editor with
+# -SCCProvider=Git on the next port, talks to that editor only, and stops it by its process ID.
+RUNNER_OWNS_EDITOR = os.environ.get("TURBOMCP_RUNNER_OWNS_FIXTURES") == "1"
 
 ENGINE = tmcp_paths.find_engine()
 PROJECT = os.path.join(REPO, "TestProject", "TurboMCPTest.uproject")
@@ -334,39 +345,64 @@ def cleanup_fixtures():
     return removed
 
 
-def launch_editor_with_provider(provider, timeout_seconds=240):
-    """Start UnrealEditor with `-SCCProvider=<provider>` and wait for the MCP server. (ok, detail).
+def launch_editor_with_provider(provider, port, timeout_seconds=300):
+    """Start UnrealEditor with `-SCCProvider=<provider>` on `port` and wait for its MCP server.
+
+    Returns (ok, detail, process). The process is returned so that the caller can stop exactly this editor.
 
     `Tools/start-editor.ps1` TAKES NO PASS-THROUGH ARGUMENTS - row 10.1 recorded that as a fact about this
     repository - so the editor is launched directly with the same argv, and the switch is ONE ELEMENT of an
     argv list, which is also the fix for the `-SCCProvider=Plastic SCM` quoting trap (it contains a space).
+
+    The probe names the port and the process ID. Under the suite runner the runner editor still answers on
+    its own port, so a probe of the default URL would measure that editor and not this one.
     """
     exe = os.path.join(ENGINE, "Engine", "Binaries", "Win64", "UnrealEditor.exe")
     if not os.path.exists(exe):
-        return False, "the editor binary is not at %s" % exe
+        return False, "the editor binary is not at %s" % exe, None
 
     argv = [exe, PROJECT, "-nosplash", "-nosound", "-nopause", "-unattended", "-culture=en",
-            "-SCCProvider=" + provider]
+            "-SCCProvider=" + provider, "-ModelContextProtocolPort=%d" % port]
     print("    launching: %s" % " ".join(argv))
     try:
         proc = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as error:
-        return False, "the editor could not be launched: %s" % error
+        return False, "the editor could not be launched: %s" % error, None
 
+    url = "http://localhost:%d/mcp" % port
     started = time.time()
     while time.time() - started < timeout_seconds:
         time.sleep(5)
         if proc.poll() is not None:
             return False, "the editor process exited after %ds (code %s)" % (
-                int(time.time() - started), proc.returncode)
+                int(time.time() - started), proc.returncode), None
         try:
-            probe = subprocess.run([sys.executable, CHECK_SERVER], capture_output=True, text=True, cwd=REPO)
+            probe = subprocess.run([sys.executable, CHECK_SERVER, "--url", url, "--editor-pid", str(proc.pid)],
+                                   capture_output=True, text=True, cwd=REPO)
         except OSError as error:
-            return False, "the server probe could not run: %s" % error
+            stop_launched_editor(proc)
+            return False, "the server probe could not run: %s" % error, None
         if "PASS" in (probe.stdout or ""):
-            return True, "the MCP server answers with -SCCProvider=%s after %ds" % (
-                provider, int(time.time() - started))
-    return False, "the MCP server never answered within %ds" % timeout_seconds
+            return True, "the MCP server of PID %d answers on port %d with -SCCProvider=%s after %ds" % (
+                proc.pid, port, provider, int(time.time() - started)), proc
+    stop_launched_editor(proc)
+    return False, "the MCP server never answered within %ds" % timeout_seconds, None
+
+
+def stop_launched_editor(proc):
+    """Stop the editor that this suite launched, by its process ID only. (ok, detail)."""
+    if proc is None:
+        return True, "no editor was launched"
+    if proc.poll() is None:
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                       capture_output=True, text=True)
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            return False, "PID %d did not exit within 60 s" % proc.pid
+    # The editor releases its files after the process exits; the cross-check commandlet opens the project next.
+    time.sleep(3)
+    return True, "PID %d stopped" % proc.pid
 
 
 def engine_readback(provider):
@@ -569,9 +605,18 @@ def main():
     # PHASE B: GIT - `UsesCheckout() == false`, AND THE OPERATION ISSUED ANYWAY.
     # =====================================================================================================
     print()
-    print("--- phase B: relaunching the editor with -SCCProvider=Git ---")
-    tmcp_editor.stop_editor()
-    launched, detail = launch_editor_with_provider("Git")
+    print("--- phase B: launching an editor with -SCCProvider=Git ---")
+    if RUNNER_OWNS_EDITOR:
+        # The runner editor stays up with no provider. The Git editor gets the next port.
+        git_port = tmcp_paths.mcp_port() + 1
+        print("    the suite runner owns the editor on port %d; the Git editor uses port %d"
+              % (tmcp_paths.mcp_port(), git_port))
+    else:
+        tmcp_editor.stop_editor()
+        git_port = tmcp_paths.mcp_port()
+    launched, detail, git_proc = launch_editor_with_provider("Git", git_port)
+    if git_proc is not None:
+        atexit.register(stop_launched_editor, git_proc)
     print("    %s" % detail)
     check("THE EDITOR COMES UP WITH -SCCProvider=Git, so the 'with source control on' half is MEASURED",
           launched, detail)
@@ -588,6 +633,9 @@ def main():
               % (len(failures), checks_run[0], ", ".join(failures), _block))
         return 1
 
+    # Every call of phase B goes to the Git editor. `tmcp.URL` is the one endpoint that `Session` reads.
+    default_url = tmcp.URL
+    tmcp.URL = "http://localhost:%d/mcp" % git_port
     session = Session()
     session.connect()
     git_facts = session.call(READ_TOOLSET, "ReadTurboMCPVcsState", {"assets": ""})
@@ -698,7 +746,10 @@ def main():
     # -------------------------------------------------------------------------------------------------
     print()
     print("--- phase B: THE CROSS-CHECK - the engine's OWN helper, read back through a DIFFERENT tool ---")
-    tmcp_editor.stop_editor()
+    stopped_git, stopped_detail = stop_launched_editor(git_proc)
+    tmcp.URL = default_url
+    print("    Git editor: %s" % stopped_detail)
+    check("the Git editor that this suite started is stopped", stopped_git, stopped_detail)
     ok_git, git_values, detail_git = engine_readback("Git")
     print("    git : %s  %s" % (detail_git, git_values))
     print()
