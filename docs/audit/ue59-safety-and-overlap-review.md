@@ -85,3 +85,72 @@ These are proposals. Maintainer decision of 2026-12-01: all rows are deferred to
 2. Test the S7 fix with a Live Coding reload of a TurboMCP toolset class on 5.9. Make sure that the recorder log shows the new wrap, and that the next call writes its start and end records.
 3. Run the 5.9 runtime tests. Make sure that S1 works with a captured call, and that S2 works with discovery on 5.9.
 4. Update the tool help and the trap data for the decisions.
+
+## Correction of 2026-12-19: widget tools in Unreal 5.9.0
+
+The Widgets rows of this review and of the [preview-2 comparison](ue59-preview2-comparison-2026-11-28.md) say that TurboMCP is the only tool set that edits the widget tree on 5.9. That was true for 5.9.0-preview-2. It is not true for the release: tag `5.9.0-release`, commit `3eff67728f3af055923319b71972e86b39cc77bd`. This correction comes from a reading of the 5.9.0 source. No 5.9.0 editor ran for it.
+
+### Source facts
+
+- 5.9.0 has no `UMGToolSet` plugin. `Engine/Plugins/Experimental/Toolsets/UE59-DISABLED.md` says that its tools now live in the `UMGEditor` module.
+- `UMGEditor` is an engine editor module, not a plugin. Two of its editor subsystems implement `IToolsetProvider` with instance dispatch, so their tools take no `instance` argument.
+- The registry names a toolset `<module>.<class name without prefix>` (`FFunctionLibraryToolset::GetToolsetClassName`). The two toolset names are therefore `UMGEditor.WidgetBlueprintEditorSubsystem` and `UMGEditor.UMGDebuggerSubsystem`. These names come from the source rule, not from a running editor.
+- `UMGEditor.WidgetBlueprintEditorSubsystem` has 47 AI-callable tools:
+  - tree: `CreateWidgetBlueprint`, `CreateAndAddWidget`, `MoveWidget`, `RemoveWidget`, `RenameWidget`, `WrapWidgets`, `ReplaceWidgetWithTemplate`, `ReplaceWidgetWithNamedSlot`, `ReplaceWidgetWithChild`, `SetNamedSlotContent`, `ToggleWidgetAsVariable`, `BindToEventProperty`, `CompileWidgetBlueprint`;
+  - queries: `GetWidgets`, `GetNamedSlots`, `GetBindWidgetRequirements`, `ListWidgetBlueprints`, `ListWidgetClasses`, `GetWidgetClassInfo`, `GetContainerWidgetNavigationDoc`;
+  - images: `ExportWidgetPreviewToPNG`, `CaptureWidgetThumbnail`;
+  - UI components: `AddUIComponent`, `RemoveUIComponent`, `MoveUIComponent`;
+  - palette: `GetPaletteFavorites`, `AddPaletteFavorite`, `RemovePaletteFavorite`, `GetPaletteCategory`, `SetPaletteCategory`;
+  - widget animations (17 tools): `CreateWidgetAnimation`, `ListWidgetAnimations`, `FindWidgetAnimation`, `RenameWidgetAnimation`, `SetWidgetAnimationDisplayLabel`, `SetWidgetAnimationLength`, `RemoveWidgetAnimation`, `DuplicateWidgetAnimation`, `MoveWidgetAnimation`, `AddWidgetToAnimation`, `GetWidgetAnimationBindings`, `RemoveWidgetBinding`, `GetWidgetAnimationBindingInfos`, `GetTransformMask2D`, `SetTransformMask2D`, `SetWidgetMaterialTrackBrushPropertyPath`, `GetWidgetMaterialTrackBrushPropertyPath`.
+- `UMGEditor.UMGDebuggerSubsystem` has 6 tools for the widget lifetime log: `StartWidgetLifetimeLogging`, `StopWidgetLifetimeLogging`, `ClearWidgetLifetimeLog`, `GetWidgetLifetimeLogStatus`, `GetWidgetLifetimeEvents`, `ShowWidgetLifetimeLogWindow`.
+- For a restricted host (`IToolsetPermissionProvider::IsRestricted`), the subsystem hides `ToggleWidgetAsVariable` and `BindToEventProperty`.
+- No native widget tool writes slot properties. `CreateAndAddWidget` has no slot input. `MoveWidget`, `WrapWidgets` and `ReplaceWidgetWithTemplate` copy the old slot values to the new slot. Each widget record that the tools return names its slot object. The generic `EditorToolset.ObjectToolset.SetProperties` can write a property of any object. A write to a slot object through it is not verified.
+- `CreateAndAddWidget` opens one "Add Widget" transaction and then a second "Rename Widget" transaction. `ToggleWidgetAsVariable` opens no transaction.
+- The preview-2 `WidgetAnimationToolset` is not in 5.9.0. The animation tools above replace it.
+
+### Toolsets in 5.9.0
+
+`AllToolsets.uplugin` at the release tag enables 43 plugins. The widget-related plugins in that list are `CommonUIToolset`, `MVVMToolset`, `SlateDebugger`, `SlateInspectorToolset`, `WidgetExecutor`, `WidgetFinder` and `WidgetStaticAnalysisToolset`. These are not Widget Blueprint tree editors.
+
+`UE59-DISABLED.md` names these toolsets as not part of 5.9: CommonUIToolset, CaptureManagerToolset, MetaHumanToolsetCore, MetaHumanAnimatorToolset, AllMetaHumanToolsets, MetaHumanGenerator, FabToolset, MassGameplayToolset and CrashDiagnosticsToolset. It also names SemanticSearchToolset and UMGToolSet as not in the release.
+
+The source disagrees with that note for CommonUIToolset. At the same tag, `AllToolsets.uplugin` enables `CommonUIToolset`, and the `CommonUI` plugin has the `CommonUIDebugging` module that the note gives as the missing dependency. The local 5.9.0 build at `C:/Dev/UE_5.9` has a CommonUIToolset DLL. Whether a 5.9.0 editor registers CommonUIToolset is not verified. The other eight toolsets of the note are not in `AllToolsets.uplugin`.
+
+### Overlap of the TurboMCP widget tools
+
+This table is a proposal for the owner, not a decision. It comes from the source only. No row has runtime parity evidence, so every `preference` in [tool-routing.json](tool-routing.json) stays `unverified`. `W.` is `UMGEditor.WidgetBlueprintEditorSubsystem.` and `O.` is `EditorToolset.ObjectToolset.`.
+
+| TurboMCP tool | Native 5.9.0 equivalent | What TurboMCP adds | Proposal |
+| --- | --- | --- | --- |
+| `ReadTurboMCPWidgetTree` | `W.GetWidgets`, `W.GetNamedSlots` | Selected hierarchy data as text, with no compile or save. | Retain |
+| `ReadTurboMCPWidgetInventory` | `W.ListWidgetBlueprints` (folder list only) | A search by class, references, overrides and graph nodes. | Retain |
+| `ReadTurboMCPWidgetProperty` | `O.GetProperties` on the widget or its slot object (generic) | Supported widget and parent-slot properties by name. | Retain |
+| `PreviewTurboMCPWidgetProperty` | None. The native tools have no dry run. | Before and after values with no change. | Retain |
+| `EditTurboMCPWidgetProperty` | `O.SetProperties` on the widget or its slot object (generic) | Preview and edit pair, read-back after the editor notification, unknown-field refusal that names the class. | Retain |
+| `PreviewTurboMCPWidgetAdd` | None. The native tools have no dry run. | Checks the slot fields against the slot class of the parent before construction. | Retain |
+| `EditTurboMCPWidgetAdd` | `W.CreateAndAddWidget` | Slot fields in the add call, unknown slot-field refusal, read-back of every slot field, one marked undo transaction. Both call the subsystem `AddWidget`. The native tool also takes a child index and can set the root widget. | Retain. Consider a child index. |
+| `PreviewTurboMCPWidgetRemove` | None. The native tools have no dry run. | The subtree that the edit removes, with no change. | Retain |
+| `EditTurboMCPWidgetRemove` | `W.RemoveWidget` | The preview pair and the TurboMCP edit guards. On 5.9 TurboMCP calls the same subsystem function. | Adapter (current state). Prefer native when no preview or guard is necessary. |
+| `EditTurboMCPWidgetRename` | `W.RenameWidget` | The TurboMCP edit guards. On 5.9 TurboMCP calls the same subsystem function. | Adapter (current state). Prefer native when no guard is necessary. |
+| `EditTurboMCPWidgetsAsVars` | `W.ToggleWidgetAsVariable` (one widget for each call, hidden for a restricted host) | Several widgets in one call. On 5.9 TurboMCP calls the same subsystem function for each widget. Neither tool opens an undo transaction. | Retain |
+| `PreviewTurboMCPWidgetEvent` | None. The native tools have no dry run. | The pins and the existing or new node ID, with no change. | Retain |
+| `EditTurboMCPWidgetEvent` | `W.BindToEventProperty` (hidden for a restricted host) | The preview pair, the pins and the node ID in the result. The native tool returns a Boolean. | Retain |
+| `EditTurboMCPWidgetBindAdd` | None | A single-cast property binding with a check of the function signature and purity. | Retain |
+| `PreviewTurboMCPWidgetRetarget` | None | The bindings whose widget or delegate is missing. | Retain |
+| `EditTurboMCPWidgetRetarget` | None. `W.RemoveWidgetBinding` removes animation bindings, not property bindings. | Removal of those bindings. | Retain |
+| `PreviewTurboMCPWidgetSubtreeCopy` | None | A copy plan of one widget and its descendants into another Widget Blueprint. | Retain |
+| `EditTurboMCPWidgetSubtreeCopy` | None | Subtree copy between two Widget Blueprints. | Retain |
+| `LookTurboMCPWidgetPreview` | `W.ExportWidgetPreviewToPNG` (design size, compiled Blueprint, no sample values) | Sample values, a function call after the values, and a size. | Retain |
+| `ReadTurboMCPCommonButtonStyle` | `O.GetProperties` on the style Blueprint (generic) | The explicit shared style defaults only. | Retain |
+| `PreviewTurboMCPCommonButtonStyle` | None. The native tools have no dry run. | Before and after values with no change. | Retain |
+| `EditTurboMCPCommonButtonStyle` | `O.SetProperties` on the style Blueprint (generic) | The preview pair and the explicit-defaults scope. | Retain |
+
+Summary: 22 TurboMCP widget tools. 8 have a native equivalent in `UMGEditor.WidgetBlueprintEditorSubsystem`. 4 have only the generic object property tools. 10 have no native equivalent: the 5 preview tools whose edit twin has an equivalent, `EditTurboMCPWidgetBindAdd`, the retarget pair and the subtree copy pair. Native-only work that TurboMCP does not cover: move, wrap, replace, named slots, widget animations, UI components, palette, Widget Blueprint compile, thumbnail, navigation documentation, BindWidget requirements and the widget lifetime log.
+
+On 5.9 the TurboMCP widget edits call `UWidgetBlueprintEditorSubsystem` through `Public/TurboMCPWidgetOps.h`. For add, remove, rename and the variable flag, the TurboMCP tool and the native tool therefore share the stock operation. TurboMCP adds its guards, its preview and its result.
+
+Owner decisions that this table needs:
+
+1. Accept or change each proposal.
+2. Decide whether TurboMCP blocks the native write tools that go around its guards, as it does for `SetPinValue` and `CompileBlueprint` (S2). For example `W.RemoveWidget`, `W.RenameWidget` and `O.SetProperties`.
+3. Decide whether the tool help sends users to the native-only tools above.

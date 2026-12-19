@@ -4,7 +4,7 @@
 
 ## Current handoff gate
 
-The local execution framework is verified for bounded work on the pinned 5.8.3 engine. Start one reviewed assignment per clean isolated worktree. Concurrent assignments require disjoint schema-2 scopes and explicit integrator dispatch. Read [the execution and handoff guide](docs/audit/infrastructure-review.md). This does not make imported feedback implementation-ready or certify the full plugin.
+The local execution framework was verified for bounded work on the earlier 5.8 pins. Its verification on the 2.0.0 pin, Unreal 5.9.0, is pending. Start one reviewed assignment per clean isolated worktree. Concurrent assignments require disjoint schema-2 scopes and explicit integrator dispatch. Read [the execution and handoff guide](docs/audit/infrastructure-review.md). This does not make imported feedback implementation-ready or certify the full plugin.
 
 ## Start a task
 
