@@ -33,11 +33,14 @@ ASSET = '/Game/TurboMCPConsumer/BFL_InstallSmoke'
 OBJECT = ASSET + '.BFL_InstallSmoke'
 PARENT = '/Script/Engine.BlueprintFunctionLibrary'
 READ_TOOL = 'ReadTurboMCPAssetDescribe'
+CREATE_TOOL = 'EditTurboMCPFunctionLibraryCreate'
 # The editor stops when the local cache path has 119 or more characters (GMaxCacheRootLen in
 # FileSystemCacheStore.cpp). A short folder name keeps the owned path below that limit.
 CACHE_DIRECTORY = 'DDC'
 MAX_CACHE_PATH = 118
-CREATE_TOOL = 'EditTurboMCPFunctionLibraryCreate'
+# The owned cache starts empty, so the first start compiles the global shaders and the default
+# materials. On the 5.9.0 source build that took more than 240 s (run af09f71a).
+READY_SECONDS = 1200
 
 
 def hex_id(value, length):
@@ -888,7 +891,7 @@ def launch_and_probe(project, engine, modules, env, evidence):
                 raise RuntimeError('Consumer editor exited during identity verification')
 
         try:
-            deadline = time.monotonic() + 240
+            deadline = time.monotonic() + READY_SECONDS
             while time.monotonic() < deadline:
                 if editor.poll() is not None:
                     raise RuntimeError(f'Consumer editor did not start: exit {editor.returncode}')
