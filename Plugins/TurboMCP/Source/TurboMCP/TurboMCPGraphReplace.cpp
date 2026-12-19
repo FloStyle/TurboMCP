@@ -757,7 +757,7 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 
 	UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
 	if (!Buffer) { OutError = TEXT("unchanged: editor undo is unavailable"); return false; }
-	GEditor->BeginTransaction(NSLOCTEXT("TurboMCP", "GraphReplace", "TurboMCP replace a graph body"));
+	GEditor->BeginTransaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphReplace", "TurboMCP replace a graph body"), nullptr);
 	const FGuid OwnedId = Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
 		? Buffer->UndoBuffer.Last()->GetId() : FGuid();
 	auto OwnsActiveTransaction = [&]()

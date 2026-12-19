@@ -587,7 +587,7 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
     }
     const int32 Before = Graph->Nodes.Num();
     int32 Removed = 0;
-    const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "RemoveDeadNodes", "Remove disconnected Blueprint nodes"));
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveDeadNodes", "Remove disconnected Blueprint nodes"), nullptr);
     Blueprint->Modify();
     Graph->Modify();
     for (UEdGraphNode* Node : NodesToRemove)
@@ -621,6 +621,7 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "UObject/Package.h"
 #include "Editor/Transactor.h"
+#include "Tools/TurboMCPToolsets.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDeadCleanupTest, "TurboMCP.Graph.DeadCleanup",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPDeadCleanupTest::RunTest(const FString& Parameters)
@@ -688,7 +689,14 @@ bool FTurboMCPDeadCleanupTest::RunTest(const FString& Parameters)
     const int32 UndoAfterEdit = GEditor->Trans->GetQueueLength();
     TestTrue(TEXT("No-candidate edit unchanged"), FTurboMCPGraphDead::Apply(Empty).StartsWith(TEXT("unchanged:")));
     TestEqual(TEXT("No-candidate edit adds no undo"), GEditor->Trans->GetQueueLength(), UndoAfterEdit);
-    GEditor->UndoTransaction();
+    // X-145: the agent undo tool accepts the marked GraphDead transaction despite its title.
+    const FString UndoPreview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(BP->GetPathName());
+    AddInfo(UndoPreview);
+    FString UndoPrefix, UndoConfirm;
+    if (!TestTrue(TEXT("Agent undo previews the dead-node removal"), UndoPreview.Split(TEXT("Confirm="), &UndoPrefix, &UndoConfirm))) return false;
+    const FString Undone = UTurboMCPEditToolset::EditTurboMCPAssetUndo(BP->GetPathName(), UndoConfirm);
+    AddInfo(Undone);
+    TestTrue(TEXT("Agent undo runs"), Undone.StartsWith(TEXT("changed:")));
     TestEqual(TEXT("Undo restores count"), Graph->Nodes.Num(), Before);
     TestTrue(TEXT("Undo restores identity"), Graph->Nodes.Contains(Dead));
     TestEqual(TEXT("Default preserved"), Live->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve me")));

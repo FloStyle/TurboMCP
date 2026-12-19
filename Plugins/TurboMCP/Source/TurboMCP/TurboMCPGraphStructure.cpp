@@ -977,7 +977,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         for (UEdGraphPin* Other:Pin->LinkedTo) if (Other && Set.Contains(Other->GetOwningNode())) State.Internal.Add(Other);
         OriginalPins.Add(MoveTemp(State));
     }
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP","CollapseFunction","Collapse nodes to function"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CollapseFunction","Collapse nodes to function"), nullptr);
     Blueprint->Modify();Source->Modify();
     for (UEdGraphNode* Node:Source->Nodes) if(Node) Node->Modify();
     UEdGraph* Destination=FBlueprintEditorUtils::CreateNewGraph(Blueprint,FName(*Plan.MemberName),UEdGraph::StaticClass(),UEdGraphSchema_K2::StaticClass());
@@ -1199,7 +1199,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 	}
 
 	// ---- ONE TRANSACTION, as the spec requires, so a refusal anywhere leaves the graph as it was --------
-	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "GraphCopy", "TurboMCP copy a graph block"));
+	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphCopy", "TurboMCP copy a graph block"), nullptr);
     UTransBuffer* CopyBuffer = Cast<UTransBuffer>(GEditor->Trans);
     const FGuid CopyUndoId = Transaction->IsOutstanding() && CopyBuffer
         && CopyBuffer->ActiveCount == 1 && !CopyBuffer->UndoBuffer.IsEmpty()

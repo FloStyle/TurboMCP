@@ -68,7 +68,7 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
     if (Flags(Before)==Flags(Planned)) return TEXT("unchanged\nRequested flags already match.\n")+Report;
     if (!Edit) return TEXT("unchanged\npreview: declaration flag changes\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable.");
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP edit variable flags")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP edit variable flags")), nullptr);
     BP->Modify();
     // Edit the declaration directly: the engine metadata setters regenerate the
     // skeleton, which belongs to the caller's explicit compile step instead.

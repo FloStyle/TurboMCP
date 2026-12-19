@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -62,7 +63,7 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     const FMD5Hash ControlHash = FMD5Hash::HashFile(*ControlFile);
     Control->BlueprintDescription = TEXT("control unsaved"); ControlPackage->SetDirtyFlag(true);
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP save undo fixture")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP save undo fixture")), nullptr);
         BP->Modify(); BP->BlueprintDescription = TEXT("edited");
     }
     const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset);
@@ -85,7 +86,24 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Human transaction refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
     TestEqual(TEXT("Human change preserved"), BP->BlueprintDescription, FString(TEXT("human change")));
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP multi-package control")));
+        // The title is display text. A title that names TurboMCP is not the marker.
+        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP lookalike human edit")));
+        BP->Modify(); BP->BlueprintDescription = TEXT("lookalike change");
+    }
+    TestTrue(TEXT("Unmarked transaction with a TurboMCP title refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
+    TestEqual(TEXT("Lookalike change preserved"), BP->BlueprintDescription, FString(TEXT("lookalike change")));
+    {
+        // X-145: marked TurboMCP edits with other titles, for example GraphDead, are accepted.
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("Remove disconnected Blueprint nodes")), nullptr);
+        BP->Modify(); BP->BlueprintDescription = TEXT("marked change");
+    }
+    const FString MarkedPreview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset);
+    FString MarkedPrefix, MarkedConfirm;
+    TestTrue(TEXT("Marked transaction with any title previews"), MarkedPreview.Split(TEXT("Confirm="), &MarkedPrefix, &MarkedConfirm));
+    TestTrue(TEXT("Marked transaction with any title undoes"), UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset, MarkedConfirm).StartsWith(TEXT("changed:")));
+    TestEqual(TEXT("Marked undo restores the earlier value"), BP->BlueprintDescription, FString(TEXT("lookalike change")));
+    {
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP multi-package control")), nullptr);
         BP->Modify(); Control->Modify();
         BP->BlueprintDescription = TEXT("cross target"); Control->BlueprintDescription = TEXT("control unsaved");
     }
@@ -96,7 +114,7 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<UBlueprint> TransientControl(NewObject<UBlueprint>(GetTransientPackage(), NAME_None, RF_Transactional));
     TransientControl->BlueprintDescription = TEXT("transient before");
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP transient control")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP transient control")), nullptr);
         BP->Modify(); TransientControl->Modify();
         BP->BlueprintDescription = TEXT("transient transaction target");
         TransientControl->BlueprintDescription = TEXT("transient after");
@@ -105,13 +123,13 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
         UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
     TestEqual(TEXT("Transient state remains untouched"),TransientControl->BlueprintDescription,FString(TEXT("transient after")));
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP stale preview fixture")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP stale preview fixture")), nullptr);
         BP->Modify(); BP->BlueprintDescription = TEXT("first newer edit");
     }
     FString Prefix, StaleConfirm;
     TestTrue(TEXT("Stale-preview setup"),UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).Split(TEXT("Confirm="),&Prefix,&StaleConfirm));
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP newest edit fixture")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP newest edit fixture")), nullptr);
         BP->Modify(); BP->BlueprintDescription = TEXT("human change");
         TestTrue(TEXT("Active transaction refuses undo"),UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
         TestTrue(TEXT("Active transaction refuses save"),UTurboMCPEditToolset::EditTurboMCPSave(Asset).StartsWith(TEXT("error:")));

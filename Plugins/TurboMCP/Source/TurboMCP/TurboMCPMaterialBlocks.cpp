@@ -8,6 +8,7 @@
 #include "TurboMCPMaterialBlocks.h"
 
 #include "TurboMCPRollback.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
 
@@ -917,8 +918,8 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
 
 	// Group graph changes in one transaction; rollback checks expression identities only.
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "MaterialBlocks",
-		"TurboMCP: make labels follow blocks"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialBlocks",
+		"TurboMCP: make labels follow blocks"), nullptr);
 
 	UMaterial* const Material = InPlan.Material;
 
