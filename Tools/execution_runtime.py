@@ -299,7 +299,9 @@ def require_context(repo, engine):
     if not context: raise RuntimeError('Use python Tools/execute-tests.py; direct engine operations require owned execution')
     data=json.loads(Path(context).read_text(encoding='utf8'))
     if data['repo'] != canonical(repo) or data['engine'] != canonical(engine):
-        raise RuntimeError('Execution context does not own this repository and engine')
+        # Paths only: they show which side differs and carry no secret.
+        raise RuntimeError('Execution context does not own this repository and engine. Context: %s, %s. Caller: %s, %s'
+                           % (data['repo'], data['engine'], canonical(repo), canonical(engine)))
     # Two separate refusals, so that a caller can tell which condition failed. Both still refuse.
     chain=ancestry()
     if data['pid'] not in {pid for pid, name in chain if name != '(not running)'}:
