@@ -126,7 +126,9 @@ bool FTurboMCPInputEntryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Same-batch preview preserves graph"), Snapshot(BatchGraph), BeforeBatchPreview);
     const FString BatchEdit = UTurboMCPEditToolset::EditTurboMCPGraphAppend(BatchAssetPath, BatchGraph->GetName(), BatchText);
     AddInfo(BatchEdit);
-    TestTrue(TEXT("Same-batch event and call created"), BatchGraph->Nodes.Num() == 2 && !BatchEdit.StartsWith(TEXT("error:")));
+    // Separate checks, so a failure reports the node count and the edit text.
+    TestEqual(TEXT("Same-batch event and call created"), BatchGraph->Nodes.Num(), 2);
+    TestFalse(TEXT("Same-batch edit accepted: ") + BatchEdit.Left(400), BatchEdit.StartsWith(TEXT("error:")) || BatchEdit.StartsWith(TEXT("unchanged:")));
     const FString BatchCompile = UTurboMCPEditToolset::EditTurboMCPCompile(BatchAssetPath);
     AddInfo(BatchCompile);
     TestTrue(TEXT("Same-batch compile is clean with zero unreachable execution nodes"), BatchCompile.Contains(TEXT("[clean]")) && BatchCompile.Contains(TEXT("structural reachability: 0 execution-input node(s) not reached")) && !BatchCompile.StartsWith(TEXT("error:")));
