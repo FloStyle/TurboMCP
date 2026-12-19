@@ -128,6 +128,26 @@ class ConsumerAdmissionTests(unittest.TestCase):
                            {'FileToLoadOrderManifest': {outside: {}}}):
                 with self.subTest(change=change), self.assertRaises(ValueError):
                     consumer.project_metadata_outputs({**generated, **change}, project, engine, 'engine-id')
+            # Unreal 5.9 adds native class manifests. Only the project manifest is selected.
+            classes = {str(modules.with_suffix('.uclasses')): {'ConsumerCpp': None},
+                       str(plugin.with_suffix('.uclasses')): {'TurboMCP': str(root/'TurboMCP.classes.json')}}
+            selected, _, _ = consumer.project_metadata_outputs(
+                {**generated, 'FileToClassManifestInputs': classes, 'FileToExecutableClassManifestInputs': {}},
+                project, engine, 'engine-id')
+            self.assertEqual(selected['FileToClassManifestInputs'],
+                             {str(modules.with_suffix('.uclasses')): {'ConsumerCpp': None}})
+            for change in ({'FileToClassManifestInputs': {**classes, outside: {}}},
+                           {'FileToClassManifestInputs': {str(modules.with_suffix('.uclasses')): {'Other': None}}},
+                           {'FileToExecutableClassManifestInputs': {outside: {}}}):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    consumer.project_metadata_outputs({**generated, **change}, project, engine, 'engine-id')
+            metadata = root/'TargetMetadata.json'
+            makefile = root/'Makefile.bin'
+            makefile.write_bytes(b'\x01-Mode=WriteMetadata -Input="' + str(metadata).encode() + b'" -Version=4\x00'
+                                 + b'-Mode=WriteMetadata -Input="other.json" -Version=9\x00')
+            self.assertEqual(consumer.metadata_version(makefile, metadata), 4)
+            with self.assertRaises(ValueError):
+                consumer.metadata_version(makefile, root/'Missing.json')
 
     def test_consumer_timeout_preserves_unknown_in_flight_edit(self):
         with tempfile.TemporaryDirectory() as temp:
