@@ -70,8 +70,8 @@ FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed)
 // Incomplete discovery is a refusal, not evidence that a variable is unused.
 // A reader of the variable serializes a reference to the class that holds it: the owner or a
 // Blueprint child. So only the direct referencers of those class packages can read it, and only a
-// child class extends the frontier. The full transitive referencer closure of a widely used
-// Blueprint reached the old 256-package limit without finding any reader.
+// child class or a redirector extends the frontier. The full transitive referencer closure of a
+// widely used Blueprint reached the old 256-package limit without finding any reader.
 FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Variable, int32& OutPackagesInspected)
 {
     IAssetRegistry& Registry=FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -98,6 +98,13 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
                 {
                     InspectError = TEXT("error: A dependent map requires manual reference inspection: ") + Data.GetObjectPathString();
                     return false;
+                }
+                // A reader saved before a rename references the old path, which is a redirector to a
+                // class package. Expand the redirector like a class package, so that reader is inspected.
+                if (Data.IsRedirector())
+                {
+                    IsChildClass = true;
+                    continue;
                 }
                 UClass* Class = Data.GetClass();
                 if (!Class)
