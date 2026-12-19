@@ -566,12 +566,18 @@ def main():
 
         # `is_variable` is a boolean in JSON. The text marks a variable with the word, so
         # the two must agree on WHICH widgets are variables rather than on a spelling.
+        # The flag is read from the widget's OWN tree line, `Name  [Class]  variable ...`. The first
+        # occurrence of the name in the whole text can be another section that names the same
+        # widget, and that line says nothing about the flag.
         for one in widgets:
-            in_text = ("variable" in wtext.split(one["name"], 1)[-1].split("\n", 1)[0]
-                       if one["name"] in wtext else False)
+            tree_line = next((line for line in wtext.splitlines()
+                              if re.match(r"^\s*%s\s+\[" % re.escape(one["name"]), line)), "")
+            in_text = re.search(r"\]\s+variable\b", tree_line) is not None
             check("%s: is_variable agrees with the text" % one.get("name"),
                   bool(one.get("is_variable")) == in_text,
-                  "json=%s text=%s" % (one.get("is_variable"), in_text))
+                  "json=%s text=%s | tree line %r | first mention %r"
+                  % (one.get("is_variable"), in_text, tree_line.strip(),
+                     next((l.strip() for l in wtext.splitlines() if one["name"] in l), "")))
 
     print()
     print("=== THE VISIBILITY DIFFERENCE IS DELIBERATE, AND CHECKED AS SUCH ===")
