@@ -16,6 +16,9 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
+#include "Engine/StaticMesh.h"
+#include "MeshUVChannelInfo.h"
+#include "TurboMCPDataAssetValues.h"
 
 // DEC19 X-154 and FT-178: a class default or designer widget write refuses unknown struct fields,
 // refuses the whole call on one bad value, and reads each stored value back.
@@ -117,6 +120,31 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Unknown widget struct field refuses"), WidgetWrongShape.StartsWith(TEXT("refused:")) && WidgetWrongShape.Contains(TEXT("Sacle")) && WidgetWrongShape.Contains(TEXT("Scale")));
     TestTrue(TEXT("Widget tree structure refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Slot=None")}).StartsWith(TEXT("refused:")));
     TestTrue(TEXT("Missing widget refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Missing"), {TEXT("RenderOpacity=1")}).StartsWith(TEXT("refused:")));
+    return !HasAnyErrors();
+}
+
+// The engine exports an element of a fixed-size array field in a struct as Field[<digits>]=Value.
+// The unknown-field check must accept that form and refuse an index outside the fixed size.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFixedArrayFieldTest,
+    "TurboMCP.PropertyValues.FixedArrayField", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPFixedArrayFieldTest::RunTest(const FString& Parameters)
+{
+    const FStructProperty* Property = FindFProperty<FStructProperty>(FStaticMaterial::StaticStruct(), TEXT("UVChannelData"));
+    if (!TestNotNull(TEXT("UV channel property"), Property)) return false;
+    void* Temporary = FMemory::Malloc(Property->GetSize(), Property->GetMinAlignment());
+    Property->InitializeValue(Temporary);
+    ON_SCOPE_EXIT { Property->DestroyValue(Temporary); FMemory::Free(Temporary); };
+    FString Error;
+    TestTrue(TEXT("Fixed array element form is accepted"), TurboMCPDataAssetValues::ImportValue(Property,
+        TEXT("(bOverrideDensities=True,LocalUVDensities[1]=2.5)"), Temporary, nullptr, Error));
+    AddInfo(Error);
+    TestEqual(TEXT("Fixed array element is imported"), static_cast<const FMeshUVChannelInfo*>(Temporary)->LocalUVDensities[1], 2.5f);
+    TestFalse(TEXT("Element outside the fixed size is refused"), TurboMCPDataAssetValues::ImportValue(Property,
+        TEXT("(LocalUVDensities[9]=1.0)"), Temporary, nullptr, Error));
+    TestTrue(TEXT("Refusal names the fixed size"), Error.Contains(TEXT("outside the fixed size")));
+    TestFalse(TEXT("Unknown field with an index is refused"), TurboMCPDataAssetValues::ImportValue(Property,
+        TEXT("(LocalUVDensity[1]=1.0)"), Temporary, nullptr, Error));
+    TestTrue(TEXT("Refusal names the unknown field"), Error.Contains(TEXT("LocalUVDensity")));
     return !HasAnyErrors();
 }
 #endif

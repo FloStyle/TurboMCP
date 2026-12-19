@@ -180,7 +180,21 @@ void FindUnknownFields(const FProperty* Property, const FString& Text, const FSt
             int32 Delimiter = INDEX_NONE;
             for (int32 Index = NameEnd; Index < Part.Len() && Delimiter == INDEX_NONE; ++Index)
                 if (FCString::Strchr(TEXT("=([.<"), Part[Index])) Delimiter = Index;
-            if (Delimiter == INDEX_NONE || Part[Delimiter] != TCHAR('='))
+            // The engine exports an element of a fixed-size array field as Field[<digits>]=Value.
+            int32 ElementIndex = INDEX_NONE;
+            int32 ValueStart = Delimiter + 1;
+            if (Delimiter != INDEX_NONE && Part[Delimiter] == TCHAR('['))
+            {
+                int32 Close = Delimiter + 1;
+                while (Close < Part.Len() && FChar::IsDigit(Part[Close])) ++Close;
+                if (Close > Delimiter + 1 && Close - Delimiter <= 10 && Close + 1 < Part.Len()
+                    && Part[Close] == TCHAR(']') && Part[Close + 1] == TCHAR('='))
+                {
+                    ElementIndex = FCString::Atoi(*Part.Mid(Delimiter + 1, Close - Delimiter - 1));
+                    ValueStart = Close + 2;
+                }
+            }
+            if (Delimiter == INDEX_NONE || (Part[Delimiter] != TCHAR('=') && ElementIndex == INDEX_NONE))
             {
                 Problems.Add(FString::Printf(TEXT("%s: '%s' is not in the form Field=Value."), *Path, *Part.Left(80)));
                 continue;
@@ -192,7 +206,13 @@ void FindUnknownFields(const FProperty* Property, const FString& Text, const FSt
                 Unknown.AddUnique(Name.IsEmpty() ? FString(TEXT("(empty name)")) : Name.Left(80));
                 continue;
             }
-            FindUnknownFields(Field, Part.Mid(Delimiter + 1), Path + TEXT(".") + Field->GetName(), Problems, Depth + 1);
+            if (ElementIndex != INDEX_NONE && ElementIndex >= Field->ArrayDim)
+            {
+                Problems.Add(FString::Printf(TEXT("%s.%s: element %d is outside the fixed size %d."),
+                    *Path, *Field->GetName(), ElementIndex, Field->ArrayDim));
+                continue;
+            }
+            FindUnknownFields(Field, Part.Mid(ValueStart), Path + TEXT(".") + Field->GetName(), Problems, Depth + 1);
         }
         if (!Unknown.IsEmpty())
             Problems.Add(FString::Printf(TEXT("%s: struct %s has no field %s. Valid fields: %s."),
