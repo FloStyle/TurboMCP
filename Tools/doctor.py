@@ -2,7 +2,8 @@
 
 The engine target comes from TURBOMCP_ENGINE_TARGET, which only Tools/execute-tests.py sets, from its
 request. ``baseline`` (the default) checks the supported pin of engine.lock.json. ``compatibility`` checks
-its compatibility_target entry: the next engine under test, which is not supported.
+its optional compatibility_target entry: the next engine under test, which is not supported. When the lock
+names no compatibility target, ``compatibility`` fails.
 """
 import json, os, pathlib, subprocess, sys
 from plugin_identity import check_discovery

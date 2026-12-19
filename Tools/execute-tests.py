@@ -50,6 +50,8 @@ def validate_request(request, root=ROOT):
     if target not in ENGINE_TARGETS:raise ValueError('Unknown engine target')
     if target!='baseline' and request['profile'] not in COMPATIBILITY_PROFILES:
         raise ValueError('The compatibility engine target accepts only the build, engine and fixture profiles')
+    if target!='baseline':
+        expected_engine(target)  # Refuses when engine.lock.json names no compatibility target.
     if request['profile'] == 'consumer':
         package_consumer.validate_artifact_ref(request['consumer_artifact'])
     if request['profile'] not in ('fast','offline','persistence-native',*ENGINE_PROFILES):raise ValueError('Unknown profile')
@@ -101,8 +103,8 @@ def main():
     parser.add_argument('--request',type=Path)
     parser.add_argument('--execute',action='store_true')
     parser.add_argument('--engine-target',choices=ENGINE_TARGETS,default='baseline',
-                        help='compatibility: build and test on the compatibility_target engine of engine.lock.json. '
-                             'It is not supported, and the run does not certify support.')
+                        help='compatibility: build and test on the compatibility_target engine of engine.lock.json, '
+                             'when the lock names one. It is not supported, and the run does not certify support.')
     args=parser.parse_args()
     if args.request:
         request=json.loads(args.request.read_text(encoding='utf8'))
