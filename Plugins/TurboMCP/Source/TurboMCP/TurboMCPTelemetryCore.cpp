@@ -170,7 +170,7 @@ namespace
 		static const TArray<FWords> Words = []()
 		{
 			TArray<FWords> Result;
-			Result.SetNum(UE_ARRAY_COUNT(FamilyRules));
+			Result.SetNum(static_cast<int32>(UE_ARRAY_COUNT(FamilyRules)));
 			for (int32 Index = 0; Index < UE_ARRAY_COUNT(FamilyRules); ++Index)
 			{
 				SplitWords(FamilyRules[Index].Keyword, Result[Index]);
