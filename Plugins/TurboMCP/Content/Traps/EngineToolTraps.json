@@ -1,6 +1,6 @@
 {
   "_comment": "Original TurboMCP usage guidance for stock Unreal editor workflows.",
-  "toolsets_note": "Source checks used the Unreal 5.8.4 commit in engine.lock.json. An advisory is not tool registration. Discover each exact provider, tool name and schema in the connected editor. Names left for compatibility do not promise stock availability or 5.9 support.",
+  "toolsets_note": "Source checks of describe_toolsets and CaptureAssetImage used the Unreal 5.9.0 commit in engine.lock.json. The other entries were checked against Unreal 5.8.4. An advisory is not tool registration. Discover each exact provider, tool name and schema in the connected editor. Names left for compatibility do not promise stock availability.",
   "source": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8",
   "tools": {
     "list_toolsets": {
@@ -9,13 +9,14 @@
         "An enabled plugin and a runtime registration are separate checks. If you expect a provider and it is missing, check the editor session before guessing its tool names."
       ]
     },
-    "describe_toolset": {
+    "describe_toolsets": {
       "traps": [
-        "Use the exact toolset identifier returned by list_toolsets in toolset_name.",
-        "Read the tool name, required fields and argument types from the description before invoking a tool. Fetch it again when the provider changes."
+        "Put the exact toolset identifiers returned by list_toolsets in toolset_names, which is a list.",
+        "Read the tool name, required fields and argument types from the description before invoking a tool. Set include_schemas, or use describe_tools for named tools, to get the input schemas. Fetch them again when the provider changes."
       ],
       "parameters": {
-        "name": "toolset_name"
+        "name": "toolset_names",
+        "toolset_name": "toolset_names"
       }
     },
     "call_tool": {
@@ -152,7 +153,7 @@
     "CaptureAssetImage": {
       "traps": [
         "Pass the asset path from the connected editor's discovery. This tool renders an asset thumbnail and can return an error for an invalid path.",
-        "Use the advertised CaptureViewport tool for the current level. CaptureAssetImage rejects level assets."
+        "For the current level, use CaptureEditorViewport or CaptureActiveEditorView of SceneCaptureToolset if the connected editor advertises them. CaptureAssetImage rejects level assets."
       ]
     }
   }
