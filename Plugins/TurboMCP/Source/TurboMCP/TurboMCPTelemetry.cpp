@@ -360,16 +360,16 @@ void FTurboMCPTelemetryEmitter::StartForEditor()
 		return;
 	}
 
-	FOptions Options;
+	FOptions EditorOptions;
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("TurboMCP"));
-	Options.Session.PluginVersion = AllowedOrUnknown(Plugin.IsValid() ? Plugin->GetDescriptor().VersionName : FString());
-	Options.Session.EngineVersion = AllowedOrUnknown(FEngineVersion::Current().ToString(EVersionComponent::Patch));
-	Options.Session.Context = DetectContext();
-	Options.Session.FlushIntervalSeconds = FMath::Clamp(Settings->FlushIntervalSeconds, 60, 3600);
-	Options.Session.bPerCallEvents = Settings->bEmitPerCallEvents;
+	EditorOptions.Session.PluginVersion = AllowedOrUnknown(Plugin.IsValid() ? Plugin->GetDescriptor().VersionName : FString());
+	EditorOptions.Session.EngineVersion = AllowedOrUnknown(FEngineVersion::Current().ToString(EVersionComponent::Patch));
+	EditorOptions.Session.Context = DetectContext();
+	EditorOptions.Session.FlushIntervalSeconds = FMath::Clamp(Settings->FlushIntervalSeconds, 60, 3600);
+	EditorOptions.Session.bPerCallEvents = Settings->bEmitPerCallEvents;
 	if (TurboMCPTelemetry::IsValidProjectTag(Settings->ProjectTag))
 	{
-		Options.Session.ProjectTag = Settings->ProjectTag;
+		EditorOptions.Session.ProjectTag = Settings->ProjectTag;
 	}
 	else if (!Settings->ProjectTag.IsEmpty())
 	{
@@ -377,24 +377,24 @@ void FTurboMCPTelemetryEmitter::StartForEditor()
 	}
 
 	const TArray<TSubclassOf<UToolsetDefinition>>& Classes = TurboMCPToolsets::GetToolsetClasses();
-	Options.Session.ToolsetCount = Classes.Num();
+	EditorOptions.Session.ToolsetCount = Classes.Num();
 	for (const TSubclassOf<UToolsetDefinition>& Class : Classes)
 	{
-		Options.Naming.KnownTurboMCPToolsets.Add(TurboMCPTelemetry::BareName(TurboMCPToolsets::GetToolsetName(Class.Get())));
+		EditorOptions.Naming.KnownTurboMCPToolsets.Add(TurboMCPTelemetry::BareName(TurboMCPToolsets::GetToolsetName(Class.Get())));
 		for (TFieldIterator<UFunction> Function(Class.Get()); Function; ++Function)
 		{
 			if (Function->HasMetaData(TEXT("AICallable")))
 			{
-				Options.Naming.KnownTurboMCPTools.Add(Function->GetName());
+				EditorOptions.Naming.KnownTurboMCPTools.Add(Function->GetName());
 			}
 		}
 	}
-	Options.Naming.IsEngineModule = &IsEngineModule;
+	EditorOptions.Naming.IsEngineModule = &IsEngineModule;
 
 	const double Now = FPlatformTime::Seconds();
-	const int32 Interval = Options.Session.FlushIntervalSeconds;
+	const int32 Interval = EditorOptions.Session.FlushIntervalSeconds;
 	const TSharedRef<FTurboMCPTelemetryEmitter> Emitter =
-		MakeShared<FTurboMCPTelemetryEmitter>(MakeShared<FStudioTelemetrySink>(), MoveTemp(Options), Now);
+		MakeShared<FTurboMCPTelemetryEmitter>(MakeShared<FStudioTelemetrySink>(), MoveTemp(EditorOptions), Now);
 	{
 		FWriteScopeLock Lock(GEmitterLock);
 		GEmitter = Emitter;
