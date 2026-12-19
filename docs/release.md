@@ -12,7 +12,7 @@ The owner authorizes automatic daily source prereleases in FloStyle/TurboMCP.
 4. It creates or updates `daily-YYYY-MM-DD` using the Europe/Paris date. An unchanged commit is skipped.
 5. The GitHub Release is a prerelease, includes its exact commit and CI link, and offers source downloads. It is never marked as the latest stable release.
 
-Several successful pushes on one day update the same daily tag and page. A day without a validated change creates no release. These tags are mutable; immutable `v*` tags are never updated by this workflow. Native and installation acceptance are not implied. No binary package is produced.
+Several successful pushes on one day update the same daily tag and page. A day without a validated change creates no release. These tags are mutable; immutable `v*` tags are never updated by this workflow. Native and installation acceptance are not implied. No binary package is produced; a binary archive belongs to a tagged release only (see below).
 
 The repository and its published source releases are public. The workflow does not change repository visibility.
 
@@ -25,6 +25,16 @@ Launcher builds and Unreal 5.9 are not certified yet. See the [1.0.0 checklist](
 ## Source and installation packages
 
 The source release contains the complete reviewed tracked tree. A plugin installation package is a separate artifact, tested for an exact engine distribution.
+
+## Binary archive of a tagged release (2026-12-19)
+
+The owner decided that 2.0.0 ships a precompiled Win64 archive as well as source. This rule applies to a tagged `v*` release only. Daily source snapshots stay source-only, and `daily_release.py` attaches no binary.
+
+1. Build the archive against the Epic Games Launcher 5.9.0 installation. A DLL from a source build loads only in the engine binaries that built it.
+2. Check it with `Tools/binary_package.py` and test the exact ZIP in both clean consumers.
+3. Attach `TurboMCP-<version>-UE5.9.0-Win64.zip` and its `.sha256` file to the release by hand. No workflow uploads it.
+
+The [binary package guide](binary-package.md) gives the load rules, the archive contents, the install steps, the checklist and a proposed Horde job.
 
 Preview the source export in a new output directory:
 
