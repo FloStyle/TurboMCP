@@ -608,13 +608,17 @@ def main():
     # four sites in `4fc7f70` were brought onto, and it is the tool where ZERO IS REFUSED - the opposite of
     # `ReadTurboMCPBPLint`, whose 0 means "no budget". Both are asserted, because one parameter name carrying
     # two contracts is only safe while each tool states which one it keeps.
+    # Since ad5c385a both refusals name the budget by its unit, "character budget", state the accepted range,
+    # and say that an empty value gives the default.
     word_budget = load(session, ASSET, budget="banana")
-    check("refuses a token budget that is not a number, and names the parameter",
-          word_budget.startswith("error:") and "is not a token budget" in word_budget,
+    check("refuses a token budget that is not a number, and names the budget",
+          word_budget.startswith("error:") and "character budget must be a positive whole number" in word_budget
+          and "leave empty for the default" in word_budget,
           word_budget[:200])
     zero_budget = load(session, ASSET, budget="0")
     check("refuses a token budget of ZERO here, and says what to pass instead",
-          zero_budget.startswith("error:") and "is not usable" in zero_budget,
+          zero_budget.startswith("error:") and "character budget must be positive" in zero_budget
+          and "leave empty for the default" in zero_budget,
           zero_budget[:200])
 
     print()
