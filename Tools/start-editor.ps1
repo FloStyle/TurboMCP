@@ -102,7 +102,9 @@
 
 [CmdletBinding()]
 param(
-    [string] $Project = "$PSScriptRoot\..\TestProject\TurboMCPTest.uproject",
+    # Empty by default: Windows PowerShell 5.1 leaves $PSScriptRoot empty in a parameter default of a
+    # script with comment help and CmdletBinding, so the default is set in the body.
+    [string] $Project = '',
     # EMPTY ON PURPOSE: resolved below by Tools/common.ps1, which prefers an engine whose
     # Engine/Build/Build.version matches the version this project targets. See that file.
     [string] $Engine  = '',
@@ -154,6 +156,7 @@ if ($env:TURBOMCP_RUNNER_OWNS_FIXTURES -eq '1' -and $env:TURBOMCP_RUNNER_STARTIN
 if (-not $Engine) { $Engine = Resolve-TurboMCPEngine -Project $Project }
 
 # Resolve to a real absolute path, so log lines and log paths do not print `..`.
+if (-not $Project) { $Project = Join-Path $PSScriptRoot '..\TestProject\TurboMCPTest.uproject' }
 $Project = [System.IO.Path]::GetFullPath($Project)
 
 $EditorExe  = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor.exe'

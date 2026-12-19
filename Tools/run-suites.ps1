@@ -150,6 +150,8 @@ function Invoke-SuiteProcess {
         -ArgumentList (Join-Path $base "$SuiteName.py") `
         -WorkingDirectory $base -NoNewWindow -PassThru `
         -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    # Windows PowerShell 5.1 reports no ExitCode unless the process handle was opened before the exit.
+    $null = $proc.Handle
 
     if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
         # *** KILLED, AND THE KILL IS BOUNDED TO THIS CHILD'S OWN TREE. ***
