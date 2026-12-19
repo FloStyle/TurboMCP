@@ -203,9 +203,12 @@ def main():
     print(out)
     print()
     check("it opens with changed:", out.startswith("changed:"), out[:70])
+    # Membership is geometric, by the editor rule: a node of the graph that lies inside the new
+    # rectangle also counts. So the box holds AT LEAST the nodes it was put around.
+    held = re.search(r"holds (\d+) node\(s\)", out)
     check("IT HOLDS THE NODES IT WAS PUT AROUND",
-          "holds %d node(s)" % len(keys) in out,
-          "measured before the membership fix: holds 0 node(s)")
+          held is not None and int(held.group(1)) >= len(keys),
+          held.group(0) if held else "no holds line")
 
     key_match = re.search(r"refer to it later as (\w{6})", out)
     first_key = key_match.group(1) if key_match else None
