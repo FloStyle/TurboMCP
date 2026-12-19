@@ -30,6 +30,10 @@
 #include "TurboMCPMutation.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/Guid.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -189,7 +193,16 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 	// `UTransBuffer::Cancel` discards the record and leaves the object changed. Restore must undo the owned
 	// record, so the value is back before the verification runs.
 	{
-		TStrongObjectPtr<UBlueprint> Probe(NewObject<UBlueprint>(GetTransientPackage(), NAME_None, RF_Transactional));
+		// A complete Blueprint, because the undo runs its PostEditUndo, which needs the generated classes.
+		// A bare NewObject<UBlueprint> crashed the 5.9.0 editor on that undo.
+		UPackage* ProbePackage = CreatePackage(*(TEXT("/Game/Tests/MutationRevert_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		TStrongObjectPtr<UBlueprint> Probe(FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), ProbePackage,
+			TEXT("BP_MutationRevert"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
+		if (!TestNotNull(TEXT("the revert probe Blueprint exists"), Probe.Get()))
+		{
+			return false;
+		}
+		ProbePackage->SetDirtyFlag(false);
 		Probe->BlueprintDescription = TEXT("before");
 		FTurboMCPMutationTransaction Reverting;
 		FString Code;
