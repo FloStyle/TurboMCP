@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "2d4704d111de07f70f54dab9733bc742becdec47",
+  "plugin_tree": "ac0d930efa24863fcd54174b31be7067c29248bf",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 202,
@@ -437,7 +437,8 @@
         }
       ],
       "test_references": [
-        "Tools/test-datatable-rows.py"
+        "Tools/test-datatable-rows.py",
+        "Tools/test-native-datatable-undo.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
@@ -4214,6 +4215,7 @@
       "test_references": [
         "Tools/test-datatable-rows.py",
         "Tools/test-datatable.py",
+        "Tools/test-native-datatable-undo.py",
         "Tools/test-tool-text-inventory.py"
       ],
       "static_call_evidence": "parsed_call",
