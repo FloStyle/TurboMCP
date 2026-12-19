@@ -142,6 +142,7 @@ FString UTurboMCPEditToolset::EditTurboMCPFunctionRename(const FString& Asset,co
 #include "BlueprintEditorLibrary.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFunctionRenameRollbackTest, "TurboMCP.Function.RenameRollback",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -163,6 +164,15 @@ bool FTurboMCPFunctionRenameRollbackTest::RunTest(const FString& Parameters)
     UK2Node_CreateDelegate* Delegate=NewObject<UK2Node_CreateDelegate>(EventGraph,NAME_None,RF_Transactional);
     EventGraph->AddNode(Delegate,false,false); Delegate->CreateNewGuid(); Delegate->AllocateDefaultPins();
     Delegate->SetFunction(TEXT("ReadOldState"));
+    // The engine clears the function of a delegate node whose output is not linked as soon as the
+    // node is validated, and a rename validates it. Link the output as a real graph does.
+    UK2Node_CallFunction* Timer=NewObject<UK2Node_CallFunction>(EventGraph,NAME_None,RF_Transactional);
+    Timer->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary,K2_SetTimerDelegate)));
+    EventGraph->AddNode(Timer,false,false); Timer->CreateNewGuid(); Timer->AllocateDefaultPins();
+    UEdGraphPin* DelegateOut=Delegate->GetDelegateOutPin();
+    UEdGraphPin* TimerEvent=Timer->FindPin(TEXT("Delegate"));
+    if(!TestNotNull(TEXT("Delegate output exists"),DelegateOut) || !TestNotNull(TEXT("Timer event input exists"),TimerEvent)) return false;
+    DelegateOut->MakeLinkTo(TimerEvent);
     Package->SetDirtyFlag(false);
     const FString Asset=Owner->GetPathName();
 
