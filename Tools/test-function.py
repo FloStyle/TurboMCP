@@ -76,7 +76,7 @@ def main():
     if OWNED in before:
         print("  %s is already there, left by an unfinished run; removing it first." % OWNED)
         session.call(EDIT_TOOLSET, "EditTurboMCPFunctionRemove",
-                     {"asset": ASSET, "name": OWNED, "inputs": "", "outputs": ""})
+                     {"asset": ASSET, "name": OWNED})
 
     print()
     print("=== E-FUNCTION-ADD creates a function of the name asked for ===")
@@ -138,7 +138,7 @@ def main():
     print()
     print("=== E-FUNCTION-REMOVE takes it away and says the name is clear ===")
     removed = session.call(EDIT_TOOLSET, "EditTurboMCPFunctionRemove",
-                           {"asset": ASSET, "name": OWNED, "inputs": "", "outputs": ""})
+                           {"asset": ASSET, "name": OWNED})
     print(removed)
     print()
     check("it opens with changed:", removed.startswith("changed:"), removed[:70])
@@ -303,7 +303,7 @@ def main():
     print()
     print("=== the suite leaves the asset as it found it ===")
     session.call(EDIT_TOOLSET, "EditTurboMCPFunctionRemove",
-                 {"asset": ASSET, "name": OWNED, "inputs": "", "outputs": ""})
+                 {"asset": ASSET, "name": OWNED})
     final, _ = graphs(session)
     check("the graph list matches the starting state",
           sorted(final) == sorted(before),
