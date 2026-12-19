@@ -17,6 +17,20 @@ from execution_runtime import ResourceLocks, run_owned
 import package_consumer as consumer
 
 TOOLS=Path(__file__).resolve().parent
+# Load only the production function definitions of the package helper. No execution context or engine is used.
+PACKAGE_FUNCTIONS = """
+$ErrorActionPreference = 'Stop'
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Helper,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw 'Package helper parse failed' }
+foreach ($definition in $ast.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+}, $false)) {
+    . ([ScriptBlock]::Create($definition.Extent.Text))
+}
+"""
 
 
 class ConsumerAdmissionTests(unittest.TestCase):
@@ -291,17 +305,7 @@ class ExecutionTests(unittest.TestCase):
         # Execute only the production staging functions. No execution context or engine is used.
         driver.write_text("""
 param([string] $Helper, [string] $Repository, [string] $Tree, [string] $Destination)
-$ErrorActionPreference = 'Stop'
-$tokens = $null
-$errors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($Helper,[ref]$tokens,[ref]$errors)
-if ($errors.Count) { throw 'Package helper parse failed' }
-foreach ($definition in $ast.FindAll({
-    param($node)
-    $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
-}, $false)) {
-    . ([ScriptBlock]::Create($definition.Extent.Text))
-}
+""" + PACKAGE_FUNCTIONS + """
 [void](Export-TrackedPluginInputs $Repository $Tree $Destination)
 """, encoding='utf8')
         result = subprocess.run(['pwsh', '-NoProfile', '-File', str(driver),
@@ -311,6 +315,43 @@ foreach ($definition in $ast.FindAll({
         self.assertEqual(git('cat-file', 'blob', 'HEAD:Plugin/NOTICE.txt'), b'first\nsecond\n')
         self.assertEqual((destination/'NOTICE.txt').read_bytes(), b'first\nsecond\n')
         self.assertEqual((destination/'opaque.bin').read_bytes(), binary)
+
+    def test_package_json_has_one_layout_on_both_powershell_editions(self):
+        # GitHub Actions runs PowerShell 7. A local gate can run Windows PowerShell 5.1 as pwsh.
+        source = self.root / 'input.json'
+        source.write_bytes(b'{"b": [1, {"c": null}], "a": {"z": true, "y": "s"}, "e": [], "one": ["only"]}')
+        output = self.root / 'manifest.json'
+        driver = self.root / 'json.ps1'
+        driver.write_text("""
+param([string] $Helper, [string] $Source, [string] $Output)
+""" + PACKAGE_FUNCTIONS + """
+$manifest = [ordered]@{
+    schema = 1
+    text = 'a<b>&''c"d\\e' + [char]9 + [char]1 + [char]0x2028
+    flag = $true
+    none = $null
+    empty_list = @()
+    empty_map = [ordered]@{}
+    list = @('x', [ordered]@{ n = 2 })
+    read = (Read-Json $Source)
+}
+Write-PackageJson $manifest $Output
+Write-Output (ConvertTo-PackageJson @('C:\\a', '-Plugin=x') -Compress)
+""", encoding='utf8')
+        result = subprocess.run(['pwsh', '-NoProfile', '-File', str(driver),
+                                 str(TOOLS/'package-plugin.ps1'), str(source), str(output)],
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual(result.stdout.strip(), b'["C:\\\\a","-Plugin=x"]')
+        expected = [
+            '{', '  "schema": 1,', '  "text": "a<b>&\'c\\"d\\\\e\\t\\u0001\\u2028",',
+            '  "flag": true,', '  "none": null,', '  "empty_list": [],', '  "empty_map": {},',
+            '  "list": [', '    "x",', '    {', '      "n": 2', '    }', '  ],',
+            '  "read": {', '    "b": [', '      1,', '      {', '        "c": null', '      }', '    ],',
+            '    "a": {', '      "z": true,', '      "y": "s"', '    },', '    "e": [],',
+            '    "one": [', '      "only"', '    ]', '  }', '}', '',
+        ]
+        self.assertEqual(output.read_bytes(), '\r\n'.join(expected).encode('ascii'))
 
 
 if __name__=='__main__':
