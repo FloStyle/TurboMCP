@@ -158,6 +158,9 @@ bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
         TEXT("IA_Select"), RF_Public | RF_Standalone);
     UDataTable* Table = NewObject<UDataTable>(MakePackage(Folder + TEXT("/Inputs/DT_Actions")),
         TEXT("DT_Actions"), RF_Public | RF_Standalone);
+    // A table without a row struct logs an engine error when garbage collection empties it, and that
+    // error then lands in whichever automation test runs at that moment.
+    Table->RowStruct = FTableRowBase::StaticStruct();
     ReferenceAssets.Add(Input);
     ReferenceAssets.Add(Table);
     Enhanced->SetObjectPropertyValue(Enhanced->ContainerPtrToValuePtr<void>(Action), Input);
