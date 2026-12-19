@@ -15,12 +15,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 READ_TOOLSET = "TurboMCP.TurboMCPReadToolset"
 EDIT_TOOLSET = "TurboMCP.TurboMCPEditToolset"
 
-# A REAL node ID from a real graph, so the suite arms something that could actually run rather than a string
-# shaped like an ID. Read from `BP_NodeTest:EventGraph`, whose `ReceiveBeginPlay` chain reaches it.
+# Arm resolves each ID to a node of a loaded graph (issue #57), so the suite reads real IDs from this fixture
+# at run time. The read also loads the asset.
 ASSET = "BP_NodeTest"
 GRAPH = "EventGraph"
-REAL_NODE = "BP_NodeTest:EventGraph:c580e2"
-SECOND_NODE = "BP_NodeTest:EventGraph:09723b"
+# A complete ID that names no asset. Arm must refuse it rather than record zero hits forever.
+UNKNOWN_NODE = "BP_TurboMCPNoSuchTraceAsset:EventGraph:abcdef"
 
 failures = []
 checks = 0
@@ -69,32 +69,52 @@ def parsed_hits(text):
     return hit_count(text)
 
 
-def probe_node_id(session, blueprint_name):
+def node_ids(session, blueprint_name):
     """
-    One armable node id out of the PIE fixture's Blueprint, read through `R-GRAPH-LOAD`.
+    The short-form node ids of a Blueprint's event graph, in reader order, read through `R-GRAPH-LOAD`.
 
-    THE NODE ID IS PARSED FROM THE READER rather than pinned, because a pinned id would break the moment the
-    fixture was rebuilt - and a fixture is meant to be rebuilt. The reader prints each node as
-    `Type ; <package>:<Graph>:<key>`, so the first id whose graph is the one asked for is the probe.
+    THE NODE IDS ARE PARSED FROM THE READER rather than pinned, because a pinned id would break the moment the
+    fixture was rebuilt - and a fixture is meant to be rebuilt. The read also loads the asset, which arm needs.
 
-    Returns None when the Blueprint or its graph cannot be read, so the caller can FAIL rather than skip: a
-    fixture that went missing must not turn into a silent pass.
+    Returns an empty list when the Blueprint or its graph cannot be read, so the caller can FAIL rather than
+    skip: a fixture that went missing must not turn into a silent pass.
     """
     text = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                         {"asset": blueprint_name, "graphName": "EventGraph",
                          "detail": "bodies", "format": "", "revision": "", "entryFilter": ""})
     if text.startswith("error:"):
         print("    reading %s failed: %s" % (blueprint_name, text[:160]))
-        return None
-    # The `PrintString` node is the one that RUNS, and its id is the one to arm. The ids appear after a `;`
-    # and look like `BP_TurboMCPTestLog:EventGraph:914137`.
-    matches = re.findall(r"(%s:EventGraph:[0-9a-fA-F]+)" % re.escape(blueprint_name), text)
-    if not matches:
+        return []
+    # The ids look like `BP_TurboMCPTestLog:EventGraph:914137`, alone or inside the long form.
+    found = []
+    for match in re.findall(r"(%s:EventGraph:[0-9a-fA-F]+)" % re.escape(blueprint_name), text):
+        if match not in found:
+            found.append(match)
+    if not found:
         print("    no node id found in %s: %s" % (blueprint_name, text[:300]))
+    return found
+
+
+def probe_node_id(session, blueprint_name):
+    """
+    One armable node id out of the PIE fixture's Blueprint, or None.
+
+    The FIRST id in the reader's output is the entry node that carries the exec chain, which is the node that
+    runs when the world starts. Later ids can be data producers that never execute on their own.
+    """
+    found = node_ids(session, blueprint_name)
+    return found[0] if found else None
+
+
+def long_form(session, short_id):
+    """The long form of a node id, as `ReadTurboMCPNodeResolve` prints it, or None."""
+    text = session.call(READ_TOOLSET, "ReadTurboMCPNodeResolve", {"nodeIds": short_id})
+    asset, rest = short_id.split(":", 1)
+    m = re.search(r"^(/\S*\.%s:%s)\s*$" % (re.escape(asset), re.escape(rest)), text, re.M)
+    if not m:
+        print("    no long form found for %s: %s" % (short_id, text[:300]))
         return None
-    # The FIRST id in the reader's output is the entry node that carries the exec chain, which is the node that
-    # runs when the world starts. Later ids can be data producers that never execute on their own.
-    return matches[0]
+    return m.group(1)
 
 
 def exceptions_reached(text):
@@ -130,14 +150,34 @@ def main():
     asset_path = os.path.join(REPO, "TestProject", "Content", "Tests", "%s.uasset" % ASSET)
     before = asset_fingerprint(asset_path) if os.path.isfile(asset_path) else None
 
+    fixture_ids = node_ids(session, ASSET)
+    if len(fixture_ids) < 2:
+        check("the fixture Blueprint exposes two node ids to arm", False,
+              "found %s in %s" % (fixture_ids, ASSET))
+        print("RESULT: FAIL (%d) -> %s" % (len(failures), ", ".join(failures)))
+        return 1
+    real_node, second_node = fixture_ids[0], fixture_ids[1]
+    real_long = long_form(session, real_node)
+    check("the reader gives the long form of the fixture node", real_long is not None, str(real_long))
+
+    print()
+    print("=== AN ID THAT NAMES NO LOADED NODE IS REFUSED (issue #57) ===")
+    unknown = arm(session, UNKNOWN_NODE)
+    print(unknown)
+    print()
+    check("arming an unknown ID is refused and arms nothing",
+          unknown.startswith("error:") and "no point was armed" in unknown and UNKNOWN_NODE in unknown,
+          unknown[:200])
+    check("a refused arm does not subscribe", status(session).startswith("trace: not subscribed"))
+
     print()
     print("=== ARMING, AND THE CLAIM THAT IT CHANGES NO ASSET ===")
-    out = arm(session, REAL_NODE)
+    out = arm(session, real_node)
     print(out)
     print()
     check("arming is accepted", out.startswith("armed:"), out[:120])
-    check("arming reports unvalidated IDs and instrumentation limits",
-          "IDs are not validated" in out and "Zero hits do not prove" in out, out)
+    check("arming names the matched long form and the instrumentation limits",
+          real_long is not None and real_long in out and "Zero hits do not prove" in out, out)
     check("clear reports irreversible trace-history removal", "cannot be restored with Undo" in drained, drained)
     check("it reports the point it added", "added 1 point" in out, out[:120])
     armed_state = status(session)
@@ -157,11 +197,16 @@ def main():
 
     print()
     print("=== ARM IS IDEMPOTENT, so arming twice cannot double-count ===")
-    again = arm(session, REAL_NODE)
+    again = arm(session, real_node)
     print(again)
     print()
     check("arming an already-armed point says so rather than adding a second",
           "0 point(s)" in again and "1 were already armed" in again, again[:140])
+    if real_long is not None:
+        # Issue #57: node find prints the long form. It must name the same point as the short form.
+        same = arm(session, real_long)
+        check("the long form names the point that the short form armed",
+              "0 point(s)" in same and "1 were already armed" in same, same[:140])
 
     print()
     print("=== THE READ TOOL CANNOT ARM OR CLEAR ===")
@@ -189,7 +234,7 @@ def main():
     check("whitespace action reads status", empty_read.startswith("trace:"), empty_read[:200])
 
     bad_action = session.call(EDIT_TOOLSET, "EditTurboMCPTrace",
-                              {"action": "wat", "nodeId": REAL_NODE})
+                              {"action": "wat", "nodeId": real_node})
     print(bad_action)
     check("an unknown action is refused and the real actions are named",
           bad_action.startswith("error:") and "arm, clear or status" in bad_action, bad_action[:140])
@@ -201,13 +246,14 @@ def main():
 
     print()
     print("=== CLEAR IS EXACT: it takes its own point's hits and leaves the other's ===")
-    arm(session, SECOND_NODE)
+    arm(session, second_node)
     two = status(session)
     print(two)
     print()
     check("two points are armed", armed_count(two) == 2, "parsed %s" % armed_count(two))
 
-    one = clear(session, REAL_NODE)
+    # The long form clears the point that the short form armed.
+    one = clear(session, real_long or real_node)
     print(one)
     print()
     check("clearing one point removes exactly one",
@@ -215,7 +261,7 @@ def main():
     remaining = status(session)
     check("the OTHER point is still armed", armed_count(remaining) == 1,
           "parsed %s" % armed_count(remaining))
-    check("and the cleared point is gone from the report", REAL_NODE not in remaining,
+    check("and the cleared point is gone from the report", real_node not in remaining,
           remaining[:200])
 
     print()
@@ -275,7 +321,11 @@ def main():
               "no node id found in %s - the PIE test map fixture is missing" % probe_graph)
     else:
         print("    the fixture node is %s" % probe_node)
-        arm(session, probe_node)
+        # Issue #57: arm the long form that node find prints. The short form names the same point.
+        probe_long = long_form(session, probe_node)
+        check("the reader gives the long form of the probe node", probe_long is not None, str(probe_long))
+        probe_armed = arm(session, probe_long or probe_node)
+        check("the probe node is armed", probe_armed.startswith("armed: added 1 point"), probe_armed[:160])
 
         started = session.call(READ_TOOLSET, "ReadTurboMCPPlayCheck",
                                {"seconds": "5", "map": trace_map})
