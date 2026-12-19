@@ -226,8 +226,10 @@ def main():
         check("%s is refused by the edit" % label, e.startswith("error:"), e[:150])
         # THE SAME WORDS. Only the `error: ` prefix is compared, because the two tools may add their own
         # framing; the REASON has to be one reason.
-        p_reason = p.split(":", 1)[1].strip()[:80] if ":" in p else p[:80]
-        e_reason = e.split(":", 1)[1].strip()[:80] if ":" in e else e[:80]
+        # The first line only: an edit result now adds a dirty_packages line under its refusal.
+        p_first, e_first = p.splitlines()[0] if p else p, e.splitlines()[0] if e else e
+        p_reason = p_first.split(":", 1)[1].strip()[:80] if ":" in p_first else p_first[:80]
+        e_reason = e_first.split(":", 1)[1].strip()[:80] if ":" in e_first else e_first[:80]
         check("%s: the two halves refuse with the SAME reason" % label, p_reason == e_reason,
               "preview %r vs edit %r" % (p_reason, e_reason))
 
@@ -257,7 +259,8 @@ def main():
     report = layout_findings(session, CLEAN_GRAPH)
     print(report[:500])
     print()
-    reported = re.search(r"total wire length:\s*(\d+(?:\.\d+)?)", report)
+    # The layout report prints "total wire length 450" in its whole-graph context line.
+    reported = re.search(r"total wire length:?\s*(\d+(?:\.\d+)?)", report)
     planned = wire_lengths(preview)
     print("    L-LAYOUT-REPORT total: %s   my before: %s"
           % (reported.group(1) if reported else "?", planned[0] if planned else "?"))
