@@ -118,6 +118,7 @@ bool FTurboMCPWidgetBindingWorkflowTest::RunTest(const FString& Parameters)
     const FString Replaced=Bind(TEXT("PurchaseLabel"),TEXT("TextDelegate"),TEXT("GetSoldText"));
     TestTrue(TEXT("Replacement reports prior function"),Replaced.StartsWith(TEXT("changed:"))&&Replaced.Contains(TEXT("GetPurchaseText")));
     TestEqual(TEXT("Replacement is not duplicate"),BP->Bindings.Num(),1);
+    TestTrue(TEXT("Replacement claims one undo step only with a record"),Replaced.Contains(TEXT("as one undo step")));
     // WT-25: the replaced binding comes back with one editor undo.
     TestTrue(TEXT("Replacement is one editor undo step"),GEditor && GEditor->UndoTransaction());
     TestTrue(TEXT("Undo restores the replaced binding"),BP->Bindings.Num()==1 && BP->Bindings[0].FunctionName==FName(TEXT("GetPurchaseText")));
