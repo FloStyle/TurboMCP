@@ -533,7 +533,8 @@ def project_metadata_outputs(data, project, engine, build_id):
             or Path(data['ReceiptFile']) != receipt_path or receipt['TargetName'] != target
             or receipt['Platform'] != 'Win64' or receipt['Configuration'] != 'Development'
             or receipt['Version'].get('BuildId') not in (None, '', build_id)
-            or data['FileToLoadOrderManifest'] or data['MergeModules'] is not False):
+            or data['FileToLoadOrderManifest'] or data['MergeModules'] is not False
+            or data.get('FileToExecutableClassManifestInputs')):
         raise ValueError('UBT target metadata does not identify the owned Win64 editor receipt')
     mappings = {
         module_path: {project.stem: f'UnrealEditor-{project.stem}.dll'},
@@ -550,7 +551,36 @@ def project_metadata_outputs(data, project, engine, build_id):
             selected[destination] = item
     if not selected:
         raise ValueError('UBT did not generate the owned consumer module manifest input')
-    return {**data, 'FileToManifest': selected}, receipt_path, module_path
+    result = {**data, 'FileToManifest': selected}
+    if 'FileToClassManifestInputs' in data:
+        # Unreal 5.9 also writes a native class manifest beside each module manifest. The
+        # packaged plugin keeps its own; only the project manifest is written.
+        classes = {path.with_suffix('.uclasses'): modules for path, modules in mappings.items()}
+        selected_classes = {}
+        seen = set()
+        for destination, inputs in data['FileToClassManifestInputs'].items():
+            path = Path(destination)
+            if path not in classes or path in seen or set(inputs) != set(classes[path]):
+                raise ValueError(f'Unexpected UBT class manifest output: {destination}')
+            seen.add(path)
+            if path == module_path.with_suffix('.uclasses'):
+                selected_classes[destination] = inputs
+        result['FileToClassManifestInputs'] = selected_classes
+    return result, receipt_path, module_path
+
+
+def metadata_version(makefile, metadata):
+    """Return the -Version of the stock WriteMetadata action for this target metadata.
+
+    The version changes between engine releases (2 on 5.8, 4 on 5.9), and the
+    metadata mode refuses any other value. The UBT makefile holds the action.
+    """
+    ordinary(makefile)
+    pattern = re.escape(f'-Mode=WriteMetadata -Input="{metadata}" -Version=').encode('utf-8') + rb'(\d+)'
+    versions = set(re.findall(pattern, makefile.read_bytes()))
+    if len(versions) != 1:
+        raise ValueError('UBT makefile does not name one WriteMetadata version for the consumer target')
+    return int(versions.pop())
 
 
 def write_stock_project_receipt(ubt, project, engine, build_id, env, evidence):
@@ -579,8 +609,9 @@ def write_stock_project_receipt(ubt, project, engine, build_id, env, evidence):
         write_new(input_path, json.dumps(selected, indent=2) + '\n')
         report['selected_input_sha256'] = digest(input_path)
         # Match an ordinary recursive UBT action. This skips the default engine trace.
+        version_number = metadata_version(metadata.with_name('Makefile.bin'), metadata)
         command = [str(ubt), f'-Session={owned.parent.name}', '-Mode=WriteMetadata',
-                   f'-Input={input_path}', '-Version=2']
+                   f'-Input={input_path}', f'-Version={version_number}']
         report['command'] = command
         with (owned / 'ubt-metadata.log').open('xb') as output:
             result = subprocess.run(command, cwd=engine / 'Engine/Source', env=env, stdout=output,
