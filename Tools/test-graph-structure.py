@@ -202,7 +202,7 @@ def main():
           isinstance(same, str) and same.splitlines()[0].strip() == "unchanged",
           str(same)[:400])
     check("... and the refusal points at what it actually is - a duplicate",
-          isinstance(same, str) and "duplicate" in same, str(same)[:400])
+          isinstance(same, str) and "source and destination resolve to the same graph" in same, str(same)[:400])
 
     empty = session.call(PREVIEW, "PreviewTurboMCPGraphCopy", {"sourceAsset": KIT, "sourceGraph": "HandLaid", "nodeIds": [], "targetAsset": KIT, "targetGraph": "EventGraph", "anchorNodeId": ""})
     check("an EMPTY selection is reported as nothing to do rather than as a success",
@@ -261,14 +261,12 @@ def main():
     print("    fixture rebuild: %s" % rebuild_detail)
 
     # ---------------------------------------------------------------------------------------------
-    # 5. COLLAPSE: THE PLAN RUNS, AND THE WRITE REFUSES WITH THE MEASUREMENT'S OWN REASON
+    # 5. COLLAPSE: THE PLAN RUNS, AND THE WRITE COLLAPSES
     # ---------------------------------------------------------------------------------------------
     #
-    # *** COLLAPSE IS NOT BUILT, AND THIS SUITE CHECKS THE HONESTY OF THAT RATHER THAN PRETENDING. ***
-    # The measurement says the pieces are reachable; the ONE open question is whether the
-    # `FBlueprintEditor` instance `CollapseNodesIntoGraph` is a member of can be constructed outside an
-    # open asset editor. So the plan is verified to work - including its refusals - and the write is
-    # verified to refuse WITHOUT WRITING.
+    # This section once checked that the collapse edit refused as not built. EditTurboMCPGraphCollapse is
+    # built now, and test-collapse-function covers its contract. Here the plan refusals are kept, and the
+    # write is checked against the reader: two selected nodes become one call node.
     collapse_preview = session.call(PREVIEW, "PreviewTurboMCPGraphCollapse", {"asset": KIT, "graphName": "HandLaid", "nodeIds": DISCOVERED[:2], "memberName": "TurboMCPCollapseProbe", "memberKind": "function"})
     check("the collapse preview answers", isinstance(collapse_preview, str),
           str(collapse_preview)[:400])
@@ -281,18 +279,13 @@ def main():
 
     node_count_before_collapse, _ = graph_nodes(session, "HandLaid")
     collapse_edit = session.call(EDIT, "EditTurboMCPGraphCollapse", {"asset": KIT, "graphName": "HandLaid", "nodeIds": DISCOVERED[:2], "memberName": "TurboMCPCollapseProbe", "memberKind": "function"})
-    check("the collapse edit REFUSES, and says the capability is not built rather than failing vaguely",
-          isinstance(collapse_edit, str) and "NOT YET BUILT" in collapse_edit, str(collapse_edit)[:500])
-    check("... and the refusal says NOTHING WAS WRITTEN, which is the spec's rule for a failed write",
-          isinstance(collapse_edit, str) and "NOTHING was written" in collapse_edit,
+    check("the collapse edit extracts the two nodes into the named function",
+          isinstance(collapse_edit, str)
+          and collapse_edit.startswith("changed: Extracted 2 nodes into function 'TurboMCPCollapseProbe'"),
           str(collapse_edit)[:500])
-    check("... and it names the ONE question the measurement left open, rather than the whole problem",
-          isinstance(collapse_edit, str) and "FBlueprintEditor" in collapse_edit
-          and "asset editor" in collapse_edit, str(collapse_edit)[:500])
-
     node_count_after_collapse, _ = graph_nodes(session, "HandLaid")
-    check("A REFUSED COLLAPSE WROTE NOTHING - the source graph's node count is unchanged",
-          node_count_after_collapse == node_count_before_collapse,
+    check("the reader sees two nodes replaced by one call",
+          node_count_before_collapse is not None and node_count_after_collapse == node_count_before_collapse - 1,
           "before=%s after=%s" % (node_count_before_collapse, node_count_after_collapse))
 
     # ---------------------------------------------------------------------------------------------
