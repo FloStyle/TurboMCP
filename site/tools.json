@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "1056b9d0f3372f01a2581231b487c09c832714dfa30c7929e83dc93eb403a4f7",
+  "sourceTextSha256": "682f5124aeed116135b56deeecf1817941232dc6adaab3f1ab3b077892c33a74",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -88,7 +88,7 @@
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Undo the latest global TurboMCP transaction for the named Blueprint; does not explicitly compile or save",
-      "description": "Undo the latest global TurboMCP transaction for the named Blueprint; does not explicitly compile or save. Never skips unrelated entries. Editor Redo remains available after successful undo.",
+      "description": "Undo the latest global TurboMCP transaction for the named Blueprint; does not explicitly compile or save. Never skips unrelated entries. The undone record is removed, so editor Redo is not available.",
       "parameters": [
         {
           "name": "Asset",
