@@ -376,12 +376,23 @@ namespace
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
             // One play-session rule for every read, decided here before a tool body runs.
-            if (ToolName.StartsWith(TEXT("ReadTurboMCP")) && IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress()
-                && !TurboMCPToolPolicy::IsReadAllowedDuringPlay(ToolName, PolicyReason))
+            if (ToolName.StartsWith(TEXT("ReadTurboMCP")) && !TurboMCPToolPolicy::IsReadAllowedDuringPlay(ToolName, PolicyReason))
             {
-                const FString Error = TEXT("error: ") + PolicyReason + TEXT(" This call did not execute.");
-                Call->Finish(Error, true);
-                return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+                // The play state can be read only on the game thread, so a gated read off it is refused,
+                // as the edit gate below refuses an edit off it.
+                if (!IsInGameThread())
+                {
+                    const FString Error = TEXT("error: ") + ToolName
+                        + TEXT(" runs only on the editor game thread, where TurboMCP can check for a play session. This call did not execute.");
+                    Call->Finish(Error, true);
+                    return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+                }
+                if (GEditor && GEditor->IsPlaySessionInProgress())
+                {
+                    const FString Error = TEXT("error: ") + PolicyReason + TEXT(" This call did not execute.");
+                    Call->Finish(Error, true);
+                    return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+                }
             }
             FString NormalizedInput, AliasError;
             if (!NormalizeParameterAliases(Function, JsonInput, NormalizedInput, AliasError))
