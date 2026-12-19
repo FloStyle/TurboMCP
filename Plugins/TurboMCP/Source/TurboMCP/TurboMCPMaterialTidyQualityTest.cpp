@@ -11,6 +11,8 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "UObject/Package.h"
 #include "Tools/TurboMCPToolsets.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
@@ -156,8 +158,13 @@ bool FTurboMCPMaterialTidyQualityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Legacy Force does not rewrite matching layout"), FTurboMCPMaterialTidy::Apply(ForcedRepeat).StartsWith(TEXT("unchanged:")));
     TestEqual(TEXT("No-op does not compile"), Material->StateId, RepeatState);
     TestEqual(TEXT("Rendered output preserved"), Capture(TEXT("after.png")), BeforeColor);
+    // Issue #65 CP-22: the capture leaves the open editors as they were.
+    UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+    const bool bEditorOpenBefore = AssetEditors && AssetEditors->FindEditorForAsset(Material, false) != nullptr;
     const FString GraphCapture = UTurboMCPLookToolset::LookTurboMCPCapture(Material->GetPathName(), TEXT(""), TEXT("asset-editor"), TEXT("fit"), TEXT(""));
     TestFalse(TEXT("Graph capture succeeds"), GraphCapture.StartsWith(TEXT("error:")));
+    const bool bEditorOpenAfter = AssetEditors && AssetEditors->FindEditorForAsset(Material, false) != nullptr;
+    TestEqual(TEXT("Asset capture leaves the asset editor open state as it was"), bEditorOpenAfter, bEditorOpenBefore);
     FFileHelper::SaveStringToFile(GraphCapture, *FPaths::Combine(Folder, TEXT("graph-capture.txt")));
     return true;
 }
