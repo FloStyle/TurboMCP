@@ -23,6 +23,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPBlueprintRead.h"
 #include "TurboMCPGraphTidy.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
@@ -53,8 +54,24 @@ namespace
 		// two graphs in different arrays would make this tool EDIT ONE AND REPORT ON ANOTHER, and no
 		// caller could tell. That is the ARC06 family: identity that cannot be verified across calls.
 		// It now delegates, so this tool and the reader resolve a name identically.
-				OutError.Empty();
-		return TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName);
+		OutError.Empty();
+		UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName);
+		if (Graph == nullptr)
+		{
+			// The caller returns this text as the refusal, so it must not be empty. The real
+			// graph names let the caller correct the name in one step.
+			TArray<UEdGraph*> AllGraphs;
+			FTurboMCPBlueprintRead::CollectGraphs(InBlueprint, AllGraphs);
+			TArray<FString> Names;
+			Names.Reserve(AllGraphs.Num());
+			for (const UEdGraph* Candidate : AllGraphs)
+			{
+				if (Candidate) Names.Add(Candidate->GetName());
+			}
+			OutError = FString::Printf(TEXT("'%s' is not a graph of %s, or it names more than one. Its graphs are: %s"),
+				*InGraphName, *InBlueprint->GetPathName(), Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
+		}
+		return Graph;
 	}
 
 	/**
@@ -389,7 +406,16 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 		for (UEdGraphNode* Node : Graph->Nodes)
 			if (Cast<UEdGraphNode_Comment>(Node) && TurboMCPNodeId::MatchesNode(Node, OutPlan.BoxKey))
 			{ if (Match) { OutError = TEXT("ambiguous comment ID: use more key digits or the full ID from ReadTurboMCPCommentList"); return false; } Match = Node; }
-		if (!Match) { OutError = TEXT("comment ID not found in the requested graph"); return false; }
+		if (!Match)
+		{
+			// Name the boxes that exist, as the other refusals name the real choices.
+			TArray<FString> BoxKeys;
+			for (const UEdGraphNode* Node : Graph->Nodes)
+				if (Cast<UEdGraphNode_Comment>(Node)) BoxKeys.Add(KeyOf(Node));
+			OutError = FString::Printf(TEXT("comment ID not found in the requested graph. Its boxes are: %s"),
+				BoxKeys.Num() > 0 ? *FString::Join(BoxKeys, TEXT(", ")) : TEXT("(none)"));
+			return false;
+		}
 		OutPlan.BoxKey = KeyOf(Match);
 		OutPlan.BoxGuid = Match->NodeGuid;
 	}
