@@ -451,10 +451,18 @@ def main():
         check("full adds each node's C++ class", "; class " in joined)
         check("bodies does NOT carry the C++ class", "; class " not in bodies_joined)
         check("full adds the linked outputs", "; out " in joined)
-        check("full uses the long-form node IDs",
-              "/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:" in joined)
-        check("bodies uses the short-form node IDs",
-              "/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:" not in bodies_joined)
+        # Since c35140e3 (R04) an entry head carries its long-form ID at every detail level, so that each
+        # rendered entry can be resolved. The detail levels differ on the OTHER node IDs: long at full, short
+        # at bodies.
+        def long_ids_off_heads(body_text):
+            lines = [line.strip() for line in body_text.splitlines()
+                     if "/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:" in line]
+            return [line for line in lines
+                    if not re.match(r"^\(\S+ \S+ ; /Game/Tests/BP_NodeTest\.BP_NodeTest:EventGraph:[0-9a-f]+$",
+                                    line)]
+        check("full uses the long-form node IDs", len(long_ids_off_heads(joined)) > 0)
+        not_heads = long_ids_off_heads(bodies_joined)
+        check("bodies uses the short-form node IDs", not not_heads, " | ".join(not_heads[:4]))
         check("full is larger than bodies", len(joined) > len(bodies_joined),
               "%d vs %d" % (len(joined), len(bodies_joined)))
 
