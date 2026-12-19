@@ -66,7 +66,7 @@ namespace
 	 * MECHANISM is copied deliberately - `GLog->AddOutputDevice`, thread filter, bounded storage - and the
 	 * storage differs because the question differs.
 	 *
-	 * The device is unbuffered and locked (issue #62). Lines arrive on the thread that logged them, while the
+	 * The device is unbuffered and locked. Lines arrive on the thread that logged them, while the
 	 * report reads the records on the game thread, so every access to the records holds `Mutex`. Unbuffered
 	 * delivery also means that the records are complete when the session ends: nothing waits in the log
 	 * thread queue.
@@ -115,8 +115,8 @@ namespace
 			// `R-PLAY-CHECK` answered "0 warning(s) and 0 error(s) ... It ran and stopped cleanly" while
 			// the log plainly contained both lines - the most misleading answer the tool could give, and
 			// it survived until a deliberate warning was injected into the window to test the count.
-			// Issue #59 found the cause of that measurement: a buffered device gets every line on the
-			// log thread. This device is unbuffered now, but the session still logs from many threads.
+			// A buffered device gets every line on the log thread, which explains that measurement.
+			// This device is unbuffered, and the session still logs from many threads.
 			//
 			// THE OWNING-THREAD RULE IS RIGHT FOR A SAVE AND WRONG FOR A SESSION. That capture attributes
 			// engine noise to ONE asset being saved on one thread, so filtering is what stops an unrelated
@@ -239,7 +239,7 @@ namespace
 		/**
 		 * `FPlatformTime::Seconds()` at the start witness (`PostPIEStarted`), zero before it.
 		 *
-		 * ARC11: the play clock starts at the witness, not at the request. A cold start can take most of a
+		 * The play clock starts at the witness, not at the request. A cold start can take most of a
 		 * short budget, and frame time would also count the long first frame of the start-up.
 		 */
 		double StartTime = 0.0;
@@ -270,7 +270,7 @@ namespace
 	/**
 	 * How long a requested session may take to reach the start witness.
 	 *
-	 * Separate from the play budget (ARC11). The editor reaches the witness in the same frame that it starts
+	 * Separate from the play budget. The editor reaches the witness in the same frame that it starts
 	 * PIE, so a long blocking start-up does not trip this deadline; only a session that never starts does.
 	 */
 	constexpr double StartupDeadlineSeconds = 60.0;
@@ -288,8 +288,8 @@ namespace
 	/**
 	 * Stops the capture when the session is over: detaches the device and removes the hooks.
 	 *
-	 * Issue #62: the device stayed on `GLog` until the next report call, so editor warnings logged later were
-	 * reported as part of the session. The records stay in the watch for the report.
+	 * A device left on `GLog` after the session would add later editor warnings to the session report.
+	 * The records stay in the watch for the report.
 	 */
 	void StopCapture()
 	{
@@ -480,7 +480,7 @@ namespace TurboMCPPlayCheck
 
 	void Shutdown()
 	{
-		// Issue #61: module shutdown removes the ticker, the start delegate and the log device.
+		// Module shutdown removes the ticker, the start delegate and the log device.
 		CloseWatch();
 		GStartObserved = false;
 	}
@@ -580,7 +580,7 @@ namespace TurboMCPPlayCheck
 			}
 			// THE REASON IS FILLED HERE RATHER THAN LEFT FOR THE RENDERER TO INVENT. The renderer must not
 			// decide anything, and "what was actually played" is a fact only this side knows.
-			// ARC11: the time stated is the time in the running world, from the start witness, never the
+			// The time stated is the time in the running world, from the start witness, never the
 			// requested budget.
 			const FString MapNote = GWatch->Map.IsEmpty()
 				? FString()
