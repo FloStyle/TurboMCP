@@ -1195,7 +1195,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 	// Use one transaction for live edits. Failure attempts undo; restoration remains unverified.
 	TUniquePtr<FScopedTransaction> Transaction;
     if (!bScratch && !bJoinCallerTransaction)
-        Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"));
+        Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
 	if (!bScratch) Blueprint->Modify();
 	Graph->Modify();
 

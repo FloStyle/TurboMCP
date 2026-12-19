@@ -81,7 +81,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"));
+    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
     Blueprint->Modify(); Graph->Modify(); Pin->GetOwningNode()->Modify();
     Schema->TrySetDefaultValue(*Pin, Value, true);
     FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);

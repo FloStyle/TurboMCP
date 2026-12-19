@@ -6,6 +6,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class FScopedTransaction;
+class FTransaction;
 class UTransactor;
 
 /**
@@ -29,6 +30,19 @@ class UTransactor;
  */
 namespace TurboMCPTransactionGuard
 {
+	/**
+	 * The transaction context that marks a TurboMCP edit. Every TurboMCP transaction MUST pass it as
+	 * the first `FScopedTransaction` argument, or as the context of `GEditor->BeginTransaction`.
+	 * `EditTurboMCPAssetUndo` accepts only a transaction with this context. The title is display
+	 * text and can change, so it is not a marker. A nested transaction keeps the context of the
+	 * outermost one; inside a host capture the context is therefore the context of the host.
+	 * `Tools/test-transaction-marker.py` checks every transaction site in the plugin source.
+	 */
+	inline constexpr TCHAR TransactionContext[] = TEXT("TurboMCP");
+
+	/** True when the transaction was opened with `TransactionContext`. */
+	bool IsTurboMCPTransaction(const FTransaction& Transaction);
+
 	/** Marks the calls on this game thread as running inside a host capture. */
 	class FScopedHostCapture
 	{

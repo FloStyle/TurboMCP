@@ -846,13 +846,13 @@ public:
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPDispatcherAdd(const FString& Asset, const FString& Name, const FString& Inputs);
     /**
-     * Rename an owned Blueprint function and discovered callers. Preview loads candidates; edit repeats discovery using the same arguments. Requires a compiled owner and idle editor. Direct dependent maps and more than 4096 candidate packages refuse. No save or guaranteed rollback. Compile affected assets before saving; dynamic/native references are not verified.
+     * Rename an owned Blueprint function and discovered callers. Preview loads candidates; edit repeats discovery using the same arguments. Requires a compiled owner and idle editor. Direct dependent maps and more than 4096 candidate packages refuse. One undo step; no save. Compile affected assets before saving; dynamic/native references are not verified.
      * Requires an idle editor outside play/transactions and a successfully compiled defining Blueprint. Direct dependent maps refuse; discovery refuses above 4096 candidate packages. Preview does not reserve a plan: edit discovers references again.
      * Example: Asset=/Game/UI/WBP_Menu, Function=RefreshState, NewName=RefreshLegacyState. Preview first, inspect affected assets, then edit with the same arguments.
-     * Preview lists affected assets and call/delegate nodes. Dependencies are loaded; load callbacks may run. Edit repeats discovery, renames child overrides through stock editor APIs and updates references. No save or guaranteed rollback; compile affected assets before saving. Inherited/interface functions and name conflicts refuse. Dynamic strings, native code and unavailable content are not verified.
+     * Preview lists affected assets and call/delegate nodes. Dependencies are loaded; load callbacks may run. Edit repeats discovery, renames child overrides through stock editor APIs and updates references in one undo step. A failed edit undoes itself and reports whether references were restored. No save; compile affected assets before saving. Inherited/interface functions and name conflicts refuse. Dynamic strings, native code and unavailable content are not verified.
      * @param Asset Required defining Blueprint path or unique name. Example: /Game/UI/WBP_Menu with Function=RefreshState and NewName=RefreshLegacyState. Preview first and inspect affected assets. Requires a compiled owner and idle editor. Discovery inspects direct referencers of the owner and derived classes; dependent maps and more than 4096 direct candidate packages refuse.
      * @param Function Required exact owned function name; inherited overrides are not independently renamed.
-     * @param NewName Required valid new member name, 1 to 100 characters. Same name is a no-op. Edit repeats discovery with the same arguments. No save or guaranteed rollback; compile affected assets before saving. Dynamic/native references are not verified.
+     * @param NewName Required valid new member name, 1 to 100 characters. Same name is a no-op. Edit repeats discovery with the same arguments. No save; compile affected assets before saving. Dynamic/native references are not verified.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPFunctionRename(const FString& Asset, const FString& Function, const FString& NewName);
@@ -1799,13 +1799,13 @@ public:
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPDispatcherAdd(const FString& Asset, const FString& Name, const FString& Inputs);
     /**
-     * Rename an owned Blueprint function and discovered callers. Preview loads candidates; edit repeats discovery using the same arguments. Requires a compiled owner and idle editor. Direct dependent maps and more than 4096 candidate packages refuse. No save or guaranteed rollback. Compile affected assets before saving; dynamic/native references are not verified.
+     * Rename an owned Blueprint function and discovered callers. Preview loads candidates; edit repeats discovery using the same arguments. Requires a compiled owner and idle editor. Direct dependent maps and more than 4096 candidate packages refuse. One undo step; no save. Compile affected assets before saving; dynamic/native references are not verified.
      * Requires an idle editor outside play/transactions and a successfully compiled defining Blueprint. Direct dependent maps refuse; discovery refuses above 4096 candidate packages. Preview does not reserve a plan: edit discovers references again.
      * Example: Asset=/Game/UI/WBP_Menu, Function=RefreshState, NewName=RefreshLegacyState. Preview first, inspect affected assets, then edit with the same arguments.
-     * Preview lists affected assets and call/delegate nodes. Dependencies are loaded; load callbacks may run. Edit repeats discovery, renames child overrides through stock editor APIs and updates references. No save or guaranteed rollback; compile affected assets before saving. Inherited/interface functions and name conflicts refuse. Dynamic strings, native code and unavailable content are not verified.
+     * Preview lists affected assets and call/delegate nodes. Dependencies are loaded; load callbacks may run. Edit repeats discovery, renames child overrides through stock editor APIs and updates references in one undo step. A failed edit undoes itself and reports whether references were restored. No save; compile affected assets before saving. Inherited/interface functions and name conflicts refuse. Dynamic strings, native code and unavailable content are not verified.
      * @param Asset Required defining Blueprint path or unique name. Example: /Game/UI/WBP_Menu with Function=RefreshState and NewName=RefreshLegacyState. Preview first and inspect affected assets. Requires a compiled owner and idle editor. Discovery inspects direct referencers of the owner and derived classes; dependent maps and more than 4096 direct candidate packages refuse.
      * @param Function Required exact owned function name; inherited overrides are not independently renamed.
-     * @param NewName Required valid new member name, 1 to 100 characters. Same name is a no-op. Edit repeats discovery with the same arguments. No save or guaranteed rollback; compile affected assets before saving. Dynamic/native references are not verified.
+     * @param NewName Required valid new member name, 1 to 100 characters. Same name is a no-op. Edit repeats discovery with the same arguments. No save; compile affected assets before saving. Dynamic/native references are not verified.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPFunctionRename(const FString& Asset, const FString& Function, const FString& NewName);
@@ -2130,7 +2130,7 @@ public:
 	static FString EditTurboMCPWidgetRetarget(const FString& Asset);
 
 	/**
-     * Add or replace a single-cast designer binding after checking the reflected function signature and property purity. No full compile, save or dedicated undo transaction.
+     * Add or replace a single-cast designer binding after checking the reflected function signature and property purity. One undo step; no full compile or save.
      * Invalid targets leave existing bindings intact. Identical requests return unchanged. Multicast events require graph binding tools instead.
      * @param Asset Existing Widget Blueprint path or unique name, for example /Game/UI/WBP_Menu.
      * @param Widget Existing widget name from ReadTurboMCPWidgetTree; matching ignores case.
@@ -2629,8 +2629,8 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	static FString EditTurboMCPMaterialBlocks(
 		const FString& Asset);
 
-	/** Set texture overrides on a Material Instance Constant; loads the instance and textures and runs PostEditChange, which may update rendering resources; no tool-owned undo transaction or save is performed.
-     * Only texture parameters are supported. Validates all requested overrides before writing and checks effective texture values afterward; failures after writing may leave partial changes with no automatic rollback. Sampler checks cover color versus linear sRGB compatibility, not all texture constraints or rendered correctness.
+	/** Set texture overrides on a Material Instance Constant in one undo step; loads the instance and textures and runs PostEditChange, which may update rendering resources; does not save.
+     * Only texture parameters are supported. Validates all requested overrides before writing and checks effective texture values afterward; a failed check undoes the edit and reports whether the previous overrides were restored. Sampler checks cover color versus linear sRGB compatibility, not all texture constraints or rendered correctness.
      * @param Asset Required Material Instance Constant name or package/object path, for example /Game/Materials/MI_Item; empty, ambiguous or non-instance targets are refused. Prefer a full path.
      * @param Overrides Required array of Parameter = TextureAsset entries, for example ["BaseColor = /Game/Textures/T_Item"]. Names match without case sensitivity and surrounding whitespace is trimmed. Each name must identify one declared texture parameter and may appear once per call; ambiguous layer/blend names are refused. Empty arrays, empty entries and unresolved textures are refused. Empty texture values do not clear overrides; scalar, vector and static-switch edits are not supported.
      */

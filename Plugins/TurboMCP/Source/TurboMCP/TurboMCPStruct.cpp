@@ -961,7 +961,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	}
 
 	// ONE TRANSACTION, so the work is one undo step (`P4`).
-	const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"), nullptr);
 
 	// *** THE ENGINE'S OWN CREATOR, NOT A HAND-BUILT `UUserDefinedStruct`, AND THIS ONE CALL IS THE WHOLE
 	// MEASUREMENT. *** `CreateUserDefinedStruct` installs the `UUserDefinedStructEditorData` that `AddVariable`
@@ -1606,7 +1606,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
-	const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
 
 	int32 Added = 0;
 	int32 Changed = 0;
@@ -1695,7 +1695,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 					if (FStructVariableDescription* Mutable =
 							FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
 					{
-						Mutable->Category = FName(*Change.Field.Category);
+						// The engine has no category setter that records undo.
+						if (Mutable->Category != FName(*Change.Field.Category))
+						{
+							FStructureEditorUtils::ModifyStructData(Struct);
+							Mutable->Category = FName(*Change.Field.Category);
+						}
 					}
 				}
 			}
@@ -1766,7 +1771,13 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 				if (FStructVariableDescription* Mutable =
 						FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
 				{
-					Mutable->Category = FName(*Change.Field.Category);
+					// The engine has no category setter that records undo, and ChangeVariableType
+					// returns early for an unchanged type, so record the description here.
+					if (Mutable->Category != FName(*Change.Field.Category))
+					{
+						FStructureEditorUtils::ModifyStructData(Struct);
+						Mutable->Category = FName(*Change.Field.Category);
+					}
 				}
 			}
 			break;

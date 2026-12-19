@@ -309,7 +309,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
     TUniquePtr<FScopedTransaction> Tx;
     if (!bJoinCallerTransaction)
-        Tx = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"));
+        Tx = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"), nullptr);
     const FGuid OwnedId = !bJoinCallerTransaction && Tx && Tx->IsOutstanding()
         && Buffer && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
         ? Buffer->UndoBuffer.Last()->GetId() : FGuid();

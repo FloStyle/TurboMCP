@@ -7,6 +7,7 @@
 #include "Kismet2/StructureEditorUtils.h"
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
 #include "ScopedTransaction.h"
+#include "Editor.h"
 #include "UObject/Package.h"
 #include "Misc/PackageName.h"
 #include "Engine/Blueprint.h"
@@ -66,6 +67,12 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Tooltip observed"),D.ToolTip,FString(TEXT("Item count")));
         TestEqual(TEXT("Category observed"),D.Category,FName(TEXT("Item")));
     }
+    // SF-08: a category-only change is one editor undo step.
+    auto CountCategory=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.Category; return FName();};
+    TestTrue(TEXT("Category-only change"),Edit(TEXT("Count: int, category=Stats")).StartsWith(TEXT("changed:")));
+    TestEqual(TEXT("Category-only change observed"),CountCategory(),FName(TEXT("Stats")));
+    TestTrue(TEXT("Category-only change is one editor undo step"),GEditor && GEditor->UndoTransaction());
+    TestEqual(TEXT("Undo restores the category"),CountCategory(),FName(TEXT("Item")));
     const FString RejectedDefault=Edit(TEXT("Count: int, default=not_an_integer"));
     TestTrue(TEXT("Rejected default reports partial"),RejectedDefault.StartsWith(TEXT("partial:")));
     const FString InvalidNew=UTurboMCPEditToolset::EditTurboMCPStructNew(Path+TEXT("_InvalidDefault"),TEXT("Count: int, default=not_an_integer")); AddInfo(InvalidNew);

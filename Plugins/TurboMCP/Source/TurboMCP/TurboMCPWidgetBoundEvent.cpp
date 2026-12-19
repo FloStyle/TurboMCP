@@ -84,7 +84,7 @@ FString WidgetEvent(bool Edit,const FString& Asset,const FString& GraphName,cons
     const FString Guidance=TEXT("\nDesigner delegate binding; this is not a runtime Bind Event node. Connect the event body separately. Compile explicitly to generate the binding, inspect diagnostics, then save. No compile or save was requested.");
     if (!Edit) return TEXT("unchanged\npreview: create widget event ")+WidgetName+TEXT(".")+EventName+TEXT("\npins:")+Pins(Probe)+Guidance;
     if (!GEditor->CanTransact()) return Refuse(TEXT("Undo is unavailable."));
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP bind widget event")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP bind widget event")), nullptr);
     BP->Modify();Graph->Modify();
     auto* Node=CreateEvent(Graph,Property,Delegate,int32(X),int32(Top));
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);Graph->NotifyGraphChanged();

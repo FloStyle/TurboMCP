@@ -32,6 +32,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Guid.h"
+#include "Templates/Function.h"
 
 class UObject;
 class FScopedTransaction;
@@ -117,7 +119,7 @@ struct FTurboMCPParticipant
  *     // the family core applies its changes and calls Mutation.NoteParticipant() before each Modify()
  *     Outcome = Mutation.Compile(Targets, Diagnostics, Refusal, Error);   // step 10
  *     Outcome = Mutation.Compare(ActualState, ExpectedState, Refusal, Error);  // step 11
- *     Outcome = Mutation.Commit(Refusal, Error);   // or Mutation.Restore(Refusal, Error)
+ *     Outcome = Mutation.Commit(Refusal, Error);   // or Mutation.Restore(VerifyRestored, Refusal, Error)
  *
  * Every step returns an outcome, so a caller that forgets one still has to look at the answer.
  */
@@ -163,15 +165,21 @@ public:
 	ETurboMCPMutationOutcome Commit(FString& RefusalCode, FString& Refusal);
 
 	/**
-	 * Step 12's failure half and step 13: restore the owned transaction, VERIFY the restoration, and report
-	 * `OutcomeUnknown` when verification fails.
+	 * Step 12's failure half and step 13: end the owned transaction, undo its record, VERIFY the restoration,
+	 * and report `OutcomeUnknown` when the undo or the verification fails.
+	 *
+	 * `FScopedTransaction::Cancel()` is not used: `UTransBuffer::Cancel` only discards the record and leaves
+	 * every changed object as it is (X-152). The undo runs only when the owned record is the latest finalized
+	 * record, so an unrelated edit is never undone. A record without changes is dropped by the engine, and
+	 * then nothing needs to be undone.
 	 *
 	 * *** FINDING G05: "Rollback claims do not depend on rollback success." *** This function's whole job is to
-	 * make that impossible. `bRestored` is not assumed from a successful Undo return: the caller passes a
-	 * verification callback, and if it cannot confirm the original state the outcome is `OutcomeUnknown` with
-	 * `changed` unknown - never `Failed`, which would tell a caller the asset is as it was.
+	 * make that impossible. Restoration is not assumed from a successful Undo return: `VerifyRestored` runs
+	 * after the undo and compares the live state with the original. If it cannot confirm the original state,
+	 * the outcome is `OutcomeUnknown` with `changed` unknown - never `Failed`, which would tell a caller the
+	 * asset is as it was.
 	 */
-	ETurboMCPMutationOutcome Restore(bool bVerified, FString& RefusalCode, FString& Refusal);
+	ETurboMCPMutationOutcome Restore(TFunctionRef<bool()> VerifyRestored, FString& RefusalCode, FString& Refusal);
 
 	/** Step 14: release the guard. Idempotent, because cleanup runs on several paths. */
 	void Release();
@@ -211,6 +219,8 @@ private:
 
 	/** The owned transaction, ended EXACTLY ONCE by Commit() or Restore(). */
 	FScopedTransaction* Transaction = nullptr;
+	/** The undo record of `Transaction`. Restore() undoes only this record. */
+	FGuid OwnedTransactionId;
 	FText Description;
 	bool bGuardHeld = false;
 	TArray<FTurboMCPTouchedObject> Touched;

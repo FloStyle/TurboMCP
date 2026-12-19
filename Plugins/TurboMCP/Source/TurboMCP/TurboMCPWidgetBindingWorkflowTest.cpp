@@ -8,6 +8,7 @@
 #include "Components/TextBlock.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
+#include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "K2Node_Event.h"
 #include "K2Node_CustomEvent.h"
@@ -116,7 +117,13 @@ bool FTurboMCPWidgetBindingWorkflowTest::RunTest(const FString& Parameters)
     Display(TEXT("Purchase ready"));
     const FString Replaced=Bind(TEXT("PurchaseLabel"),TEXT("TextDelegate"),TEXT("GetSoldText"));
     TestTrue(TEXT("Replacement reports prior function"),Replaced.StartsWith(TEXT("changed:"))&&Replaced.Contains(TEXT("GetPurchaseText")));
-    TestEqual(TEXT("Replacement is not duplicate"),BP->Bindings.Num(),1);Display(TEXT("Sold out"));
+    TestEqual(TEXT("Replacement is not duplicate"),BP->Bindings.Num(),1);
+    // WT-25: the replaced binding comes back with one editor undo.
+    TestTrue(TEXT("Replacement is one editor undo step"),GEditor && GEditor->UndoTransaction());
+    TestTrue(TEXT("Undo restores the replaced binding"),BP->Bindings.Num()==1 && BP->Bindings[0].FunctionName==FName(TEXT("GetPurchaseText")));
+    TestTrue(TEXT("Redo applies the replacement again"),GEditor && GEditor->RedoTransaction());
+    TestTrue(TEXT("Redo restores the new binding"),BP->Bindings.Num()==1 && BP->Bindings[0].FunctionName==FName(TEXT("GetSoldText")));
+    Display(TEXT("Sold out"));
     TestEqual(TEXT("Designer text preserved"),Label->GetText().ToString(),FString(TEXT("Original")));
     TestTrue(TEXT("Designer widget retained"),BP->WidgetTree->FindWidget(TEXT("PurchaseLabel"))==Label);
     TestTrue(TEXT("Slot preserved"),Slot->GetPosition()==FVector2D(40,40)&&Slot->GetSize()==FVector2D(300,80));

@@ -104,7 +104,7 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     const FString After=Export(Property,Temporary);
     if (!Apply) return TEXT("preview: Shared style value only; nothing changed.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+After+Limits;
     if (Property->Identical(Live,Temporary)) return TEXT("unchanged: Style already has this value.\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
-    const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"));
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"), nullptr);
     BP->Modify();Defaults->SetFlags(RF_Transactional);Defaults->Modify();Defaults->PreEditChange(Root);
     Property->CopyCompleteValue(Live,Temporary);
     FPropertyChangedEvent Changed(Root,EPropertyChangeType::ValueSet);Defaults->PostEditChangeProperty(Changed);

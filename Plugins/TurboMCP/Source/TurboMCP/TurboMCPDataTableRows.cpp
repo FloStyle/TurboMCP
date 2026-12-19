@@ -844,7 +844,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         }
         return true;
     };
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "DataTableRows", "TurboMCP DataTable rows"));
+    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataTableRows", "TurboMCP DataTable rows"), nullptr);
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == 1
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
