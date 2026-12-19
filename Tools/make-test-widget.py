@@ -197,6 +197,12 @@ def main():
         count_again = tree_again.get("info", {}).get("widgetCount")
         check("still three widgets after the toggle", count_again == 3,
               "count=%s" % count_again)
+        # ToggleWidgetAsVariable returns nothing on 5.9.0 (the answer is JSON null), so the
+        # flag is read back from GetWidgets (field bIsVariable).
+        title = next((w for w in tree_again.get("widgets", [])
+                      if str(w.get("widget", {}).get("refPath", "")).endswith(".TitleText")), {})
+        flag = title.get("bIsVariable")
+        check("TitleText is a variable after the toggle", flag is True, "bIsVariable=%s" % flag)
     else:
         check("the tree could be read again", False, "got %s" % type(tree_again))
 
