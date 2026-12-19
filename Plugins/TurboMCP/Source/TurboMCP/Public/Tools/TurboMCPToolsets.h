@@ -745,6 +745,20 @@ public:
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPDataAssetCreate(const FString& ClassPath, const FString& PackagePath, const FString& InitialFieldsJSON = TEXT(""), bool Save = false, bool AddToSourceControl = false);
 
+    /** Validate a new Blueprint or Widget Blueprint derived from a native parent class; creates nothing. Reports the parent and the asset type. Edit creates and compiles the Blueprint in memory; no disk save or reliable creation-undo guarantee. Refuses PIE and active transactions.
+     * @param ParentClass Exact loaded native class path, for example /Script/Engine.Actor or /Script/UMG.UserWidget. A UUserWidget subclass gives a Widget Blueprint with an empty widget tree. Blueprint-generated parents, interfaces, function libraries, classes that are not Blueprintable and classes that need a specialized asset type (for example an Animation Blueprint) refuse.
+     * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_Menu. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    static FString PreviewTurboMCPBlueprintCreate(const FString& ParentClass, const FString& PackagePath);
+
+    /** Validate a copy of one existing asset at a new destination; creates nothing. Loading the source may run load callbacks. Reports the source class, the Blueprint parent and unsaved source changes. Edit uses the editor duplicate operation; no disk save or reliable undo guarantee.
+     * @param SourceAsset Existing asset path or unique name; prefer the full object path. Maps and redirectors refuse. A dirty source is copied in its in-memory state.
+     * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_MenuCopy. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    static FString PreviewTurboMCPAssetDuplicate(const FString& SourceAsset, const FString& PackagePath);
+
 
 
 public:
@@ -1648,6 +1662,20 @@ public:
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPDataAssetCreate(const FString& ClassPath, const FString& PackagePath, const FString& InitialFieldsJSON = TEXT(""), bool Save = false, bool AddToSourceControl = false);
+
+    /** Create a new Blueprint or Widget Blueprint derived from a native parent class, in memory and compiled; no disk save or overwrite. Use PreviewTurboMCPBlueprintCreate first. Native constructors and editor creation callbacks may run. Reads back the parent, asset type, generated class and compile status. No reliable creation-undo guarantee. Refuses PIE and active transactions.
+     * @param ParentClass Exact loaded native class path, for example /Script/Engine.Actor or /Script/UMG.UserWidget. A UUserWidget subclass gives a Widget Blueprint with an empty widget tree. Blueprint-generated parents, interfaces, function libraries, classes that are not Blueprintable and classes that need a specialized asset type (for example an Animation Blueprint) refuse.
+     * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_Menu. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    static FString EditTurboMCPBlueprintCreate(const FString& ParentClass, const FString& PackagePath);
+
+    /** Duplicate one existing asset to a new package with the editor duplicate operation; no disk save or overwrite. Use PreviewTurboMCPAssetDuplicate first. A Blueprint copy is compiled. Reads back the class, Blueprint parent and compile status. References inside the copy still point to the original assets. The source is not changed. No reliable undo guarantee. Refuses PIE and active transactions.
+     * @param SourceAsset Existing asset path or unique name; prefer the full object path. Maps and redirectors refuse. A dirty source is copied in its in-memory state.
+     * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_MenuCopy. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    static FString EditTurboMCPAssetDuplicate(const FString& SourceAsset, const FString& PackagePath);
 
 
 

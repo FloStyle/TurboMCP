@@ -93,6 +93,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-blueprint-create",
+      "path": "Tools/test-blueprint-create.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-blueprint-reference-default",
       "path": "Tools/test-blueprint-reference-default.py",
       "tier": "engine",
