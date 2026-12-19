@@ -6,7 +6,7 @@ so MCP hosts can ask for approval on every read. Unreal 5.8.4 ignores the key.
 
 Rules checked here:
 - every AICallable declaration has exactly one valid AIAccessMode;
-- Read*, Look* and Preview* tools are Read, except the listed Write readers;
+- Read*, Look* and Preview* tools are Read, except the listed Write and Execute readers;
 - Edit* tools are Write, except the listed Execute tools;
 - the Execute and Write-reader lists name tools that exist.
 """
@@ -22,6 +22,8 @@ HEADER = ROOT / "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.
 EXECUTE = {"EditTurboMCPPlayInvoke", "EditTurboMCPPlayInput", "EditTurboMCPMenuActivate"}
 # Readers that write a report file or can dirty assets through package loads.
 WRITE_READERS = {"ReadTurboMCPBulkExport"}
+# Readers that start Play In Editor and run project code, so a 5.9 host must not auto-approve them.
+EXECUTE_READERS = {"ReadTurboMCPPlayCheck"}
 VALID = {"Read", "Write", "Execute"}
 
 DECL_RE = re.compile(r"UFUNCTION\s*\(\s*meta\s*=\s*\(([^)]*)\)\s*\)\s*static\s+\w+\s+(\w+)\s*\(")
@@ -37,7 +39,7 @@ def check(label, condition):
 
 
 def expected_mode(name):
-    if name in EXECUTE:
+    if name in EXECUTE or name in EXECUTE_READERS:
         return "Execute"
     if name in WRITE_READERS:
         return "Write"
@@ -78,7 +80,7 @@ def main():
         print("       %s" % line)
 
     check("every Execute and Write-reader exception names an existing tool",
-          (EXECUTE | WRITE_READERS) <= set(tools))
+          (EXECUTE | WRITE_READERS | EXECUTE_READERS) <= set(tools))
 
     if failures:
         print("FAIL: %d check(s)" % len(failures))
