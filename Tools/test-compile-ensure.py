@@ -71,8 +71,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tmcp import EDIT_TOOLSET, Session  # noqa: E402
 
 AUTO_TOOLSET = "AutomationTestToolset.AutomationTestToolset"
-LOG_TOOLSET = "EditorToolset.LogsToolset"
-ASSET_TOOLSET = "editor_toolset.toolsets.asset.AssetTools"
+# Unreal 5.9.0 names: the log subsystem registers its own toolset, and the C++ asset toolset replaces the
+# Python one.
+LOG_TOOLSET = "Engine.LogSubsystem"
+ASSET_TOOLSET = "EditorToolset.AssetToolset"
 
 # BOTH ASSETS EXIST IN `TestProject/Content/Tests`, AND BOTH ARE ALREADY SHARED FIXTURES. Named here rather
 # than discovered, because a suite that discovers its own input cannot say what it measured.
@@ -118,7 +120,7 @@ def run_native(session, name):
 def fixture_report(session):
     """The fixture's own line, read back from the editor's log toolset."""
     text = session.call(LOG_TOOLSET, "GetLogEntries",
-                        {"category": "", "pattern": "fixture: compiled", "maxEntries": 10})
+                        {"logCategory": "", "pattern": "fixture: compiled", "maxEntries": 10})
     return text if isinstance(text, str) else str(text)
 
 
@@ -180,7 +182,7 @@ def main():
     print()
     print("=== 3. the engine's own ensure is in the editor's log, from the editor's own toolset ===")
     ensured = str(session.call(LOG_TOOLSET, "GetLogEntries",
-                               {"category": "", "pattern": "Ensure condition failed", "maxEntries": 20}))
+                               {"logCategory": "", "pattern": "Ensure condition failed", "maxEntries": 20}))
     print(ensured[:500])
     check("the engine logged its own ensure rather than only a message it carries",
           "Ensure condition failed" in ensured, ensured[:200])
@@ -194,7 +196,8 @@ def main():
 
     check("compile answers rather than erroring", not compiled.startswith("error:"), compiled[:160])
     check("the report gives a per-asset line", "BP_NodeTest" in compiled, compiled[:200])
-    check("the report says whether the asset is saved", "saved" in compiled.lower(), compiled[:200])
+    check("the report says whether the asset is saved",
+          "saved" in compiled.lower() or "did not save" in compiled.lower(), compiled[:200])
     check("the report's verdict is a word this suite recognises",
           ("clean" in compiled.lower()) or ("not clean" in compiled.lower()), compiled[:200])
 
@@ -219,7 +222,7 @@ def main():
     print()
     print("=== 5. the fixture's assets exist, so it was not compiling nothing ===")
     for path in (ASSET, SECOND_ASSET):
-        exists = session.call(ASSET_TOOLSET, "exists", {"path": path})
+        exists = session.call(ASSET_TOOLSET, "Exists", {"path": path})
         # THE TOOL ANSWERS A JSON BOOLEAN, WHICH `tmcp.Session.call` MAY HAND BACK AS A PYTHON BOOL - the
         # first version of this check died with `'bool' object has no attribute 'lower'`. Measured.
         answer = exists if isinstance(exists, bool) else ("true" in str(exists).lower())
