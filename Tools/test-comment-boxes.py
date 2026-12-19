@@ -192,6 +192,7 @@ def main():
     keys, text = node_keys(session)
     print("=== the graph has node keys: %s ===" % ", ".join(keys))
     if len(keys) < 2:
+        print(text[:1500])
         print("RESULT: FAIL (the test graph has fewer than two nodes to box)")
         return 1
 
