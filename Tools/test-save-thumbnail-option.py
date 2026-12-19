@@ -178,7 +178,8 @@ def main():
     check("E-SAVE accepted a call with only `assets` - the withdrawal's regression",
           not plain.startswith("error:") and "unchanged: nothing was saved" not in plain, plain[:160])
     check("it wrote the asset", "1 saved" in plain, plain[:160])
-    check("it names the mechanism that ran", "written by the editor's save" in plain, plain[:200])
+    # dc8c6738 and d81f7a93 shortened the save result: it names the save path in one line.
+    check("it names the mechanism that ran", "save path: editor asset save" in plain, plain[:200])
 
     print()
     print("=== SV-03 SECOND BRANCH: a widget saved by the editor says what its thumbnail draw does ===")
@@ -188,13 +189,11 @@ def main():
     print(widget_saved)
     print()
     check("the widget saved", "1 saved" in widget_saved, widget_saved[:200])
-    check("the answer SAYS a thumbnail draw runs the widget's design-time code",
-          "design-time code" in widget_saved and "thumbnail draw" in widget_saved,
+    # dc8c6738 removed the thumbnail claims (design-time code, the renderer file, the other tool)
+    # as obsolete. The result now states only that thumbnail and save callbacks may run.
+    check("the answer SAYS a thumbnail draw can run with the editor's save",
+          "save path: editor asset save; thumbnail and save callbacks may run" in widget_saved,
           widget_saved[:300])
-    check("it names the engine's own condition for when the draw happens",
-          "WidgetBlueprintThumbnailRenderer.cpp" in widget_saved)
-    check("it names the tool that writes without that step, so the caller can act",
-          "EditTurboMCPSaveWithoutThumbnail" in widget_saved)
 
     print()
     print("=== `done when` 4 on the EDITOR'S save, waited out over the whole re-dirty window ===")
@@ -212,7 +211,7 @@ def main():
     print("    the widget %s in the unsaved list after the editor's save"
           % ("IS" if WIDGET_PACKAGE in after_editor_save else "is NOT"))
     check("`done when` 4 on the editor's save: not listed again, OR the result named what re-dirtied it",
-          (WIDGET_PACKAGE not in after_editor_save) or ("thumbnail draw" in widget_saved),
+          (WIDGET_PACKAGE not in after_editor_save) or ("thumbnail and save callbacks may run" in widget_saved),
           after_editor_save[:240])
 
     print()
@@ -229,11 +228,11 @@ def main():
           without[:200])
     check("it wrote the asset", "1 saved" in without, without[:200])
     check("it SAYS the thumbnail draw was skipped",
-          "without the thumbnail draw" in without, without[:240])
-    check("and it says the design-time code did not run for a draw",
-          "did not run" in without, without[:320])
+          "thumbnail drawing: skipped" in without, without[:240])
+    check("and it says the package save callbacks still run",
+          "package save callbacks still run" in without, without[:320])
     check("it does not claim the editor's save ran",
-          "written by the editor's save" not in without)
+          "save path: editor asset save" not in without)
 
     print()
     print("=== `done when` 4: the unsaved list must not name it again (%ds later) ===")
