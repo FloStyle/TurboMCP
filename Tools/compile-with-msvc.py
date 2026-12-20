@@ -71,10 +71,72 @@ def find_compiler(value):
     raise SystemExit('BLOCKED: no cl.exe for %r' % value)
 
 
-def read_rsp(path):
+VFS_PATH = re.compile(r'[Zz]:[\\/]UEVFS[\\/]([^\\/"\s]+)')
+
+
+def windows_kits_root():
+    """Return the Windows 10 SDK root folder, or None when it is not found."""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                             r'SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots')
+        value, _ = winreg.QueryValueEx(key, 'KitsRoot10')
+        if pathlib.Path(value).is_dir():
+            return pathlib.Path(value)
+    except OSError:
+        pass
+    fallback = pathlib.Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+                            'Windows Kits', '10')
+    return fallback if fallback.is_dir() else None
+
+
+def build_toolset():
+    """Return the newest installed 14.50 toolset folder, or the newest of any version.
+
+    clang-cl uses the MSVC headers of the toolset that UBT built with. Unreal
+    5.9 prefers 14.50 first.
+    """
+    found = []
+    for root in KNOWN_ROOTS + installed_roots():
+        if root.is_dir():
+            found += [child for child in root.iterdir()
+                      if child.is_dir() and re.match(r'^14\.\d+\.\d+$', child.name)]
+    if not found:
+        return None
+    key = lambda child: tuple(int(part) for part in child.name.split('.'))
+    preferred = [child for child in found if child.name.startswith('14.50.')]
+    return max(preferred or found, key=key)
+
+
+def virtual_roots(engine, project, toolset):
+    """Map the UBT virtual root names to real folders.
+
+    Unreal 5.9 writes Z:/UEVFS/<root> paths into response files. Only UBA
+    resolves them, so a direct cl.exe or clang-cl run needs real paths.
+    """
+    roots = {'Root': engine, project.name: project}
+    if toolset is not None:
+        roots['MSVC'] = toolset
+    kits = windows_kits_root()
+    if kits is not None:
+        roots['WinSDK'] = kits
+    return roots
+
+
+def devirtualize(line, roots):
+    """Replace each known virtual root in one response line with its real folder."""
+    if not roots:
+        return line
+    def swap(match):
+        real = roots.get(match.group(1))
+        return real.as_posix() if real is not None else match.group(0)
+    return VFS_PATH.sub(swap, line)
+
+
+def read_rsp(path, roots=None):
     lines = []
     for raw in pathlib.Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
-        line = raw.strip()
+        line = devirtualize(raw.strip(), roots)
         if not line or line.startswith('/experimental:log') or line.startswith('/sourceDependencies'):
             continue
         lines.append(line)
@@ -98,7 +160,7 @@ def split_flags(lines):
     return includes, yuu, shared, trailing
 
 
-def retarget_shared(shared_path, cl, scratch, trailing):
+def retarget_shared(shared_path, cl, scratch, trailing, roots=None):
     """Replay the module's shared flags with the chosen compiler.
 
     UBT pins the compiler it used in two ways this must undo: an
@@ -109,7 +171,7 @@ def retarget_shared(shared_path, cl, scratch, trailing):
     msvc_include = (cl.parents[3] / 'include').as_posix()
     lines = []
     for raw in pathlib.Path(shared_path).read_text(encoding='utf-8', errors='replace').splitlines():
-        line = raw.strip()
+        line = devirtualize(raw.strip(), roots)
         if not line:
             continue
         if line.lower().startswith('/external:i') and 'MSVC' in line:
@@ -219,7 +281,9 @@ def main(argv=None):
             print('BLOCKED: no response file for %s' % args.file)
             return 2
         reference = matches[0]
-    includes, yuu, shared, trailing = split_flags(read_rsp(reference))
+    toolset = build_toolset() if args.clang else cl.parents[3]
+    roots = virtual_roots(engine, repo / SUBDIR.parts[0], toolset)
+    includes, yuu, shared, trailing = split_flags(read_rsp(reference, roots))
     if not yuu or not shared:
         print('BLOCKED: %s does not name a shared PCH and its response file' % reference.name)
         return 2
@@ -232,7 +296,7 @@ def main(argv=None):
         return 2
 
     if args.clang:
-        converted = to_clang_shared(read_rsp(shared))
+        converted = to_clang_shared(read_rsp(shared, roots))
         shared = scratch / 'shared.rsp'
         shared.write_text('\n'.join(converted) + '\n', encoding='utf-8')
         print('clang: syntax-only, shared flags %s' % shared)
@@ -240,7 +304,7 @@ def main(argv=None):
     pch = scratch / 'pch.pch'
     pch_log = logs / 'pch.log'
     if not args.clang:
-        shared = retarget_shared(shared, cl, scratch, trailing)
+        shared = retarget_shared(shared, cl, scratch, trailing, roots)
         pch_rsp = [f'"{pch_cpp}"', f'@"{shared}"', f'/FI"{yuu}"', f'/Yc"{yuu}"',
                    f'/Fp"{pch}"', '/nologo', '/TP']
         rsp_path = scratch / 'pch.rsp'
