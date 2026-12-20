@@ -131,6 +131,17 @@ def case_exit_codes(failures):
         failures.append('warnings without --allow-warnings must exit 1')
 
 
+def case_compiler_version(failures):
+    msvc = matrix.compiler_version('Compiler Version 19.44.35229 for x64', matrix.MSVC_VERSION)
+    if msvc != '14.44.35229':
+        failures.append('MSVC banner must give 14.44.35229, got %r' % msvc)
+    clang = matrix.compiler_version('clang version 22.1.3 (https://example)', matrix.CLANG)
+    if clang != '22.1.3':
+        failures.append('clang banner must give 22.1.3, got %r' % clang)
+    if matrix.compiler_version('no banner', matrix.MSVC_VERSION) is not None:
+        failures.append('a missing banner must give None')
+
+
 def case_clang_conversion(failures):
     lines = ['/I "Runtime/Core/Public"',
              '/external:I "C:/MSVC/14.50.35717/INCLUDE"',
@@ -164,6 +175,7 @@ def main():
     case_toolchains(failures)
     case_missing_toolset(failures)
     case_exit_codes(failures)
+    case_compiler_version(failures)
     case_clang_conversion(failures)
     for failure in failures:
         print('FAIL: %s' % failure)
@@ -171,7 +183,7 @@ def main():
         print('RESULT: FAIL (%d case(s))' % len(failures))
         return 1
     print('RESULT: PASS (short path, diagnostics, report, log lines, missing toolset, '
-          'exit codes, clang conversion)')
+          'exit codes, compiler version, clang conversion)')
     return 0
 
 

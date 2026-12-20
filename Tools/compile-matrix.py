@@ -161,10 +161,11 @@ def compiler_version(text, pattern):
     match = pattern.search(text)
     if not match:
         return None
-    major, minor, patch = match.groups()
+    # cl.exe prints 19.<minor>.<build> for toolset 14.<minor>; the MSVC pattern
+    # captures two groups, the clang pattern three.
     if pattern is MSVC_VERSION:
-        return '%s.%s.%s' % ('14', minor, patch)
-    return '%s.%s.%s' % (major, minor, patch)
+        return '14.%s.%s' % match.groups()
+    return '%s.%s.%s' % match.groups()
 
 
 MSVC_VERSION = re.compile(r'19\.(\d{2})\.(\d{5})')
