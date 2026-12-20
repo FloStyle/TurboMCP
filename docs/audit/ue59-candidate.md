@@ -345,7 +345,7 @@ Build: `Build.bat TurboMCPTestEditor Win64 Development` on `79f6006f` (plugin tr
 | `6e5b6937` | `0bc18010` | 35 | 35 passed. |
 | `c5588cca` | `0bc18010` | 36 | 34 passed, test-tidy-loop-cascade failed (expected), test-widget-persistence blocked (expected). |
 
-The last four runs are the final sweep: all 144 catalogued engine suites on `0bc18010`. Result: 142 pass, 1 fail, 1 blocked. Both non-passing results are expected.
+The last four runs are the final sweep: all 144 catalogued engine suites on `0bc18010`. Result: 142 pass, 1 fail, 1 blocked. Both non-passing results are expected. On 2026-12-20 the tidy fix `442b8f73` made test-tidy-loop-cascade pass (run `9d334167`). The result is now 143 pass and 1 blocked by design.
 
 ### Final result of every engine suite
 
@@ -469,7 +469,7 @@ The last four runs are the final sweep: all 144 catalogued engine suites on `0bc
 | test-split-value-review | Pass | `c5588cca` |  |
 | test-struct | Pass | `c5588cca` |  |
 | test-struct-quality | Pass | `c5588cca` |  |
-| test-tidy-loop-cascade | Fail | `c5588cca` | Expected fail: open product work, issues #6 and #7. `tidy_loop_cascade.py` stops on "Combined cascade routing crosses an unrelated generated box". |
+| test-tidy-loop-cascade | Pass | `9d334167` | Failed in `c5588cca`: "Combined cascade routing crosses an unrelated generated box" (issues #6 and #7). Fixed by `442b8f73` (merge `fcbe8bd4`); run `9d334167` on `ab7b5c8c` passes. See [the package section](#package-and-clean-consumers-2026-12-20). |
 | test-tool-controls | Pass | `c5588cca` | Failed once in run `1e11c29c` (see below); passes in runs `fe2c9c1b` and `c5588cca`. |
 | test-tool-text-inventory | Pass | `c5588cca` |  |
 | test-trace | Pass | `c5588cca` |  |
@@ -508,6 +508,57 @@ The last four runs are the final sweep: all 144 catalogued engine suites on `0bc
 - test-graph-repoint after test-graph-append-chain: fixed by `0bc18010`, see above.
 - test-tool-controls failed once in run `1e11c29c`. `TurboMCP.Workflow.ToolControls` takes a screen capture, and `LookTurboMCPCapture` answered "no active top-level Slate window is available". The runner editor had no active window at that moment. The suite passed in runs `fe2c9c1b` and `c5588cca`. This is desktop focus, not a product defect.
 
+## Package and clean consumers (2026-12-20)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`, a source build. This machine has only Windows PowerShell 5.1. A copy of it was first on `PATH` as `pwsh.exe`. PowerShell 7 was not installed.
+
+### Changes
+
+| Commit | Change |
+| --- | --- |
+| `36af1957` | `Tools/package-plugin.ps1` stages the plugin on Windows PowerShell 5.1: no `ProcessStartInfo.ArgumentList`, no `Path.GetRelativePath`. |
+| `71abe6a0` | The helper reads JSON into ordered dictionaries on 5.1 (no `ConvertFrom-Json -AsHashtable`), writes the manifest in the PowerShell 7 layout on both editions, writes UTF-8 without a byte order mark, and turns off the .NET Framework switch that gives backslash ZIP entry names. A new case of test-execution-runtime checks the manifest bytes. The expected layout is the Newtonsoft.Json 13 indented layout. |
+| `80e8c7be` | BuildPlugin gets `-NoCompile`. Without it UAT compiles every script module, and `IOS.Automation` does not compile on this engine clone (the `Setup.bat` files are missing). |
+| `aafca07b` | The consumer cache folder is `DDC`. The editor stops when its local cache path has 119 or more characters (`GMaxCacheRootLen`). `<run>/Blueprint Consumer/DerivedDataCache` had 120 characters in this worktree (run `3044cd23`, editor exit 3). |
+| `3180a123` | The consumer waits up to 1200 s for TurboMCP registration. A consumer editor starts with an empty cache and compiles the global shaders first; 240 s was too short (run `af09f71a`). |
+| `fcbe8bd4` | Merge of the tidy fix `442b8f73` (issues #6 and #7). |
+| `ab7b5c8c` | The C++ consumer builds with `-UBADisableRemote -UBACache=` instead of `-NoUBA`. On Unreal 5.9, `-NoUBA` turns off the UBA detours, and cl.exe cannot open the response files at their virtual `Z:/UEVFS` paths (D8022, run `93b8363f`). |
+| `af339709` | The C++ consumer writes its receipt with the 5.9 metadata format: `-Version=4` from the UBT makefile instead of the fixed `2` (exit 6, run `96390542`), and only the project `.uclasses` class manifest. |
+
+### Results
+
+| Run | Commit | Profile | Result |
+| --- | --- | --- | --- |
+| validation `9ccc8597` | `71abe6a0` | offline | 51 of 51 pass. |
+| validation `b38d8841` | `af339709` | offline | 51 of 51 pass. |
+| `a6d6219a` | `230bccea` | build | Pass, zero compiler warnings. 4725 actions, because a manual UBT test with `-NoVFS` had rewritten the engine response files. |
+| `9d334167` | `ab7b5c8c` | engine | test-tidy-loop-cascade passes. |
+| `5ce32f63` | `ab7b5c8c` | package | Pass. BuildPlugin 34 s, zero warnings. |
+| `aff32985` | `af339709` | consumer | Both phases pass on the archive of `5ce32f63`: bp-only (290 s) and cpp (305 s). |
+
+Package of run `5ce32f63`:
+
+| Item | Value |
+| --- | --- |
+| Archive | `TurboMCP-2.0.0-Win64-UE5.9.0-ab7b5c8c78b3-5ce32f6387494d4b8e1b25dea9cadcf3.zip` |
+| Size | 42423249 bytes, 405 files with the PDB |
+| SHA-256 | `da37045088e398cc14ac1c3fe75274472a951fd70f40206ae168fb649aacd7f3` |
+| Manifest SHA-256 | `1e493a82112aad713864f3c6d87cd24d6a6c4476452c1e43a314464efc26f3a4` |
+| Source | `ab7b5c8c`, plugin tree `6682b0f5` |
+| Module BuildId | `8fb3a0ed-7fac-435b-ba5b-1bd1b3c037a9`, equal to the engine at the package and the consumer runs |
+| DLL SHA-256 | `3bda7bbe7eab1eb5cb0cf3f08be3bb3274eae808be6c29b9874844f20d3aa6c8` |
+| Tree check | `python Tools/binary_package.py --tree <stage>/build/TurboMCP --commit ab7b5c8c --engine-version 5.9.0 --engine C:/Dev/UE_5.9`: PASS, 405 files, 34 build products. The `build_products` notice is still pending. |
+
+The DLL is built on a source engine. It loads only in the engine binaries with that BuildId. It does not load in a Launcher 5.9.0 installation or in another source build. A public archive needs a build on a Launcher 5.9.0 installation.
+
+The consumer phases check the exact archive and manifest hashes, install 405 files, load `UnrealEditor-TurboMCP.dll` from the project plugin folder, and run `ReadTurboMCPAssetDescribe` and `EditTurboMCPFunctionLibraryCreate` (create, then a refused duplicate). The C++ phase builds the consumer module with four actions and loads `UnrealEditor-ConsumerCpp.dll` as well. Port 8000 was free after each phase.
+
+### Engine facts of this pass
+
+- The source engine BuildId changes often. In two of three cases, a TurboMCPTestEditor build directly after a BuildPlugin run wrote a new BuildId, even when the target was up to date (`7cd35b82` to `db7a5930`, then `db7a5930` to `968f037b`). A package then no longer loads in the engine. Run the consumer phases directly after the package run, with no other build between them.
+- With `-NoVFS`, UnrealBuildTool rewrites the engine response files before `-NoEngineChanges` refuses the build. The next build then compiles every engine module again.
+- Earlier attempts of this pass are not evidence: packages `c2c1a47d`, `8ed15f75` and `458b6444` of `80e8c7be`, and consumer runs `3044cd23`, `af09f71a`, `93b8363f` and `96390542`. Their causes are in the table of changes above.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -517,9 +568,10 @@ The last four runs are the final sweep: all 144 catalogued engine suites on `0bc
 - Closed on 2026-12-19: `Tools/make-test-widget.py` ran on 5.9.0 through test-native-widget-toolset, and a native `DataTableToolset` row write over MCP leaves no undo entry (test-native-datatable-undo).
 - Closed on 2026-12-19: the fixture admission on 5.9 and the access violation of test-widget-roundtrip, as recorded by the first pass.
 - Closed on 2026-12-19: the failures of the second pass. The final sweep on `0bc18010` gives 142 pass, 1 fail and 1 blocked of 144 engine suites. All 12 suites of the second pass that had test or runner drift pass, and test-graph-swap-call passes on the committed acceptance asset. See [the third pass](#final-verification-on-590-release-2026-12-19-third-pass).
-- Open: test-tidy-loop-cascade fails on open product work (issues #6 and #7). test-widget-persistence is blocked by design until R04-FOLLOWUP-PERSISTENCE.
+- Partly closed on 2026-12-20: test-tidy-loop-cascade passes after `442b8f73` (run `9d334167`). Issues #6 and #7 are partly resolved: a visual acceptance of the full cascade is still open. test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
 - Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). The 5.9.0 `LiveCodingToolset` (`EnableLiveCoding`, `IsLiveCodingReady`, `CompileLiveCoding`) can start a Live Coding compile with no user interaction. A toolset class replacement needs a layout change of a tracked toolset header inside a runner session, and the runner refuses changed candidate files. No reviewed harness exists, so the reload did not run and S7 stays unverified at run time.
-- Open: PowerShell 7 is not installed on this machine. `python Tools/validate.py` passes 50 of 51 entries with Windows PowerShell 5.1 (last run on `0bc18010`); test-execution-runtime needs PowerShell 7 because `Tools/package-plugin.ps1` uses .NET Core APIs. For the same reason `package-plugin.ps1` and the consumer profile did not run.
+- Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
+- Open: the package DLL is built on the source engine and loads only in that engine build. A Launcher 5.9.0 build and its consumer runs are still needed for the public archive.
 - Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
 - The Windows prompt about an unverified publisher of `UnrealEditor.exe` did not appear in the runs of 2026-12-19.
