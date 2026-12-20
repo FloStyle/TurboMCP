@@ -36,13 +36,35 @@ KNOWN_ROOTS = [
 ]
 
 
+VSWHERE = pathlib.Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+                       'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
+
+
+def installed_roots():
+    """Return the MSVC tool folders of every Visual Studio install that vswhere reports.
+
+    KNOWN_ROOTS covers two layouts only. Returns an empty list when vswhere is
+    missing or fails.
+    """
+    if not VSWHERE.is_file():
+        return []
+    try:
+        result = subprocess.run([str(VSWHERE), '-all', '-prerelease', '-products', '*',
+                                 '-property', 'installationPath'],
+                                capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [pathlib.Path(line.strip()) / 'VC/Tools/MSVC'
+            for line in result.stdout.splitlines() if line.strip()]
+
+
 def find_compiler(value):
     candidate = pathlib.Path(value)
     if candidate.is_file():
         return candidate
     if candidate.is_dir() and (candidate / 'bin/Hostx64/x64/cl.exe').is_file():
         return candidate / 'bin/Hostx64/x64/cl.exe'
-    for root in KNOWN_ROOTS:
+    for root in KNOWN_ROOTS + installed_roots():
         direct = root / value / 'bin/Hostx64/x64/cl.exe'
         if direct.is_file():
             return direct

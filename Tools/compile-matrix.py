@@ -27,6 +27,7 @@ import argparse
 import datetime
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -48,6 +49,36 @@ MSVC_ROOTS = [
     pathlib.Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC'),
     pathlib.Path(r'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC'),
 ]
+VSWHERE = pathlib.Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+                       'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
+
+
+def visual_studio_roots():
+    """Return the Visual Studio installation folders that vswhere reports.
+
+    The fixed paths above cover two layouts only. vswhere also finds other
+    editions and versions, for example a Visual Studio 2026 Community install.
+    Returns an empty list when vswhere is missing or fails.
+    """
+    if not VSWHERE.is_file():
+        return []
+    try:
+        result = subprocess.run([str(VSWHERE), '-all', '-prerelease', '-products', '*',
+                                 '-property', 'installationPath'],
+                                capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [pathlib.Path(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+
+
+def llvm_paths():
+    found = [root / 'VC/Tools/Llvm/x64/bin/clang-cl.exe' for root in visual_studio_roots()]
+    return LLVM_PATHS + [path for path in found if path not in LLVM_PATHS]
+
+
+def msvc_roots():
+    found = [root / 'VC/Tools/MSVC' for root in visual_studio_roots()]
+    return MSVC_ROOTS + [path for path in found if path not in MSVC_ROOTS]
 
 
 def load_toolchain():
@@ -169,7 +200,7 @@ def leg_a(repo, out):
 
 def leg_b(repo, out):
     log = out / 'leg-b.log'
-    toolset = find_msvc_144(MSVC_ROOTS)
+    toolset = find_msvc_144(msvc_roots())
     if toolset is None:
         return run_leg('B', 'MSVC 14.44', None, None, None, log, out, [],
                        '14.44 toolset missing')
@@ -193,7 +224,7 @@ def leg_b(repo, out):
 
 def leg_c(repo, out):
     log = out / 'leg-c.log'
-    clang = next((path for path in LLVM_PATHS if path.is_file()), None)
+    clang = next((path for path in llvm_paths() if path.is_file()), None)
     if clang is None:
         return run_leg('C', 'clang-cl', None, None, None, log, out, [],
                        'clang-cl missing')
