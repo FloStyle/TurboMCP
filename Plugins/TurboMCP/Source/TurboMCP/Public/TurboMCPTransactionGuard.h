@@ -52,8 +52,12 @@ namespace TurboMCPTransactionGuard
 		FScopedHostCapture(const FScopedHostCapture&) = delete;
 		FScopedHostCapture& operator=(const FScopedHostCapture&) = delete;
 
+		/** True when a tool called `NoteHostUndo` after this scope began. */
+		bool IsHostUndoNoted() const;
+
 	private:
 		TWeakObjectPtr<UTransactor> Previous;
+		bool bPreviousHostUndo = false;
 	};
 
 	/**
@@ -81,4 +85,23 @@ namespace TurboMCPTransactionGuard
 	 * normally inside the capture, and the host can undo the call.
 	 */
 	void CancelAfterRestore(FScopedTransaction& Transaction);
+
+	/**
+	 * The `UTransBuffer::ActiveCount` of a transaction that a TurboMCP edit owns: 2 inside a host
+	 * capture, because the capture transaction is the outer one, and 1 everywhere else. An edit
+	 * compares the count with this value after it begins its transaction, or before it joins the
+	 * transaction of its caller.
+	 */
+	int32 OwnedTransactionDepth();
+
+	/**
+	 * Records that the own undo of the current call did not run because the call runs in a host
+	 * capture. The call recorder then adds `HostUndoNote` to the answer, so that every failure
+	 * in a capture names the undo of the host. Does nothing outside a capture.
+	 */
+	void NoteHostUndo();
+
+	/** The line that the call recorder adds to the answer after `NoteHostUndo`. */
+	inline constexpr TCHAR HostUndoNote[] =
+		TEXT("host_undo: the call runs inside the undo capture of the host, so use the undo of the host");
 }

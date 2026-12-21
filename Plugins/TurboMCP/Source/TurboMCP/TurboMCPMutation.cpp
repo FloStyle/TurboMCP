@@ -400,6 +400,8 @@ ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Restore(TFunctionRef<bool
 	{
 		return ETurboMCPMutationOutcome::Failed;  // failed, and restored - so the caller knows the asset is safe
 	}
+	// Inside a host undo capture no undo can run, and the host undo reverts the full call.
+	TurboMCPTransactionGuard::NoteHostUndo();
 	RefusalCode = TEXT("rollback_unverified");
 	Refusal = FString::Printf(
 		TEXT("the edit for '%s' failed and %s. The live state is not known: do not report this as unchanged, do "

@@ -1202,7 +1202,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphCopy", "TurboMCP copy a graph block"), nullptr);
     UTransBuffer* CopyBuffer = Cast<UTransBuffer>(GEditor->Trans);
     const FGuid CopyUndoId = Transaction->IsOutstanding() && CopyBuffer
-        && CopyBuffer->ActiveCount == 1 && !CopyBuffer->UndoBuffer.IsEmpty()
+        && CopyBuffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !CopyBuffer->UndoBuffer.IsEmpty()
         ? CopyBuffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!CopyUndoId.IsValid())
     {
@@ -1217,7 +1217,9 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
         Transaction.Reset();
         const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
         const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-        return OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+        const bool bUndone = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
+        return bUndone;
     };
 	TargetBlueprint->Modify();
 	TargetGraph->Modify();

@@ -952,8 +952,9 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
 	OutReport.Empty();
 	OutError.Empty();
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+    // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
     const bool TransactionAllowed = bJoinCallerTransaction
-        ? Buffer && Buffer->ActiveCount == 1
+        ? Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
         : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
     if (!IsInGameThread() || !GEditor || !TransactionAllowed || GEditor->IsPlaySessionInProgress())
     {

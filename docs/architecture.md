@@ -154,6 +154,11 @@ Canceling a transaction record is not restoration.
 Open every TurboMCP transaction with the context `TurboMCPTransactionGuard::TransactionContext`.
 `EditTurboMCPAssetUndo` accepts only a transaction with this context. A title is display text, not a marker.
 
+Inside a 5.9 host undo capture, the capture transaction is the outer transaction.
+An owned transaction is then at depth 2, not 1. Compare the depth with `TurboMCPTransactionGuard::OwnedTransactionDepth()`.
+No owned undo can run inside a capture. A rollback that did not run calls `TurboMCPTransactionGuard::NoteHostUndo()`.
+The call recorder then adds one line to the answer: `host_undo: the call runs inside the undo capture of the host, so use the undo of the host`.
+
 ## ARC04 — Compile baseline and diagnostics
 
 Current restricted batch workflow (2026-10-30): ARC09 uses explicit compilation after the edit transaction, following the owner-requested single robust current workflow. The compile-coupled requirements below do not make BatchEdit compile implicitly. A later compile failure does not roll back a prior batch.

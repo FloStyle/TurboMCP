@@ -48,6 +48,10 @@ struct FTurboMCPRollback
 	 * there is no `GEditor`, so there is no undo buffer and nothing can be reverted; that is logged as an error
 	 * rather than swallowed, because a caller whose message says "ROLLED BACK" would otherwise be claiming
 	 * something no one performed.
+	 *
+	 * Inside a host undo capture (Unreal 5.9) it returns false and changes nothing: the capture keeps a
+	 * transaction open, so no undo can run. It calls `TurboMCPTransactionGuard::NoteHostUndo`, and the
+	 * answer then tells the caller to use the undo of the host.
 	 */
 	static bool EndAndUndoActiveTransaction();
 };

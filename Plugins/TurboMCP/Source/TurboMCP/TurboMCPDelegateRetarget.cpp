@@ -82,7 +82,8 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if (!Buffer || !GEditor->CanTransact()) return Refuse(TEXT("Undo is unavailable."));
     auto Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","DelegateRetarget","TurboMCP retarget Create Event"), nullptr);
-    if (!Tx->IsOutstanding() || Buffer->ActiveCount!=1 || Buffer->UndoBuffer.IsEmpty()) return Refuse(TEXT("Could not acquire an owned undo transaction."));
+    // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+    if (!Tx->IsOutstanding() || Buffer->ActiveCount!=TurboMCPTransactionGuard::OwnedTransactionDepth() || Buffer->UndoBuffer.IsEmpty()) return Refuse(TEXT("Could not acquire an owned undo transaction."));
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     const FString LiveBefore=Structure(Graph);
     BP->Modify();Graph->Modify();for (UEdGraphNode* Item:Graph->Nodes) if (Item) Item->Modify();
@@ -91,6 +92,7 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
         Tx.Reset();const int32 Index=Buffer->GetQueueLength()-Buffer->GetUndoCount()-1;
         const FTransaction* Record=Index>=0?Buffer->GetTransaction(Index):nullptr;
         const bool Undone=Record && Record->GetId()==Owned && GEditor->UndoTransaction(false);
+        if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
         return FString(TEXT("partial\nretarget verification failed; rollback="))+(Undone?TEXT("applied; restoration unverified"):TEXT("failed"))+TEXT("\n")+Error+TEXT("\nInspect the asset before retrying. No compile or save.");
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);Graph->NotifyGraphChanged();

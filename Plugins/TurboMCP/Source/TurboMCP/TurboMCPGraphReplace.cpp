@@ -782,10 +782,10 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 			const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
 			bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
 		}
+		// The capture keeps a transaction open, so the editor refuses the owned undo. The host can undo the call.
+		if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
 		OutError = TEXT("partial: ") + Failure
 			+ (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo failed or unavailable; restoration is unverified"))
-			// The capture keeps a transaction open, so the editor refuses the owned undo. The host can undo the call.
-			+ (!bUndone && TurboMCPTransactionGuard::IsCallInHostCapture() ? TEXT("; the call runs inside the undo capture of the host, so use the undo of the host") : TEXT(""))
 			+ TEXT("; inspect the graph before retrying; compile=not_run; save=not_requested");
 		return false;
 	}

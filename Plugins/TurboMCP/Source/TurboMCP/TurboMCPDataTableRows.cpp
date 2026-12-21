@@ -846,7 +846,8 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
     };
     TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataTableRows", "TurboMCP DataTable rows"), nullptr);
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == 1
+    // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+    const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!OwnedId.IsValid())
         return TEXT("unchanged: DataTable edit could not acquire an owned undo record");
@@ -996,6 +997,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	if (Failures.Num() > 0)
 	{
         const bool bUndone = RollbackRows();
+        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
         const bool bRestored = bUndone && RowStateRestored();
         OutReport = bRestored
             ? TEXT("rollback=row_state_verified; row names, exported values, row struct and package dirty state match the baseline; external callback effects are not verified; save=not_requested")

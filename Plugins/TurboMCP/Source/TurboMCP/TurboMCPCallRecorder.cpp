@@ -429,6 +429,7 @@ namespace
             // These FString-returning save functions are invoked synchronously by
             // FObjectFunctionToolCall before its future is returned. Keep the sink
             // scoped to that invocation, never across asynchronous completion.
+            bool bHostUndo = false;
             auto InnerFuture = [&]()
             {
                 TGuardValue<FString*> CaptureScope(ActiveSaveOutcome, bSave ? &SaveOutcome : nullptr);
@@ -437,15 +438,26 @@ namespace
                 // The mark lets the edit guards accept that one capture transaction. The engine
                 // installs and removes the capture inside this synchronous call.
                 TurboMCPTransactionGuard::FScopedHostCapture HostCapture(Context.CaptureBuffer.Get());
-                return Inner->ExecuteTool(ToolName, NormalizedInput, MoveTemp(Context));
+                TFuture<FToolResult> Future = Inner->ExecuteTool(ToolName, NormalizedInput, MoveTemp(Context));
+                // The tool body ran in this frame, so its note exists before the mark ends.
+                bHostUndo = HostCapture.IsHostUndoNoted();
+                return Future;
 #else
                 return Inner->ExecuteTool(ToolName, NormalizedInput);
 #endif
             }();
             return InnerFuture.Then(
-                [Call, bAssetEdit, bObserveDirty, bDirtyBeforeAvailable, BeforeDirty, SaveOutcome](TFuture<FToolResult> Future) -> FToolResult
+                [Call, bAssetEdit, bObserveDirty, bDirtyBeforeAvailable, BeforeDirty, SaveOutcome, bHostUndo](TFuture<FToolResult> Future) -> FToolResult
 				{
 					FToolResult Result = Future.Get();
+                    if (bHostUndo)
+                    {
+                        // One sentence for every tool: the own undo of a failed edit cannot run in a capture,
+                        // and the host undo reverts the full call.
+                        const FString Note = FString(TEXT("\n")) + TurboMCPTransactionGuard::HostUndoNote;
+                        if (Result.HasError()) Result = MakeError(InsertDirtyReport(Result.GetError(), Note));
+                        else Result = MakeValue(AppendDirtyReport(Result.GetValue(), Note));
+                    }
                     if (Result.HasError() && !SaveOutcome.IsEmpty())
                     {
                         // Keep the error carrier and its diagnostics. A completed
