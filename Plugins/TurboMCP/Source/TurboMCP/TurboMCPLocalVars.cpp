@@ -910,7 +910,8 @@ namespace
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         if (!Buffer) return Refuse(TEXT("editor undo is unavailable"));
         TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
-        const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+        // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+        const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
             ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(TEXT("could not acquire an owned undo record")); }
         auto Fail = [&](const FString& Why)
@@ -919,6 +920,7 @@ namespace
             const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
             const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
             const bool bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+            if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
             return TEXT("error: local promotion failed: ") + Why
                 + (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo could not be applied"))
                 + TEXT("; changes may remain; inspect the Blueprint before retrying; compilation may have run; save=not_requested");

@@ -13,6 +13,8 @@ namespace TurboMCPTransactionGuard
 	{
 		// Game thread only, like GEditor->Trans. Weak, so a destroyed buffer reads as no capture.
 		TWeakObjectPtr<UTransactor> GHostCapture;
+		// Game thread only. Set by NoteHostUndo during one recorded call.
+		bool GHostUndoNoted = false;
 
 		UTransactor* ActiveHostCapture()
 		{
@@ -40,12 +42,20 @@ namespace TurboMCPTransactionGuard
 		check(IsInGameThread());
 		Previous = GHostCapture;
 		GHostCapture = InCaptureBuffer;
+		bPreviousHostUndo = GHostUndoNoted;
+		GHostUndoNoted = false;
 	}
 
 	FScopedHostCapture::~FScopedHostCapture()
 	{
 		check(IsInGameThread());
 		GHostCapture = Previous;
+		GHostUndoNoted = bPreviousHostUndo;
+	}
+
+	bool FScopedHostCapture::IsHostUndoNoted() const
+	{
+		return GHostUndoNoted;
 	}
 
 	bool IsCallInHostCapture()
@@ -77,5 +87,18 @@ namespace TurboMCPTransactionGuard
 			return;
 		}
 		Transaction.Cancel();
+	}
+
+	int32 OwnedTransactionDepth()
+	{
+		return IsCallInHostCapture() ? 2 : 1;
+	}
+
+	void NoteHostUndo()
+	{
+		if (IsCallInHostCapture())
+		{
+			GHostUndoNoted = true;
+		}
 	}
 }

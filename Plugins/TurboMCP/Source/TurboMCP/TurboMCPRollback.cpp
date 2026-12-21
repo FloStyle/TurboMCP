@@ -10,6 +10,7 @@
 #include "Editor/UnrealEd/Public/Editor.h"
 #include "Logging.h"
 #include "Editor/TransBuffer.h"
+#include "TurboMCPTransactionGuard.h"
 
 bool FTurboMCPRollback::EndAndUndoActiveTransaction()
 {
@@ -24,6 +25,15 @@ bool FTurboMCPRollback::EndAndUndoActiveTransaction()
 			TEXT("and the asset keeps whatever the failing pass did."));
 		return false;
 	}
+
+    if (TurboMCPTransactionGuard::IsCallInHostCapture())
+    {
+        // The capture keeps its transaction open until the tool returns, so the editor refuses any undo now.
+        // An end here could also end the capture step of the host. The host undo reverts the full call.
+        TurboMCPTransactionGuard::NoteHostUndo();
+        UE_LOG(LogTurboMCP, Log, TEXT("Rollback left to the host: the call runs inside the undo capture of the host."));
+        return false;
+    }
 
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     if (!Buffer || Buffer->ActiveCount != 1 || Buffer->UndoBuffer.IsEmpty())

@@ -111,12 +111,13 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
         return FString(TEXT("changed: pin default verified; undo=one; compile=not_run; save=not_requested")) + VerifiedDescription;
 
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Buffer && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+    const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
         ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     Transaction.Reset(); // Finalize once, then undo only the record created by this edit.
     const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
     const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
     const bool UndoSucceeded = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+    if (!UndoSucceeded) TurboMCPTransactionGuard::NoteHostUndo();
     return UndoSucceeded
         ? TEXT("partial: pin default read-back failed; undo succeeded but restoration was not verified; inspect the Blueprint before saving or retrying; rollback=not_confirmed; save=not_requested")
         : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested");

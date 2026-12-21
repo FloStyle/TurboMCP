@@ -356,7 +356,8 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 	OutReport.Empty();
 	OutError.Empty();
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
-    if (!IsInGameThread() || !GEditor || !Buffer || Buffer->ActiveCount != 1 || GEditor->IsPlaySessionInProgress() || Context.bCompile || Context.bSave)
+    // The transaction of the caller is one level below a host undo capture when there is one.
+    if (!IsInGameThread() || !GEditor || !Buffer || Buffer->ActiveCount != TurboMCPTransactionGuard::OwnedTransactionDepth() || GEditor->IsPlaySessionInProgress() || Context.bCompile || Context.bSave)
     { OutError = TEXT("unchanged: swap requires one caller-owned transaction; compile/save must be separate"); return false; }
 	if (!InPlan.bAcceptable())
 	{
@@ -460,11 +461,12 @@ bool FTurboMCPGraphSwapCall::Apply(const FPlan& InPlan, FString& OutReport, FStr
 	if (!ApplyCore(InPlan, Context, OutReport, OutError))
 	{
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-        const FGuid OwnedId = Buffer && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
+        const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         Transaction.Reset();
         const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
         const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
         const bool Undone = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+        if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
         // A successful undo call does not verify properties, callbacks or dirty state.
         OutError = (Undone ? TEXT("partial: rollback=applied; restoration=unverified; ") : TEXT("partial: rollback=not_confirmed; restoration=unverified; ")) + OutError
             + TEXT("\nInspect the asset before retrying or saving; compile=not_run; save=not_requested.");

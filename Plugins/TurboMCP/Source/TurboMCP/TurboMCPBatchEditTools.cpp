@@ -213,7 +213,8 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
  UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
  if (!Buffer) return Refusal(TEXT("requires an editor transaction buffer"));
  TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "BatchEdit", "TurboMCP batch edit"), nullptr);
- if (!Transaction->IsOutstanding() || Buffer->ActiveCount != 1 || Buffer->UndoBuffer.IsEmpty())
+ // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+ if (!Transaction->IsOutstanding() || Buffer->ActiveCount != TurboMCPTransactionGuard::OwnedTransactionDepth() || Buffer->UndoBuffer.IsEmpty())
   return Refusal(TEXT("could not establish one owned transaction"));
  const FGuid OwnedId = Buffer->UndoBuffer.Last()->GetId();
  TArray<FString> Applied;
@@ -229,6 +230,7 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
    const FTransaction* Current = CurrentIndex >= 0 ? Buffer->GetTransaction(CurrentIndex) : nullptr;
    const bool bRolledBack = OwnedId.IsValid() && Buffer->ActiveCount == 0
     && Current && Current->GetId() == OwnedId && GEditor->UndoTransaction(false);
+   if (!bRolledBack) TurboMCPTransactionGuard::NoteHostUndo();
    // Undo success is not proof. Compare all captured source objects before
    // restoring the dirty flag; never hide a mismatch by clearing that flag.
    FString RestorationDifference;
