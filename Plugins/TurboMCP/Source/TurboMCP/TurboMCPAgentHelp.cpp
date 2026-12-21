@@ -43,6 +43,10 @@ namespace
 	constexpr int32 HelpBudgetChars = 2000;
 	constexpr int32 IndexBudgetChars = 4000;
 
+	/** The call rule of the Unreal 5.9 registry, so that a client does not learn it from a refusal. */
+	constexpr TCHAR RequiredParameterRule[] =
+		TEXT("Send each required parameter, also when its value is empty; Unreal 5.9 refuses a call without one and a call with an unknown parameter name.");
+
 	/**
 	 * Budget of one name listing page, and of the one line after each name. The largest
 	 * TurboMCP toolset (Edit, about 80 tools) fits on one page at 64 characters a line, where
@@ -511,8 +515,14 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&SchemaJson);
         if (!FJsonSerializer::Serialize(Found->ToSharedRef(), Writer))
             return TEXT("error: the registry schema of this tool could not be serialized");
-        return FString::Printf(TEXT("read: full registry schema of %s.%s, %d characters, not shortened\n"),
-            *Owners[0], *BareToolName(Field(*Found, TEXT("name"))), SchemaJson.Len()) + SchemaJson;
+        // The required list is in the JSON too, but a client reads the first line before it parses the schema.
+        TArray<FString> Required;
+        const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+        if ((*Found)->TryGetObjectField(TEXT("inputSchema"), InputSchema) && InputSchema != nullptr)
+            (*InputSchema)->TryGetStringArrayField(TEXT("required"), Required);
+        return FString::Printf(TEXT("read: full registry schema of %s.%s, %d characters, not shortened; required parameters: %s. %s\n"),
+            *Owners[0], *BareToolName(Field(*Found, TEXT("name"))), SchemaJson.Len(),
+            Required.IsEmpty() ? TEXT("none") : *FString::Join(Required, TEXT(", ")), RequiredParameterRule) + SchemaJson;
     }
 
     // Read-only discovery over the live registry; sorted pages do not imply routing preference.
@@ -741,6 +751,11 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 					(*InputSchema)->TryGetStringArrayField(TEXT("required"), RequiredParameters);
 					const int32 ParamCount = (*Properties)->Values.Num();
 					Help += FString::Printf(TEXT("\nparameters: %d"), ParamCount);
+					if (ParamCount > 0)
+					{
+						Help += TEXT(". ");
+						Help += RequiredParameterRule;
+					}
 
 					// JsonObject keys can be FString or FSharedString depending on engine configuration.
 					TArray<TPair<FString, TSharedPtr<FJsonValue>>> OrderedProperties;
