@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "a9566fb04ef66093e630e5519fe45fc34c136966",
+  "plugin_tree": "eb600f6beda3b191be4e78bc15c5550830fc4ae3",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 202,
@@ -482,7 +482,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDiagnosticConsole.cpp",
-          "line": 172
+          "line": 187
         }
       ],
       "test_references": [
@@ -2585,7 +2585,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDiagnosticConsole.cpp",
-          "line": 168
+          "line": 183
         }
       ],
       "test_references": [
