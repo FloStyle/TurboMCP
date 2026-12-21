@@ -169,7 +169,7 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 	// rather than silently ignored.
 	if (SampleValues.IsValid() && SampleValues->Values.Num() > 0)
 	{
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : SampleValues->Values)
+		for (const auto& Pair : SampleValues->Values)
 		{
 			const FName PropertyName(*Pair.Key);
 			FProperty* Property = WidgetClass->FindPropertyByName(PropertyName);

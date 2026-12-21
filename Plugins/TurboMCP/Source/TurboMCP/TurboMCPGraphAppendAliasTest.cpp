@@ -534,7 +534,7 @@ bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("literal preserves exact content"), Decoded, Expected);
     }
     // Pin names use the same quoting contract as literal values.
-    for (const FString ExpectedName : {FString(TEXT("Index Value")), FString(TEXT("Value \"quoted\"; name"))})
+    for (const FString& ExpectedName : {FString(TEXT("Index Value")), FString(TEXT("Value \"quoted\"; name"))})
     {
         FString Name, Value;
         int32 Column = 0;
@@ -544,7 +544,7 @@ bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("quoted pin name preserves exact identity"), Name, ExpectedName);
         TestEqual(TEXT("quoted pin value remains non-default"), Value, FString(TEXT("7")));
     }
-    for (const FString InvalidName : {FString(TEXT("\"Unclosed 7")), FString(TEXT("\"Index\"suffix 7"))})
+    for (const FString& InvalidName : {FString(TEXT("\"Unclosed 7")), FString(TEXT("\"Index\"suffix 7"))})
     {
         FString Name, Value;
         int32 Column = 0;

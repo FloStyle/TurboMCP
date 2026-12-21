@@ -75,7 +75,7 @@ namespace
 		}
 
 		int32 ToolCount = 0;
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : (*ToolsObject)->Values)
+		for (const auto& Entry : (*ToolsObject)->Values)
 		{
 			const TSharedPtr<FJsonObject>* ToolObject = nullptr;
 			if (!Entry.Value.IsValid() || !Entry.Value->TryGetObject(ToolObject) || ToolObject == nullptr)
@@ -89,12 +89,12 @@ namespace
 			const TSharedPtr<FJsonObject>* ParamsObject = nullptr;
 			if ((*ToolObject)->TryGetObjectField(TEXT("parameters"), ParamsObject) && ParamsObject != nullptr)
 			{
-				for (const TPair<FString, TSharedPtr<FJsonValue>>& Param : (*ParamsObject)->Values)
+				for (const auto& Param : (*ParamsObject)->Values)
 				{
 					FString Value;
 					if (Param.Value.IsValid() && Param.Value->TryGetString(Value))
 					{
-						Info.Parameters.Add(Param.Key, Value);
+						Info.Parameters.Add(FString(*Param.Key), Value);
 					}
 				}
 			}
@@ -113,7 +113,7 @@ namespace
 				}
 			}
 
-			OutTools.Add(Entry.Key, MoveTemp(Info));
+			OutTools.Add(FString(*Entry.Key), MoveTemp(Info));
 			++ToolCount;
 		}
 
