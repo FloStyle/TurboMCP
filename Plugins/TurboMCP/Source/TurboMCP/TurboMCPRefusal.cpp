@@ -320,6 +320,7 @@ namespace
 		{ ETurboMCPRefusal::Budget, TEXT("minimum zoom") },
 		{ ETurboMCPRefusal::Budget, TEXT("edge limit") },
 		{ ETurboMCPRefusal::Budget, TEXT("direct candidate packages") },
+		{ ETurboMCPRefusal::Budget, TEXT("packages refer directly") },
 		{ ETurboMCPRefusal::Budget, TEXT("do not fit") },
 		{ ETurboMCPRefusal::InvalidArgument, TEXT("must be") },
 		{ ETurboMCPRefusal::InvalidArgument, TEXT("must contain") },

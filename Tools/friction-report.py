@@ -187,7 +187,7 @@ TEXT_RULES = (
     ("is not an editor kind", "unsupported_kind"), ("budget", "budget"), ("output limit", "budget"),
     ("split the list", "budget"), ("-seed limit", "budget"), ("zoom range", "budget"),
     ("minimum canvas zoom", "budget"), ("minimum zoom", "budget"), ("edge limit", "budget"),
-    ("direct candidate packages", "budget"), ("do not fit", "budget"), ("must be", "invalid_argument"),
+    ("direct candidate packages", "budget"), ("packages refer directly", "budget"), ("do not fit", "budget"), ("must be", "invalid_argument"),
     ("must contain", "invalid_argument"), ("must name", "invalid_argument"),
     ("must equal", "invalid_argument"), ("must have", "invalid_argument"), ("must not", "invalid_argument"),
     ("must omit", "invalid_argument"), ("must resolve", "invalid_argument"),

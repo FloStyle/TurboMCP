@@ -42,6 +42,11 @@ public:
 		meta = (DisplayName = "Record every tool call"))
 	bool bEnableCallLog = true;
 
+	/** The number of capture and preview images that TurboMCP keeps in Saved/TurboMCP/Captures. After each write, TurboMCP deletes its oldest images above this number. It deletes only files that it named (<name>_<32 hex digits>.png). 0 means no limit. */
+	UPROPERTY(EditAnywhere, config, Category = "Captures",
+		meta = (DisplayName = "Capture files to keep", ClampMin = "0"))
+	int32 MaxCaptureFiles = 200;
+
 	/** The settings object, or null when it could not be created. */
 	static UTurboMCPSettings* GetMutable();
 

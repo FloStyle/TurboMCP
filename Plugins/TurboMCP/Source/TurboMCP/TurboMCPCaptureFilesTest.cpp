@@ -1,0 +1,99 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "HAL/FileManager.h"
+#include "TurboMCPCaptureFiles.h"
+#include "TurboMCPSettings.h"
+
+namespace
+{
+int32 CountCaptures(const FString& Directory, TSet<FString>* OutPaths = nullptr)
+{
+    int32 Count = 0;
+    IFileManager::Get().IterateDirectoryStat(*Directory, [&Count, OutPaths](const TCHAR* Path, const FFileStatData& Stat)
+    {
+        if (!Stat.bIsDirectory && TurboMCPCaptureFiles::IsCaptureName(FPaths::GetCleanFilename(Path)))
+        {
+            ++Count;
+            if (OutPaths) OutPaths->Add(Path);
+        }
+        return true;
+    });
+    return Count;
+}
+}
+
+// The capture folder keeps the newest TurboMCP images and never touches other files.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCaptureRetentionTest, "TurboMCP.Capture.FileRetention",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCaptureRetentionTest::RunTest(const FString&)
+{
+    const FString Guid = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    TestTrue(TEXT("GUID name is a capture"), TurboMCPCaptureFiles::IsCaptureName(TEXT("BP_A_graph_1600x900_") + Guid + TEXT(".png")));
+    TestTrue(TEXT("Extension case is ignored"), TurboMCPCaptureFiles::IsCaptureName(TEXT("pie_") + Guid + TEXT(".PNG")));
+    TestFalse(TEXT("Lower-case hex is not a TurboMCP name"), TurboMCPCaptureFiles::IsCaptureName(TEXT("pie_") + Guid.ToLower() + TEXT(".png")));
+    TestFalse(TEXT("A name without a GUID is not a capture"), TurboMCPCaptureFiles::IsCaptureName(TEXT("notes.png")));
+    TestFalse(TEXT("A short number is not a capture"), TurboMCPCaptureFiles::IsCaptureName(TEXT("Foo_123.png")));
+    TestFalse(TEXT("A GUID without a stem is not a capture"), TurboMCPCaptureFiles::IsCaptureName(TEXT("_") + Guid + TEXT(".png")));
+    TestFalse(TEXT("Another extension is not a capture"), TurboMCPCaptureFiles::IsCaptureName(TEXT("pie_") + Guid + TEXT(".jpg")));
+
+    // Prune on an owned folder: five TurboMCP files with known times, three foreign files, one subfolder.
+    IFileManager& Files = IFileManager::Get();
+    const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("CaptureRetentionTest_") + Guid));
+    ON_SCOPE_EXIT { Files.DeleteDirectory(*Directory, false, true); };
+    Files.MakeDirectory(*FPaths::Combine(Directory, TEXT("Sub")), true);
+    const TArray<uint8> Bytes{1, 2, 3};
+    const FDateTime Base(2020, 1, 1);
+    TArray<FString> Owned;
+    for (int32 Index = 0; Index < 5; ++Index)
+    {
+        const FString Path = FPaths::Combine(Directory, FString::Printf(TEXT("cap%d_"), Index) + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".png"));
+        FFileHelper::SaveArrayToFile(Bytes, *Path);
+        Files.SetTimeStamp(*Path, Base + FTimespan::FromHours(Index));
+        Owned.Add(Path);
+    }
+    const TArray<FString> Foreign{FPaths::Combine(Directory, TEXT("notes.png")), FPaths::Combine(Directory, TEXT("pie_") + Guid.ToLower() + TEXT(".png")),
+        FPaths::Combine(Directory, TEXT("Sub"), TEXT("old_") + Guid + TEXT(".png"))};
+    for (const FString& Path : Foreign)
+    {
+        FFileHelper::SaveArrayToFile(Bytes, *Path);
+        Files.SetTimeStamp(*Path, Base - FTimespan::FromDays(1));
+    }
+    TestEqual(TEXT("Zero keeps every file"), TurboMCPCaptureFiles::Prune(Directory, 0), 0);
+    TestEqual(TEXT("Two oldest TurboMCP files deleted"), TurboMCPCaptureFiles::Prune(Directory, 3), 2);
+    for (int32 Index = 0; Index < Owned.Num(); ++Index)
+        TestTrue(FString::Printf(TEXT("Owned file %d kept only when among the newest three"), Index), Files.FileExists(*Owned[Index]) == (Index >= 2));
+    for (const FString& Path : Foreign)
+        TestTrue(TEXT("Foreign or nested file untouched: ") + Path, Files.FileExists(*Path));
+    TestEqual(TEXT("A folder under the limit is unchanged"), TurboMCPCaptureFiles::Prune(Directory, 3), 0);
+
+    // Write prunes the real capture folder after the write. The first image is aged so that it is the
+    // oldest; the limit leaves room for every earlier capture, so no file of another call is deleted.
+    UTurboMCPSettings* Settings = UTurboMCPSettings::GetMutable();
+    if (!TestNotNull(TEXT("Settings"), Settings)) return false;
+    AddInfo(FString::Printf(TEXT("Configured capture files to keep: %d"), Settings->MaxCaptureFiles));
+    const int32 Previous = Settings->MaxCaptureFiles;
+    ON_SCOPE_EXIT { Settings->MaxCaptureFiles = Previous; };
+    const FString Folder = TurboMCPCaptureFiles::Folder();
+    TSet<FString> Earlier;
+    const int32 Existing = CountCaptures(Folder, &Earlier);
+    Settings->MaxCaptureFiles = Existing + 1;
+    FString First, Second, Error;
+    TestTrue(TEXT("First write succeeds"), TurboMCPCaptureFiles::Write(Bytes, TEXT("RetentionTest"), First, Error));
+    ON_SCOPE_EXIT { Files.Delete(*First, false, false, true); Files.Delete(*Second, false, false, true); };
+    TestTrue(TEXT("Written path is in the capture folder with a capture name"),
+        FPaths::IsSamePath(FPaths::GetPath(First), Folder) && TurboMCPCaptureFiles::IsCaptureName(FPaths::GetCleanFilename(First)));
+    Files.SetTimeStamp(*First, FDateTime(2000, 1, 1));
+    TestTrue(TEXT("Second write succeeds"), TurboMCPCaptureFiles::Write(Bytes, TEXT("RetentionTest"), Second, Error));
+    TestFalse(TEXT("The oldest TurboMCP image is deleted"), Files.FileExists(*First));
+    TestTrue(TEXT("The new image stays"), Files.FileExists(*Second));
+    TestEqual(TEXT("The folder holds the configured number"), CountCaptures(Folder), Existing + 1);
+    for (const FString& Path : Earlier)
+        TestTrue(TEXT("An earlier capture stays: ") + Path, Files.FileExists(*Path));
+    return !HasAnyErrors();
+}
+#endif
