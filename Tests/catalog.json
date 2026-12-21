@@ -1080,6 +1080,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-slate-tick-mode",
+      "path": "Tools/test-slate-tick-mode.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-split-value-review",
       "path": "Tools/test-split-value-review.py",
       "tier": "engine",
