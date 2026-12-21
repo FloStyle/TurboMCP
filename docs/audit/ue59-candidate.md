@@ -723,8 +723,8 @@ test-mcp-media-runtime reads the raw `tools/call` answers of the runner editor o
 ### Defects and open points
 
 - Fixed: `EditTurboMCPGraphReplace` inside a host capture (`962ee3cc`).
-- Open: other edit tools require their own transaction at depth 1, so they refuse every call inside a host capture. They refuse before any change. These tools are `EditTurboMCPDelegateRetarget` (`TurboMCPDelegateRetarget.cpp`), the edit tools of `Run` in `TurboMCPGraphRefactorTools.cpp` (for example `EditTurboMCPGraphConnect`, `EditTurboMCPGraphSequence` and `EditTurboMCPGraphRemove`), `EditTurboMCPBatchEdit` (`TurboMCPBatchEditTools.cpp`) and `EditTurboMCPGraphSwapCall` (`FTurboMCPGraphSwapCall::ApplyCore`). The change of `962ee3cc` applies to each of them, but each needs its own check. This list comes from a reading of the source.
-- Open: inside a capture, a failed edit whose rollback uses `FTurboMCPRollback::EndAndUndoActiveTransaction` logs `Rollback refused` and tells the caller to inspect the graph. The host can undo the full call. Only the replace answer names the undo of the host.
+- Fixed in the [eighth pass](#host-capture-fix-and-final-gate-2026-12-21-eighth-pass): other edit tools required their own transaction at depth 1, so they refused every call inside a host capture, before any change. This record named `EditTurboMCPDelegateRetarget` (`TurboMCPDelegateRetarget.cpp`), the edit tools of `Run` in `TurboMCPGraphRefactorTools.cpp` (for example `EditTurboMCPGraphConnect`, `EditTurboMCPGraphSequence` and `EditTurboMCPGraphRemove`), `EditTurboMCPBatchEdit` (`TurboMCPBatchEditTools.cpp`) and `EditTurboMCPGraphSwapCall` (`FTurboMCPGraphSwapCall::ApplyCore`). The search in the eighth pass found six more paths with the same check.
+- Fixed in the eighth pass: inside a capture, a failed edit whose rollback used `FTurboMCPRollback::EndAndUndoActiveTransaction` logged `Rollback refused` and told the caller to inspect the graph. Only the replace answer named the undo of the host. Now every such answer has the same `host_undo` line.
 
 ## S7 Live Coding probe (2026-12-21, seventh pass)
 
@@ -765,6 +765,96 @@ The probe changes engine generated code, and that changes the engine BuildId at 
 
 The tool now fails when the build or the Live Coding compile changes an engine UnrealHeaderTool output, and it names the files. It does not restore engine files. Run the `live-coding` profile before the package build of a candidate, or accept a NetCore compile and a new BuildId at the next build.
 
+## Host capture fix and final gate (2026-12-21, eighth pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. The environment is the environment of the fourth pass. The pass fixes the open S1 defects, then runs the gate on one tree in this order: the `live-coding` profile, the build, the sweep, the compiler gate, the offline gate, the package and the consumers.
+
+### Changes
+
+| Commit | Change |
+| --- | --- |
+| `82f423eb` | Fix: ten edit paths required their own transaction at depth 1, so they refused every call inside a host undo capture: `EditTurboMCPDelegateRetarget`, the edit tools of `Run` in `TurboMCPGraphRefactorTools.cpp` (Connect, SplitValue, Sequence, Remove, BindFunction, BindNewEvent), `EditTurboMCPBatchEdit` and the repoint core that it joins, `EditTurboMCPGraphSwapCall` (`ApplyCore`), `EditTurboMCPGraphRepoint`, `EditTurboMCPGraphCopy`, `EditTurboMCPLocalVars` and `EditTurboMCPDataTableRows`. The pin default rollback and the joined graph append had the same check. Each path now compares the depth with `TurboMCPTransactionGuard::OwnedTransactionDepth()`: 2 inside a capture, 1 everywhere else. The search for the check found six paths more than the four of the S1 record. |
+| `82f423eb` | Fix: inside a capture, `FTurboMCPRollback::EndAndUndoActiveTransaction` logged `Rollback refused` and could end the capture step when the caller had no own transaction. It now returns false with no change. Each rollback that did not run calls `TurboMCPTransactionGuard::NoteHostUndo()`, and the call recorder adds one line to the answer: `host_undo: the call runs inside the undo capture of the host, so use the undo of the host`. The graph replace answer uses the same line. Outside a capture nothing changes. |
+| `179947df` | `TurboMCP.HostCapture.UndoCapture` part d: each fixed path runs once in a capture and once from an MCP client. Part b2 checks the host undo note. |
+| `ced08852` | `Tools/live-coding-recorder.py`: a change of engine generated code by the probe editor and the Live Coding compile is a notice that names the files. A change by the probe build stays a failure. |
+| `b8f4c961` | `docs/audit/capabilities.json` for plugin tree `a9566fb0`. `site/tools.json` has no change. |
+
+The plugin tree changes from `a6d49320` to `a9566fb0`.
+
+### Host capture results
+
+`TurboMCP.HostCapture.UndoCapture` passes in run `368701bb` (uncommitted tree of `82f423eb` and `179947df`; the run status is failed because a document changed during the run) and in run `e8b98c55` of the sweep on `b8f4c961`. Each row of part d is one capture case and one MCP client case.
+
+| Path | Tool of the case | Capture case | MCP client case |
+| --- | --- | --- | --- |
+| Create Event retarget | `EditTurboMCPDelegateRetarget` | Pass | Pass |
+| `Run` of the refactor tools | `EditTurboMCPGraphConnect`, `EditTurboMCPGraphRemove` | Pass | Pass |
+| Batch edit and the joined repoint core | `EditTurboMCPBatchEdit` | Pass | Pass |
+| Call swap (`ApplyCore`) | `EditTurboMCPGraphSwapCall` | Pass | Pass |
+| Repoint | `EditTurboMCPGraphRepoint` | Pass | Pass |
+| Graph copy | `EditTurboMCPGraphCopy` | Pass | Pass |
+| Local value promotion | `EditTurboMCPLocalVars` | Pass | Pass |
+| DataTable rows | `EditTurboMCPDataTableRows` | Pass | Pass |
+
+A capture case passes when the edit succeeds with no `host_undo` line, the capture holds one closed step, the editor undo history does not change, and one host undo restores the state of every graph (nodes, positions, pins, defaults, links, delegate functions, local variables) or the table text. A client case passes when the edit adds one TurboMCP editor transaction, and one editor undo restores the same state. Part b2 checks that a failed append inside a capture leaves the host undo note and logs no error. A failure answer with the `host_undo` line through the recorder has no runtime case: no edit tool fails after a change on demand.
+
+### S7 Live Coding probe
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| `31f9bfea` | `179947df` | Every S7 check passes: Live Coding `Result: Success`, the registry replaced the read toolset, the recorder wrapped it again, and each of the three calls after the reload wrote one start and one end record. The run fails on one check: the probe editor and the Live Coding compile rewrote `NetCore.init.gen.cpp`. The engine BuildId did not change. `ced08852` makes this change a notice. |
+| `c2597ccf` | `ced08852` | Build refused (`-NoEngineChanges`): the probe build rewrote `NetCore.init.gen.cpp` to the hash `0xFC36040C`. No editor started. |
+| `78f7cdd9` | `ced08852` | Pass. Probe build with no engine change, Live Coding `Result: Success` with "1 class changed, 17 classes unchanged, 162 functions remapped", the read toolset replaced and wrapped again (1 toolset), one start and one end record for the call before the reload and for each of the three calls after it. No engine generated code changed. Engine BuildId `674d535d` at the start and at the end. |
+
+Engine BuildId timeline of this pass: the first build with the fix compiled NetCore again, and the engine BuildId was then `fe82cbd1`. After run `31f9bfea`, a build compiled NetCore again: `653a4e17`. After run `c2597ccf`, a build compiled NetCore again with the probe hash: `674d535d`. Run `78f7cdd9` then found no difference, and the gate build after it was up to date. Every later step of this pass ran on BuildId `674d535d`.
+
+### Gate results
+
+Build: `Build.bat TurboMCPTestEditor Win64 Development` on `ced08852` after run `78f7cdd9`: up to date, zero errors, zero warnings. The build of the fix compiled the changed files and the module with zero errors and zero warnings (MSVC 14.50.35739).
+
+| Run | Commit | Suites | Result |
+| --- | --- | --- | --- |
+| `29a6a9ee` | `b8f4c961` | 37: the suites of run `71cf9387` | 37 passed |
+| `9e961328` | `b8f4c961` | 36: the suites of run `1859175e` | 36 passed |
+| `8b9f72f2` | `b8f4c961` | 35: the suites of run `e63359bf` | 35 passed |
+| `87fd3456` | `b8f4c961` | 36: the suites of run `ffbb1cf9` | 35 passed, test-widget-persistence blocked (expected) |
+| `e8b98c55` | `b8f4c961` | 2: test-host-capture, test-mcp-media-runtime | 2 passed |
+| `fbb0607d` | `b8f4c961` | 8: the V1 gate suites | 8 passed |
+
+Result: all 146 catalogued engine suites on plugin tree `a9566fb0`, 145 pass and 1 blocked by design (test-widget-persistence, until R04-FOLLOWUP-PERSISTENCE). The four large requests use the suite lists and the order of the fourth pass. The two suites that need a rendering editor run in their own request, as in run `dde7e2d8`. Each runner build was up to date, with zero errors and zero compiler warnings. The V1 gate request passed at the first attempt.
+
+Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree at `b8f4c961` (plugin tree `a9566fb0`), matrix `e205c4ea`, report `.local/compile-matrix/e205c4ea45ac495c88ffc5937c0e343c/report.json`: pass. Leg A MSVC 14.50 (runner build `5d67d861`, up to date; the build of the fix compiled the same plugin code with MSVC 14.50.35739), leg B MSVC 14.44.35229 (266 translation units), leg C clang-cl 22.1.3 (266 translation units). Each leg has zero errors and zero warnings. The new translation unit is `TurboMCPHostCaptureTest.cpp`.
+
+Offline gate: `python Tools/validate.py` on `b8f4c961`, with Windows PowerShell 5.1 first on `PATH` as `pwsh.exe` (validation `869465af`): 52 of 52 entries pass. The new entry since validation `e9ee9b0b` is test-live-coding-harness.
+
+### Package and clean consumers
+
+Before the package, the archive of run `16cd476f` moved from `release/artifacts` to `D:\Dependencies\TurboMCP_59\package-out\superseded\`. The consumer request ran directly after the package request, with no other build between them. The engine BuildId was `674d535d-cb17-41cd-a3a0-73ee188064d6` before the package, after it and after the consumer phases. The archive and its manifest are also in `D:\Dependencies\TurboMCP_59\package-out\rc-b8f4c961\`.
+
+| Run | Commit | Profile | Result |
+| --- | --- | --- | --- |
+| `a6dc7473` | `b8f4c961` | package | Pass. BuildPlugin with `-NoCompile`, 271 compile actions, zero errors, zero warnings. |
+| `44d17c65` | `b8f4c961` | consumer | Both phases pass on the archive of `a6dc7473`: bp-only (285 s) and cpp (299 s). |
+
+Package of run `a6dc7473`:
+
+| Item | Value |
+| --- | --- |
+| Archive | `TurboMCP-2.0.0-Win64-UE5.9.0-b8f4c9617bcd-a6dc747351e949128f67c69cdafbf939.zip` |
+| Size | 42567316 bytes, 406 files with the PDB |
+| SHA-256 | `447023a1a93ad52bd2f4f51db06e166fe207c9a58e3043231c981fa1865ce1c8` |
+| Manifest SHA-256 | `3ad84f2be022d78940d95d2f1e60015929c9436a4ff9e7875d58093b0ad52f7c` |
+| Source | `b8f4c961`, plugin tree `a9566fb0` |
+| Module BuildId | `674d535d-cb17-41cd-a3a0-73ee188064d6`, equal to the engine at the package and the consumer runs |
+| DLL SHA-256 | `2cfdc5b0fb605c6c454fdeb717c7d26a1f0e3623cb70b10fb1ca7fc6f44e1e57` |
+| Tree check | `python Tools/binary_package.py --tree <stage>/build/TurboMCP --commit b8f4c961 --engine-version 5.9.0 --engine C:/Dev/UE_5.9`: PASS, 406 files, 34 build products. The `build_products` notice is still pending. |
+
+The DLL is built on a source engine. It loads only in the engine binaries with that BuildId. It does not load in a Launcher 5.9.0 installation or in another source build. A public archive needs a build on a Launcher 5.9.0 installation.
+
+The consumer phases check the exact archive and manifest hashes, install 406 files, load `UnrealEditor-TurboMCP.dll` from the project plugin folder (the DLL hash of the archive), and run `ReadTurboMCPAssetDescribe` and `EditTurboMCPFunctionLibraryCreate` (create, then a refused duplicate). The C++ phase builds the consumer module and loads `UnrealEditor-ConsumerCpp.dll` as well. Port 8000 and port 18000 were free after the request.
+
+This package and these consumer runs replace run `16cd476f` and run `126a2066` as the evidence of E9 and E10. The archive has one file more than the archive of run `16cd476f`: the source of `TurboMCPHostCaptureTest.cpp`.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -776,12 +866,12 @@ The tool now fails when the build or the Live Coding compile changes an engine U
 - Closed on 2026-12-19: the failures of the second pass. The final sweep on `0bc18010` gives 142 pass, 1 fail and 1 blocked of 144 engine suites. All 12 suites of the second pass that had test or runner drift pass, and test-graph-swap-call passes on the committed acceptance asset. See [the third pass](#final-verification-on-590-release-2026-12-19-third-pass).
 - Partly closed on 2026-12-20: test-tidy-loop-cascade passes after `442b8f73` (run `9d334167`). Issues #6 and #7 are partly resolved: a visual acceptance of the full cascade is still open. test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
-- Closed on 2026-12-21: S7. The `live-coding` runner profile builds a probe project whose folder name is its project name. In run `985351f6` a Live Coding reload replaced `UTurboMCPReadToolset`, the recorder wrapped the replacement again, and each call after the reload wrote one start record and one end record. See [the seventh pass](#s7-live-coding-probe-2026-12-21-seventh-pass).
-- Open: the probe runs changed the engine generated code of NetCore, and builds after them gave the engine new BuildIds (`8fb3a0ed`, then `e97ba58d`, `324998ad` and `5d949ab0`). The package of run `16cd476f` does not load in the engine as it is now. See [Engine BuildId change](#engine-buildid-change).
-- Partly closed on 2026-12-21: S1, B2 and B3 pass at run time (run `dde7e2d8`). Open: four edit paths still refuse every call inside a host undo capture, and the record store rollback of the AI Assistant is not covered. See [S1, B2 and B3 runtime checks](#s1-b2-and-b3-runtime-checks-2026-12-21).
-- Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
-- Closed on 2026-12-21: the compiler gate (E3). Matrix `c58841ab` passes three legs with zero errors and zero warnings, after the clang-cl warning fixes. See [the fifth pass](#compiler-gate-and-sweep-on-the-final-plugin-tree-2026-12-21-fifth-pass).
-- Closed on 2026-12-21: the package and the consumer runs on the final plugin tree `01ea4a51` (package `16cd476f`, consumer `126a2066`). See [the sixth pass](#package-and-clean-consumers-on-the-final-plugin-tree-2026-12-21-sixth-pass).
+- Closed on 2026-12-21: S7. The `live-coding` runner profile builds a probe project whose folder name is its project name. In run `985351f6` a Live Coding reload replaced `UTurboMCPReadToolset`, the recorder wrapped the replacement again, and each call after the reload wrote one start record and one end record. See [the seventh pass](#s7-live-coding-probe-2026-12-21-seventh-pass). Run `78f7cdd9` of the [eighth pass](#host-capture-fix-and-final-gate-2026-12-21-eighth-pass) passes again on plugin tree `a9566fb0`, with no change of engine generated code.
+- Partly closed on 2026-12-21: the probe runs changed the engine generated code of NetCore, and builds after them gave the engine new BuildIds (`8fb3a0ed`, then `e97ba58d`, `324998ad` and `5d949ab0`). The package of run `16cd476f` does not load in the engine as it is now. See [Engine BuildId change](#engine-buildid-change). The eighth pass runs the `live-coding` profile first and builds after it. The package of run `a6dc7473` has the engine BuildId `674d535d` of the package and the consumer runs. Open: the UnrealHeaderTool output of NetCore differs between targets with no source change, and the cause is not known. A later probe run or a build of another target can change the engine BuildId again, and the package then no longer loads in that engine.
+- Closed on 2026-12-21: S1, B2 and B3 pass at run time (run `dde7e2d8`), and the S1 defects are fixed: every edit path that owns its transaction runs inside a host undo capture, and every failure answer in a capture names the host undo (`82f423eb`, run `e8b98c55`). See [the eighth pass](#host-capture-fix-and-final-gate-2026-12-21-eighth-pass). Not covered: the record store rollback of the AI Assistant (`FAgentUndoManager`), and a run of the AI Assistant itself. The host undo of the check stands in for them.
+- Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh` (52 of 52 in validation `869465af` of the eighth pass), the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
+- Closed on 2026-12-21: the compiler gate (E3). Matrix `c58841ab` passes three legs with zero errors and zero warnings, after the clang-cl warning fixes. See [the fifth pass](#compiler-gate-and-sweep-on-the-final-plugin-tree-2026-12-21-fifth-pass). Matrix `e205c4ea` passes again on plugin tree `a9566fb0`. See [the eighth pass](#host-capture-fix-and-final-gate-2026-12-21-eighth-pass).
+- Closed on 2026-12-21: the package and the consumer runs on the final plugin tree `a9566fb0` (package `a6dc7473`, consumer `44d17c65`). See [the eighth pass](#host-capture-fix-and-final-gate-2026-12-21-eighth-pass). They replace package `16cd476f` and consumer `126a2066` of plugin tree `01ea4a51` ([the sixth pass](#package-and-clean-consumers-on-the-final-plugin-tree-2026-12-21-sixth-pass)).
 - Open: the package DLL is built on the source engine and loads only in that engine build. A Launcher 5.9.0 build and its consumer runs are still needed for the public archive.
 - Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
 - The Windows prompt about an unverified publisher of `UnrealEditor.exe` did not appear in the runs of 2026-12-19.
