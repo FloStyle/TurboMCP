@@ -119,6 +119,9 @@ def main():
     check("says none recorded rather than staying silent", "traps: none recorded" in no_traps)
     check("names the file it read", "Traps.json" in no_traps)
     check("renders parameters", "parameters: 4" in no_traps)
+    # Unreal 5.9 refuses a call without a required parameter, so the help states the rule and marks each one.
+    check("states the required parameter rule", "Send each required parameter" in no_traps, no_traps[:600])
+    check("marks each parameter required or optional", "[required]" in no_traps or "[optional]" in no_traps)
 
     print()
     print("=== T-HELP-3: a wrong toolset name ===")
@@ -245,6 +248,11 @@ def main():
         tool_schema = {}
     check("one-tool schema is the registry object with its input schema",
           isinstance(tool_schema.get("inputSchema"), dict) and "placement" in json.dumps(tool_schema.get("inputSchema")).lower(), body[:300])
+    required = tool_schema.get("inputSchema", {}).get("required", [])
+    check("one-tool schema names its required parameters on the first line",
+          head.endswith("; required parameters: %s. Send each required parameter, also when its value is empty; "
+                        "Unreal 5.9 refuses a call without one and a call with an unknown parameter name."
+                        % (", ".join(required) if required else "none")) and required, head)
     check("one-tool schema is much smaller than the toolset description",
           len(full) * 5 < len(json.dumps(edit_schema)), "%d vs %d" % (len(full), len(json.dumps(edit_schema))))
     for bad in ("names:", "names:x", "names:99999999", "schema:", "schema:NoSuchToolUnique987"):
