@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "f9c6a9d95e3480fc1680bc3a53b2fecac1c0a0d1dace945cbd372502e13ebaca",
+  "sourceTextSha256": "de38a807087391c07005e21f7bccb076f76e5cc7c764918e3061489abd50af76",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -469,8 +469,8 @@
         {
           "name": "Inputs",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty for no inputs, otherwise comma-separated Name:type pairs, for example Amount:float, Label:string. Container type commas stay inside angle brackets. At most 32 unique data parameters; no execution, delegate or wildcard types. Event parameters become output pins for subsequent append links."
         }
       ],
@@ -659,8 +659,8 @@
         {
           "name": "Confirmation",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Changes are not saved to config; play end or Command restore puts back the original values."
         }
       ],
@@ -1101,9 +1101,9 @@
         {
           "name": "GraphName",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required event, function or macro graph name; case-insensitive and trimmed. Empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
         }
       ],
       "sourceLine": 2179
@@ -1405,9 +1405,9 @@
         {
           "name": "KeepSource",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required boolean text: true/1 retains the source; false/0 requests deletion. Empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
         }
       ],
       "sourceLine": 2426
@@ -1961,8 +1961,8 @@
         {
           "name": "Force",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty."
         }
       ],
@@ -2405,22 +2405,22 @@
         {
           "name": "InstanceEditable",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact true/false; empty preserves. Controls per-instance editing, not Blueprint access."
         },
         {
           "name": "ExposeOnSpawn",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact true/false; empty preserves. Compile separately to update generated spawn behavior; inspect diagnostics before saving."
         },
         {
           "name": "Private",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag."
         }
       ],
@@ -2612,8 +2612,8 @@
         {
           "name": "Function",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Existing reflected function, for example GetPurchaseText. Property getters must be pure or const and signature-compatible. Empty selects WidgetName_OnPropertyName but does not create that function. Compile first if reflection is stale."
         }
       ],
@@ -2881,15 +2881,15 @@
         {
           "name": "Target",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Node ID for node/neighbours; zero-based comment index from LookTurboMCPLayoutReport for box/box-neighbours; x,y,width,height for region (finite, within +/-10000000, positive dimensions). Asset-editor: empty keeps the view, fit frames a Material graph. Viewport requires pie. select-nodes takes comma-separated node keys. Otherwise empty."
         },
         {
           "name": "Size",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Graph/node/box/region: WxH or W,H, each 1..4096 pixels; empty means 1600x900. Selection/neighbours/box-neighbours: integer hop count 0..4096, empty means 0; image dimensions are automatic, not set by this number. Screen/asset-editor ignore Size. Viewport requires empty Size and uses native pixels up to a 4096-pixel edge. Diagnostics accept dimensions except rhi-state, which ignores Size."
         }
       ],
@@ -3056,22 +3056,22 @@
         {
           "name": "SampleValuesJson",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "JSON object encoded as a string, mapping variable names to values, e.g. {\"Label\":\"Hello\"}. Empty uses defaults. Values must be strings, numbers or booleans; structs/arrays use engine text-import strings. Nested JSON and null are refused before construction. Unknown variables are reported individually."
         },
         {
           "name": "FunctionName",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Optional zero-parameter widget function to execute after setting sample values and constructing the widget. Construction can overwrite samples; the callback runs afterwards. This does not simulate pointer or focus input. Empty skips the explicit callback; widget construction can still execute code."
         },
         {
           "name": "Size",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Pixel dimensions as WxH or W,H, e.g. 1280x720. Empty defaults to 1280x720. Each dimension must contain digits only and be 1..4096; surrounding whitespace is accepted. Fractions, signs and oversized values are refused before construction."
         },
         {
@@ -3456,8 +3456,8 @@
         {
           "name": "Inputs",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty for no inputs, otherwise comma-separated Name:type pairs, for example Amount:float, Label:string. Container type commas stay inside angle brackets. At most 32 unique data parameters; no execution, delegate or wildcard types. Event parameters become output pins for subsequent append links."
         }
       ],
@@ -4043,9 +4043,9 @@
         {
           "name": "GraphName",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required event, function or macro graph name; case-insensitive and trimmed. Empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
         }
       ],
       "sourceLine": 1113
@@ -4347,9 +4347,9 @@
         {
           "name": "KeepSource",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required boolean text: true/1 retains the source; false/0 requests deletion. Empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
         }
       ],
       "sourceLine": 1380
@@ -4886,8 +4886,8 @@
         {
           "name": "Force",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty."
         }
       ],
@@ -5024,8 +5024,8 @@
         {
           "name": "Limit",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Maximum results as digits from 1 to 200, e.g. 10. Empty defaults to 10; signs, fractions, zero and larger values are refused."
         }
       ],
@@ -5205,22 +5205,22 @@
         {
           "name": "InstanceEditable",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact true/false; empty preserves. Controls per-instance editing, not Blueprint access."
         },
         {
           "name": "ExposeOnSpawn",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact true/false; empty preserves. Compile separately to update generated spawn behavior; inspect diagnostics before saving."
         },
         {
           "name": "Private",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag."
         }
       ],
@@ -5255,7 +5255,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references",
-      "description": "Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, more than 256 referencer packages (direct or transitive), child-name collisions, unsupported bindings/reference nodes and child default overrides refuse. Event dispatchers and delegate variables are out of scope: rename a dispatcher in the Blueprint editor, then compile its users. Dynamic/native references are outside inspection. No save or checkout.",
+      "description": "Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers and never maps; preview does not edit or compile. Incomplete discovery, more than 4096 direct referencer packages, a referencer that is not a Blueprint, child-name collisions, unsupported bindings/reference nodes and child default overrides refuse. Event dispatchers and delegate variables are out of scope: rename a dispatcher in the Blueprint editor, then compile its users. Dynamic/native references are outside inspection. No save or checkout.",
       "parameters": [
         {
           "name": "Asset",
@@ -5587,9 +5587,9 @@
         {
           "name": "Query",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Search words with optional type: and path: substring filters, e.g. type:Blueprint menu. Pass an empty string to list matches within Path."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Search words with optional type: and path: substring filters, e.g. type:Blueprint menu. Omit it or pass an empty string to list matches within Path."
         },
         {
           "name": "Path",
@@ -5632,9 +5632,9 @@
         {
           "name": "TokenBudget",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string of decimal digits from 0 to 2147483647. Empty or 0 disables the budget. Positive values bound finding text approximately at four characters per estimated token per asset; complete lines may exceed it. Counts and headings are outside this budget. Example: 2000. Fractions and signs are refused."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string of decimal digits from 0 to 2147483647. Omitted, empty or 0 disables the budget. Positive values bound finding text approximately at four characters per estimated token per asset; complete lines may exceed it. Counts and headings are outside this budget. Example: 2000. Fractions and signs are refused."
         }
       ],
       "sourceLine": 511
@@ -5746,16 +5746,16 @@
         {
           "name": "Filter",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string. Case-insensitive substring of the tool label, toolset, tool or source; e.g. TurboMCPReadToolset. Empty includes all retained calls. Unlike CallLog, does not search arguments or status."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string. Case-insensitive substring of the tool label, toolset, tool or source; e.g. TurboMCPReadToolset. Omitted or empty includes all retained calls. Unlike CallLog, does not search arguments or status."
         },
         {
           "name": "Cap",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string of positive decimal digits, e.g. 10. Empty uses 10; values above 50 are capped at 50. Limits displayed rows per list, not analysis or totals. Zero, signs and fractions are refused."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string of positive decimal digits, e.g. 10. Omitted or empty uses 10; values above 50 are capped at 50. Limits displayed rows per list, not analysis or totals. Zero, signs and fractions are refused."
         }
       ],
       "sourceLine": 427
@@ -5779,7 +5779,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required string of positive decimal digits, e.g. 50. Empty uses 50; values above 500 are capped at 500. Zero, signs and fractions are refused."
+          "description": "Optional string of positive decimal digits, e.g. 50. Omitted or empty uses 50; values above 500 are capped at 500. Zero, signs and fractions are refused."
         },
         {
           "name": "Since",
@@ -5808,8 +5808,8 @@
         {
           "name": "GraphName",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Existing graph name, e.g. EventGraph. Empty lists all collected graphs; unknown names are refused with available names."
         },
         {
@@ -5853,8 +5853,8 @@
         {
           "name": "Property",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact reflected path. Empty lists readable fields for read only. Examples: ButtonPadding or NormalHovered.TintColor.SpecifiedColor. Paths descend structs, never objects/containers. Edit conditions and color-use rules still apply. Native references and localized text are read-only."
         }
       ],
@@ -5929,8 +5929,8 @@
         {
           "name": "Include",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Case-insensitive all, readers, schema or rows. Empty defaults to all. schema includes the field list, row names and selected values, without readers. rows includes only the row struct path, row names, selected values and page data, without the field list and readers. readers omits rows. Unknown filters are refused."
         },
         {
@@ -5988,9 +5988,9 @@
         {
           "name": "Limit",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Positive decimal maximum number of listed packages, e.g. 100. Empty uses 50; zero, non-digits and values above 2147483647 are refused."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional positive decimal maximum number of listed packages, e.g. 100. Omitted or empty uses 50; zero, non-digits and values above 2147483647 are refused."
         }
       ],
       "sourceLine": 220
@@ -6014,29 +6014,29 @@
         {
           "name": "Category",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty for all categories, otherwise exact case-insensitive category name, such as LogBlueprintUserMessages."
         },
         {
           "name": "Contains",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty for all messages, otherwise a case-insensitive substring of stored text (at most 2048 characters)."
         },
         {
           "name": "Since",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty for all retained times, otherwise inclusive ISO-8601 UTC time ending in Z, such as 2026-10-27T10:00:00Z."
         },
         {
           "name": "Cursor",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Empty starts at oldest retained record. Otherwise copy nextCursor from the previous response and keep filters unchanged. Another-session or future cursor refuses; expired retained records report loss."
         },
         {
@@ -6401,8 +6401,8 @@
         {
           "name": "Include",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Case-insensitive all, overridden, or available; not-overridden is an alias for available. Empty defaults to all. Unknown filters are refused."
         }
       ],
@@ -6418,16 +6418,16 @@
         {
           "name": "Seconds",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string. A positive numeric duration up to 600 seconds starts a run; e.g. 2.5. Empty or whitespace polls the current run. Zero, negative, invalid and over-limit durations are refused."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string. A positive numeric duration up to 600 seconds starts a run; e.g. 2.5. Omitted, empty or whitespace polls the current run. Zero, negative, invalid and over-limit durations are refused."
         },
         {
           "name": "Map",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string. On start, a loadable map package path, e.g. /Game/Maps/TestMap; empty uses the editor's default play request. Ignored when polling. Invalid map paths are refused before requesting PIE."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string. On start, a loadable map package path, e.g. /Game/Maps/TestMap; omitted or empty uses the editor's default play request. Ignored when polling. Invalid map paths are refused before requesting PIE."
         }
       ],
       "sourceLine": 494
@@ -6535,8 +6535,8 @@
         {
           "name": "Direction",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Case-insensitive out (dependencies), in (referencers), or both. Empty defaults to both."
         },
         {
@@ -6747,16 +6747,16 @@
         {
           "name": "Toolset",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string. Empty lists registered toolsets. Prefer the full registry name, e.g. TurboMCP.TurboMCPReadToolset. Short names and suffixes are matched after normalization; the first matching toolset is selected, so use full names to avoid ambiguity."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string. Omitted or empty lists registered toolsets. Prefer the full registry name, e.g. TurboMCP.TurboMCPReadToolset. Short names and suffixes are matched after normalization; the first matching toolset is selected, so use full names to avoid ambiguity."
         },
         {
           "name": "Tool",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required string. Empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional string. Omitted or empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool."
         }
       ],
       "sourceLine": 439
@@ -6802,9 +6802,9 @@
         {
           "name": "Kind",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required filter: struct, enum, class, interface or any. Empty means any. Example: struct. Unknown values are refused."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional filter: struct, enum, class, interface or any. Omitted or empty means any. Example: struct. Unknown values are refused."
         }
       ],
       "sourceLine": 208
@@ -6916,8 +6916,8 @@
         {
           "name": "Property",
           "type": "const FString&",
-          "required": true,
-          "default": null,
+          "required": false,
+          "default": "TEXT(\"\")",
           "description": "Exact name or dotted struct-field path, such as Visibility, Brush.ResourceObject or EntryWidgetClass. Empty lists up to 160 supported paths, types and values. Navigation is read-only on Target=widget and reports stored Designer rules; it does not observe runtime focus."
         }
       ],
