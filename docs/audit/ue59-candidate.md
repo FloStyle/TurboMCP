@@ -667,6 +667,63 @@ The consumer phases check the exact archive and manifest hashes, install 405 fil
 
 This package and these consumer runs replace run `5ce32f63` and run `aff32985` as the evidence of E9 and E10.
 
+## S1, B2 and B3 runtime checks (2026-12-21)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. The environment is the environment of the fourth pass. These checks are part of E7 of [the 2.0.0 release](../release-2.0.0.md). S7 is recorded in [S7 Live Coding reload](#s7-live-coding-reload).
+
+### Changes
+
+| Commit | Change |
+| --- | --- |
+| `962ee3cc` | Fix: `EditTurboMCPGraphReplace` inside a host undo capture. The tool required its own transaction at depth 1. Inside a capture the depth is 2, so the tool refused every call and left its transaction open. The engine then closed the transaction and logged an error (`TransactionBufferOverride.cpp`). The tool now reads the depth before it begins its transaction. Outside a capture the depth is 1, as before. |
+| `ae6131f1` | New native test `TurboMCP.HostCapture.UndoCapture` (suite test-host-capture) and new suite test-mcp-media-runtime, both in `Tests/catalog.json`. A test-only friend in `Public/TurboMCPGraphAppend.h` lets the test call the append mutation core. |
+| `4569eb20` | `Tools/run-suites.ps1` starts a rendering editor for the two new suites. The host undo of the test installs the capture buffer as `GEditor->Trans`. The refused edit of the test uses a duplicate parameter name. |
+| `1a506ba9` | `docs/audit/capabilities.json` for plugin tree `a6d49320`. |
+
+The plugin tree changes from `01ea4a51` to `a6d49320`. The E3, E5, E9 and E10 evidence is of plugin tree `01ea4a51`.
+
+### Results
+
+| Run | Commit | Suites | Result |
+| --- | --- | --- | --- |
+| `55344972` | `ae6131f1` | test-host-capture, test-mcp-media-runtime | Both fail: the runner started a `-nullrhi` editor. See the notes below. |
+| `dde7e2d8` | `1a506ba9` | test-host-capture, test-mcp-media-runtime | 2 of 2 pass. Runner build: zero errors, zero warnings. |
+| `2e99df64` | `1a506ba9` | test-graph-replace, test-replace-plan, test-append-failure, test-graph-append | 4 of 4 pass, but the run status is failed: an edit of this record during the run changed the candidate files. |
+| `0f0ac003` | `1a506ba9` | test-graph-replace, test-replace-plan, test-append-failure, test-graph-append | 4 of 4 pass on a clean tree. Runner build: zero errors, zero warnings. |
+
+Notes on run `55344972`: `EditTurboMCPCustomEventAdd` measures node sizes with a render target, and the native `Screenshot` needs rendering. The first version of the test also undid the capture buffer while `GEditor->Trans` was the editor buffer. `UEdGraphPin::SerializePin` then asks the editor buffer whether its node is in the transaction, and `UTransBuffer::IsObjectTransacting` raised an ensure. `4569eb20` corrects both.
+
+### What the S1 check proves
+
+`TurboMCP.HostCapture.UndoCapture` calls the edit tools as the 5.9 AI Assistant does (`AIAssistantWebApplication.cpp`): `FToolsetRegistry::ExecuteTool` with a `UTransBuffer` in `FToolCallContext::CaptureBuffer`. The call goes through the TurboMCP recorder, and `ObjectFunctionToolCall.cpp` opens the capture step with `UE::AsyncFunctionResult::BeginCaptureStep`. The test uses a plain `UTransBuffer`, as the 5.9.0 Control Rig tests do. The host undo is `UTransBuffer::Undo` with the capture buffer installed as `GEditor->Trans`.
+
+| Part | Check | Result in run `dde7e2d8` |
+| --- | --- | --- |
+| a | `EditTurboMCPCustomEventAdd` inside a capture | The edit succeeds. The capture holds one step, and that step records the graph. The step has the context of the host, so the TurboMCP transaction joined it. The editor undo history does not change. One host undo removes the event. |
+| a2 | `EditTurboMCPGraphReplace` inside a capture | The replace adds one node, in one capture step. One host undo restores the node count and the exact edit export. Before `962ee3cc` this part failed (see above). |
+| b | A refused edit inside a capture, then an edit in the same capture | The refusal (duplicate parameter name) adds no node, keeps the dirty state and leaves no transaction open. The next edit in the same capture succeeds and adds one step. The host undo of the full call restores the node count. |
+| b2 | A failure after a change inside a capture | The production append core creates a node, then fails at a missing pin. Its rollback cannot run, because the capture keeps a transaction open. The answer is `partial: graph write failed and rollback failed`; it does not claim an unchanged graph. Only the capture transaction stays open, and the engine logs no capture error. One host undo removes the node and keeps the original link. |
+| c | The same edit from an MCP client (no capture) | The edit adds one editor transaction with the TurboMCP context. The editor undo removes the event. |
+| c2 | An MCP client edit while a foreign transaction is open | The recorder refuses the edit (`edit refused`). A call with a capture buffer in the context is refused too, and the capture records nothing. |
+
+Limit: the 5.9 AI Assistant does not undo through `UTransBuffer::Undo`. `UAIAssistantAgentTransBuffer` refuses an undo, and `FAgentUndoManager` restores the objects from its own record store. The test does not cover that record store. The AI Assistant itself did not run.
+
+### What the B2 and B3 check proves
+
+test-mcp-media-runtime reads the raw `tools/call` answers of the runner editor over MCP.
+
+| Item | Tool | Result in run `dde7e2d8` |
+| --- | --- | --- |
+| B2 | Native `SlateInspectorToolset.SlateInspectorToolset.Screenshot` | The answer has a text block, then one image block (`image/png`, 151963 bytes, a valid PNG signature). The image block names its slot URI in `_meta.uri`, and the text block holds the same URI in place of the image. `tmcp.split_content`, `call_structured` and `Session.call` keep the image and keep the data out of the text. |
+| B2 | `LookTurboMCPCapture` | Text blocks only, with the path of the PNG file. No TurboMCP tool returns an `FToolsetImage`, so B2 applies to native tools only. |
+| B3 | Native `UMGEditor.WidgetBlueprintEditorSubsystem.ToggleWidgetAsVariable` | The raw answer is one text block, `{"returnValue":null}`, not the string `None`. `StructuredAnswer.unwrapped_text`, `call_structured` and `Session.call` give the text `null`. `GetWidgets` then reports `bIsVariable: true`. |
+
+### Defects and open points
+
+- Fixed: `EditTurboMCPGraphReplace` inside a host capture (`962ee3cc`).
+- Open: other edit tools require their own transaction at depth 1, so they refuse every call inside a host capture. They refuse before any change. These tools are `EditTurboMCPDelegateRetarget` (`TurboMCPDelegateRetarget.cpp`), the edit tools of `Run` in `TurboMCPGraphRefactorTools.cpp` (for example `EditTurboMCPGraphConnect`, `EditTurboMCPGraphSequence` and `EditTurboMCPGraphRemove`), `EditTurboMCPBatchEdit` (`TurboMCPBatchEditTools.cpp`) and `EditTurboMCPGraphSwapCall` (`FTurboMCPGraphSwapCall::ApplyCore`). The change of `962ee3cc` applies to each of them, but each needs its own check. This list comes from a reading of the source.
+- Open: inside a capture, a failed edit whose rollback uses `FTurboMCPRollback::EndAndUndoActiveTransaction` logs `Rollback refused` and tells the caller to inspect the graph. The host can undo the full call. Only the replace answer names the undo of the host.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -679,6 +736,7 @@ This package and these consumer runs replace run `5ce32f63` and run `aff32985` a
 - Partly closed on 2026-12-20: test-tidy-loop-cascade passes after `442b8f73` (run `9d334167`). Issues #6 and #7 are partly resolved: a visual acceptance of the full cascade is still open. test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
 - Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). On 2026-12-21 a test harness reached the Live Coding compile in the runner editor (runs `02b85ffe`, `219fb0ed`), but 5.9.0 Live Coding cannot patch the modules of this test project: it maps the build virtual file system root by the `.uproject` name, and UnrealBuildTool uses the folder name. No harness is committed, and S7 stays unverified at run time. See [S7 Live Coding reload](#s7-live-coding-reload) for the cause and the three possible changes.
+- Partly closed on 2026-12-21: S1, B2 and B3 pass at run time (run `dde7e2d8`). Open: four edit paths still refuse every call inside a host undo capture, and the record store rollback of the AI Assistant is not covered. See [S1, B2 and B3 runtime checks](#s1-b2-and-b3-runtime-checks-2026-12-21).
 - Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
 - Closed on 2026-12-21: the compiler gate (E3). Matrix `c58841ab` passes three legs with zero errors and zero warnings, after the clang-cl warning fixes. See [the fifth pass](#compiler-gate-and-sweep-on-the-final-plugin-tree-2026-12-21-fifth-pass).
 - Closed on 2026-12-21: the package and the consumer runs on the final plugin tree `01ea4a51` (package `16cd476f`, consumer `126a2066`). See [the sixth pass](#package-and-clean-consumers-on-the-final-plugin-tree-2026-12-21-sixth-pass).
