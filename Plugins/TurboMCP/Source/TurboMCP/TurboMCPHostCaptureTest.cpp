@@ -408,8 +408,9 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			FTurboMCPGraphReplace::bFailNextApplyForTest = false;
 			AddInfo(TEXT("a3: ") + Out.Text.Left(600));
 			TestTrue(TEXT("a3: the replace fails after its change"), Out.bReady && Out.Text.Contains(TEXT("partial: injected post-removal regression failure")));
+			// The answer comes in the engine envelope, where a line break is escaped.
 			TestTrue(TEXT("a3: the recorder adds the host undo line to the answer"),
-				Out.Text.Contains(FString(TEXT("\n")) + TurboMCPTransactionGuard::HostUndoNote));
+				Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
 			TestEqual(TEXT("a3: the failed replace left its node for the host"), Graph->Nodes.Num(), BaseNodes + 1);
 			CheckEditorUntouched(TEXT("a3"));
 			TestEqual(TEXT("a3: the capture holds one step"), Capture->GetQueueLength(), 1);
