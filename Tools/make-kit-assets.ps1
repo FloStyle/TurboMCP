@@ -172,8 +172,8 @@ if ($ta5) {
     Write-Output "      backward exec pairs  -> checks 4, 5 and 7"
     Write-Output "      a getter under its consumer -> checks 6 and 8 for R2, which had NO positive evidence"
     Write-Output "      a node inside a comment box -> check 15, the box guard"
-    Write-Output "      pureUsedOnce is REPORTED BUT NOT REQUIRED: R1's carry cannot be reached, measured, and"
-    Write-Output "      the reason is in the suite's skip for check 16 rather than hidden behind a number."
+    Write-Output "      pureUsedOnce is REPORTED BUT NOT REQUIRED: TA-4 carries the R1 pure carry (check 16);"
+    Write-Output "      no kit graph carries the chain of nine that the carry cap needs."
 }
 Write-Output ""
 Write-Output "PASS  the acceptance kit was built and every asset that was built carries the structure its rows require"
