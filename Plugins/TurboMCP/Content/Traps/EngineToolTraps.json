@@ -210,10 +210,18 @@
       ]
     },
     "AssetToolset.FindAssets": {
-      "verification": "Unreal 5.9.0 source, commit 3eff6772; not checked in a running editor",
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; behaviour observed in a 5.9.0 editor, run 03b5d175",
       "traps": [
         "The tool finds saved assets only. An asset that exists only in memory, for example a new asset, is not in the result.",
+        "The name filter matches a case-insensitive substring. It has no wildcard syntax: '*' is a literal character, and '*Name*' finds nothing.",
         "Use the returned object path for the next call, not the folder filter."
+      ]
+    },
+    "AssetToolset.GetReferencers": {
+      "verification": "Unreal 5.9.0 source, commit 3eff6772; behaviour observed in a 5.9.0 editor, run 03b5d175",
+      "traps": [
+        "Pass the full package path or object path, for example the path that FindAssets returns. A short asset name refuses with 'Asset or folder does not exist'.",
+        "The answer comes from the Asset Registry dependency graph, so an unsaved change is not in it. ReadTurboMCPRefs also gives the reference kinds, and ReadTurboMCPRefsBatch pages many assets in one call."
       ]
     },
     "AssetToolset.Duplicate": {
