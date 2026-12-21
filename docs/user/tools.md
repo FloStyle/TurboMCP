@@ -263,7 +263,7 @@ TurboMCP applies one rule to its read tools while a Play In Editor session runs.
 
 A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
 
-### Node IDs
+### Node IDs and member names
 
 All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::SelectNode`.
 
@@ -278,6 +278,8 @@ All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::
 - A node in a collapsed graph has an ID that names its Blueprint and the collapsed graph.
 - A bare key or a short key that fits two or more nodes is refused. The refusal lists the full ID of each node that fits.
 - `ReadTurboMCPNodeResolve`, `ReadTurboMCPTrace` and `EditTurboMCPTrace` take no graph, so they refuse a bare key.
+
+The variable rename, remove and flags tools ignore the letter case of a member or local variable name, as variable add does. When two declarations differ only in letter case, these tools refuse and name both declarations.
 
 ### Find a tool without the full toolset schema
 
