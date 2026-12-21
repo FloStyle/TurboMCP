@@ -639,6 +639,34 @@ The four sweep requests use the suite lists and the order of the fourth pass. Re
 
 The package of run `5ce32f63` and the consumer run `aff32985` are of plugin tree `6682b0f5`. They are not evidence for plugin tree `01ea4a51`.
 
+## Package and clean consumers on the final plugin tree (2026-12-21, sixth pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`, engine BuildId `8fb3a0ed-7fac-435b-ba5b-1bd1b3c037a9` before and after the pass. The environment is the environment of the fourth pass. The commands and the staging rule are the commands and the rule of [the package section](#package-and-clean-consumers-2026-12-20). Before the package, the archive of run `5ce32f63` left `release/artifacts`, so the consumer profile reads only the new archive. The consumer request ran directly after the package request, with no other build between them. No tool change was necessary.
+
+| Run | Commit | Profile | Result |
+| --- | --- | --- | --- |
+| `16cd476f` | `be015a8a` | package | Pass. BuildPlugin with `-NoCompile`, 267 compile actions, zero errors, zero warnings. |
+| `126a2066` | `be015a8a` | consumer | Both phases pass on the archive of `16cd476f`: bp-only (286 s) and cpp (302 s). |
+
+Package of run `16cd476f`:
+
+| Item | Value |
+| --- | --- |
+| Archive | `TurboMCP-2.0.0-Win64-UE5.9.0-be015a8a3485-16cd476f69694b9da9d214f4235ba126.zip` |
+| Size | 42399103 bytes, 405 files with the PDB |
+| SHA-256 | `edb4b7ef8568b30476f4123e0d4e9b3012517151871599da908c50458b02a431` |
+| Manifest SHA-256 | `e2180bb7f65986a1bfa74565c3a0d874b1ffbf9a0eab8e66f56cff4e25625ed2` |
+| Source | `be015a8a`, plugin tree `01ea4a51` |
+| Module BuildId | `8fb3a0ed-7fac-435b-ba5b-1bd1b3c037a9`, equal to the engine at the package and the consumer runs |
+| DLL SHA-256 | `82023edce32c012f0ef38085fb18bcca96ff20def89668f5016eb41fe7fc1d1e` |
+| Tree check | `python Tools/binary_package.py --tree <stage>/build/TurboMCP --commit be015a8a --engine-version 5.9.0 --engine C:/Dev/UE_5.9`: PASS, 405 files, 34 build products. The `build_products` notice is still pending. |
+
+The DLL is built on a source engine. It loads only in the engine binaries with that BuildId. It does not load in a Launcher 5.9.0 installation or in another source build. A public archive needs a build on a Launcher 5.9.0 installation.
+
+The consumer phases check the exact archive and manifest hashes, install 405 files, load `UnrealEditor-TurboMCP.dll` from the project plugin folder, and run `ReadTurboMCPAssetDescribe` and `EditTurboMCPFunctionLibraryCreate` (create, then a refused duplicate). The C++ phase builds the consumer module with four actions and loads `UnrealEditor-ConsumerCpp.dll` as well. After the C++ phase, 375 installed files match the archive: the check excludes the 30 files under `TurboMCP/Intermediate/`, because UnrealBuildTool generates them again. Port 8000 was free after each phase.
+
+This package and these consumer runs replace run `5ce32f63` and run `aff32985` as the evidence of E9 and E10.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -653,7 +681,7 @@ The package of run `5ce32f63` and the consumer run `aff32985` are of plugin tree
 - Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). On 2026-12-21 a test harness reached the Live Coding compile in the runner editor (runs `02b85ffe`, `219fb0ed`), but 5.9.0 Live Coding cannot patch the modules of this test project: it maps the build virtual file system root by the `.uproject` name, and UnrealBuildTool uses the folder name. No harness is committed, and S7 stays unverified at run time. See [S7 Live Coding reload](#s7-live-coding-reload) for the cause and the three possible changes.
 - Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
 - Closed on 2026-12-21: the compiler gate (E3). Matrix `c58841ab` passes three legs with zero errors and zero warnings, after the clang-cl warning fixes. See [the fifth pass](#compiler-gate-and-sweep-on-the-final-plugin-tree-2026-12-21-fifth-pass).
-- Open: the package and the consumer runs are of plugin tree `6682b0f5`. The plugin tree is now `01ea4a51`, so a new package and new consumer runs are necessary.
+- Closed on 2026-12-21: the package and the consumer runs on the final plugin tree `01ea4a51` (package `16cd476f`, consumer `126a2066`). See [the sixth pass](#package-and-clean-consumers-on-the-final-plugin-tree-2026-12-21-sixth-pass).
 - Open: the package DLL is built on the source engine and loads only in that engine build. A Launcher 5.9.0 build and its consumer runs are still needed for the public archive.
 - Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
 - The Windows prompt about an unverified publisher of `UnrealEditor.exe` did not appear in the runs of 2026-12-19.
