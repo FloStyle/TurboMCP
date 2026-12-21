@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPPlayViewport.h"
+#include "TurboMCPCaptureFiles.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
@@ -37,9 +38,7 @@ FString TurboMCPPlayViewport::Capture()
     for (FColor& Pixel : Pixels) Pixel.A = 255;
     TArray64<uint8> Png;
     FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
-    const FString Folder = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TurboMCP/Captures"));
-    IFileManager::Get().MakeDirectory(*Folder, true);
-    const FString Path = FPaths::ConvertRelativePathToFull(FPaths::Combine(Folder, TEXT("pie_") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".png")));
-    if (Png.IsEmpty() || !FFileHelper::SaveArrayToFile(Png, *Path)) return TEXT("error: Could not write the PIE viewport image.");
+    FString Path, WriteError;
+    if (!TurboMCPCaptureFiles::Write(Png, TEXT("pie"), Path, WriteError)) return TEXT("error: Could not write the PIE viewport image: ") + WriteError + TEXT(".");
     return FString::Printf(TEXT("look: live PIE viewport\nworld: %s\ntarget: pie; single in-process world\nframed: game layer including menu UI; excludes editor chrome\nsize: %dx%d; native pixels, no rescaling\nimage: %s\nFrame freshness: latest rendered frame, not a guarantee that a previous action has finished. Allow normal game ticks and inspect the next capture.\nInteraction: ReadTurboMCPPlayInputState lists runtime buttons. Use EditTurboMCPMenuActivate for a named button or EditTurboMCPPlayInput for game keys, then wait for frames and inspect state/capture. Slate clicks can produce hover without activation; delivery alone is not success. Capture does not start, stop or send input to play."), *World->GetPathName(), Size.X, Size.Y, *Path);
 }

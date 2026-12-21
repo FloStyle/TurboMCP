@@ -293,6 +293,10 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 
 Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
 
+### Capture files
+
+Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview` and the play viewport capture) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders.
+
 ### Find a tool without the full toolset schema
 
 The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:

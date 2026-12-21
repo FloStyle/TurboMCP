@@ -191,6 +191,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-capture-retention",
+      "path": "Tools/test-capture-retention.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-capture-asset",
       "path": "Tools/test-capture-asset.py",
       "tier": "engine",

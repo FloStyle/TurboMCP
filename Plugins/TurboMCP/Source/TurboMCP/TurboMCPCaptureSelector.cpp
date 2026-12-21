@@ -28,15 +28,13 @@
 #include "Slate/WidgetRenderer.h"
 #include "TurboMCPLayoutReport.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPCaptureFiles.h"
 #include "Widgets/SWindow.h"
 
 namespace
 {
 	/** The largest edge rendered, the same constant `TurboMCPCapture.cpp` uses. */
 	constexpr int32 ScreenMaxEdge = 4096;
-
-	/** The folder every capture goes to. */
-	const FString CaptureFolderName = TEXT("Captures");
 
 	/** True when the widget is a plain reroute knot. */
 	bool IsKnot(const UEdGraphNode* InNode)
@@ -1036,18 +1034,8 @@ bool TurboMCPCaptureSelector::RenderScreen(
 		return false;
 	}
 
-	const FString Folder = FPaths::Combine(
-		FPaths::ProjectSavedDir(), TEXT("TurboMCP"), CaptureFolderName);
-	IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
-	OutImagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(Folder,
-		FString::Printf(TEXT("screen_%dx%d_%s.png"), Width, Height,
-			*FGuid::NewGuid().ToString(EGuidFormats::Digits))));
-
-	if (!FFileHelper::SaveArrayToFile(PngData, *OutImagePath))
+	if (!TurboMCPCaptureFiles::Write(PngData, FString::Printf(TEXT("screen_%dx%d"), Width, Height), OutImagePath, OutError))
 	{
-		OutError = FString::Printf(TEXT("could not write %s"), *OutImagePath);
-		OutImagePath.Empty();
 		return false;
 	}
 
