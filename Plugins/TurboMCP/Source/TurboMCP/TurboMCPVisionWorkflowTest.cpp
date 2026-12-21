@@ -708,7 +708,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  USizeBox* PropertySizeBox=Cast<USizeBox>(WidgetTarget->WidgetTree->FindWidget(TEXT("PropertySizeBox")));
  if(TestNotNull(TEXT("SizeBox exists"),PropertySizeBox))TestEqual(TEXT("Width readback"),PropertySizeBox->GetWidthOverride(),240.f);
  Record(TEXT("Compile property edits"),UTurboMCPEditToolset::EditTurboMCPCompile(WidgetTarget->GetPathName()));TestTrue(TEXT("Property edits compile"),WidgetTarget->Status!=BS_Error);
- for(const FString Size:{FString(TEXT("640x240")),FString(TEXT("1920x720"))})ImageCheck(Record(TEXT("Widget preview ")+Size,UTurboMCPLookToolset::LookTurboMCPWidgetPreview(WB->GetPathName(),TEXT(""),TEXT(""),Size,TEXT("allow"))));
+ for(const FString& Size:{FString(TEXT("640x240")),FString(TEXT("1920x720"))})ImageCheck(Record(TEXT("Widget preview ")+Size,UTurboMCPLookToolset::LookTurboMCPWidgetPreview(WB->GetPathName(),TEXT(""),TEXT(""),Size,TEXT("allow"))));
  UMaterial* Material=NewObject<UMaterial>(Package,TEXT("M_Vision"),RF_Public|RF_Standalone);
  auto* Color=NewObject<UMaterialExpressionConstant3Vector>(Material);Color->Constant=FLinearColor(0.1f,0.6f,0.2f);Material->GetExpressionCollection().AddExpression(Color);Material->GetEditorOnlyData()->BaseColor.Expression=Color;Color->MaterialExpressionEditorX=-900; Color->MaterialExpressionEditorY=400; Material->EditorX=300; Material->EditorY=0; Material->PostEditChange();
  const FString MaterialFit=Record(TEXT("Material editor fit"),UTurboMCPLookToolset::LookTurboMCPCapture(Material->GetPathName(),TEXT(""),TEXT("asset-editor"),TEXT("fit"),TEXT("")));
