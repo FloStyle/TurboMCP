@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "a6d49320f5d7890db2084e8cb58f65f01861f2db",
+  "plugin_tree": "a9566fb04ef66093e630e5519fe45fc34c136966",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 202,
@@ -112,7 +112,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
-          "line": 254
+          "line": 256
         }
       ],
       "test_references": [
@@ -140,7 +140,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 713
+          "line": 715
         }
       ],
       "test_references": [
@@ -166,7 +166,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 719
+          "line": 721
         }
       ],
       "test_references": [],
@@ -460,7 +460,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDelegateRetarget.cpp",
-          "line": 102
+          "line": 104
         }
       ],
       "test_references": [],
@@ -728,7 +728,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 674
+          "line": 676
         }
       ],
       "test_references": [],
@@ -927,7 +927,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 707
+          "line": 709
         }
       ],
       "test_references": [],
@@ -1006,7 +1006,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 701
+          "line": 703
         }
       ],
       "test_references": [
@@ -1030,7 +1030,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 697
+          "line": 699
         }
       ],
       "test_references": [
@@ -2327,7 +2327,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 710
+          "line": 712
         }
       ],
       "test_references": [
@@ -2353,7 +2353,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 716
+          "line": 718
         }
       ],
       "test_references": [],
@@ -2564,7 +2564,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDelegateRetarget.cpp",
-          "line": 100
+          "line": 102
         }
       ],
       "test_references": [],
@@ -2805,7 +2805,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 672
+          "line": 674
         }
       ],
       "test_references": [],
@@ -3005,7 +3005,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 704
+          "line": 706
         }
       ],
       "test_references": [],
@@ -3082,7 +3082,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 699
+          "line": 701
         }
       ],
       "test_references": [
@@ -3106,7 +3106,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 695
+          "line": 697
         }
       ],
       "test_references": [
