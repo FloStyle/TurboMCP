@@ -603,6 +603,42 @@ A sound harness needs one of these changes:
 
 With one of them, the harness of the attempt is small: one test project Python tool, one suite, a suite-scoped header backup in `Tools/execution_recovery.py`, a request-scoped `UE-CmdLineArgs` entry in `Tools/execute-tests.py` and a 1200 s suite deadline (about 220 added lines with the unit tests).
 
+## Compiler gate and sweep on the final plugin tree (2026-12-21, fifth pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`, engine BuildId `8fb3a0ed-7fac-435b-ba5b-1bd1b3c037a9` before and after the pass. Toolsets: MSVC 14.50.35739 (family 14.50.35717), MSVC 14.44.35207 (cl 19.44.35229) and clang-cl 22.1.3, all in `C:\Program Files\Microsoft Visual Studio\18\Community`. The environment of each run is the environment of the fourth pass.
+
+### Changes
+
+The first clang-cl leg on 5.9 (before `5ed663b5`) had zero errors, but 69 warnings in 37 plugin files. The plugin changes below remove all 69 warnings with no behavior change. The plugin tree changes from `6682b0f5` to `01ea4a51`.
+
+| Commit | Warnings | Change |
+| --- | --- | --- |
+| `a1697d9e` | 6 -Wrange-loop-construct | In 5.9 `FJsonObject::Values` has a shared string key. A `const TPair<FString, ...>&` loop variable bound to a new temporary pair on each iteration. The loops use `const auto&` and `FString(*Key)`. Test loops over string lists use `const FString&`. |
+| `3afabeec` | 5 -Wsign-compare | An int32 index or length is compared with `UE_ARRAY_COUNT` cast to int32. |
+| `7856a260` | 21 unused code | 11 file-local helpers, 5 constants and 5 locals that nothing reads are removed. |
+| `02ac762a` | 33 -Wmisleading-indentation | Space-indented statements before tab-indented code use tabs. Whitespace only. |
+| `6015b884` | 4 -Wdeprecated-declarations | The material fit capture calls the FVector2f overloads of `GetBoundsForNode`, `SetViewLocation` and `GetViewLocation`. The FVector2D overloads of 5.8.4 and 5.9.0 convert to these overloads, so the results do not change and no version switch is necessary. |
+| `5ed663b5` | None | `Tools/compile-matrix.py` parses clang-cl diagnostics, accepts an absolute path and reads the per-file logs of legs B and C. Before, legs B and C listed no diagnostic. On the logs of the first clang-cl leg it lists the 69 warnings and no engine warning. |
+| `ff3c7fb1` | None | Leg A reads the step logs of its runner build, for the toolchain line and the diagnostics. Before, leg A read only the runner summary. |
+| `5df93b33` | None | `docs/audit/capabilities.json` for plugin tree `01ea4a51`. `site/tools.json` has no change. |
+
+### Results
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| build `5692cf3b` (leg A of matrix `d9e9bb4a`) | `5ed663b5` | Pass: 37 changed files compiled, zero errors, zero warnings, MSVC 14.50.35739. |
+| matrix `d9e9bb4a` | `5ed663b5` | Pass: three legs with zero errors and zero warnings. Leg A recorded no toolchain, because of the defect that `ff3c7fb1` fixes. |
+| matrix `c58841ab` | `ff3c7fb1` | Pass, E3: leg A MSVC 14.50 (build `c5e797a8`, target up to date), leg B MSVC 14.44.35229 (265 translation units), leg C clang-cl 22.1.3 (265 translation units), each with zero errors and zero warnings. Report `.local/compile-matrix/c58841abbc28489db6d1b4cc94dd91fe/report.json`. An up-to-date build prints no toolchain line, so leg A has no version in this report. Build `5692cf3b` compiled the same plugin tree. |
+| `71cf9387` | `5df93b33` | 37 of 37 pass: the suites of run `782f291f`. |
+| `1859175e` | `5df93b33` | 36 of 36 pass: the suites of run `7a609fa6`. |
+| `e63359bf` | `5df93b33` | 35 of 35 pass: the suites of run `934de607`. |
+| `ffbb1cf9` | `5df93b33` | 35 pass, test-widget-persistence blocked (expected): the suites of run `4d59fe7a`. |
+| `81c5f6c9` | `5df93b33` | 8 of 8 pass: the V1 gate suites, E6. |
+
+The four sweep requests use the suite lists and the order of the fourth pass. Result: all 144 catalogued engine suites on plugin tree `01ea4a51`, 143 pass and 1 blocked by design (test-widget-persistence, until R04-FOLLOWUP-PERSISTENCE). Each runner build was up to date, with zero errors and zero compiler warnings. The V1 gate request passed at the first attempt; test-replace-plan had no Home Screen network warning.
+
+The package of run `5ce32f63` and the consumer run `aff32985` are of plugin tree `6682b0f5`. They are not evidence for plugin tree `01ea4a51`.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -616,6 +652,8 @@ With one of them, the harness of the attempt is small: one test project Python t
 - Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
 - Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). On 2026-12-21 a test harness reached the Live Coding compile in the runner editor (runs `02b85ffe`, `219fb0ed`), but 5.9.0 Live Coding cannot patch the modules of this test project: it maps the build virtual file system root by the `.uproject` name, and UnrealBuildTool uses the folder name. No harness is committed, and S7 stays unverified at run time. See [S7 Live Coding reload](#s7-live-coding-reload) for the cause and the three possible changes.
 - Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
+- Closed on 2026-12-21: the compiler gate (E3). Matrix `c58841ab` passes three legs with zero errors and zero warnings, after the clang-cl warning fixes. See [the fifth pass](#compiler-gate-and-sweep-on-the-final-plugin-tree-2026-12-21-fifth-pass).
+- Open: the package and the consumer runs are of plugin tree `6682b0f5`. The plugin tree is now `01ea4a51`, so a new package and new consumer runs are necessary.
 - Open: the package DLL is built on the source engine and loads only in that engine build. A Launcher 5.9.0 build and its consumer runs are still needed for the public archive.
 - Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
 - The Windows prompt about an unverified publisher of `UnrealEditor.exe` did not appear in the runs of 2026-12-19.
