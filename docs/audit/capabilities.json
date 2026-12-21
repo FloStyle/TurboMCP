@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "a9566fb04ef66093e630e5519fe45fc34c136966",
+  "plugin_tree": "2440e732cb345ea8a0eacffd86ad43637dd52d30",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 202,
@@ -112,7 +112,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
-          "line": 256
+          "line": 260
         }
       ],
       "test_references": [
@@ -1581,7 +1581,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 684
+          "line": 685
         }
       ],
       "test_references": [
@@ -1614,7 +1614,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 691
+          "line": 692
         }
       ],
       "test_references": [
@@ -4822,7 +4822,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp",
-          "line": 353
+          "line": 357
         }
       ],
       "test_references": [
@@ -4884,7 +4884,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp",
-          "line": 284
+          "line": 288
         }
       ],
       "test_references": [
