@@ -55,11 +55,19 @@ namespace TurboMCPRefusal
 	bool FromToken(FStringView Token, ETurboMCPRefusal& OutCode);
 
 	/**
-	 * Maps an ARC02 result `code` to a refusal code: the exact table first, then the suffix rules.
-	 * Never returns `None`, because the caller asks only for a refused or failed outcome. An unknown
-	 * code gives `Other`.
+	 * Maps an ARC02 result `code` to a refusal code: the exact table first, then the suffix rules,
+	 * then the prefix rules. Never returns `None`, because the caller asks only for a refused or
+	 * failed outcome. An unknown code gives `Other`.
 	 */
 	ETurboMCPRefusal FromResultCode(FStringView ResultCode);
+
+	/**
+	 * Maps the text of a refusal that has no result line to a refusal code. `Text` starts after the
+	 * refusal token, for example after `error:`. The rule reads only the first line, up to 512
+	 * characters, and searches it for stable phrases without case. The first phrase found decides.
+	 * Never returns `None`. A text without a known phrase gives `Other`. Nothing is allocated.
+	 */
+	ETurboMCPRefusal FromRefusalText(FStringView Text);
 
 	/** `Blocked` when the editor state or the policy stopped the call, `Failed` for another code. */
 	ETurboMCPCallOutcome OutcomeOf(ETurboMCPRefusal Code);
@@ -67,8 +75,9 @@ namespace TurboMCPRefusal
 	/**
 	 * Classifies one tool answer as the recorder receives it, raw or in the engine `returnValue`
 	 * envelope. The last `tmcp-result-v1` line decides when it is present. Without it, an engine
-	 * error carrier gives `EngineError`, and a first token `error:`, `refused:` or `failed:` gives
-	 * `Other`. The rule ignores `unchanged:`, which also marks successful no-op answers.
+	 * error carrier gives `EngineError`. A first token `error:`, `refused:` or `failed:` gives
+	 * `FromRefusalText` of the text after the token. `unchanged:` counts only when `refused`
+	 * follows it, because a bare `unchanged:` also marks a successful no-op answer.
 	 * The answer is only scanned: this function never changes it and never allocates.
 	 */
 	ETurboMCPRefusal FromToolAnswer(const FString& Answer, bool bErrorCarrier);

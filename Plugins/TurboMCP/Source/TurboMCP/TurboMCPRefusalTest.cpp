@@ -61,6 +61,10 @@ bool FTurboMCPRefusalCodesTest::RunTest(const FString& Parameters)
 		{ TEXT("transaction_not_open"),     ETurboMCPRefusal::EngineError },
 		{ TEXT("checkout_required"),        ETurboMCPRefusal::CheckoutRequired },
 		{ TEXT("budget"),                   ETurboMCPRefusal::Budget },
+		{ TEXT("editor_busy"),              ETurboMCPRefusal::UnsafeScope },
+		{ TEXT("source_connections_remaining"), ETurboMCPRefusal::VerifyFailed },
+		{ TEXT("invalid_value"),            ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("stale_inventory_cursor"),   ETurboMCPRefusal::StaleState },
 		{ TEXT("plan_refused"),             ETurboMCPRefusal::Other },
 		{ TEXT("none"),                     ETurboMCPRefusal::Other },
 		{ TEXT(""),                         ETurboMCPRefusal::Other },
@@ -102,7 +106,8 @@ bool FTurboMCPRefusalCodesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a legacy first token in the printed envelope is other"), Answer(
 		TEXT("{\r\n\t\"returnValue\": \"refused: 2 thing(s) this pass will not do\"\r\n}"))
 		== ETurboMCPRefusal::Other);
-	TestTrue(TEXT("a legacy error token is other"), Answer(TEXT("error: the asset does not resolve")) == ETurboMCPRefusal::Other);
+	TestTrue(TEXT("a legacy error token classifies its text"), Answer(TEXT("error: the asset does not resolve")) == ETurboMCPRefusal::NotFound);
+	TestTrue(TEXT("a legacy error token without a known phrase is other"), Answer(TEXT("error: query refused")) == ETurboMCPRefusal::Other);
 	TestTrue(TEXT("a legacy failed token is other"), Answer(TEXT("  failed: write")) == ETurboMCPRefusal::Other);
 	TestTrue(TEXT("unchanged is not a refusal by itself"),
 		Answer(TEXT("unchanged: Property already has the requested value.")) == ETurboMCPRefusal::None);
@@ -151,6 +156,82 @@ bool FTurboMCPResultRefusalKeyTest::RunTest(const FString& Parameters)
 	Result.Code = TEXT("pie_active");
 	TestTrue(TEXT("the recorder reads back the written code"),
 		TurboMCPRefusal::FromToolAnswer(Result.AppendTo(TEXT("body")), false) == ETurboMCPRefusal::PlaySession);
+
+	// A code without a table row takes the refusal from the legacy body text. A known code keeps its row.
+	Result.Code = TEXT("plan_unavailable");
+	TestTrue(TEXT("an unknown code takes the refusal of the body text"),
+		Result.AppendTo(TEXT("error: graph 'Missing' is missing or ambiguous in BP_X. Graphs: EventGraph"))
+			.Contains(TEXT("\"refusal\": \"ambiguous_id\"")));
+	TestTrue(TEXT("an unknown code with a plain body stays other"),
+		Result.AppendTo(TEXT("1 planned reader")).Contains(TEXT("\"refusal\": \"other\"")));
+	Result.Code = TEXT("stale_readers");
+	TestTrue(TEXT("a known code wins over the body text"),
+		Result.AppendTo(TEXT("error: no asset named 'X'.")).Contains(TEXT("\"refusal\": \"stale_state\"")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTurboMCPRefusalTextTest,
+	"TurboMCP.Refusal.Text",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPRefusalTextTest::RunTest(const FString& Parameters)
+{
+	// Known refusal texts of the tools, as a client receives them. None of them may say `other`:
+	// a new text that does need a phrase row in TextRules (docs/design/v2-telemetry-and-friction.md 4.4).
+	struct FCase { const TCHAR* Answer; ETurboMCPRefusal Expected; };
+	const FCase Cases[] = {
+		{ TEXT("error: no tool named 'ReadTurboMCPNope'"), ETurboMCPRefusal::UnknownTool },
+		{ TEXT("unchanged\nrefused: operation 2 has unknown or case-duplicate field 'pin'"), ETurboMCPRefusal::UnknownField },
+		{ TEXT("error: save refused while an editor transaction is active. Finish the batch and verify its outcome, then save separately."), ETurboMCPRefusal::ForeignTransaction },
+		{ TEXT("error: Requires an idle editor outside PIE and active transactions. Nothing removed."), ETurboMCPRefusal::UnsafeScope },
+		{ TEXT("error: Asset Registry discovery is still running. Retry when discovery finishes."), ETurboMCPRefusal::UnsafeScope },
+		{ TEXT("error: Compile the defining Blueprint successfully before renaming its function."), ETurboMCPRefusal::UnsafeScope },
+		{ TEXT("unchanged\nrefused: The package file is read-only, so the delete cannot remove it. Check out the asset first."), ETurboMCPRefusal::ReadOnlyFile },
+		{ TEXT("unchanged\nrefused: Source-control state does not permit a checked deletion. Resolve it before previewing again."), ETurboMCPRefusal::CheckoutRequired },
+		{ TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed."), ETurboMCPRefusal::StaleState },
+		{ TEXT("error: graph read changed since the previous page; restart with Offset=0 and empty Revision"), ETurboMCPRefusal::StaleState },
+		{ TEXT("error: Rename verification failed; declarations and graph baseline restored. Nothing saved."), ETurboMCPRefusal::VerifyFailed },
+		{ TEXT("failed: 2 stored value(s) differ from the request after the editor notification. Text"), ETurboMCPRefusal::VerifyFailed },
+		{ TEXT("error: Unreal did not duplicate the asset. "), ETurboMCPRefusal::EngineError },
+		{ TEXT("error: 'BP_Item' fits 3 assets and so cannot be resolved. [/Game/A.BP_Item] Pass one full path from the list above instead."), ETurboMCPRefusal::AmbiguousId },
+		{ TEXT("error: node key is ambiguous in this graph. Use more GUID digits or a full node ID from ReadTurboMCPNodeFind."), ETurboMCPRefusal::AmbiguousId },
+		{ TEXT("error: BP_X has no graph named 'Foo'. Its graphs are: EventGraph"), ETurboMCPRefusal::NotFound },
+		{ TEXT("error: Widget not found. Use ReadTurboMCPWidgetTree for its exact designer object name."), ETurboMCPRefusal::NotFound },
+		{ TEXT("error: M_Base is not a Material Instance Constant."), ETurboMCPRefusal::UnsupportedKind },
+		{ TEXT("error: DT_Items is a Blueprint, and only DataTables can be described by this tool."), ETurboMCPRefusal::UnsupportedKind },
+		{ TEXT("error: 12 assets given, and one call handles at most 10. Split the list."), ETurboMCPRefusal::Budget },
+		{ TEXT("error: a reference record exceeds the response budget. Try compact mode or omit root chains."), ETurboMCPRefusal::Budget },
+		{ TEXT("error: no asset given. Pass a Blueprint path."), ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("error: Offset must be nonnegative and Limit must be between 1 and 80"), ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("error: 'huge' is not a detail level. Accepted: summary, full."), ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier."), ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("error: capture render target unavailable"), ETurboMCPRefusal::EngineError },
+		{ TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection"), ETurboMCPRefusal::UnsupportedKind },
+		{ TEXT("{\"returnValue\": \"unchanged\\nrefused: GraphName is required; use an explicit graph name\"}"), ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("{\"returnValue\":\"error: no asset named 'X'.\\nsecond line: the asset is ambiguous\"}"), ETurboMCPRefusal::NotFound },
+	};
+	for (const FCase& Case : Cases)
+	{
+		const ETurboMCPRefusal Code = TurboMCPRefusal::FromToolAnswer(FString(Case.Answer), false);
+		TestTrue(FString::Printf(TEXT("'%s' is not other"), Case.Answer), Code != ETurboMCPRefusal::Other);
+		TestTrue(FString::Printf(TEXT("'%s' gives %s, not %s"), Case.Answer, TurboMCPRefusal::ToToken(Case.Expected),
+			TurboMCPRefusal::ToToken(Code)), Code == Case.Expected);
+	}
+
+	// The rule reads the first line only, and a bare `unchanged:` is never a refusal.
+	TestTrue(TEXT("a phrase on the second line does not count"),
+		TurboMCPRefusal::FromRefusalText(TEXT(" no idea\nthe asset is ambiguous")) == ETurboMCPRefusal::Other);
+	TestTrue(TEXT("the match ignores case"),
+		TurboMCPRefusal::FromRefusalText(TEXT(" WIDGET NOT FOUND")) == ETurboMCPRefusal::NotFound);
+	TestTrue(TEXT("a phrase after 512 characters does not count"),
+		TurboMCPRefusal::FromRefusalText(FString::ChrN(520, TEXT('x')) + TEXT(" not found")) == ETurboMCPRefusal::Other);
+	TestTrue(TEXT("a no-op unchanged answer has no code"),
+		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged: Property already has the requested value."), false) == ETurboMCPRefusal::None);
+	TestTrue(TEXT("unchanged then another word has no code"),
+		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged\nread: 3 nodes"), false) == ETurboMCPRefusal::None);
+	TestTrue(TEXT("unchanged: refusedx is not the refused token"),
+		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged: refusedx"), false) == ETurboMCPRefusal::None);
 	return true;
 }
 

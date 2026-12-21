@@ -11,6 +11,7 @@ TESTS = (
     "TurboMCP.Diagnostics.CallLogSink",
     # The call log and the result line carry the refusal code that telemetry counts.
     "TurboMCP.Refusal.Codes",
+    "TurboMCP.Refusal.Text",
     "TurboMCP.Result.LineContract",
     "TurboMCP.Result.RefusalKey",
     "TurboMCP.Telemetry.Aggregation",
