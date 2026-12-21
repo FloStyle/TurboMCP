@@ -12,6 +12,7 @@
 #include "CoreTypes.h"
 #include "UObject/NameTypes.h"
 
+struct FBPVariableDescription;
 class UBlueprint;
 class UClass;
 class UEdGraph;
@@ -258,6 +259,17 @@ namespace TurboMCPNodeId
      * graph parameter MUST refuse a bare key with this text.
      */
     FString BareKeyWithoutScopeMessage(const FString& InId);
+
+    /**
+     * The one member name rule: the index of the declaration whose name equals
+     * InName when letter case is ignored, as variable add and the readers do.
+     *
+     * Returns INDEX_NONE when no declaration matches. Returns INDEX_NONE and sets
+     * OutError when more than one declaration matches, for example two names
+     * that differ only in letter case. OutError lists their exact names.
+     */
+    int32 FindVariableByName(const TArray<FBPVariableDescription>& InVariables,
+        const FString& InName, FString& OutError);
 
     /**
      * The path that names a declaring class in a creation ID.

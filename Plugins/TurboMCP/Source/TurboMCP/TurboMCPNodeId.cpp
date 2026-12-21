@@ -786,6 +786,34 @@ namespace TurboMCPNodeId
             TEXT("with the asset path."), *InId.TrimStartAndEnd());
     }
 
+    int32 FindVariableByName(const TArray<FBPVariableDescription>& InVariables, const FString& InName,
+        FString& OutError)
+    {
+        OutError.Reset();
+        const FString Wanted = InName.TrimStartAndEnd();
+        int32 Found = INDEX_NONE;
+        TArray<FString, TInlineAllocator<2>> Names;
+        for (int32 Index = 0; Index < InVariables.Num(); ++Index)
+        {
+            // ToString keeps the stored spelling. FName equality would also ignore case,
+            // but the hint below must name each spelling.
+            const FString Name = InVariables[Index].VarName.ToString();
+            if (Name.Equals(Wanted, ESearchCase::IgnoreCase))
+            {
+                Found = Index;
+                Names.Add(Name);
+            }
+        }
+        if (Names.Num() > 1)
+        {
+            OutError = FString::Printf(TEXT("'%s' fits %d declarations: %s. Names that differ only in letter case ")
+                TEXT("cannot select one of them. Rename one of them in the Blueprint editor first."),
+                *Wanted, Names.Num(), *FString::Join(Names, TEXT(", ")));
+            return INDEX_NONE;
+        }
+        return Found;
+    }
+
     FString DeclaringClassPath(const UClass* InClass)
     {
         if (InClass == nullptr) return FString();

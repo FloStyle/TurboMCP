@@ -1029,14 +1029,14 @@ public:
 	static FString PreviewTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
     /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPVariableRemove(const FString& Asset, const FString& Name);
 
     /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes, child default overrides and event dispatchers refuse; rename a dispatcher in the Blueprint editor. Dynamic/native references are outside inspection. No save or checkout.
      * @param Asset Blueprint asset path or unique name; prefer a full object path.
-     * @param Name Owned member name; letter case is ignored, as in variable add and remove. Inherited, local, component and widget-generated variables are not supported.
+     * @param Name Owned member name; letter case is ignored, as in variable add and remove. Two members that differ only in letter case refuse with their names. Inherited, local, component and widget-generated variables are not supported.
      * @param NewName New valid member identifier. Case-only renames are refused. Copy the returned confirmation token to EditTurboMCPVariableRename.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1045,7 +1045,7 @@ public:
     /** Remove one unused local declaration from an exact owned function. Referenced locals refuse; no graph nodes are deleted. Preview loads the asset but does not edit it. Edit requires a fresh preview token. No save or checkout; structural refresh can compile and affect undo.
      * @param Asset Blueprint path or unique name; prefer the full path.
      * @param Function Exact owned function graph name. Event graphs and ambiguous names refuse.
-     * @param Name Exact case-sensitive local variable name.
+     * @param Name Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPLocalVariableRemove(const FString& Asset, const FString& Function, const FString& Name);
@@ -1053,7 +1053,7 @@ public:
     /** Rename one local variable and its exact local getter/setter references. Same-named members and other functions are unchanged. Preview lists affected nodes; edit requires fresh confirmation. No save or checkout. Structural refresh can compile and affect undo; inspect before saving.
      * @param Asset Blueprint asset path or unique name; prefer a full path.
      * @param Function Exact owned function graph name.
-     * @param Name Exact current local declaration name.
+     * @param Name Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      * @param NewName New identifier; collisions with function parameters or locals refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1441,7 +1441,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 
     /** Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save.
      * @param Asset Blueprint path or unique name. Asset loading may run project callbacks.
-     * @param Name Exact case-sensitive owned member name; inherited/native/component/widget-generated variables refuse.
+     * @param Name Owned member name; letter case is ignored. Two members that differ only in letter case refuse with their names. Inherited/native/component/widget-generated variables refuse.
      * @param InstanceEditable Exact true/false; empty preserves. Controls per-instance editing, not Blueprint access.
      * @param ExposeOnSpawn Exact true/false; empty preserves. Compile separately to update generated spawn behavior; inspect diagnostics before saving.
      * @param Private Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag.
@@ -1977,7 +1977,7 @@ public:
 	static FString EditTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
     /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable.
      * @param Confirm Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -1985,7 +1985,7 @@ public:
 
     /** Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout and no guaranteed undo across compilation. Unsupported cases refuse before mutation; see PreviewTurboMCPVariableRename.
      * @param Asset Same Blueprint asset used for preview.
-     * @param Name Same exact current member name used for preview.
+     * @param Name Same member name used for preview; letter case is ignored.
      * @param NewName Same new identifier used for preview.
      * @param Confirm Exact token from a fresh PreviewTurboMCPVariableRename result. Changed declarations, defaults, references or dependency coverage invalidate it.
      */
@@ -1995,7 +1995,7 @@ public:
     /** Remove one unused local declaration from an exact owned function. Referenced locals refuse; no graph nodes are deleted. Preview loads the asset but does not edit it. Edit requires a fresh preview token. No save or checkout; structural refresh can compile and affect undo.
      * @param Asset Blueprint path or unique name; prefer the full path.
      * @param Function Exact owned function graph name. Event graphs and ambiguous names refuse.
-     * @param Name Exact case-sensitive local variable name.
+     * @param Name Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      * @param Confirm Copy the confirm token from a successful preview. Stale tokens refuse without edits.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2004,7 +2004,7 @@ public:
     /** Rename one local variable and its exact local getter/setter references. Same-named members and other functions are unchanged. Preview lists affected nodes; edit requires fresh confirmation. No save or checkout. Structural refresh can compile and affect undo; inspect before saving.
      * @param Asset Blueprint asset path or unique name; prefer a full path.
      * @param Function Exact owned function graph name.
-     * @param Name Exact current local declaration name.
+     * @param Name Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      * @param NewName New identifier; collisions with function parameters or locals refuse.
      * @param Confirm Copy the confirm token from the latest preview. Stale tokens refuse without edits.
      */
@@ -2487,7 +2487,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
     /** Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save.
      * @param Asset Blueprint path or unique name. Asset loading may run project callbacks.
-     * @param Name Exact case-sensitive owned member name; inherited/native/component/widget-generated variables refuse.
+     * @param Name Owned member name; letter case is ignored. Two members that differ only in letter case refuse with their names. Inherited/native/component/widget-generated variables refuse.
      * @param InstanceEditable Exact true/false; empty preserves. Controls per-instance editing, not Blueprint access.
      * @param ExposeOnSpawn Exact true/false; empty preserves. Compile separately to update generated spawn behavior; inspect diagnostics before saving.
      * @param Private Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag.
