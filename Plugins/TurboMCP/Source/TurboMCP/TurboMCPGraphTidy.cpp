@@ -3658,46 +3658,100 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             // A nested title may extend above the controller row into an earlier
             // sibling's box. Pack the entire body to the right, retaining row
             // alignment and all child offsets, rather than stretching every row.
-            // PlanOrthogonalRoutes starts a Completed detour with a vertical drop at
-            // the pin plus Clearance, or 1 unit past its 8-unit node margin. Put the
-            // box edge right of the farther drop and its bulge; 2 units absorb rounding.
-            double HandoffLeft=-TNumericLimits<double>::Max();
-            if (HandoffBulge>=0.0 && Group.CompletedPin)
+            // Each entry is a node whose wire passes the box left edge, and the left edge that the
+            // box needs. The required entries come first; the optional entries follow.
+            TArray<TPair<int32,double>,TInlineAllocator<4>> Drops;
+            // PlanOrthogonalRoutes drops a wire at the pin plus Clearance, or 1 unit past its
+            // 8-unit node margin. The box edge goes right of the drop and its bulge; 2 units absorb rounding.
+            auto AddDrop=[&](int32 SourceIndex,const UEdGraphPin* Pin)
             {
-                const FNode& C=OutPlan.Nodes[Group.Controller];
+                const FNode& C=OutPlan.Nodes[SourceIndex];
                 const double MarginKnotX=C.PlannedX+C.Width+8.0+1.0;
-                const double PinX=AlignmentPinPosition(Group.CompletedPin).X+C.PlannedX-C.X;
+                const double PinX=AlignmentPinPosition(Pin).X+C.PlannedX-C.X;
                 const double DropX=FMath::Max(PinX+ChannelWidth-KnotInputOffset.X,MarginKnotX)+KnotOutputOffset.X;
-                HandoffLeft=FMath::Max(DropX+HandoffBulge,DropX-KnotOutputOffset.X+KnotSize.X)+2.0;
-            }
-            double OffsetX=0; bool Packed=false;
-            for (int32 Attempt=0;Attempt<OutPlan.Nodes.Num()+OutPlan.Boxes.Num()+OutPlan.GetterCopies.Num()+4;++Attempt)
+                Drops.Emplace(SourceIndex,FMath::Max(DropX+HandoffBulge,DropX-KnotOutputOffset.X+KnotSize.X)+2.0);
+            };
+            if (HandoffBulge>=0.0 && Group.CompletedPin) AddDrop(Group.Controller,Group.CompletedPin);
+            const int32 RequiredDrops=Drops.Num();
+            const double BoxBottom=Box.PlannedY+Box.PlannedHeight;
+            for (const FWire& Wire:OutPlan.Wires)
             {
-                double Required=OffsetX;
-                auto Avoid=[&](double X,double Y,double W,double H)
+                if (Wire.bControlFeedback || !Wire.OutputPin || !Wire.InputPin || Wire.OutputPin->PinType.PinCategory!=TEXT("exec")
+                    || Group.Members.Contains(Wire.SourceNodeIndex)
+                    || Group.Members.Contains(Wire.TargetNodeIndex)!=(HandoffBulge>=0.0)
+                    || !OutPlan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !OutPlan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
+                const FNode& SourceNode=OutPlan.Nodes[Wire.SourceNodeIndex]; const FNode& TargetNode=OutPlan.Nodes[Wire.TargetNodeIndex];
+                const FVector2D From=AlignmentPinPosition(Wire.OutputPin)+FVector2D(SourceNode.PlannedX-SourceNode.X,SourceNode.PlannedY-SourceNode.Y);
+                const FVector2D To=AlignmentPinPosition(Wire.InputPin)+FVector2D(TargetNode.PlannedX-TargetNode.X,TargetNode.PlannedY-TargetNode.Y);
+                if (HandoffBulge>=0.0)
                 {
-                    if (Box.PlannedX+OffsetX<X+W && Box.PlannedX+OffsetX+Box.PlannedWidth>X
-                        && Box.PlannedY<Y+H && Box.PlannedY+Box.PlannedHeight>Y)
-                        Required=FMath::Max(Required,X+W+BoxGap-Box.PlannedX);
-                };
-                for (const FBox& Other:OutPlan.Boxes) if (!IsChild(Other)) Avoid(Other.PlannedX,Other.PlannedY,Other.PlannedWidth,Other.PlannedHeight);
-                if (HandoffLeft>-TNumericLimits<double>::Max())
-                {
-                    // The drop runs from the loop node down past the box bottom.
-                    // Avoid adds BoxGap, so the box edge lands on HandoffLeft.
-                    const FNode& C=OutPlan.Nodes[Group.Controller];
-                    Avoid(C.PlannedX,C.PlannedY,HandoffLeft-BoxGap-C.PlannedX,Box.PlannedY+Box.PlannedHeight-C.PlannedY);
+                    // An exec wire that enters this box from a higher row drops right of its source.
+                    // Readers sit 16 units left of the first node. A box that starts under the source
+                    // then leaves no room for the drop, and the router keeps the direct wire.
+                    if (To.Y-From.Y>16.0 && From.X<Box.PlannedX+Box.PlannedWidth) AddDrop(Wire.SourceNodeIndex,Wire.OutputPin);
+                    continue;
                 }
-                for (int32 I=0;I<OutPlan.Nodes.Num();++I)
-                { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
-                for (const FGetterCopy& Copy:OutPlan.GetterCopies)
+                // Without routing, an exec wire that passes this box from above-left is one direct
+                // curve. The box moves right of the curve inside the box rows.
+                if (From.Y>=Box.PlannedY || To.Y<=BoxBottom || From.X>=Box.PlannedX || To.X<=From.X) continue;
+                const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(From,To));
+                double CurveRight=-TNumericLimits<double>::Max();
+                FVector2D Sample=From;
+                for (int32 Step=1;Step<=32;++Step)
                 {
-                    bool Inside=false;
-                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Inside=true; break; }
-                    if (!Inside) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
+                    const double U=Step/32.0,U2=U*U,U3=U2*U;
+                    const FVector2D Next=From*(2*U3-3*U2+1)+Tangent*(U3-2*U2+U)+To*(-2*U3+3*U2)+Tangent*(U3-U2);
+                    // A horizontal tangent keeps Y monotonic, so each sample pair is clipped to the box rows.
+                    if (Next.Y>Box.PlannedY && Sample.Y<BoxBottom)
+                        for (const double Y:{FMath::Max(Sample.Y,Box.PlannedY),FMath::Min(Next.Y,BoxBottom)})
+                            CurveRight=FMath::Max(CurveRight,Sample.X+(Next.X-Sample.X)*(Y-Sample.Y)/FMath::Max(Next.Y-Sample.Y,0.000001));
+                    Sample=Next;
                 }
-                if (Required<=OffsetX) { Packed=true; break; }
-                OffsetX=FMath::CeilToDouble(Required);
+                if (CurveRight>-TNumericLimits<double>::Max()) Drops.Emplace(Wire.SourceNodeIndex,CurveRight+BoxGap);
+            }
+            auto Pack=[&](bool bOptional,double& OffsetX)
+            {
+                OffsetX=0;
+                for (int32 Attempt=0;Attempt<OutPlan.Nodes.Num()+OutPlan.Boxes.Num()+OutPlan.GetterCopies.Num()+4;++Attempt)
+                {
+                    double Required=OffsetX;
+                    auto Avoid=[&](double X,double Y,double W,double H)
+                    {
+                        if (Box.PlannedX+OffsetX<X+W && Box.PlannedX+OffsetX+Box.PlannedWidth>X
+                            && Box.PlannedY<Y+H && Box.PlannedY+Box.PlannedHeight>Y)
+                            Required=FMath::Max(Required,X+W+BoxGap-Box.PlannedX);
+                    };
+                    for (const FBox& Other:OutPlan.Boxes) if (!IsChild(Other)) Avoid(Other.PlannedX,Other.PlannedY,Other.PlannedWidth,Other.PlannedHeight);
+                    for (int32 DropIndex=0;DropIndex<(bOptional?Drops.Num():RequiredDrops);++DropIndex)
+                    {
+                        // The wire runs from its source node down past the box bottom.
+                        // Avoid adds BoxGap, so the box edge lands on the drop left edge.
+                        const FNode& C=OutPlan.Nodes[Drops[DropIndex].Key];
+                        Avoid(C.PlannedX,C.PlannedY,Drops[DropIndex].Value-BoxGap-C.PlannedX,BoxBottom-C.PlannedY);
+                    }
+                    for (int32 I=0;I<OutPlan.Nodes.Num();++I)
+                    { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
+                    for (const FGetterCopy& Copy:OutPlan.GetterCopies)
+                    {
+                        bool Inside=false;
+                        for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Inside=true; break; }
+                        if (!Inside) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
+                    }
+                    if (Required<=OffsetX) return true;
+                    OffsetX=FMath::CeilToDouble(Required);
+                }
+                return false;
+            };
+            double OffsetX=0;
+            const bool Packed=Pack(false,OffsetX);
+            // Optional entries apply only when packing with them shifts the box no more than they
+            // need. A larger shift means a collision with the next block, which cascades along the row.
+            if (Packed && Drops.Num()>RequiredDrops)
+            {
+                double Needed=OffsetX;
+                for (int32 DropIndex=RequiredDrops;DropIndex<Drops.Num();++DropIndex) Needed=FMath::Max(Needed,Drops[DropIndex].Value-Box.PlannedX);
+                double ChannelOffsetX=0;
+                if (Pack(true,ChannelOffsetX) && ChannelOffsetX<=FMath::CeilToDouble(Needed)+1.0) OffsetX=ChannelOffsetX;
             }
             if (!Packed || Box.PlannedX+OffsetX+Box.PlannedWidth>MAX_int32)
             { OutError=TEXT("Nested block packing exceeds its bounded search or coordinate limits; unchanged."); return false; }
@@ -3918,6 +3972,15 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 
 namespace
 {
+ // A zoomed-out comment bubble keeps its screen size, so it covers the nodes of the box above.
+ // The box title already names the block.
+ void HideGeneratedCommentBubble(UEdGraphNode_Comment* Comment)
+ {
+  Comment->bCommentBubbleVisible = false;
+  Comment->bCommentBubblePinned = false;
+  Comment->bCommentBubbleVisible_InDetailsPanel = false;
+ }
+
  struct FResolvedTidyRoute
  {
   const FTurboMCPGraphTidy::FWireRoute* Plan = nullptr;
@@ -4097,6 +4160,7 @@ namespace
     {
      UEdGraphNode_Comment* Comment=NewObject<UEdGraphNode_Comment>(Graph,NAME_None,RF_Transient);
      Graph->AddNode(Comment,false,false); Comment->CreateNewGuid(); Comment->NodeComment=B.Text;
+     HideGeneratedCommentBubble(Comment);
      Comment->NodePosX=FMath::RoundToInt(B.PlannedX); Comment->NodePosY=FMath::RoundToInt(B.PlannedY);
      Comment->NodeWidth=FMath::RoundToInt(B.PlannedWidth); Comment->NodeHeight=FMath::RoundToInt(B.PlannedHeight);
     }
@@ -4878,6 +4942,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
         {
             UEdGraphNode_Comment* Comment=NewObject<UEdGraphNode_Comment>(Graph,NAME_None,RF_Transactional);
             Graph->AddNode(Comment,false,false); Comment->CreateNewGuid(); Comment->NodeComment=Box.Text;
+            HideGeneratedCommentBubble(Comment);
             Comment->NodePosX=FMath::RoundToInt(Box.PlannedX); Comment->NodePosY=FMath::RoundToInt(Box.PlannedY);
             Comment->NodeWidth=FMath::RoundToInt(Box.PlannedWidth); Comment->NodeHeight=FMath::RoundToInt(Box.PlannedHeight);
             ++BoxesResized; continue;
@@ -5317,7 +5382,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         || !FMath::IsFinite(InputOffset.X) || !FMath::IsFinite(InputOffset.Y)
         || !FMath::IsFinite(OutputOffset.X) || !FMath::IsFinite(OutputOffset.Y))
     { Error=TEXT("Orthogonal routing requires measured knot geometry and clearance from 20 to 400."); return false; }
-    struct FObstacle { double L,T,R,B; int32 NodeIndex; };
+    struct FObstacle { double L,T,R,B; int32 NodeIndex; int32 BoxIndex=INDEX_NONE; int32 KnotWire=INDEX_NONE; };
     auto Crosses=[](const FVector2D& A,const FVector2D& B,const FObstacle& Rect)
     {
         double Enter=0,Leave=1;
@@ -5387,11 +5452,12 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         // Later routes must leave room for knots already accepted by this plan.
         for(const FWireRoute& Accepted:Plan.WireRoutes)
             for(const FVector2D& Position:Accepted.KnotPositions)
-                Obstacles.Add({Position.X-8,Position.Y-8,Position.X+Accepted.KnotSize.X+8,Position.Y+Accepted.KnotSize.Y+8,INDEX_NONE});
-        for(const FBox& Box:Plan.Boxes)
+                Obstacles.Add({Position.X-8,Position.Y-8,Position.X+Accepted.KnotSize.X+8,Position.Y+Accepted.KnotSize.Y+8,INDEX_NONE,INDEX_NONE,Accepted.WireIndex});
+        for(int32 BoxIndex=0;BoxIndex<Plan.Boxes.Num();++BoxIndex)
         {
+            const FBox& Box=Plan.Boxes[BoxIndex];
             auto Owns=[&](const FNode& Node) { return Box.MemberKeys.Contains(Node.Key) || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())); };
-            if(!Owns(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Owns(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE});
+            if(!Owns(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Owns(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE,BoxIndex});
         }
         bool bBlocked=false;
         for(const FObstacle& Obstacle:Obstacles)
@@ -5405,9 +5471,12 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         // requested pitch. Fixed multiples alone miss the few clear graph units
         // between a controller's right edge and the first input reader.
         TArray<double> VerticalChannels{A.X+Clearance*0.5,A.X+Clearance*0.75,A.X+Clearance,A.X+Clearance*1.25,A.X+Clearance*1.5,A.X+Clearance*2,B.X-Clearance-OffsetDelta.X};
+        const int32 PitchChannels=VerticalChannels.Num();
         for (const FObstacle& Obstacle:Obstacles)
         {
-            for (double X:{Obstacle.R+InputOffset.X+1,Obstacle.L-KnotSize.X+InputOffset.X-1})
+            // The second knot of a vertical pair sits OffsetDelta.X right of the first. The last
+            // column keeps that second knot clear of an obstacle on its right, such as a reader.
+            for (double X:{Obstacle.R+InputOffset.X+1,Obstacle.L-KnotSize.X+InputOffset.X-1,Obstacle.L-KnotSize.X-OffsetDelta.X+InputOffset.X-1})
                 if (X>FMath::Min(A.X,B.X) && X<FMath::Max(A.X,B.X)) VerticalChannels.AddUnique(X);
         }
         // Two knots form an exact vertical segment despite their distinct pins.
@@ -5416,14 +5485,34 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         TArray<double> Channels{FMath::Min(A.Y,B.Y)-Clearance,FMath::Max(A.Y,B.Y)+Clearance};
         for(const FObstacle& Obstacle:Obstacles)
         { Channels.AddUnique(Obstacle.T-Clearance); Channels.AddUnique(Obstacle.B+Clearance); }
-        for(double Y:Channels)
+        // A detour drops at the source pin plus Clearance and rises at the target pin minus
+        // Clearance. A reader 16 units left of the target, or a node under the source, can fill
+        // that column. The two obstacle-edge columns nearest each pin are the bounded fallbacks.
+        TArray<double,TInlineAllocator<3>> FirstColumns{A.X+Clearance},LastColumns{B.X-Clearance};
         {
-            const FVector2D P0=FVector2D(A.X+Clearance,A.Y)-InputOffset;
-            const FVector2D P1=FVector2D((P0+OutputOffset).X,Y)-InputOffset;
-            const FVector2D P2=FVector2D(B.X-Clearance-OffsetDelta.X,(P1+OutputOffset).Y)-InputOffset;
-            const FVector2D P3=FVector2D((P2+OutputOffset).X,B.Y-OffsetDelta.Y)-InputOffset;
-            Candidates.Add({P0,P1,P2,P3});
+            TArray<double,TInlineAllocator<16>> Right,Left;
+            // Only obstacle-edge channels follow the pitch multiples.
+            for(int32 Index=PitchChannels;Index<VerticalChannels.Num();++Index)
+            {
+                const double X=VerticalChannels[Index];
+                if(X>A.X+1) Right.Add(X);
+                if(X<B.X-KnotSize.X) Left.Add(X);
+            }
+            Right.Sort(); Left.Sort([](double L,double R){return L>R;});
+            for(int32 I=0;I<FMath::Min(2,Right.Num());++I) FirstColumns.Add(Right[I]);
+            for(int32 I=0;I<FMath::Min(2,Left.Num());++I) LastColumns.Add(Left[I]);
         }
+        Candidates.Reserve(Candidates.Num()+Channels.Num()*FirstColumns.Num()*LastColumns.Num());
+        for(double Y:Channels)
+            for(double First:FirstColumns)
+                for(double Last:LastColumns)
+                {
+                    const FVector2D P0=FVector2D(First,A.Y)-InputOffset;
+                    const FVector2D P1=FVector2D((P0+OutputOffset).X,Y)-InputOffset;
+                    const FVector2D P2=FVector2D(Last-OffsetDelta.X,(P1+OutputOffset).Y)-InputOffset;
+                    const FVector2D P3=FVector2D((P2+OutputOffset).X,B.Y-OffsetDelta.Y)-InputOffset;
+                    Candidates.Add({P0,P1,P2,P3});
+                }
         int32 BestCrossings=MAX_int32,BestSplineCrossings=MAX_int32;
         double BestLength=TNumericLimits<double>::Max();
         auto ProperCrossing=[](const FVector2D& P,const FVector2D& Q,const FVector2D& R,const FVector2D& S)
@@ -5458,8 +5547,15 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 const FVector2D OB=AlignmentPinPosition(Other.InputPin)+FVector2D(OT.PlannedX-OT.X,OT.PlannedY-OT.Y);
                 for (const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB)) OtherSplines.Append(SplineSegments(Segment.Key,Segment.Value));
             }
-        for(TArray<FVector2D> Candidate:Candidates)
+        // The blocker of the candidate that got furthest is the reason a skipped route reports.
+        int32 BlockedStep=-1; const TCHAR* BlockedKind=nullptr; FObstacle BlockedBy{0,0,0,0,INDEX_NONE};
+        for(TArray<FVector2D>& Candidate:Candidates)
         {
+            const TCHAR* HitKind=nullptr; FObstacle HitBy{0,0,0,0,INDEX_NONE}; int32 HitStep=-1;
+            auto Fail=[&](int32 Step,const TCHAR* Kind,const FObstacle* Obstacle)
+            {
+                if(!HitKind) { HitKind=Kind; HitStep=Step; if(Obstacle) HitBy=*Obstacle; }
+            };
             // Evaluate the integer coordinates that Unreal will actually store.
             bool bRepresentable=true;
             for(FVector2D& Position:Candidate)
@@ -5481,9 +5577,9 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 // bends through it. Reuse these samples for clearance and ranking.
                 const auto CandidateSpline = SplineSegments(Previous, Next);
                 // Rounding can introduce at most one unit of pin-axis drift.
-                if ((I==0 && Next.X<A.X-1) || (I==Candidate.Num() && Previous.X>B.X+1)) bClear=false;
+                if ((I==0 && Next.X<A.X-1) || (I==Candidate.Num() && Previous.X>B.X+1)) { bClear=false; Fail(I,TEXT("a pin side"),nullptr); }
                 if(FMath::Abs(Next.X-Previous.X)>1 && FMath::Abs(Next.Y-Previous.Y)>1)
-                    bClear=false;
+                { bClear=false; Fail(I,TEXT("a diagonal segment"),nullptr); }
                 for(int32 Other=0;Other<Candidate.Num() && bClear;++Other)
                 {
                     if(Other==I || Other==I-1) continue;
@@ -5492,15 +5588,18 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                     if(Crosses(Previous,Next,KnotObstacle)) bClear=false;
                     for (const auto& Curve : CandidateSpline)
                         if (Crosses(Curve.Key, Curve.Value, KnotObstacle)) { bClear=false; break; }
+                    if(!bClear) Fail(I,TEXT("its own reroute"),nullptr);
                 }
                 for(const FObstacle& Obstacle:Obstacles)
                 {
                     if((I==0 && Obstacle.NodeIndex==SourceObstacleIndex) || (I==Candidate.Num() && Obstacle.NodeIndex==Wire.TargetNodeIndex)) continue;
-                    if(Crosses(Previous,Next,Obstacle)) { bClear=false; break; }
+                    if(Crosses(Previous,Next,Obstacle)) { bClear=false; Fail(I,TEXT("segment"),&Obstacle); break; }
                     for (const auto& Curve : CandidateSpline)
-                        if (Crosses(Curve.Key, Curve.Value, Obstacle)) { bClear=false; break; }
+                        if (Crosses(Curve.Key, Curve.Value, Obstacle)) { bClear=false; Fail(I,TEXT("curve"),&Obstacle); break; }
                     if (!bClear) break;
                 }
+                // Only a clear candidate is ranked, so a blocked one skips the crossing counts.
+                if(!bClear) break;
                 // Prefer channels that do not cross other execution paths.
                 // Previously shortest-path selection could introduce a crossing
                 // while avoiding a node, especially on Sequence lower outputs.
@@ -5530,20 +5629,32 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                     {
                         const FVector2D Q=Candidate[Other];
                         if(P.X<Q.X+KnotSize.X+8 && P.X+KnotSize.X+8>Q.X
-                            && P.Y<Q.Y+KnotSize.Y+8 && P.Y+KnotSize.Y+8>Q.Y) bClear=false;
+                            && P.Y<Q.Y+KnotSize.Y+8 && P.Y+KnotSize.Y+8>Q.Y) { bClear=false; Fail(I,TEXT("its own reroute"),nullptr); }
                     }
                     if(!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || P.X<MIN_int32 || P.X>MAX_int32 || P.Y<MIN_int32 || P.Y>MAX_int32) bClear=false;
                     for(const FObstacle& Obstacle:Obstacles)
-                        if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B && P.Y+KnotSize.Y>Obstacle.T) { bClear=false; break; }
+                        if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B && P.Y+KnotSize.Y>Obstacle.T) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
                     Previous=P+OutputOffset;
                 }
             }
             if(bClear && (Crossings<BestCrossings || (Crossings==BestCrossings
                 && (SplineCrossings<BestSplineCrossings || (SplineCrossings==BestSplineCrossings && Length<BestLength)))))
             { BestCrossings=Crossings; BestSplineCrossings=SplineCrossings; BestLength=Length; Route.KnotPositions=Candidate; }
+            if(!bClear && HitKind && HitStep>BlockedStep) { BlockedStep=HitStep; BlockedKind=HitKind; BlockedBy=HitBy; }
         }
         Route.bSkipped=Route.KnotPositions.IsEmpty();
         Route.Reason=Route.bSkipped?TEXT("No collision-free orthogonal candidate; original wire retained."):TEXT("Measured orthogonal channel; preserves the original logical connection.");
+        if(Route.bSkipped && BlockedKind)
+        {
+            FString What;
+            if(Plan.Nodes.IsValidIndex(BlockedBy.NodeIndex)) What=TEXT("node ")+Plan.Nodes[BlockedBy.NodeIndex].Key;
+            else if(BlockedBy.NodeIndex>=Plan.Nodes.Num()) What=FString::Printf(TEXT("reader copy %d"),BlockedBy.NodeIndex-Plan.Nodes.Num());
+            else if(Plan.Boxes.IsValidIndex(BlockedBy.BoxIndex)) What=TEXT("box \"")+Plan.Boxes[BlockedBy.BoxIndex].Text+TEXT("\"");
+            else if(BlockedBy.KnotWire!=INDEX_NONE) What=FString::Printf(TEXT("a reroute of wire %d"),BlockedBy.KnotWire);
+            Route.Reason+=What.IsEmpty()
+                ? FString::Printf(TEXT(" Furthest candidate stops at step %d on %s."),BlockedStep,BlockedKind)
+                : FString::Printf(TEXT(" Furthest candidate stops at step %d: %s meets %s."),BlockedStep,BlockedKind,*What);
+        }
         Plan.WireRoutes.Add(MoveTemp(Route));
     }
     return true;
