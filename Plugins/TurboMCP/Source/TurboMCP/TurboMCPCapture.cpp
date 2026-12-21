@@ -874,18 +874,21 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			TEXT("to render."), WindowWidth, WindowHeight);
 	}
 
-	// The one place in the plugin that pumps Slate. It exists only so the newly opened
-	// tab measures itself and comes to the front.
+	// Slate is ticked only so the newly opened tab measures itself and comes to the front.
 	//
 	// ONE TICK IS NOT ENOUGH. A tab that has just been requested needs the layout pass AND the
 	// activation pass: after a single tick the graph panel still reports a size of 0x0, with its tab
 	// drawn greyed out in the window rather than active. So several ticks are pumped with a real
 	// delta time, and the loop stops early as soon as the panel reports a size.
+	//
+	// Time and widgets only, as in the asset capture (issue #65 CP-22). The layout and the tab
+	// activation happen in the widget pass. The platform pass would dispatch the queued user input
+	// inside the tool call, and the capture needs no input.
 	if (FSlateApplication::IsInitialized())
 	{
 		for (int32 Attempt = 0; Attempt < 8; ++Attempt)
 		{
-			FSlateApplication::Get().Tick(ESlateTickType::All);
+			FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
 			Window->SlatePrepass(1.0f);
 
 			const FVector2D GraphSize = GraphEditor->GetTickSpaceGeometry().GetAbsoluteSize();
