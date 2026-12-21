@@ -22,6 +22,7 @@
 #include "K2Node_IfThenElse.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_Knot.h"
+#include "K2Node_Self.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
@@ -340,6 +341,139 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Completed wire stays out of the unrelated LoopBody box"), bCrossesBody);
         TestTrue(TEXT("Loop channel planning keeps the live link"), Completed->LinkedTo.Num() == 1
             && Completed->LinkedTo[0] == After->FindPin(UEdGraphSchema_K2::PN_Execute));
+    }
+    // A Branch else wire drops into a lower block whose first node reads Self.
+    // The reader sits 16 units left of that node, under the Branch. The block box must leave a
+    // drop channel, or the router keeps the direct wire. Generated boxes hide the zoomed-out bubble.
+    {
+        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("ElseDropChannel"),
+            UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        BP->UbergraphPages.Add(Graph);
+        Graph->SetFlags(RF_Transactional);
+        auto Init = [Graph](UEdGraphNode* Node, int32 X, int32 Y)
+        {
+            Graph->AddNode(Node, false, false);
+            Node->SetFlags(RF_Transactional);
+            Node->CreateNewGuid(); Node->AllocateDefaultPins();
+            Node->NodePosX = X; Node->NodePosY = Y;
+        };
+        auto MakePrint = [Graph, &Init](int32 X, int32 Y)
+        {
+            auto* Node = NewObject<UK2Node_CallFunction>(Graph);
+            Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+            Init(Node, X, Y);
+            return Node;
+        };
+        auto* Event = NewObject<UK2Node_CustomEvent>(Graph);
+        Event->CustomFunctionName = TEXT("ElseDropChannelEntry");
+        Init(Event, 0, 0);
+        auto* Branch = NewObject<UK2Node_IfThenElse>(Graph);
+        Init(Branch, 300, 0);
+        Event->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Branch->GetExecPin());
+        UEdGraphPin* Previous = Branch->GetThenPin();
+        for (int32 Step = 0; Step < 3; ++Step)
+        {
+            UK2Node_CallFunction* Print = MakePrint(600 + 300 * Step, 0);
+            Previous->MakeLinkTo(Print->FindPin(UEdGraphSchema_K2::PN_Execute));
+            Previous = Print->FindPin(UEdGraphSchema_K2::PN_Then);
+        }
+        auto* Destroy = NewObject<UK2Node_CallFunction>(Graph);
+        Destroy->SetFromFunction(AActor::StaticClass()->FindFunctionByName(TEXT("K2_DestroyActor")));
+        Init(Destroy, 100, 900);
+        auto* Self = NewObject<UK2Node_Self>(Graph);
+        Init(Self, 1400, 1400);
+        UEdGraphPin* Else = Branch->GetElsePin();
+        UEdGraphPin* DestroyExec = Destroy->FindPin(UEdGraphSchema_K2::PN_Execute);
+        UEdGraphPin* DestroyTarget = Destroy->FindPin(UEdGraphSchema_K2::PN_Self);
+        if (!TestTrue(TEXT("Else drop fixture pins exist"), Else && DestroyExec && DestroyTarget && Self->FindPin(UEdGraphSchema_K2::PN_Self))) return false;
+        Else->MakeLinkTo(DestroyExec);
+        Self->FindPin(UEdGraphSchema_K2::PN_Self)->MakeLinkTo(DestroyTarget);
+
+        FTurboMCPGraphTidy::FPlan DropPlan; FString DropError;
+        const bool bDropPlanned = FTurboMCPGraphTidy::Plan(BP->GetPathName(), Graph->GetName(),
+            true, false, {}, DropPlan, DropError, FString(), 120.0, 100.0, 280.0, FString(), TEXT("blocks"),
+            TEXT("orthogonal"), 60.0, true);
+        if (!TestTrue(TEXT("Else drop plan: ") + DropError, bDropPlanned)) return false;
+        int32 ElseWire = INDEX_NONE;
+        for (int32 Index = 0; Index < DropPlan.Wires.Num(); ++Index)
+            if (DropPlan.Wires[Index].OutputPin == Else) ElseWire = Index;
+        const FTurboMCPGraphTidy::FWireRoute* ElseRoute = DropPlan.WireRoutes.FindByPredicate(
+            [ElseWire](const FTurboMCPGraphTidy::FWireRoute& Route) { return Route.WireIndex == ElseWire; });
+        if (!TestNotNull(TEXT("Else wire has a route decision"), ElseRoute)) return false;
+        TestFalse(TEXT("Else wire gets a drop channel into the lower block: ") + ElseRoute->Reason, ElseRoute->bSkipped);
+        const FString Applied = FTurboMCPGraphTidy::Apply(DropPlan);
+        TestTrue(TEXT("Else drop edit applies: ") + Applied, Applied.StartsWith(TEXT("changed:")));
+        int32 Generated = 0;
+        for (UEdGraphNode* Node : Graph->Nodes)
+            if (const UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
+            {
+                ++Generated;
+                TestFalse(TEXT("Generated box hides its zoomed-out bubble"), Comment->bCommentBubbleVisible_InDetailsPanel
+                    || Comment->bCommentBubbleVisible || Comment->bCommentBubblePinned);
+            }
+        TestTrue(TEXT("Else drop edit generates boxes"), Generated > 0);
+    }
+    // Without routing, a Sequence fan-out wire to the third lane is one direct curve. The curve
+    // must pass left of the second lane's generated box.
+    {
+        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("FanOutChord"),
+            UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        BP->UbergraphPages.Add(Graph);
+        auto Init = [Graph](UEdGraphNode* Node, int32 X, int32 Y)
+        {
+            Graph->AddNode(Node, false, false);
+            Node->CreateNewGuid(); Node->AllocateDefaultPins();
+            Node->NodePosX = X; Node->NodePosY = Y;
+        };
+        auto* Event = NewObject<UK2Node_CustomEvent>(Graph);
+        Event->CustomFunctionName = TEXT("FanOutChordEntry");
+        Init(Event, 0, 0);
+        auto* Fan = NewObject<UK2Node_ExecutionSequence>(Graph);
+        Init(Fan, 300, 0);
+        Fan->AddInputPin();
+        Event->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Fan->GetExecPin());
+        TArray<UEdGraphPin*> Outputs;
+        for (UEdGraphPin* Pin : Fan->Pins) if (Pin && Pin->Direction == EGPD_Output) Outputs.Add(Pin);
+        if (!TestEqual(TEXT("Fan-out fixture has three outputs"), Outputs.Num(), 3)) return false;
+        for (int32 Lane = 0; Lane < Outputs.Num(); ++Lane)
+        {
+            UEdGraphPin* Previous = Outputs[Lane];
+            for (int32 Step = 0; Step < 2; ++Step)
+            {
+                auto* Print = NewObject<UK2Node_CallFunction>(Graph);
+                Print->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+                Init(Print, 700 + 400 * Step, 500 * Lane);
+                Previous->MakeLinkTo(Print->FindPin(UEdGraphSchema_K2::PN_Execute));
+                Previous = Print->FindPin(UEdGraphSchema_K2::PN_Then);
+            }
+        }
+        FTurboMCPGraphTidy::FPlan ChordPlan; FString ChordError;
+        const bool bChordPlanned = FTurboMCPGraphTidy::Plan(BP->GetPathName(), Graph->GetName(),
+            true, false, {}, ChordPlan, ChordError, FString(), 120.0, 100.0, 280.0, FString(), TEXT("blocks"),
+            TEXT("off"), 60.0, true);
+        if (!TestTrue(TEXT("Fan-out chord plan: ") + ChordError, bChordPlanned)) return false;
+        const FTurboMCPGraphTidy::FWire* Last = ChordPlan.Wires.FindByPredicate(
+            [&Outputs](const FTurboMCPGraphTidy::FWire& Wire) { return Wire.OutputPin == Outputs[2]; });
+        if (!TestNotNull(TEXT("Third fan-out wire is planned"), Last)) return false;
+        const FTurboMCPGraphTidy::FNode& Source = ChordPlan.Nodes[Last->SourceNodeIndex];
+        const FTurboMCPGraphTidy::FNode& Target = ChordPlan.Nodes[Last->TargetNodeIndex];
+        const FVector2D A = FTurboMCPGraphTidy::AlignmentPinPosition(Last->OutputPin) + FVector2D(Source.PlannedX - Source.X, Source.PlannedY - Source.Y);
+        const FVector2D B = FTurboMCPGraphTidy::AlignmentPinPosition(Last->InputPin) + FVector2D(Target.PlannedX - Target.X, Target.PlannedY - Target.Y);
+        // Sample the curve that Unreal draws, not only its chord.
+        const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(A, B));
+        int32 Crossed = 0;
+        for (const FTurboMCPGraphTidy::FBox& Box : ChordPlan.Boxes)
+        {
+            if (!Box.bGenerated || Box.MemberKeys.Contains(Source.Key) || Box.MemberKeys.Contains(Target.Key)) continue;
+            for (int32 Step = 0; Step <= 128; ++Step)
+            {
+                const double T = Step / 128.0, T2 = T * T, T3 = T2 * T;
+                const FVector2D P = A * (2 * T3 - 3 * T2 + 1) + Tangent * (T3 - 2 * T2 + T) + B * (-2 * T3 + 3 * T2) + Tangent * (T3 - T2);
+                if (P.X > Box.PlannedX && P.X < Box.PlannedX + Box.PlannedWidth
+                    && P.Y > Box.PlannedY && P.Y < Box.PlannedY + Box.PlannedHeight) { ++Crossed; break; }
+            }
+        }
+        TestEqual(TEXT("Third fan-out curve passes no sibling generated box"), Crossed, 0);
     }
     // Exercise both flat and nested sections through native planning and undo.
     for (int32 SectionCase = 0; SectionCase < 3; ++SectionCase)

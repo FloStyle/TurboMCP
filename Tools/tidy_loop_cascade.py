@@ -958,6 +958,10 @@ def record_generated_comments(call, evidence, persist, case='J2'):
         row['required_nesting_verified'] = True
         if row['edit_measures']['unrelated box crossings']['after'] != 0:
             raise RuntimeError('Combined cascade routing crosses an unrelated generated box')
+        # Issues #6 and #7: every execution wire of the routed cascade is orthogonal, the
+        # fallback merge and the Branch else drop included.
+        if row['edit_measures']['diagonal execution length']['after'] != 0:
+            raise RuntimeError('Combined cascade routing leaves a diagonal execution wire')
     row['comment_pages'] = []
     offset = 0
     for _ in range(80):
@@ -994,6 +998,64 @@ def record_generated_comments(call, evidence, persist, case='J2'):
     persist()
     if not row['undo_restored']:
         raise RuntimeError(case + ': generated-comment undo did not restore exact original state')
+
+
+def record_visual_review(call, evidence, persist):
+    """Apply the combined cascade layout and keep it for image review; no undo."""
+    asset, graph = evidence['asset'], 'LoopCascade'
+    row = dict(acceptance=False)
+    evidence['visual_review'] = row
+    args = dict(asset=asset, graphName=graph, bForce=True, nodeIds=[], mainPath='',
+                horizontalGap=120., verticalGap=100., lanePitch=280., wrapAfter='',
+                layoutMode='blocks', routeWires='orthogonal', channelWidth=60., bCreateBoxes=True)
+    row['preview'] = call('PreviewTurboMCPGraphTidy', **args)
+    row['geometry'] = []
+    offset = 0
+    while True:
+        page = call('PreviewTurboMCPGraphTidy', **dict(args, GeometryOffset=offset, GeometryLimit=40))
+        row['geometry'].append(page)
+        following = re.search(r'^geometry evidence next: GeometryOffset=(\d+)', page, re.M)
+        if not following:
+            break
+        offset = int(following.group(1))
+    persist()
+    row['edit'] = call('EditTurboMCPGraphTidy', **args)
+    row['after_positions'] = read_positions(call, asset, graph)
+    row['comments'] = call('ReadTurboMCPCommentList', asset=asset, graphName=graph, scope='', offset=0, limit=80)
+    persist()
+    row['overview'] = call('LookTurboMCPCapture', asset=asset, graphName=graph, mode='graph', target='', size='4096x2304')
+    persist()
+    plans = re.findall(r'^generated box (\S+) title="(.*?)" x=(-?\d+) y=(-?\d+) width=(\d+) height=(\d+)', row['preview'], re.M)
+    row['captures'] = {}
+    for key, title, x, y, width, height in plans:
+        target = f'{int(x)-80},{int(y)-80},{int(width)+160},{int(height)+160}'
+        row['captures'][key + ' ' + title] = call('LookTurboMCPCapture', asset=asset, graphName=graph,
+                                                  mode='region', target=target, size='3200x1800')
+        persist()
+    # LayoutProbe: whole-graph blocks mode with two nested hand-made boxes.
+    probe = dict(asset='/Game/Tests/TurboMCPAcceptance', graphName='LayoutProbe', bForce=True, nodeIds=[],
+                 mainPath='', horizontalGap=120., verticalGap=100., lanePitch=280., wrapAfter='',
+                 layoutMode='blocks', routeWires='off', channelWidth=60., bCreateBoxes=False)
+    try:
+        row['layout_probe'] = call('PreviewTurboMCPGraphTidy', **probe)
+    except RuntimeError as error:
+        row['layout_probe'] = str(error)
+    row['layout_probe_positions'] = read_positions(call, '/Game/Tests/TurboMCPAcceptance', 'LayoutProbe')
+    persist()
+    # J2: a Sequence with three outputs, each output one generated box.
+    record_event_regressions(call, evidence, persist, only_case='J2')
+    item = evidence['regressions']['J2']
+    for routing in ('orthogonal', 'off'):
+        j2 = dict(args, asset=item['asset'], graphName=item['graph'], routeWires=routing)
+        entry = dict(preview=call('PreviewTurboMCPGraphTidy', **j2))
+        entry['edit'] = call('EditTurboMCPGraphTidy', **j2)
+        entry['capture'] = call('LookTurboMCPCapture', asset=item['asset'], graphName=item['graph'],
+                                mode='graph', target='', size='3200x1800')
+        row['J2_' + routing] = entry
+        persist()
+        undo = call('PreviewTurboMCPAssetUndo', asset=item['asset'])
+        confirm = re.search(r'Confirm=([0-9A-Fa-f-]+)', undo)
+        call('EditTurboMCPAssetUndo', asset=item['asset'], confirm=confirm.group(1))
 
 
 def record_compact_candidates(call, evidence, persist, comments_only=False):
@@ -1313,6 +1375,12 @@ def run():
             print('RESULT: PASS (cascade routing only; visual review pending)', flush=True)
             return
         record_baseline(call, evidence, persist)
+        if os.environ.get('TMCP_TIDY_CASCADE_VISUAL') == '1':
+            record_loop_locals(call, evidence, persist, keep_for_layout=True)
+            record_visual_review(call, evidence, persist)
+            print('Evidence: ' + str(directory), flush=True)
+            print('RESULT: PASS (cascade visual capture only; review the images)', flush=True)
+            return
         record_scoped_loop_boundary(call, evidence, persist)
         if subset == 'boundary':
             evidence['stage'] = 'scoped_loop_boundary_passed_full_cascade_pending'
