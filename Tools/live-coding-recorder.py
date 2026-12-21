@@ -30,6 +30,10 @@ Only `python Tools/execute-tests.py --profile live-coding --execute` starts this
 holds the locks of the engine and of the MCP port, stops every process of the run at the end, and
 checks that the repository tree did not change. This tool deletes the probe project at the end and
 keeps the evidence in the log folder of the run.
+
+The engine is shared. `-NoEngineChanges` protects the engine binaries only. The tool also fails when
+the build or the Live Coding compile changed the UnrealHeaderTool output of an engine module: the
+next build of the test project would compile that module again and give the engine a new BuildId.
 """
 import json
 import os
@@ -224,6 +228,39 @@ def build_id(engine):
     return json.loads((engine / 'Engine/Binaries/Win64/UnrealEditor.modules').read_text(encoding='utf-8'))['BuildId']
 
 
+#: Folders of an engine plugin that hold no UnrealHeaderTool output. The scan does not enter them.
+NO_GENERATED_CODE = {'Source', 'Content', 'Intermediate', 'Binaries', 'Resources', 'Config', 'Shaders', 'Docs',
+                     'Extras', 'ThirdParty', 'Saved', 'DerivedDataCache'}
+
+
+def engine_generated_state(engine):
+    """Time and size of each UnrealHeaderTool output of the engine and of its plugins, by relative path.
+
+    The first UnrealHeaderTool pass of a new target reads every engine module, and it rewrites an engine
+    output whose text differs. The engine object of that module is then older than its input, so the next
+    build of any target compiles the module again and writes a new engine BuildId (S7, 2026-12-21).
+    """
+    engine = Path(engine)
+    roots = [engine / 'Engine/Intermediate/Build/Win64/UnrealEditor/Inc']
+    for folder, children, _files in os.walk(engine / 'Engine/Plugins'):
+        if 'Intermediate' in children:
+            roots.append(Path(folder) / 'Intermediate/Build/Win64/UnrealEditor/Inc')
+        children[:] = [child for child in children if child not in NO_GENERATED_CODE]
+    state = {}
+    for root in roots:
+        for folder, _children, files in os.walk(root):
+            for name in files:
+                path = os.path.join(folder, name)
+                info = os.stat(path)
+                state[os.path.relpath(path, engine).replace('\\', '/')] = (info.st_mtime_ns, info.st_size)
+    return state
+
+
+def changed_files(before, after):
+    """The sorted relative paths that one state adds, removes or changes against the other."""
+    return sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
+
+
 class Check:
     def __init__(self, evidence):
         self.evidence = evidence
@@ -253,6 +290,7 @@ class Probe:
         self.editor = None
         self.job = None
         self.evidence = {'schema': 1, 'probe': str(self.root), 'mcp_port': port, 'checks': []}
+        self.generated = {}
         self.check = Check(self.evidence)
 
     def save(self):
@@ -408,10 +446,21 @@ class Probe:
                    rewrapped is not None and int(rewrapped.group(1)) >= 1, rewrapped.group(0) if rewrapped else 'no line')
         return True
 
+    def check_generated(self, label, start, end):
+        """Fail when a step changed engine generated code. The next build would recompile those modules."""
+        names = changed_files(self.generated[start], self.generated[end])
+        self.evidence.setdefault('engine_generated_changes', {})[label] = names
+        detail = ', '.join(names[:8]) + (' and %d more' % (len(names) - 8) if len(names) > 8 else '')
+        self.check(label + ' left the engine generated code unchanged', not names, detail)
+
     def run(self):
         original = self.generate()
         print('BUILD: %s' % self.project, flush=True)
-        if not self.check('the probe editor target builds', self.build(),
+        self.generated['start'] = engine_generated_state(self.engine)
+        built = self.build()
+        self.generated['build'] = engine_generated_state(self.engine)
+        self.check_generated('the probe build', 'start', 'build')
+        if not self.check('the probe editor target builds', built,
                           'exit %s, see build.log' % self.evidence.get('build_exit')):
             return
         print('EDITOR: start on port %d' % self.port, flush=True)
@@ -453,6 +502,9 @@ def main():
         probe.stop_editor()
         if probe.call_log.is_file():
             shutil.copyfile(probe.call_log, evidence_root / 'TurboMCPCalls.jsonl')
+        if 'build' in probe.generated:
+            probe.generated['end'] = engine_generated_state(engine)
+            probe.check_generated('the probe editor and Live Coding', 'build', 'end')
         probe.evidence['engine_build_id_after'] = build_id(engine)
         probe.check('the engine BuildId did not change',
                     probe.evidence['engine_build_id_before'] == probe.evidence['engine_build_id_after'])
