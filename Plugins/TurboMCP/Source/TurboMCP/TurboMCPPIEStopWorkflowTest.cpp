@@ -111,8 +111,9 @@ public:
         if (!Pending->IsReady()) return false;
         auto Result = Pending->Get(); Pending.Reset();
         Record(Result.HasError() ? TEXT("Stock stop error: ") + Result.GetError() : TEXT("Stock stop result: ") + Result.GetValue());
-        if (Case == 0) Test->TestFalse(TEXT("Clean control has no stock tool error"), Result.HasError());
-        else Test->TestTrue(TEXT("Stock result reproduces the fixture script error"), Result.HasError() && Result.GetError().Contains(TEXT("property NullActor")));
+        // NOV04-37: Unreal 5.8 replaced the stop result with the teardown script error. On 5.9.0 the
+        // registry stops its script error capture after the synchronous call, so both cases keep the result.
+        Test->TestFalse(Case == 0 ? TEXT("Clean control has no stock tool error") : TEXT("Teardown script error does not replace the stock stop result"), Result.HasError());
         Test->TestEqual(TEXT("Shutdown event observed for each stop"), ShutdownEvents, Case + 1);
         const bool Running = GEditor->IsPlaySessionInProgress();
         Record(FString::Printf(TEXT("Independent state: PlayWorld=%s; session_in_progress=%s"), GEditor->PlayWorld ? TEXT("present") : TEXT("absent"), Running ? TEXT("yes") : TEXT("no")));
