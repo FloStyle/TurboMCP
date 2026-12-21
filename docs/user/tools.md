@@ -273,7 +273,7 @@ A scan can load many packages in one call. Each load runs next to the play world
 | A referencer Blueprint is not loaded, and loading it would also load a map, a redirector or more than 2048 packages that are not loaded | Open that referencer in the editor, so that it is loaded, then preview again. A loaded Blueprint is inspected in memory. |
 | The variable is an event dispatcher or a delegate | Remove the dispatcher in the Blueprint editor after `ReadTurboMCPNodeFind` shows no user. |
 
-`EditTurboMCPVariableRename` inspects at most 256 packages that refer to the Blueprint directly or through other packages. Above that number, rename the variable in the Blueprint editor and compile its users.
+`EditTurboMCPVariableRename` inspects the same packages: the packages that refer directly to the Blueprint or to its child Blueprints. It updates each reader in them. Above 4096 such packages, rename the variable in the Blueprint editor and compile its users. A referencer that is not a Blueprint, for example a map or a data asset, refuses the rename, because it can store a value of the variable by its name.
 
 Event dispatchers and delegate variables are out of scope for `EditTurboMCPVariableRename` in TurboMCP 2.1.0. The rename path of Unreal updates only the call and bind nodes of the owner Blueprint. Bound events in other Blueprints keep the old name. The safe alternative:
 
