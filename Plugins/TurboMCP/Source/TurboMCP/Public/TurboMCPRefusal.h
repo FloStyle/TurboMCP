@@ -62,10 +62,8 @@ namespace TurboMCPRefusal
 	ETurboMCPRefusal FromResultCode(FStringView ResultCode);
 
 	/**
-	 * Maps the text of a refusal that has no result line to a refusal code. `Text` starts after the
-	 * refusal token, for example after `error:`. The rule reads only the first line, up to 512
-	 * characters, and searches it for stable phrases without case. The first phrase found decides.
-	 * Never returns `None`. A text without a known phrase gives `Other`. Nothing is allocated.
+	 * Maps the first line of a refusal text after its token, for example after `error:`, to a refusal code.
+	 * Reads at most 512 characters and ignores case. Returns `Other` when no phrase matches, never `None`.
 	 */
 	ETurboMCPRefusal FromRefusalText(FStringView Text);
 
@@ -73,12 +71,9 @@ namespace TurboMCPRefusal
 	ETurboMCPCallOutcome OutcomeOf(ETurboMCPRefusal Code);
 
 	/**
-	 * Classifies one tool answer as the recorder receives it, raw or in the engine `returnValue`
-	 * envelope. The last `tmcp-result-v1` line decides when it is present. Without it, an engine
-	 * error carrier gives `EngineError`. A first token `error:`, `refused:` or `failed:` gives
-	 * `FromRefusalText` of the text after the token. `unchanged:` counts only when `refused`
-	 * follows it, because a bare `unchanged:` also marks a successful no-op answer.
-	 * The answer is only scanned: this function never changes it and never allocates.
+	 * Classifies one answer, raw or in the engine `returnValue` envelope: the last result line first, then the
+	 * engine error carrier, then `FromRefusalText` after `error:`, `refused:`, `failed:` or `unchanged` with
+	 * `refused`. A bare `unchanged:` also marks a no-op, so it gives `None`. Nothing is allocated.
 	 */
 	ETurboMCPRefusal FromToolAnswer(const FString& Answer, bool bErrorCarrier);
 }

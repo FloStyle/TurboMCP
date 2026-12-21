@@ -137,9 +137,6 @@ Python reader `Tools/tmcp_result.py` accepts the key and rejects a value outside
 | Prefix `stale_` | `stale_state` |
 | Any other code | `other` |
 
-`FTurboMCPResult::AppendTo` writes the line under a body. When its `Refusal` is empty and its
-`code` gives `other`, it applies the text rule of 4.4 to the body. The line format does not change.
-
 ### 4.4 Classification at the recorder
 
 `FRecordingToolset` is the choke point for every TurboMCP call. It sets the code explicitly for its

@@ -250,21 +250,7 @@ FString FTurboMCPResult::RenderLine() const
 
 FString FTurboMCPResult::AppendTo(const FString& Body) const
 {
-	// A result code without a table row says `other`. A legacy refusal body often names the reason in
-	// stable words, so the body text decides in that case. The copy happens only on this rare path.
-	FString Line;
-	if (Refusal == ETurboMCPRefusal::None
-		&& (Outcome == ETurboMCPResultOutcome::Refused || Outcome == ETurboMCPResultOutcome::Failed)
-		&& TurboMCPRefusal::FromResultCode(Code) == ETurboMCPRefusal::Other)
-	{
-		FTurboMCPResult Derived(*this);
-		Derived.Refusal = TurboMCPRefusal::FromToolAnswer(Body, false);
-		Line = Derived.RenderLine();
-	}
-	else
-	{
-		Line = RenderLine();
-	}
+	const FString Line = RenderLine();
 	if (Body.IsEmpty())
 	{
 		return Line;

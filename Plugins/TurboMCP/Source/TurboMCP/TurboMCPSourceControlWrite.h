@@ -211,8 +211,8 @@ public:
 	/**
 	 * Renders a plan for a Preview. Writes nothing and issues no checkout to any provider.
 	 *
-	 * InWriteTool is the registered name of the tool that the block belongs to, for example
-	 * EditTurboMCPSave or EditTurboMCPStructFields, so two answers cannot be mistaken for each other.
+	 * InWriteTool is the registered name of the tool that owns the block, for example
+	 * PreviewTurboMCPStructFields.
 	 */
 	static FString Render(const FTurboMCPWriteCheckoutPlan& InPlan, const FString& InWriteTool);
 

@@ -94,7 +94,7 @@ TEXT_RULES = (
     ("editor transaction is active", "foreign_transaction"), ("during a play session", "play_session"),
     ("idle editor", "unsafe_scope"), ("blocked for this editor session", "unsafe_scope"),
     ("undo capture of the host", "unsafe_scope"), ("discovery is still running", "unsafe_scope"),
-    ("still scanning", "unsafe_scope"), ("is compiling", "unsafe_scope"), ("game thread", "unsafe_scope"),
+    ("still scanning", "unsafe_scope"), ("game thread", "unsafe_scope"),
     ("not initialized", "unsafe_scope"), ("prevent deletion", "unsafe_scope"),
     ("references remain", "unsafe_scope"), ("did not finish", "unsafe_scope"),
     ("unsaved changes", "unsafe_scope"), ("tool-held input", "unsafe_scope"),

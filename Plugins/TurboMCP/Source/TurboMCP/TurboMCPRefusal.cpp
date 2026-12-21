@@ -78,10 +78,9 @@ namespace
 	};
 
 	/**
-	 * docs/design/v2-telemetry-and-friction.md section 4.4. A refusal without a result line has stable
-	 * words in its first line. The first phrase found decides, so a specific phrase comes before a
-	 * general one: "idle editor" wins over "requires", "not found" over "must be". A phrase is
-	 * lowercase ASCII. Tools/friction-report.py has the same rows in the same order.
+	 * Phrase rows for a refusal without a result line. The first phrase found decides, so a specific phrase
+	 * comes before a general one: "idle editor" before "requires". A phrase is lowercase ASCII.
+	 * Tools/friction-report.py holds the same rows in the same order.
 	 */
 	constexpr FTextRule TextRules[] = {
 		{ ETurboMCPRefusal::UnknownTool, TEXT("no tool named") },
@@ -111,7 +110,6 @@ namespace
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("undo capture of the host") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("discovery is still running") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("still scanning") },
-		{ ETurboMCPRefusal::UnsafeScope, TEXT("is compiling") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("game thread") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("not initialized") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("prevent deletion") },

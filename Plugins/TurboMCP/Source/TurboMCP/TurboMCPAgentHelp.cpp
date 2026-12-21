@@ -45,7 +45,7 @@ namespace
 
 	/** The call rule of the Unreal 5.9 registry, so that a client does not learn it from a refusal. */
 	constexpr TCHAR RequiredParameterRule[] =
-		TEXT("Send each required parameter, also when its value is empty; Unreal 5.9 refuses a call without one and a call with an unknown parameter name.");
+		TEXT("Send each required parameter, also with an empty value. Unreal 5.9 refuses a call that omits one. It also refuses an unknown parameter name.");
 
 	/**
 	 * Budget of one name listing page, and of the one line after each name. The largest
