@@ -32,6 +32,8 @@
 
 namespace TurboMCPVariableRemoval
 {
+constexpr int32 MaxUnloadedDependencies = 2048;
+
 bool DerivesFrom(UClass* Class, const UBlueprint* Owner)
 {
     for (UClass* Current=Class; Current; Current=Current->GetSuperClass())
@@ -41,29 +43,60 @@ bool DerivesFrom(UClass* Class, const UBlueprint* Owner)
 
 // Registry-only preflight: loading a Blueprint can also load hard dependencies.
 // This rejects known unsafe packages; it does not sandbox native PostLoad callbacks.
-FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed)
+// A loaded package ends the walk: its hard imports are in memory, so the seed load does not load them again.
+FString ReferenceLoadBlocker(FName Seed, TFunctionRef<bool(FName)> IsLoaded,
+    TFunctionRef<bool(FName)> IsMapOrRedirector, TFunctionRef<bool(FName, TArray<FName>&)> GetHardDependencies)
 {
-    using namespace UE::AssetRegistry;
     TArray<FName> Pending{Seed};
     TSet<FName> Seen; Seen.Add(Seed);
+    TArray<FName> Dependencies;
     for (int32 Index = 0; Index < Pending.Num(); ++Index)
     {
-        TArray<FAssetData> Assets;
-        Registry.GetAssetsByPackageName(Pending[Index], Assets, true, false);
-        if (Assets.ContainsByPredicate([](const FAssetData& Entry)
-            { return Entry.HasAnyPackageFlags(PKG_ContainsMap) || Entry.IsRedirector(); }))
-            return TEXT("map or redirector dependency: ") + Pending[Index].ToString();
-        TArray<FName> Dependencies;
-        if (!Registry.GetDependencies(Pending[Index], Dependencies, EDependencyCategory::Package, EDependencyQuery::Hard))
-            return TEXT("dependency metadata unavailable: ") + Pending[Index].ToString();
+        const FName Package = Pending[Index];
+        if (IsMapOrRedirector(Package)) return TEXT("map or redirector dependency: ") + Package.ToString();
+        Dependencies.Reset();
+        if (!GetHardDependencies(Package, Dependencies)) return TEXT("dependency metadata unavailable: ") + Package.ToString();
         for (FName Dependency : Dependencies)
         {
-            if (Dependency.ToString().StartsWith(TEXT("/Script/")) || Seen.Contains(Dependency)) continue;
-            if (Pending.Num() >= 2048) return TEXT("dependency inspection budget exceeded");
-            Seen.Add(Dependency); Pending.Add(Dependency);
+            bool bSeen = false;
+            Seen.Add(Dependency, &bSeen);
+            if (bSeen) continue;
+            if (Dependency.ToString().StartsWith(TEXT("/Script/")) || IsLoaded(Dependency)) continue;
+            if (Pending.Num() >= MaxUnloadedDependencies)
+                return FString::Printf(TEXT("more than %d unloaded hard dependency packages"), MaxUnloadedDependencies);
+            Pending.Add(Dependency);
         }
     }
     return FString();
+}
+
+FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed)
+{
+    using namespace UE::AssetRegistry;
+    TArray<FAssetData> Assets;
+    return ReferenceLoadBlocker(Seed,
+        [](FName Package)
+        {
+            const UPackage* Loaded = FindObjectFast<UPackage>(nullptr, Package);
+            return Loaded && Loaded->IsFullyLoaded();
+        },
+        [&Registry, &Assets](FName Package)
+        {
+            Assets.Reset();
+            Registry.GetAssetsByPackageName(Package, Assets, true, false);
+            return Assets.ContainsByPredicate([](const FAssetData& Entry)
+                { return Entry.HasAnyPackageFlags(PKG_ContainsMap) || Entry.IsRedirector(); });
+        },
+        [&Registry](FName Package, TArray<FName>& Dependencies)
+        { return Registry.GetDependencies(Package, Dependencies, EDependencyCategory::Package, EDependencyQuery::Hard); });
+}
+
+// The refusal tells the caller how to continue: a Blueprint that the editor already holds is read
+// from memory with no preflight.
+FString LoadBlockerRefusal(const FString& ObjectPath, const FString& Blocker)
+{
+    return TEXT("error: Cannot safely inspect ") + ObjectPath + TEXT(": ") + Blocker
+        + TEXT(". Nothing removed. Next step: open ") + ObjectPath + TEXT(" in the editor, so that it is loaded, then preview again.");
 }
 
 // Discovery may load dependent Blueprints. It never edits or removes references.
@@ -120,8 +153,7 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
                     const FString Blocker = ReferenceLoadBlocker(Registry, Package);
                     if (!Blocker.IsEmpty())
                     {
-                        InspectError = TEXT("error: Cannot safely inspect ") + Data.GetObjectPathString()
-                            + TEXT(": ") + Blocker + TEXT(". Nothing removed.");
+                        InspectError = LoadBlockerRefusal(Data.GetObjectPathString(), Blocker);
                         return false;
                     }
                     Blueprint = Cast<UBlueprint>(Data.GetAsset());
@@ -135,6 +167,9 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
             }
             return IsChildClass;
         });
+    if (Scan.bLimitExceeded)
+        return FString::Printf(TEXT("error: More than %d packages refer directly to this Blueprint or its child Blueprints. TurboMCP must inspect each one for a reader, so it cannot prove that the variable is unused. Nothing removed. Next step: use Find References on the variable in the Blueprint editor, then delete it in the My Blueprint panel."),
+            FTurboMCPFunctionPackageScan::MaxCandidates);
     if (!Scan.Error.IsEmpty()) return Scan.Error;
     OutPackagesInspected = Scan.Candidates.Num();
     for (TObjectIterator<UBlueprint> It; It; ++It)
@@ -554,7 +589,7 @@ FString Discover(UBlueprint* Owner, TArray<UBlueprint*>& Blueprints, FString& Co
             return TEXT("Referencer metadata is unavailable for ") + Packages[I].ToString();
         for (FName Package : Referencers) if (!Seen.Contains(Package))
         {
-            if (Packages.Num() >= 256) return TEXT("More than 256 dependent packages require inspection. Use the editor for this rename.");
+            if (Packages.Num() >= 256) return TEXT("More than 256 packages refer to this Blueprint, directly or through other packages, and this tool inspects at most 256. Rename the variable in the Blueprint editor My Blueprint panel, then compile the users that ReadTurboMCPRefs lists.");
             Seen.Add(Package); Packages.Add(Package);
         }
     }
@@ -614,7 +649,7 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     // Unreal's member rename updates only the dispatcher call and bind nodes of the owner Blueprint.
     // Bound events in other Blueprints store the dispatcher by name only and keep the old name.
     if (Variable.VarType.PinCategory == FName(TEXT("mcdelegate")) || Variable.VarType.PinCategory == FName(TEXT("delegate")))
-        return Refuse(TEXT("Event dispatcher and delegate renames are not supported: bound events in other Blueprints store the old name, and no TurboMCP tool migrates them. Rename the dispatcher in the Blueprint editor My Blueprint panel. Then find its users with ReadTurboMCPNodeFind and ReadTurboMCPRefs, and compile each one with EditTurboMCPCompile."));
+        return Refuse(TEXT("Event dispatchers and delegate variables are out of scope for this tool. Unreal's rename updates only the call and bind nodes of the owner Blueprint; bound events in other Blueprints keep the old name, and no TurboMCP tool migrates them. Safe alternative: rename the dispatcher in the Blueprint editor My Blueprint panel. Then find its users with ReadTurboMCPNodeFind and ReadTurboMCPRefs, and compile each one with EditTurboMCPCompile."));
     const FName NewVariableName(*NewName);
     if (Variable.VarName.ToString().Equals(NewName, ESearchCase::CaseSensitive)) return TEXT("unchanged: The member variable already has that name.");
     if (Variable.VarName == NewVariableName) return Refuse(TEXT("Case-only renames are not supported."));

@@ -263,6 +263,24 @@ TurboMCP applies one rule to its read tools while a Play In Editor session runs.
 
 A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
 
+### Remove or rename a member variable
+
+`EditTurboMCPVariableRemove` looks for readers of the variable before it removes the declaration. A reader refers to the class that declares the variable, or to a child Blueprint of that class. So the tool inspects only the packages that refer directly to the Blueprint or to its child Blueprints. The number of packages that the Blueprint itself depends on does not limit the removal.
+
+| Limit | Refusal and next step |
+| --- | --- |
+| More than 4096 packages refer directly to the Blueprint or its child Blueprints | Use Find References on the variable in the Blueprint editor, then delete it in the My Blueprint panel. |
+| A referencer Blueprint is not loaded, and loading it would also load a map, a redirector or more than 2048 packages that are not loaded | Open that referencer in the editor, so that it is loaded, then preview again. A loaded Blueprint is inspected in memory. |
+| The variable is an event dispatcher or a delegate | Remove the dispatcher in the Blueprint editor after `ReadTurboMCPNodeFind` shows no user. |
+
+`EditTurboMCPVariableRename` inspects at most 256 packages that refer to the Blueprint directly or through other packages. Above that number, rename the variable in the Blueprint editor and compile its users.
+
+Event dispatchers and delegate variables are out of scope for `EditTurboMCPVariableRename` in TurboMCP 2.1.0. The rename path of Unreal updates only the call and bind nodes of the owner Blueprint. Bound events in other Blueprints keep the old name. The safe alternative:
+
+1. Rename the dispatcher in the My Blueprint panel of the Blueprint editor.
+2. Find its users with `ReadTurboMCPNodeFind` and `ReadTurboMCPRefs`.
+3. Compile each user with `EditTurboMCPCompile`, and fix each bound event that still uses the old name.
+
 ### Find a tool without the full toolset schema
 
 The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
