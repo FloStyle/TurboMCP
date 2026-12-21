@@ -360,8 +360,8 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `ReadTurboMCPOverrides` | `asset` | `include` |
 | `ReadTurboMCPCommentList` | `asset` | `graphName`, `scope`, `offset`, `limit` |
 | `ReadTurboMCPDataTable` | `asset` | `include`, `columns`, `textMode`, `offset`, `limit`, `rowFilter`, `revision` |
-| `ReadTurboMCPCallLog` | `filter`, `since` | `limit` |
-| `ReadTurboMCPCallCost` | `since` | `filter`, `cap` |
+| `ReadTurboMCPCallLog` | - | `filter`, `limit`, `since` |
+| `ReadTurboMCPCallCost` | - | `since`, `filter`, `cap` |
 | `ReadTurboMCPToolSchema` | - | `toolset`, `tool` |
 | `ReadTurboMCPMaterialLabels` | `asset` | - |
 | `ReadTurboMCPMaterialLoad` | `asset`, `bIncludeInstanceOverrides`, `tokenBudget` | - |
@@ -432,7 +432,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `PreviewTurboMCPGraphGroupPlacement` | `asset`, `graphName`, `nodeIds` | - |
 | `PreviewTurboMCPAssetRevert` | `asset` | - |
 | `PreviewTurboMCPGraphSwapCall` | `asset`, `graphName`, `nodeId`, `replacementTypeId`, `keepOld` | `options` |
-| `PreviewTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetTypeId`, `targetPin` | `targetNodeId`, `keepSource` |
+| `PreviewTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetPin` | `targetNodeId`, `targetTypeId`, `keepSource` |
 | `PreviewTurboMCPBatchEdit` | `operations` | - |
 | `PreviewTurboMCPGraphConnect` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetPin` | - |
 | `PreviewTurboMCPGraphRemove` | `asset`, `graphName`, `nodes`, `links` | - |
@@ -514,7 +514,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPAssetRevert` | `asset`, `confirm` | - |
 | `EditTurboMCPGraphPositions` | `asset`, `graphName`, `positions` | - |
 | `EditTurboMCPGraphSwapCall` | `asset`, `graphName`, `nodeId`, `replacementTypeId`, `keepOld` | `options` |
-| `EditTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetTypeId`, `targetPin` | `targetNodeId`, `keepSource` |
+| `EditTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetPin` | `targetNodeId`, `targetTypeId`, `keepSource` |
 | `EditTurboMCPBatchEdit` | `operations` | - |
 | `EditTurboMCPGraphConnect` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetPin` | - |
 | `EditTurboMCPGraphRemove` | `asset`, `graphName`, `nodes`, `links` | - |
