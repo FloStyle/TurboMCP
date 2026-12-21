@@ -54,25 +54,34 @@ bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Short collapsed graph ID names the Blueprint"), TurboMCPNodeId::Parse(ShortId).AssetName, BP->GetName());
     TestTrue(TEXT("Graph asset of a collapsed graph"), TurboMCPNodeId::GetGraphAsset(Collapsed) == BP);
 
-    const FString Resolved = UTurboMCPReadToolset::ReadTurboMCPNodeResolve(LongId);
-    AddInfo(Resolved);
-    TestTrue(TEXT("Node resolve accepts the collapsed graph ID"), Resolved.Contains(TEXT("1 resolved, 0 refused")));
-    const FString Context = UTurboMCPReadToolset::ReadTurboMCPNodeContext(TEXT(""), TEXT(""), LongId, 0);
-    TestFalse(TEXT("Node context accepts the collapsed graph ID"), Context.StartsWith(TEXT("error:")));
-
-    FTurboMCPGraphAppend::FPlan Plan;
-    FString Error;
-    const FString AppendText = FString::Printf(TEXT("(\"Function|/Script/Engine.KismetSystemLibrary:PrintString\" ; %s\n)"), *LongId);
-    if (TestTrue(TEXT("Append text with a collapsed graph ID parses"), FTurboMCPGraphAppend::Plan(Asset, Collapsed->GetName(), AppendText, Plan, Error)))
+    // Every ID form that a reader prints for a node in a collapsed graph resolves in every tool.
+    const FString BareKey = TurboMCPNodeId::MakeKey(Print->NodeGuid);
+    for (const FString& Id : {LongId, ShortId})
     {
-        TestTrue(TEXT("Append resolves the collapsed graph ID as a link"), Plan.Nodes.Num() == 1 && Plan.Nodes[0].bLinksToExisting);
-        TestFalse(TEXT("Append does not refuse the collapsed graph ID"),
-            FString::Join(Plan.Refusals, TEXT("\n")).Contains(TEXT("does not identify the selected asset/graph")));
+        const FString Resolved = UTurboMCPReadToolset::ReadTurboMCPNodeResolve(Id);
+        AddInfo(Resolved);
+        TestTrue(TEXT("Node resolve accepts the collapsed graph ID"), Resolved.Contains(TEXT("1 resolved, 0 refused")));
+        const FString Context = UTurboMCPReadToolset::ReadTurboMCPNodeContext(TEXT(""), TEXT(""), Id, 0);
+        TestTrue(TEXT("Node context accepts the collapsed graph ID"), Context.StartsWith(TEXT("read:")));
     }
-    else AddError(Error);
+    TestTrue(TEXT("Node context accepts a bare key in the collapsed graph"),
+        UTurboMCPReadToolset::ReadTurboMCPNodeContext(Asset, Collapsed->GetName(), BareKey, 0).StartsWith(TEXT("read:")));
+
+    for (const FString& Id : {LongId, ShortId, BareKey})
+    {
+        FTurboMCPGraphAppend::FPlan Plan;
+        FString Error;
+        const FString AppendText = FString::Printf(TEXT("(\"Function|/Script/Engine.KismetSystemLibrary:PrintString\" ; %s\n)"), *Id);
+        if (TestTrue(TEXT("Append text with a collapsed graph ID parses"), FTurboMCPGraphAppend::Plan(Asset, Collapsed->GetName(), AppendText, Plan, Error)))
+        {
+            AddInfo(FString::Join(Plan.Refusals, TEXT("\n")));
+            TestTrue(TEXT("Append resolves the collapsed graph ID as a link"), Plan.Nodes.Num() == 1 && Plan.Nodes[0].bLinksToExisting);
+            TestEqual(TEXT("Append does not refuse the collapsed graph ID"), Plan.Refusals.Num(), 0);
+        }
+        else AddError(Error);
+    }
 
     // Pin default accepts the long ID, the short ID and a bare key, by the shared rule.
-    const FString BareKey = TurboMCPNodeId::MakeKey(Print->NodeGuid);
     int32 Step = 0;
     for (const FString& Id : {LongId, ShortId, BareKey})
     {
@@ -106,7 +115,26 @@ bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The other box with the same prefix is unchanged"), First->NodeComment, FString(TEXT("First")));
     const FString Shared = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("delete"), TEXT(""), TEXT("abcdef"));
     TestFalse(TEXT("A shared six-digit key is refused"), Shared.StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("The refusal is the shared ambiguity text"), Shared.Contains(TEXT(" is ambiguous: ")));
     TestTrue(TEXT("Both boxes remain after the refusal"), Outer->Nodes.Contains(First) && Outer->Nodes.Contains(Second));
+
+    // Fit by full ID resizes only the named box, around the composite node.
+    const FString FirstId = TurboMCPNodeId::MakeForNode(First, true);
+    const FIntPoint FirstSize(First->NodeWidth, First->NodeHeight);
+    const FIntPoint SecondSize(Second->NodeWidth, Second->NodeHeight);
+    const FString Fitted = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("fit"),
+        TurboMCPNodeId::MakeForNode(Composite, true), SecondId);
+    AddInfo(Fitted);
+    TestTrue(TEXT("Fit by full ID changes the box"), Fitted.StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("Fit changes the named box"), FIntPoint(Second->NodeWidth, Second->NodeHeight) != SecondSize);
+    TestEqual(TEXT("Fit leaves the other box with the same prefix"), FIntPoint(First->NodeWidth, First->NodeHeight), FirstSize);
+
+    // Delete by full ID removes only the named box.
+    const FString Deleted = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("delete"), TEXT(""), FirstId);
+    AddInfo(Deleted);
+    TestTrue(TEXT("Delete by full ID changes the graph"), Deleted.StartsWith(TEXT("changed:")));
+    TestFalse(TEXT("The named box is deleted"), Outer->Nodes.Contains(First));
+    TestTrue(TEXT("The other box with the same prefix remains"), Outer->Nodes.Contains(Second) && Second->NodeComment == TEXT("Renamed"));
     return !HasAnyErrors();
 }
 #endif

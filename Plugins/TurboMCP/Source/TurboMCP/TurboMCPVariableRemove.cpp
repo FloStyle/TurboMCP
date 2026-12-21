@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPNodeId.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -258,8 +259,10 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
     if (!ResolveError.IsEmpty()) return ResolveError;
     UBlueprint* Blueprint=LoadObject<UBlueprint>(nullptr,*Resolved.ObjectPath);
     if (!Blueprint || Name.IsEmpty() || FName(*Name).IsNone()) return TEXT("error: Specify a Blueprint and an owned member variable name. Nothing removed.");
-    const int32 Index=Blueprint->NewVariables.IndexOfByPredicate([&](const FBPVariableDescription& V){return V.VarName.ToString()==Name;});
-    if (Index==INDEX_NONE) return TEXT("error: Exact owned member variable not found. Inherited, local, component and widget-generated variables are not removable here.");
+    FString NameError;
+    const int32 Index=TurboMCPNodeId::FindVariableByName(Blueprint->NewVariables,Name,NameError);
+    if (!NameError.IsEmpty()) return TEXT("error: ")+NameError+TEXT(" Nothing removed.");
+    if (Index==INDEX_NONE) return TEXT("error: Owned member variable not found. Inherited, local, component and widget-generated variables are not removable here.");
     const FBPVariableDescription Variable=Blueprint->NewVariables[Index];
     // The reference scan below reads variable nodes only. Dispatcher call, bind and bound-event
     // nodes do not report the dispatcher through them, so a used dispatcher would look unused.
@@ -351,8 +354,10 @@ FString RemoveLocal(const FString& Asset, const FString& Function, const FString
     if (Entries.Num() != 1 || !Entries[0])
         return TEXT("error: Function must have exactly one entry node. Nothing removed.");
     UK2Node_FunctionEntry* Entry = Entries[0];
-    const int32 Index = Entry->LocalVariables.IndexOfByPredicate([&](const FBPVariableDescription& V) { return V.VarName.ToString() == Name; });
-    if (Index == INDEX_NONE) return TEXT("error: Exact local variable declaration not found. Nothing removed.");
+    FString NameError;
+    const int32 Index = TurboMCPNodeId::FindVariableByName(Entry->LocalVariables, Name, NameError);
+    if (!NameError.IsEmpty()) return TEXT("error: ") + NameError + TEXT(" Nothing removed.");
+    if (Index == INDEX_NONE) return TEXT("error: Local variable declaration not found. Nothing removed.");
     const FBPVariableDescription Variable = Entry->LocalVariables[Index];
     if (!Variable.VarGuid.IsValid() || !Blueprint->SkeletonGeneratedClass || Blueprint->Status == BS_Error)
         return TEXT("error: Local identity or skeleton is unavailable. Compile successfully and preview again; nothing removed.");
@@ -451,8 +456,10 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
     TArray<UK2Node_FunctionEntry*> Entries; ScopeGraph->GetNodesOfClass(Entries);
     if (Entries.Num() != 1 || !Entries[0]) return TEXT("error: Function must have exactly one entry. Nothing renamed.");
     UK2Node_FunctionEntry* Entry = Entries[0];
-    const int32 Index = Entry->LocalVariables.IndexOfByPredicate([&](const FBPVariableDescription& V) { return V.VarName.ToString() == Name; });
-    if (Index == INDEX_NONE) return TEXT("error: Exact local declaration not found. Nothing renamed.");
+    FString NameError;
+    const int32 Index = TurboMCPNodeId::FindVariableByName(Entry->LocalVariables, Name, NameError);
+    if (!NameError.IsEmpty()) return TEXT("error: ") + NameError + TEXT(" Nothing renamed.");
+    if (Index == INDEX_NONE) return TEXT("error: Local declaration not found. Nothing renamed.");
     const FBPVariableDescription Variable = Entry->LocalVariables[Index];
     if (!Variable.VarGuid.IsValid() || !Blueprint->SkeletonGeneratedClass || Blueprint->Status == BS_Error)
         return TEXT("error: Compile the Blueprint successfully before previewing this rename.");
@@ -642,8 +649,9 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
         Owner = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
     }
     if (!Owner || !Ready(Owner)) return Refuse(TEXT("Blueprint is not ready. Compile successfully before previewing."));
-    // FName equality ignores letter case, so member names follow the same rule as variable add, remove and the readers.
-    const int32 Index = Owner->NewVariables.IndexOfByPredicate([&](const FBPVariableDescription& V) { return V.VarName.ToString().Equals(Name, ESearchCase::IgnoreCase); });
+    FString NameError;
+    const int32 Index = TurboMCPNodeId::FindVariableByName(Owner->NewVariables, Name, NameError);
+    if (!NameError.IsEmpty()) return Refuse(NameError);
     if (Index == INDEX_NONE) return Refuse(TEXT("Owned member not found. Inherited, local and generated variables are not supported."));
     const FBPVariableDescription Variable = Owner->NewVariables[Index];
     // Unreal's member rename updates only the dispatcher call and bind nodes of the owner Blueprint.

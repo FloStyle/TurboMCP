@@ -34,23 +34,19 @@ namespace
 	{
         int32 Matches = 0;
         UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, Name, Matches);
+        if (Graph == nullptr) return nullptr;
         return Matches == 1 ? Graph : nullptr;
+	}
+
+	UEdGraphNode* NodeById(UEdGraph* Graph, const FString& Id, FString& OutError)
+	{
+		return TurboMCPNodeId::SelectNode(Graph, Id, OutError);
 	}
 
 	UEdGraphNode* NodeById(UEdGraph* Graph, const FString& Id)
 	{
-		if (Graph == nullptr) return nullptr;
-        UEdGraphNode* Match = nullptr;
-		for (UEdGraphNode* Node : Graph->Nodes)
-		{
-            if (Node && (TurboMCPNodeId::MakeForNode(Node, true) == Id
-                || TurboMCPNodeId::MakeForNode(Node, false) == Id))
-            {
-                if (Match && Match != Node) return nullptr;
-                Match = Node;
-            }
-		}
-		return Match;
+		FString Unused;
+		return NodeById(Graph, Id, Unused);
 	}
 
 	UEdGraphPin* PinByName(UEdGraphNode* Node, const FString& Name, EEdGraphPinDirection Direction)
@@ -216,10 +212,9 @@ bool FTurboMCPGraphSwapCall::Plan(const FString& InAsset, const FString& InGraph
 		return false;
 	}
 	OutPlan.NodeCountBefore = Graph->Nodes.Num();
-	UEdGraphNode* Old = NodeById(Graph, OutPlan.OldNodeId);
+	UEdGraphNode* Old = NodeById(Graph, OutPlan.OldNodeId, OutError);
 	if (Old == nullptr)
 	{
-		OutError = FString::Printf(TEXT("node '%s' is missing or ambiguous in graph '%s'; use an exact reader node ID"), *OutPlan.OldNodeId, *OutPlan.GraphName);
 		return false;
 	}
 	UK2Node_CallFunction* OldCall = Cast<UK2Node_CallFunction>(Old);
@@ -333,14 +328,16 @@ bool FTurboMCPGraphSwapCall::Plan(const FString& InAsset, const FString& InGraph
 			if (!Pair.Value || !Pair.Value->TryGetObject(Spec) || !Spec || !Spec->IsValid() || (*Spec)->Values.Num() != 2
 				|| !(*Spec)->TryGetStringField(TEXT("node"), NodeId) || !(*Spec)->TryGetStringField(TEXT("pin"), PinName))
 			{ OutError = TEXT("new_inputs entries require node and pin strings"); return false; }
-			UEdGraphNode* Source = NodeById(Graph, NodeId);
+			FString SourceError;
+			UEdGraphNode* Source = NodeById(Graph, NodeId, SourceError);
+			if (Source == nullptr) { OutError = TEXT("new_inputs '") + DestName + TEXT("': ") + SourceError; return false; }
 			UEdGraphPin* From = PinByName(Source, PinName, EGPD_Output);
 			UEdGraphPin* To = PinByName(Probe, DestName, EGPD_Input);
 			if ((OutPlan.bTargetSelf && DestName == TEXT("self")) || !From || !To || Source == Old || From->bOrphanedPin || To->bOrphanedPin
 				|| From->PinType.PinCategory == TEXT("exec") || !(From->PinType == To->PinType)
 				|| OutPlan.Links.ContainsByPredicate([&](const FLink& L) { return !L.bOldPinIsOutput && L.NewPinName == DestName; }))
 			{ OutError = TEXT("new input link is missing, incompatible, or already supplied by the old call"); return false; }
-			FLink L; L.bNewInput = true; L.NewPinName = DestName; L.OtherNodeId = NodeId; L.OtherPinName = PinName;
+			FLink L; L.bNewInput = true; L.NewPinName = DestName; L.OtherNodeId = TurboMCPNodeId::MakeForNode(Source, /*bLongForm=*/true); L.OtherPinName = PinName;
 			OutPlan.Links.Add(MoveTemp(L));
 		}
 	}

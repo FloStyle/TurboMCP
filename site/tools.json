@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "f9400327837b7e8633f6421cd4ebae8c372951de9b0b994d11306fdd5c1a1a3c",
+  "sourceTextSha256": "6e1f8ef9e53da15b5d1e740fcc11e6c78092e7b8a4cb59a64670017df425d29a",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -623,7 +623,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact full or short reader ID for a Create Event node in GraphName. Missing, ambiguous or unconnected delegate signatures refuse."
+          "description": "Create Event node: a reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. Missing, ambiguous or unconnected delegate signatures refuse."
         },
         {
           "name": "FunctionName",
@@ -1165,7 +1165,7 @@
           "type": "const TArray<FString>&",
           "required": true,
           "default": null,
-          "description": "Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]."
+          "description": "Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]."
         },
         {
           "name": "DeltaX",
@@ -1372,7 +1372,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required source reader node ID in the named graph. Empty or unresolved IDs are refused."
+          "description": "Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused."
         },
         {
           "name": "SourcePin",
@@ -1386,7 +1386,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Existing target reader node ID, or empty to create a node using TargetTypeId. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId."
+          "description": "Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId."
         },
         {
           "name": "TargetTypeId",
@@ -1507,7 +1507,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact reader ID of the existing call node to replace; empty is invalid."
+          "description": "Existing call node to replace. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty is invalid."
         },
         {
           "name": "ReplacementTypeId",
@@ -1798,7 +1798,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact case-sensitive local variable name."
+          "description": "Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names."
         },
         {
           "name": "Confirm",
@@ -1836,7 +1836,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact current local declaration name."
+          "description": "Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names."
         },
         {
           "name": "NewName",
@@ -2049,7 +2049,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact full reader ID of the existing supported node."
+          "description": "Existing supported node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs."
         },
         {
           "name": "Count",
@@ -2400,7 +2400,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact case-sensitive owned member name; inherited/native/component/widget-generated variables refuse."
+          "description": "Owned member name; letter case is ignored. Two members that differ only in letter case refuse with their names. Inherited/native/component/widget-generated variables refuse."
         },
         {
           "name": "InstanceEditable",
@@ -2445,7 +2445,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable."
+          "description": "Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable."
         },
         {
           "name": "Confirm",
@@ -2476,7 +2476,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Same exact current member name used for preview."
+          "description": "Same member name used for preview; letter case is ignored."
         },
         {
           "name": "NewName",
@@ -3610,7 +3610,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact full or short reader ID for a Create Event node in GraphName. Missing, ambiguous or unconnected delegate signatures refuse."
+          "description": "Create Event node: a reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. Missing, ambiguous or unconnected delegate signatures refuse."
         },
         {
           "name": "FunctionName",
@@ -4107,7 +4107,7 @@
           "type": "const TArray<FString>&",
           "required": true,
           "default": null,
-          "description": "Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]."
+          "description": "Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]."
         },
         {
           "name": "DeltaX",
@@ -4159,7 +4159,7 @@
           "type": "const TArray<FString>&",
           "required": true,
           "default": null,
-          "description": "Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]. Searches candidate positions near linked outside nodes; not a global optimum. No outside links or no shorter feasible candidate produces no proposal. Apply returned offsets and DestinationBox with EditTurboMCPGraphGroupMove; it rechecks current geometry."
+          "description": "Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]. Searches candidate positions near linked outside nodes; not a global optimum. No outside links or no shorter feasible candidate produces no proposal. Apply returned offsets and DestinationBox with EditTurboMCPGraphGroupMove; it rechecks current geometry."
         }
       ],
       "sourceLine": 1340
@@ -4314,7 +4314,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required source reader node ID in the named graph. Empty or unresolved IDs are refused."
+          "description": "Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused."
         },
         {
           "name": "SourcePin",
@@ -4328,7 +4328,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Existing target reader node ID, or empty to create a node using TargetTypeId. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId."
+          "description": "Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId."
         },
         {
           "name": "TargetTypeId",
@@ -4449,7 +4449,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact reader ID of the existing call node to replace; empty is invalid."
+          "description": "Existing call node to replace. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty is invalid."
         },
         {
           "name": "ReplacementTypeId",
@@ -4761,7 +4761,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact case-sensitive local variable name."
+          "description": "Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names."
         }
       ],
       "sourceLine": 1051
@@ -4792,7 +4792,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact current local declaration name."
+          "description": "Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names."
         },
         {
           "name": "NewName",
@@ -4950,7 +4950,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact full reader ID of the existing supported node."
+          "description": "Existing supported node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs."
         },
         {
           "name": "Count",
@@ -5200,7 +5200,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact case-sensitive owned member name; inherited/native/component/widget-generated variables refuse."
+          "description": "Owned member name; letter case is ignored. Two members that differ only in letter case refuse with their names. Inherited/native/component/widget-generated variables refuse."
         },
         {
           "name": "InstanceEditable",
@@ -5245,7 +5245,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable."
+          "description": "Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable."
         }
       ],
       "sourceLine": 1035
@@ -5269,7 +5269,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Owned member name; letter case is ignored, as in variable add and remove. Inherited, local, component and widget-generated variables are not supported."
+          "description": "Owned member name; letter case is ignored, as in variable add and remove. Two members that differ only in letter case refuse with their names. Inherited, local, component and widget-generated variables are not supported."
         },
         {
           "name": "NewName",
@@ -6379,7 +6379,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result."
+          "description": "Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result. This tool takes no graph, so a bare key is refused; use ReadTurboMCPNodeContext with Asset and GraphName for a bare key."
         }
       ],
       "sourceLine": 228

@@ -8,6 +8,7 @@ session = Session()
 session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 for name in ("TurboMCP.Read.NodeSearchJson", "TurboMCP.Read.NodeFindScopeAndPhrase", "TurboMCP.NodeId.SharedIdentityRule",
+             "TurboMCP.NodeId.BareKeyEveryTool", "TurboMCP.NodeId.MemberNameCase",
              # Kept out of test-graph-append, which already reaches the 600-second suite limit.
              "TurboMCP.GraphAppend.BoundEventAndDispatcherIds"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})

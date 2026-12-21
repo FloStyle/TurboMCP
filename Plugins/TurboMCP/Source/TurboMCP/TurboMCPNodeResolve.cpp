@@ -39,7 +39,6 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPBlueprintRead.h"
-#include "TurboMCPGraphScratch.h"
 #include "K2Node_FunctionEntry.h"
 
 // Resolve exact reader identities and expose pin details for edit planning.
@@ -361,6 +360,13 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeResolve(const FString& NodeIds)
 	{
 		const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(Part);
 
+		if (!TurboMCPNodeId::NormaliseKey(Part).IsEmpty())
+		{
+			// This tool takes no graph, so a bare key cannot name one node.
+			Errors += TEXT("\nerror: ") + TurboMCPNodeId::BareKeyWithoutScopeMessage(Part);
+			++RefusedCount;
+			continue;
+		}
 		if (!Parsed.IsComplete())
 		{
 			// Name what is missing rather than reporting a malformed ID. P7 wants
@@ -508,15 +514,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeResolve(const FString& NodeIds)
 		{
 			// 3.1 says to widen the key when two nodes share the first six digits.
 			// Handing back one of them would be a guess.
-			Errors += FString::Printf(
-				TEXT("\nerror: the key %s fits %d nodes in %s, so it is ambiguous. ")
-				TEXT("Use more digits:"),
-				*Parsed.NodeKey, MatchCount, *Parsed.GraphName);
-			for (const UEdGraphNode* Node : Matches)
-			{
-				Errors += FString::Printf(TEXT("\n      %s"),
-					*TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true));
-			}
+			Errors += TEXT("\nerror: ") + TurboMCPNodeId::AmbiguousIdMessage(Part, Matches);
 			++RefusedCount;
 			continue;
 		}
@@ -917,6 +915,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeContext(const FString& Asset,const
     const FString GraphSelector = GraphName.IsEmpty() && Identity.IsComplete() ? Identity.GraphName : GraphName;
     if (Identity.IsComplete() && !GraphName.IsEmpty() && !GraphName.Equals(Identity.GraphName, ESearchCase::IgnoreCase))
         return TEXT("error: GraphName conflicts with the graph in NodeId. Use matching selectors or leave GraphName empty.");
+    if (!Identity.IsComplete() && (Asset.IsEmpty() || GraphName.IsEmpty()))
+        return TEXT("error: NodeId has no asset and graph parts, so it needs Asset and GraphName to name one node. Pass both, or pass the full node ID.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error=FTurboMCPAssetResolver::Resolve(AssetSelector,Resolved);
     if(!Error.IsEmpty()) return Error;
@@ -931,18 +931,10 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeContext(const FString& Asset,const
     int32 Matches=0; UEdGraph* Graph=Blueprint?TurboMCPNodeId::FindGraphByName(Blueprint,GraphSelector,Matches):nullptr;
     if(!Blueprint) return FString::Printf(TEXT("error: could not load %s as a Blueprint. Select a Blueprint asset and retry."), *Resolved.ObjectPath);
     if(!Graph || Matches!=1) return FString::Printf(TEXT("error: graph '%s' must resolve uniquely in %s. Available graphs: %s. Use an exact unique graph name."), *GraphSelector, *Resolved.ObjectPath, *ListGraphNames(Blueprint));
-    UEdGraphNode* Selected=TurboMCPGraphScratch::Find(Graph,NodeId);
-    // Bare reader keys are valid only within the explicitly resolved graph.
-    // Never strip a qualified ID: a wrong graph or asset must remain a refusal.
-    if (!Selected && !TurboMCPNodeId::NormaliseKey(NodeId).IsEmpty())
-    {
-        TArray<UEdGraphNode*> KeyMatches;
-        const int32 Count = TurboMCPNodeId::FindNodesByKey(Graph, NodeId, KeyMatches);
-        if (Count > 1)
-            return TEXT("error: node key is ambiguous in this graph. Use more GUID digits or a full node ID from ReadTurboMCPNodeFind.");
-        if (Count == 1) Selected = KeyMatches[0];
-    }
-    if(!Selected) return FString::Printf(TEXT("error: node ID '%s' does not resolve uniquely in graph '%s'. Use ReadTurboMCPNodeFind to obtain a fresh ID from this graph, then retry."), *NodeId, *GraphSelector);
+    // A bare key is scoped by the resolved graph; a qualified ID must name that graph.
+    FString NodeError;
+    UEdGraphNode* Selected=TurboMCPNodeId::SelectNode(Graph,NodeId,NodeError);
+    if(!Selected) return TEXT("error: ")+NodeError;
     TSet<UEdGraphNode*> Context;
     TArray<UEdGraphNode*> Queue; Queue.Add(Selected);
     TArray<FString> Entries;
