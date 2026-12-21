@@ -826,26 +826,10 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 					continue;
 				}
 
+				// A backward data wire is counted after every rule has planned its moves (step 7b):
+				// the R1 pure carry and R2 can repair one, so a count made here would overstate it.
 				if (!bIsExec)
 				{
-					// A BACKWARD DATA WIRE THAT NO RULE COVERS IS LEFT ALONE AND COUNTED. R2 owns the
-					// getter shape and R1 the exec shape; moving a node merely because a data wire points
-					// backwards would be the pass guessing.
-					//
-					// The getter case is picked up by R2 below, so only the REST is counted here.
-					if (!Nodes[TargetIndex].bIsGetter)
-					{
-						const FString Description = FString::Printf(TEXT("%s.%s -> %s.%s"),
-							*Nodes[SourceIndex].Key, *Pin->PinName.ToString(),
-							*Nodes[TargetIndex].Key, *Far->PinName.ToString());
-						// THE TOTAL IS COUNTED EVEN WHEN THE LIST IS CAPPED, because the report
-						// prints a count and a capped list cannot supply it.
-						++OutPlan.UncoveredDataWiresTotal;
-						if (OutPlan.UncoveredDataWires.Num() < MaxListedKeys)
-						{
-							OutPlan.UncoveredDataWires.Add(Description);
-						}
-					}
 					continue;
 				}
 
@@ -1426,6 +1410,66 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			OutPlan.WireLengthBefore, OutPlan.WireLengthAfter);
 	}
 
+	// ---- 9. Backward data wires that the edit leaves --------------------------------------------
+	//
+	// Counted with the report's predicate on the layout that the edit writes: the planned one when the
+	// edit applies, the current one when it writes nothing. The R1 pure carry and R2 move producers left
+	// of their consumers, so a count made before planning listed wires that the edit repairs.
+	auto RectAfterEdit = [&OutPlan](const FNode& InNode)
+	{
+		FTurboMCPLayoutReport::FRect Rect = PlannedRect(InNode);
+		if (!OutPlan.bWouldApply)
+		{
+			Rect.MaxX += InNode.X - Rect.MinX;
+			Rect.MinX = InNode.X;
+		}
+		return Rect;
+	};
+	for (UEdGraphNode* Node : Graph->Nodes)
+	{
+		if (Node == nullptr || IsComment(Node) || IsKnot(Node))
+		{
+			continue;
+		}
+		const int32 SourceIndex = IndexOfKey(Index, KeyOf(Node));
+		if (SourceIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		const FTurboMCPLayoutReport::FRect SourceRect = RectAfterEdit(Nodes[SourceIndex]);
+		for (UEdGraphPin* Pin : Node->Pins)
+		{
+			if (Pin == nullptr || Pin->Direction != EGPD_Output
+				|| Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
+			{
+				continue;
+			}
+			for (UEdGraphPin* Link : Pin->LinkedTo)
+			{
+				UEdGraphPin* Far = ThroughKnots(Link);
+				UEdGraphNode* FarOwner = Far != nullptr ? Far->GetOwningNodeUnchecked() : nullptr;
+				if (FarOwner == nullptr || IsComment(FarOwner) || IsKnot(FarOwner))
+				{
+					continue;
+				}
+				const int32 TargetIndex = IndexOfKey(Index, KeyOf(FarOwner));
+				if (TargetIndex == INDEX_NONE || TargetIndex == SourceIndex
+					|| RectAfterEdit(Nodes[TargetIndex]).MinX >= SourceRect.MaxX)
+				{
+					continue;
+				}
+				// The total is counted even when the list is capped, because the preview prints it.
+				++OutPlan.UncoveredDataWiresTotal;
+				if (OutPlan.UncoveredDataWires.Num() < MaxListedKeys)
+				{
+					OutPlan.UncoveredDataWires.Add(FString::Printf(TEXT("%s.%s -> %s.%s"),
+						*Nodes[SourceIndex].Key, *Pin->PinName.ToString(),
+						*Nodes[TargetIndex].Key, *Far->PinName.ToString()));
+				}
+			}
+		}
+	}
+
 	return true;
 }
 
@@ -1699,11 +1743,11 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 		InPlan.StraysMoved);
 	Out += FString::Printf(TEXT("\n    boxes: %d seen, 0 moved, 0 resized"), InPlan.Boxes.Num());
 
-	if (InPlan.UncoveredDataWires.Num() > 0)
+	if (InPlan.UncoveredDataWiresTotal > 0)
 	{
 		Out += FString::Printf(
 			TEXT("\n    left alone: %d backward DATA wire(s) that no rule covers"),
-			InPlan.UncoveredDataWires.Num());
+			InPlan.UncoveredDataWiresTotal);
 	}
 
 	// THE RE-MEASURE IS REPORTED BESIDE THE PLANNED ONE, and a mismatch is a WARNING rather than a
