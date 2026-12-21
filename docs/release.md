@@ -16,9 +16,9 @@ Several successful pushes on one day update the same daily tag and page. A day w
 
 The repository and its published source releases are public. The workflow does not change repository visibility.
 
-## In preparation: 2.0.0
+## Released: 2.0.0
 
-TurboMCP 2.0.0 is a major version. Its only supported engine is the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0. `release/status.json` records the 2.0.0 candidate as not ready. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence that the release still needs.
+`v2.0.0` is released at commit `106b2bb2`, built and tested against the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0; 1.0.0 stays the release for 5.8.4. The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch is at that commit. The release is source only: the Win64 archive for the Launcher 5.9.0 install is deferred, as the next section requires. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence.
 
 ## Released: 1.0.0
 

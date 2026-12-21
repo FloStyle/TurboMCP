@@ -1,6 +1,6 @@
 # GitHub issue map
 
-[Open issues](https://github.com/FloStyle/TurboMCP/issues) | [1.0.0 milestone](https://github.com/FloStyle/TurboMCP/milestone/1)
+[Open issues](https://github.com/FloStyle/TurboMCP/issues) | [2.1.0 milestone](https://github.com/FloStyle/TurboMCP/milestone/3) | [2.0.0 milestone](https://github.com/FloStyle/TurboMCP/milestone/2) | [1.0.0 milestone](https://github.com/FloStyle/TurboMCP/milestone/1)
 
 GitHub holds discussion and new evidence. The linked source plans preserve report IDs, scope and historical evidence. This map does not dispatch work or mark a fix verified.
 
@@ -29,7 +29,9 @@ GitHub holds discussion and new evidence. The linked source plans preserve repor
 | `V1-LOG` | [#28 Report disk logging failures and bound rotated records](https://github.com/FloStyle/TurboMCP/issues/28) |
 | `DOC-GUIDE` | [#23 Add interactive technical guide and presentation mode](https://github.com/FloStyle/TurboMCP/issues/23) |
 
-The eleven November field records are open investigations or partial work. They are not eleven newly confirmed defects. The multi-asset resolver and fresh-checkout claim fixes merged in PR #22 and their issues are closed with focused verification evidence. Release checks and Unreal 5.9 preparation are separate.
+After 2.0.0 (21 December 2026): #19 and the field report issues #56 to #63, #66 to #68 and #70 to #76 are fixed in 2.0.0 (milestone 2.0.0). #2, #3, #10 and #11 are closed as obsolete: they were not reproduced and target the Unreal 5.8.4 stock tools. The open bugs and investigations are in milestone 2.1.0.
+
+The eleven November field records were open investigations or partial work. They are not eleven newly confirmed defects. The multi-asset resolver and fresh-checkout claim fixes merged in PR #22 and their issues are closed with focused verification evidence. Release checks and Unreal 5.9 preparation are separate.
 
 Older FIELD-03 through FIELD-10 and the remaining roadmap records are linked from REL-SCOPE for reconciliation. Keep duplicate findings under one owner rather than copying every historical row into a new issue.
 
