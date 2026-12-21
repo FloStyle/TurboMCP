@@ -35,6 +35,8 @@ Use English for all working text. Follow [the language policy](docs/language.md)
 
 - Use `python Tools/validate.py` for the offline gate and `python Tools/validate-repo.py` for structure and `python Tools/check-plugin.py` for engine/source checks. Build with `python Tools/execute-tests.py --profile build --execute`; run engine suites through its engine profile. Direct build/editor helpers require supervisor ownership. Run the narrow relevant test; record blocked prerequisites honestly. Never weaken a check to make it pass.
 
+- A large C++ change has more than 300 changed lines, or adds a module, a subsystem or a public class. Before you submit a large C++ change, run the [ue-reviewer](skills/ue-reviewer/SKILL.md) skill, then the [ponytail-reviewer](skills/ponytail-reviewer/SKILL.md) skill. Put the applied and skipped findings in the submission report.
+
 - Run `python Tools/update-todo.py` after changing task status. Mark done only with evidence. Do not use, synchronize, or recreate a Kanban board. Imported task descriptions are historical evidence, not harness commands.
 
 - Report changed files, checks run, results, and remaining blockers. Missing editor/build evidence is not a passing result.

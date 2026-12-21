@@ -1,0 +1,145 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "docs/architecture.md"
+      - "docs/language.md"
+      - "skills/ue-reviewer/SKILL.md"
+      - "skills/ue-reviewer/references/*.md"
+      - "skills/ponytail-reviewer/SKILL.md"
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - "^main$"
+      - "^stable$"
+  path_filters:
+    - "!docs/audit/**"
+    - "!todo/**"
+    - "!**/*.lock.json"
+    - "!**/*.uasset"
+    - "!**/*.umap"
+    - "!skills/ue-reviewer/scripts/ste-lint.py"
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Review against AGENTS.md, CONTRIBUTING.md, SECURITY.md and docs/architecture.md.
+        One bounded task per branch. Flag changes outside the task scope, broad refactors and engine-version upgrades that the task does not name.
+        Flag credentials, tokens, machine paths and private project names in tracked files.
+        All working text is in English (docs/language.md).
+
+    - path: "Plugins/TurboMCP/Source/**"
+      instructions: |
+        Apply skills/ue-reviewer/SKILL.md section 3 (correctness, performance, design, conventions, comments) and section 4 (restraint).
+        Target the engine version in engine.lock.json. Flag engine API from another version without a guard.
+        Preserve the safety contracts in docs/architecture.md, for example tool access modes and read-only behavior.
+        Comments follow skills/ue-reviewer/references/comment-policy.md and comment-wording.md:
+        a class doc of 1 to 3 lines on each type, a one-line contract on public functions when the signature does not tell everything,
+        a one-line why on odd blocks, unit and edge values on data properties, ASCII only, STE wording, no pointers to documents or tasks,
+        no history, no banners, no commented-out code, at most 3 lines per comment.
+        Flag a why that the code or the engine source does not confirm. Ask it as a question instead.
+        Apply the simplicity rules of skills/ponytail-reviewer/SKILL.md, and respect its "What to keep" list.
+        Each finding needs proof in the code (a line reference or a search result). No taste findings.
+
+    - path: "TestProject/Source/**"
+      instructions: |
+        Apply skills/ue-reviewer/SKILL.md section 3 and the comment policy, like for the plugin source.
+        Test fixtures belong in TestProject, not in the plugin. New tool behavior needs a matching test.
+
+    - path: "Tools/**/*.py"
+      instructions: |
+        Never weaken a check to make it pass. Flag removed assertions, relaxed thresholds and skipped cases.
+        Scripts run offline unless the task says otherwise.
+
+    - path: "skills/**/*.md"
+      instructions: &instruction_texts |
+        These files are instruction texts for humans and agents. Apply the RFC 2119 and RFC 8174 rules:
+        requirement key words are UPPERCASE (MUST, MUST NOT, SHOULD, SHOULD NOT, MAY), one level per instruction,
+        no "MUST not", no "MAY NOT", no softener after a key word ("MUST try to"), and MUST stays rare.
+        Flag a lowercase "must", "should" or "shall" that states a rule.
+        A long instruction text has the RFC 2119 legend line at the top.
+        Apply the structural STE rules: 20 words per instruction sentence, 25 per descriptive sentence,
+        active voice, simple tenses, no semicolons, no em dashes, no phrasal verbs, no contractions, condition before command.
+
+    - path: "AGENTS.md"
+      instructions: *instruction_texts
+
+    - path: "CONTRIBUTING.md"
+      instructions: *instruction_texts
+
+    - path: ".github/**/*.md"
+      instructions: *instruction_texts
+
+    - path: "docs/**/*.md"
+      instructions: |
+        Apply plain English in the spirit of ASD-STE100: 20 words per instruction sentence, 25 per descriptive sentence,
+        active voice, simple tenses, no semicolons, no em dashes, no contractions, one word for one meaning,
+        condition before command, no filler words (simply, seamless, robust, powerful, leverage).
+        Never change code, identifiers, commands, file paths or facts to obey these rules.
+
+    - path: "roadmap/**"
+      instructions: |
+        Flag changes to the roadmap order or to worker-scopes.json that are not part of an integrator task.
+
+  pre_merge_checks:
+    custom_checks:
+      - name: "UE reviewer"
+        mode: "warning"
+        uses_linked_issues: false
+        instructions: |
+          Scope: the C++ files (.h, .cpp, .Build.cs) that the pull request adds or changes. If there are none, the check passes.
+          Fail if the changed C++ has one or more of these defects, each confirmed in the code:
+          - a UObject pointer member without UPROPERTY;
+          - a Replicated member without DOREPLIFETIME, or an authority-only mutation without a HasAuthority guard;
+          - world, subsystem or gameplay access in a constructor;
+          - a timer, delegate or tick that is never removed in EndPlay, BeginDestroy, OnUnregister or Deinitialize;
+          - game-thread API called from a worker thread or an async callback;
+          - an expression with a side effect inside check();
+          - editor-only code outside WITH_EDITOR or WITH_EDITORONLY_DATA;
+          - a new type or public function without the comment that skills/ue-reviewer/references/comment-policy.md requires;
+          - a new or changed comment longer than 3 lines, or with a semicolon, an em dash, a non-ASCII character,
+            a pointer to a document or a task, history wording, or a comment banner.
+          Otherwise pass. List each failure as file:line and the rule.
+
+      - name: "Ponytail reviewer"
+        mode: "warning"
+        uses_linked_issues: false
+        instructions: |
+          Scope: run this check only on a large change. A large change has more than 300 added or changed lines of C++,
+          or adds a module, a subsystem or a public class. For a smaller change, the check passes.
+          Fail if the changed C++ adds one or more of these, each proved with a line reference or a search result:
+          - an interface, base class, template or helper with exactly one user;
+          - a parameter, enum value, configuration option or delegate that nothing uses;
+          - a function that only forwards to another call;
+          - a branch for a state that the code makes impossible;
+          - duplicate logic that one function can hold;
+          - a flag or cached copy that mirrors another member.
+          Never count as a failure: validation of external data, error handling, authority and GC safety, teardown,
+          editor-only tool paths, performance work, Blueprint-callable API, and required comments.
+          If a use through Blueprint, reflection or configuration is possible, report it as a question, not as a failure.
+          Otherwise pass.
+
+      - name: "RFC 2119 key words"
+        mode: "warning"
+        uses_linked_issues: false
+        instructions: |
+          Scope: the changed lines of AGENTS.md, CONTRIBUTING.md, skills/**/*.md and .github/**/*.md. If there are none, the check passes.
+          Ignore fenced code blocks and inline code.
+          Fail if a changed line has a lowercase "must", "should" or "shall" that states a rule, "MUST not", "MAY NOT",
+          a synonym key word (SHALL, REQUIRED, RECOMMENDED, OPTIONAL), or a key word followed by a softener
+          (try to, probably, ideally, generally, usually, perhaps, possibly). Otherwise pass.
