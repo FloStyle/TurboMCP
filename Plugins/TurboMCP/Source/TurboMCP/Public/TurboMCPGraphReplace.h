@@ -66,6 +66,13 @@ public:
 	static bool Plan(const FString& InAsset, const FString& InGraphName,
 		const FString& InText, FPlan& OutPlan, FString& OutError);
 	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError);
+#if WITH_DEV_AUTOMATION_TESTS
+	/**
+	 * Makes the next Apply fail after its staged changes, as a post-removal regression does. An automation
+	 * test sets it to drive a failure through the tool and the call recorder. Game thread only.
+	 */
+	static bool bFailNextApplyForTest;
+#endif
 	static FString RenderPreview(const FPlan& InPlan);
 
 private:

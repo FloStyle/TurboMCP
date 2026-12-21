@@ -230,6 +230,9 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
    const FTransaction* Current = CurrentIndex >= 0 ? Buffer->GetTransaction(CurrentIndex) : nullptr;
    const bool bRolledBack = OwnedId.IsValid() && Buffer->ActiveCount == 0
     && Current && Current->GetId() == OwnedId && GEditor->UndoTransaction(false);
+   // Inside a host undo capture the owned undo cannot run, and the host undo reverts the full call.
+   // The changes then stay in one known capture step, so the session latch is not needed.
+   const bool bHostUndo = !bRolledBack && TurboMCPTransactionGuard::IsCallInHostCapture();
    if (!bRolledBack) TurboMCPTransactionGuard::NoteHostUndo();
    // Undo success is not proof. Compare all captured source objects before
    // restoring the dirty flag; never hide a mismatch by clearing that flag.
@@ -237,14 +240,15 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
    const bool bSourceRestored = bRolledBack && Snapshot.Matches(RestorationDifference);
    if (bSourceRestored) Blueprint->GetOutermost()->SetDirtyFlag(Snapshot.bDirtyBefore);
    const bool bVerified = bSourceRestored && Blueprint->GetOutermost()->IsDirty() == Snapshot.bDirtyBefore;
-   if (!bVerified) TurboMCPToolPolicy::RequireRecovery(Resolved.ObjectPath);
+   const bool bRecoveryRequired = !bVerified && !bHostUndo;
+   if (bRecoveryRequired) TurboMCPToolPolicy::RequireRecovery(Resolved.ObjectPath);
    TArray<FString> Attempted = Applied;
    Attempted.Add(Op.Id);
    return FString::Printf(TEXT("%s\nfailed id=%s kind=%s\nappliedBeforeFailure=%s\nrollbackScope=%s\nrollback=%s\nrestoration=%s\nrestorationDetail=%s\ncompile=not_run\nsave=not_requested\ncompileStatus=not_certified_by_undo\nrecoveryRequired=%s\nretry=inspect_graph_before_retry\noperationErrorBeforeRollback=%s"),
     bVerified ? TEXT("unchanged") : TEXT("partial"), *Op.Id, *Op.Kind,
     *FString::Join(Applied, TEXT(",")), *FString::Join(Attempted, TEXT(",")),
-    bRolledBack ? TEXT("undo_applied") : TEXT("not_confirmed"),
-    bVerified ? TEXT("source_state_and_dirty_flag_verified") : TEXT("not_verified"), *RestorationDifference, bVerified ? TEXT("false") : TEXT("true"), *Error);
+    bRolledBack ? TEXT("undo_applied") : bHostUndo ? TEXT("host_undo_required") : TEXT("not_confirmed"),
+    bVerified ? TEXT("source_state_and_dirty_flag_verified") : TEXT("not_verified"), *RestorationDifference, bRecoveryRequired ? TEXT("true") : TEXT("false"), *Error);
   }
   Applied.Add(Op.Id);
  }
@@ -267,6 +271,7 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPEngineCompat.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
@@ -421,4 +426,116 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     if (DeniedResult.HasError()) TestTrue(TEXT("Public denial explains recovery"), DeniedResult.GetError().Contains(TEXT("batch restoration")));
     return !HasAnyErrors();
 }
+#if TURBOMCP_UE59_OR_LATER
+#include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchHostCaptureTest,
+    "TurboMCP.Batch.HostCaptureFailure",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A batch that fails after a change inside a host undo capture (Unreal 5.9). The owned undo cannot run,
+// so the host undo restores the graph. The failure MUST NOT block TurboMCP edits for the editor session.
+bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
+{
+    ON_SCOPE_EXIT { TurboMCPToolPolicy::ResetRecoveryForTest(); };
+    FString Error;
+    if (!TestFalse(TEXT("No recovery latch before the test"), TurboMCPToolPolicy::IsRecoveryRequired(Error))) return false;
+    if (!TestFalse(TEXT("No transaction is open before the test"), GEditor->IsTransactionActive())) return false;
+    UTransBuffer* EditorBuffer = Cast<UTransBuffer>(GEditor->Trans);
+    if (!TestNotNull(TEXT("Editor transaction buffer"), EditorBuffer)) return false;
+    const FString PackageName = TEXT("/Game/Tests/BatchHostCapture_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    UPackage* Package = CreatePackage(*PackageName);
+    UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BatchHostCaptureFixture"),
+        BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
+    if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
+    FAssetRegistryModule::AssetCreated(Blueprint);
+    ON_SCOPE_EXIT
+    {
+        FAssetRegistryModule::AssetDeleted(Blueprint);
+        Blueprint->ClearFlags(RF_Public | RF_Standalone);
+        Blueprint->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
+    UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("CaptureFailureGraph"), RF_Transactional);
+    Graph->Schema = UEdGraphSchema_K2::StaticClass();
+    Blueprint->UbergraphPages.Add(Graph);
+    auto MakeCall = [&](int32 X)
+    {
+        UK2Node_CallFunction* Node = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+        Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+        Graph->AddNode(Node, false, false);
+        Node->CreateNewGuid();
+        Node->PostPlacedNewNode();
+        Node->AllocateDefaultPins();
+        Node->NodePosX = X;
+        return Node;
+    };
+    UK2Node_CallFunction* Source = MakeCall(0);
+    UK2Node_CallFunction* Consumer = MakeCall(300);
+    UK2Node_CallFunction* Target = MakeCall(600);
+    UK2Node_CallFunction* FinalTarget = MakeCall(900);
+    Source->FindPinChecked(TEXT("then"))->MakeLinkTo(Consumer->FindPinChecked(TEXT("execute")));
+    Package->SetDirtyFlag(false);
+    auto Operation = [&](const TCHAR* Id, UEdGraphNode* From, UEdGraphNode* To)
+    {
+        return FString::Printf(TEXT("{\"id\":\"%s\",\"asset\":\"%s\",\"graphName\":\"%s\",\"sourceNodeId\":\"%s\",\"sourcePin\":\"then\",\"targetNodeId\":\"%s\",\"targetPin\":\"then\",\"keepSource\":true}"),
+            Id, *Blueprint->GetPathName(), *Graph->GetName(), *TurboMCPNodeId::MakeForNode(From, true), *TurboMCPNodeId::MakeForNode(To, true));
+    };
+    const FString Payload = TEXT("[") + Operation(TEXT("first"), Source, Target) + TEXT(",") + Operation(TEXT("second"), Target, FinalTarget) + TEXT("]");
+    auto IsOriginal = [&]()
+    {
+        UEdGraphPin* Input = Consumer->FindPinChecked(TEXT("execute"));
+        UEdGraphPin* Output = Source->FindPinChecked(TEXT("then"));
+        return Graph->Nodes.Num() == 4 && Input->LinkedTo.Num() == 1 && Input->LinkedTo[0] == Output && Output->LinkedTo.Num() == 1
+            && Target->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty() && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty();
+    };
+    TArray<FBatchOperation> Ops;
+    if (!TestTrue(TEXT("Production batch planning succeeds"), ParseBatch(Payload, Ops, Error))) { AddError(Error); return false; }
+    // Force the second operation's final verification to fail after its rewiring.
+    ++Ops[1].Repoint.NodeCountBefore;
+
+    TStrongObjectPtr<UTransBuffer> Capture(NewObject<UTransBuffer>(GetTransientPackage()));
+    Capture->Initialize(1 * 1024 * 1024);
+    FString Result;
+    {
+        // The order of the call recorder and of the engine tool call: the mark, then the capture step.
+        TurboMCPTransactionGuard::FScopedHostCapture Mark(Capture.Get());
+        const TUniquePtr<UE::AsyncFunctionResult::ICaptureStep> Step = UE::AsyncFunctionResult::BeginCaptureStep(Capture.Get());
+        if (!TestNotNull(TEXT("The engine opens a capture step"), Step.Get())) return false;
+        Result = ExecuteBatch(Ops);
+        TestTrue(TEXT("The failure notes the host undo"), Mark.IsHostUndoNoted());
+        TestTrue(TEXT("The host capture is still installed"), GEditor->Trans == Capture.Get());
+        TestEqual(TEXT("Only the host capture transaction is open"), Capture->ActiveCount, 1);
+    }
+    AddInfo(TEXT("Batch failure in a capture: ") + Result);
+    TestTrue(TEXT("The second operation fails after the first"), Result.StartsWith(TEXT("partial"))
+        && Result.Contains(TEXT("failed id=second")) && Result.Contains(TEXT("appliedBeforeFailure=first")));
+    TestTrue(TEXT("The answer names the host undo"), Result.Contains(TEXT("rollback=host_undo_required")));
+    TestTrue(TEXT("The answer requires no session recovery"), Result.Contains(TEXT("recoveryRequired=false")));
+    TestFalse(TEXT("The session recovery latch stays clear"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestTrue(TEXT("The editor buffer is installed again"), GEditor->Trans == EditorBuffer);
+    TestFalse(TEXT("The capture step is closed"), Capture->IsActive());
+    TestEqual(TEXT("The capture holds one step"), Capture->GetQueueLength(), 1);
+    TestFalse(TEXT("The failed batch left its change for the host"), IsOriginal());
+    {
+        TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture.Get());
+        TestTrue(TEXT("One host undo runs"), Capture->Undo(false));
+    }
+    TestTrue(TEXT("The host undo restores the original links"), IsOriginal());
+
+    // A later edit runs, because the failure did not block the session.
+    const int32 Queue = EditorBuffer->GetQueueLength();
+    const FString Later = UTurboMCPEditToolset::EditTurboMCPBatchEdit(TEXT("[") + Operation(TEXT("later"), Source, Target) + TEXT("]"));
+    AddInfo(TEXT("Later batch: ") + Later);
+    TestTrue(TEXT("A later batch edit succeeds"), Later.StartsWith(TEXT("changed")));
+    if (TestEqual(TEXT("The later edit adds one editor transaction"), EditorBuffer->GetQueueLength(), Queue + 1))
+    {
+        TestTrue(TEXT("The editor undo of the later edit runs"), GEditor->UndoTransaction(false));
+    }
+    TestTrue(TEXT("The editor undo restores the original links"), IsOriginal());
+    return !HasAnyErrors();
+}
+#endif
+
 #endif

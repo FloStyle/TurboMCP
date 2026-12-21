@@ -158,6 +158,7 @@ Inside a 5.9 host undo capture, the capture transaction is the outer transaction
 An owned transaction is then at depth 2, not 1. Compare the depth with `TurboMCPTransactionGuard::OwnedTransactionDepth()`.
 No owned undo can run inside a capture. A rollback that did not run calls `TurboMCPTransactionGuard::NoteHostUndo()`.
 The call recorder then adds one line to the answer: `host_undo: the call runs inside the undo capture of the host, so use the undo of the host`.
+A failed batch edit inside a capture does not set the session recovery latch. Its changes stay in one capture step, and the host undo reverts them.
 
 ## ARC04 — Compile baseline and diagnostics
 
