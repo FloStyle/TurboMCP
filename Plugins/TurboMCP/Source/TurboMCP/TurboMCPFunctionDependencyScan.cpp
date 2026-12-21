@@ -10,8 +10,6 @@
 
 namespace
 {
-constexpr int32 MaxCandidatePackages = 4096;
-
 bool IsChildOfOwner(const UBlueprint* Candidate, const UBlueprint* Owner)
 {
     if (!Candidate || Candidate == Owner) return false;
@@ -37,8 +35,9 @@ FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
         Candidates.Add(Package);
         ClassFrontier.Add(Package);
     }
-    if (Candidates.IsEmpty() || Candidates.Num() > MaxCandidatePackages)
+    if (Candidates.IsEmpty() || Candidates.Num() > FTurboMCPFunctionPackageScan::MaxCandidates)
     {
+        Result.bLimitExceeded = Candidates.Num() > FTurboMCPFunctionPackageScan::MaxCandidates;
         Result.Error = TEXT("error: The defining Blueprint has no usable package, or its loaded child classes exceed the 4096-package discovery limit. Nothing changed.");
         return Result;
     }
@@ -51,9 +50,10 @@ FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
         for (FName Package : Referencers)
         {
             if (Candidates.Contains(Package)) continue;
-            if (Candidates.Num() >= MaxCandidatePackages)
+            if (Candidates.Num() >= FTurboMCPFunctionPackageScan::MaxCandidates)
             {
-                Result.Error = FString::Printf(TEXT("error: More than %d direct candidate packages refer to the defining Blueprint or its child classes. Nothing changed; use the editor for this project-wide change."), MaxCandidatePackages);
+                Result.bLimitExceeded = true;
+                Result.Error = FString::Printf(TEXT("error: More than %d direct candidate packages refer to the defining Blueprint or its child classes. Nothing changed; use the editor for this project-wide change."), FTurboMCPFunctionPackageScan::MaxCandidates);
                 return Result;
             }
             Candidates.Add(Package);

@@ -12,6 +12,7 @@
 #include "UObject/FieldIterator.h"
 #include "TurboMCPPlayInput.h"
 #include "TurboMCPPlayCheck.h"
+#include "TurboMCPDiagnosticConsole.h"
 #include "TurboMCPTrace.h"
 #include "TurboMCPEditorLog.h"
 
@@ -80,6 +81,7 @@ void FTurboMCPModule::ShutdownModule()
     FTurboMCPTelemetryEmitter::StopForEditor();
     TurboMCPPlayInput::Shutdown();
     TurboMCPPlayCheck::Shutdown();
+    TurboMCPDiagnosticConsole::Shutdown();
     // A live trace subscription would call into unloaded module code.
     TurboMCPTrace::Shutdown();
     FTurboMCPEditorLog::Get().Stop();

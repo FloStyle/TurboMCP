@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPCaptureFiles.h"
 
 #include "Blueprint/UserWidget.h"
 #include "BaseWidgetBlueprint.h"
@@ -311,20 +312,8 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 			}
 			else
 			{
-				// A fixed folder under the project's Saved folder, per the spec.
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
-				const FString FileName = FString::Printf(TEXT("%s_%dx%d_%s.png"),
-					*WidgetBlueprint->GetName(), Width, Height, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-				ImagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(Folder, FileName));
-
-				if (!FFileHelper::SaveArrayToFile(PngData, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
+				TurboMCPCaptureFiles::Write(PngData,
+					FString::Printf(TEXT("%s_%dx%d"), *WidgetBlueprint->GetName(), Width, Height), ImagePath, RenderError);
 			}
 		}
 

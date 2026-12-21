@@ -1,6 +1,8 @@
-#include "Tools/TurboMCPToolsets.h"
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPDiagnosticConsole.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "Logging.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -29,7 +31,7 @@ struct FRequest
     UWorld* World = nullptr;
     IConsoleVariable* Variable = nullptr;
     FString Command, Before, Name, Value;
-    bool Mutates = false, Log = false, Debugger = false;
+    bool Mutates = false, Log = false, Debugger = false, Restore = false;
 };
 struct FPending
 {
@@ -39,6 +41,45 @@ struct FPending
 };
 // Tools run on the game thread; only the latest preview is valid. Tokens are single-use.
 static FPending Pending;
+
+// The settings are process-wide and outlive the call and the play session.
+enum class EChangeKind : uint8 { CVar, Log, Debugger };
+struct FChange
+{
+    EChangeKind Kind = EChangeKind::CVar;
+    FString Name, Original, Applied;
+    // The CVar priority before the change. Set cannot lower a priority, so the report names it.
+    EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor;
+};
+static TArray<FChange> Changes;
+static FDelegateHandle PlayEndHandle;
+const TCHAR* const DebuggerName = TEXT("SlateDebugger.Event");
+const TCHAR* const RestoreNote = TEXT("Restore: TurboMCP restores the original value when the play session ends, or on request with Command restore. A value that someone changes after this call is reported, not restored.");
+
+const TCHAR* KindLabel(EChangeKind Kind)
+{
+    switch (Kind)
+    {
+    case EChangeKind::CVar: return TEXT("CVar");
+    case EChangeKind::Log: return TEXT("Log category");
+    default: return TEXT("Slate event debugger");
+    }
+}
+int32 FindChange(EChangeKind Kind, const FString& Name)
+{
+    return Changes.IndexOfByPredicate([Kind, &Name](const FChange& Change)
+        { return Change.Kind == Kind && Change.Name.Equals(Name, ESearchCase::IgnoreCase); });
+}
+FString DescribeChanges()
+{
+    FString Text;
+    for (const FChange& Change : Changes)
+    {
+        Text += FString::Printf(TEXT("%s %s: original %s%s, TurboMCP set %s\n"), KindLabel(Change.Kind), *Change.Name, *Change.Original,
+            Change.Kind == EChangeKind::Debugger ? TEXT(" (assumed: Unreal gives no read of the debugger state)") : TEXT(""), *Change.Applied);
+    }
+    return Text;
+}
 
 bool Identifier(const FString& Text)
 {
@@ -60,6 +101,74 @@ FString LogState(UWorld* World, const FString& Name)
     }
     return FString();
 }
+void OnPlayEnded(bool)
+{
+    const FString Report = RestoreRecorded();
+    if (!Report.IsEmpty())
+        UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP diagnostic console restore at play end:\n%s"), *Report);
+}
+// Original is the value before the first TurboMCP change; later changes keep it and update Applied.
+void Record(EChangeKind Kind, const FString& Name, const FString& Before, const FString& After,
+    EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor)
+{
+    const int32 Index = FindChange(Kind, Name);
+    if (Index == INDEX_NONE)
+    {
+        if (Before.Equals(After, ESearchCase::CaseSensitive)) return;
+        Changes.Add({Kind, Name, Before, After, OriginalSetBy});
+    }
+    else if (Changes[Index].Original.Equals(After, ESearchCase::CaseSensitive)) Changes.RemoveAt(Index);
+    else Changes[Index].Applied = After;
+    if (!Changes.IsEmpty() && !PlayEndHandle.IsValid())
+        // ShutdownPIE fires only after a real session; EndPIE also fires for a failed play start.
+        PlayEndHandle = FEditorDelegates::ShutdownPIE.AddStatic(&OnPlayEnded);
+}
+// "Log list" prints NoLogging, which the Log command does not parse. A bare "Log <category>" turns
+// an enabled category off, which gives the same state.
+FString LogRestoreCommand(const FString& Name, const FString& Level)
+{
+    return Level == TEXT("NoLogging") ? TEXT("Log ") + Name : TEXT("Log ") + Name + TEXT(" ") + Level;
+}
+FString RestoreOne(const FChange& Change, UWorld* World)
+{
+    const FString Label = FString::Printf(TEXT("%s %s"), KindLabel(Change.Kind), *Change.Name);
+    auto Skipped = [&Label, &Change](const FString& Current)
+    {
+        return FString::Printf(TEXT("not restored: %s changed after TurboMCP set it (now %s, TurboMCP set %s, original %s). Restore it by hand if needed."),
+            *Label, *Current, *Change.Applied, *Change.Original);
+    };
+    FCapture Output;
+    if (Change.Kind == EChangeKind::CVar)
+    {
+        IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(*Change.Name);
+        if (!Variable || Variable->TestFlags(ECVF_Unregistered)) return TEXT("not restored: ") + Label + TEXT(" is no longer registered.");
+        const FString Current = Variable->GetString();
+        if (!Current.Equals(Change.Applied, ESearchCase::CaseSensitive)) return Skipped(Current);
+        // Console priority matches the change, so the engine accepts the value back.
+        Variable->Set(*Change.Original, ECVF_SetByConsole);
+        IConsoleVariable* After = IConsoleManager::Get().FindConsoleVariable(*Change.Name);
+        const FString Actual = After ? After->GetString() : FString(TEXT("unregistered"));
+        const bool bPriorityKept = Change.OriginalSetBy != ECVF_SetByConsole;
+        return FString::Printf(TEXT("%s: %s %s -> %s; actual %s%s%s"), Actual.Equals(Change.Original, ESearchCase::CaseSensitive) ? TEXT("restored") : TEXT("restore not verified"),
+            *Label, *Change.Applied, *Change.Original, *Actual,
+            bPriorityKept ? TEXT("; the priority stays Console (it was ") : TEXT(""),
+            bPriorityKept ? *(FString(GetConsoleVariableSetByName(Change.OriginalSetBy)) + TEXT("), so lower-priority writes stay ignored")) : TEXT(""));
+    }
+    if (Change.Kind == EChangeKind::Log)
+    {
+        if (!World) return TEXT("not restored: ") + Label + TEXT(": no editor world is available.");
+        const FString Current = LogState(World, Change.Name);
+        if (!Current.Equals(Change.Applied, ESearchCase::CaseSensitive)) return Skipped(Current.IsEmpty() ? FString(TEXT("unknown")) : Current);
+        GEditor->Exec(World, *LogRestoreCommand(Change.Name, Change.Original), Output);
+        const FString Actual = LogState(World, Change.Name);
+        return FString::Printf(TEXT("%s: %s %s -> %s; actual %s"), Actual.Equals(Change.Original, ESearchCase::CaseSensitive) ? TEXT("restored") : TEXT("restore not verified"),
+            *Label, *Change.Applied, *Change.Original, *Actual);
+    }
+    const TCHAR* Command = Change.Original == TEXT("started") ? TEXT("SlateDebugger.Event.Start") : TEXT("SlateDebugger.Event.Stop");
+    const bool Handled = IConsoleManager::Get().ProcessUserConsoleInput(Command, Output, World);
+    return FString::Printf(TEXT("%s: %s %s -> %s with %s; Unreal gives no read of the debugger state, so a later change by someone else is not detected."),
+        Handled ? TEXT("restored") : TEXT("restore not verified"), *Label, *Change.Applied, *Change.Original, Command);
+}
 FString Prepare(const FString& Target, const FString& Command, FRequest& Out)
 {
     if (!IsInGameThread() || !GEditor) return TEXT("Diagnostic console requires the editor game thread.");
@@ -79,6 +188,14 @@ FString Prepare(const FString& Target, const FString& Command, FRequest& Out)
     Command.ParseIntoArrayWS(Words);
     if (Words.IsEmpty()) return TEXT("Command is empty.");
     Out.Command = FString::Join(Words, TEXT(" "));
+    if (Words.Num() == 1 && Words[0].Equals(TEXT("restore"), ESearchCase::IgnoreCase))
+    {
+        Out.Restore = true;
+        Out.Command = TEXT("restore");
+        Out.Before = DescribeChanges();
+        Out.Mutates = !Changes.IsEmpty();
+        return FString();
+    }
     if (Words[0].Equals(TEXT("Log"), ESearchCase::IgnoreCase))
     {
         Out.Log = true;
@@ -103,7 +220,7 @@ FString Prepare(const FString& Target, const FString& Command, FRequest& Out)
         Out.Debugger = true; Out.Mutates = true;
         return FString();
     }
-    if (Words.Num() > 2 || !Identifier(Words[0])) return TEXT("Unsupported diagnostic command. Use a registered CVar, Log, or SlateDebugger.Event.Start/Stop.");
+    if (Words.Num() > 2 || !Identifier(Words[0])) return TEXT("Unsupported diagnostic command. Use a registered CVar, Log, SlateDebugger.Event.Start/Stop, or restore.");
     Out.Variable = IConsoleManager::Get().FindConsoleVariable(*Words[0]);
     if (!Out.Variable || Out.Variable->TestFlags(ECVF_Unregistered)) return TEXT("No registered CVar with this name. Arbitrary console commands are not supported.");
     Out.Name = Words[0]; Out.Before = Out.Variable->GetString();
@@ -123,6 +240,11 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
     const FString Error = Prepare(Target, Command, Request);
     if (!Error.IsEmpty()) return TEXT("REFUSED: ") + Error;
     const FString Scope = FString::Printf(TEXT("Target: %s\nScope: process-wide diagnostics; target selection does not isolate log, Slate or CVar effects.\n"), *Target);
+    if (Request.Restore && !Request.Mutates)
+    {
+        if (!Confirmation.IsEmpty()) return TEXT("REFUSED: Nothing to restore, so Confirmation must be empty.");
+        return Scope + TEXT("Nothing to restore: no TurboMCP diagnostic change is recorded.");
+    }
     if (Preview)
     {
         Pending = FPending();
@@ -131,8 +253,13 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
         Pending.Token = FGuid::NewGuid().ToString(EGuidFormats::Digits);
         Pending.Target = Target; Pending.Command = Request.Command; Pending.Before = Request.Before;
         Pending.World = Request.World; Pending.Expires = FPlatformTime::Seconds() + 60.0;
+        if (Request.Restore)
+        {
+            return Scope + TEXT("Restore preview; no change made. Recorded changes:\n") + Request.Before
+                + TEXT("A value that changed after TurboMCP set it is reported, not restored. CVar callbacks and debugger changes may affect editor/play behavior.\nConfirmation: ") + Pending.Token;
+        }
         return Scope + TEXT("Preview only; no change made. Previous value: ") + (Request.Before.IsEmpty() ? TEXT("unavailable") : Request.Before)
-            + TEXT("\nChange: ") + Request.Command + TEXT("\nCVar callbacks or debugger changes may affect editor/play behavior. Restore previous settings after debugging; no config save is requested.\nConfirmation: ") + Pending.Token;
+            + TEXT("\nChange: ") + Request.Command + TEXT("\nCVar callbacks or debugger changes may affect editor/play behavior. TurboMCP records the previous value and restores it when the play session ends, or on request with Command restore; no config save is requested.\nConfirmation: ") + Pending.Token;
     }
     if (Request.Mutates)
     {
@@ -142,10 +269,12 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
         Pending = FPending(); // Consume before callbacks; failures must not be blindly retried.
     }
     else if (!Confirmation.IsEmpty()) return TEXT("REFUSED: Queries require empty Confirmation.");
+    if (Request.Restore) return Scope + TEXT("Restore of TurboMCP diagnostic changes:\n") + RestoreRecorded();
     FCapture Output;
     bool Handled = false;
     if (Request.Variable)
     {
+        const EConsoleVariableFlags BeforeSetBy = static_cast<EConsoleVariableFlags>(Request.Variable->GetFlags() & ECVF_SetByMask);
         if (Request.Mutates) Request.Variable->Set(*Request.Value, ECVF_SetByConsole);
         // A CVar callback may unregister its own variable. Reacquire before readback.
         IConsoleVariable* Current = IConsoleManager::Get().FindConsoleVariable(*Request.Name);
@@ -153,17 +282,48 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
             return Scope + TEXT("Assignment/query completed, but the CVar is no longer registered. Effect is unknown; do not retry automatically.");
         const FString After = Current->GetString();
         if (After.Len() > 2048) return Scope + TEXT("Assignment/query completed, but actual value exceeds the 2048-character response bound. Do not retry automatically.");
+        if (Request.Mutates) Record(EChangeKind::CVar, Request.Name, Request.Before, After, BeforeSetBy);
         return Scope + TEXT("CVar: ") + Request.Name + TEXT("\nBefore: ") + Request.Before + TEXT("\nActual value: ") + After
-            + TEXT("\n") + (Request.Mutates ? TEXT("Assignment requested; actual readback above is authoritative. Callbacks and gameplay effects are not verified.") : TEXT("Query only; no assignment requested."));
+            + TEXT("\n") + (Request.Mutates ? FString(TEXT("Assignment requested; actual readback above is authoritative. Callbacks and gameplay effects are not verified.\n")) + RestoreNote : FString(TEXT("Query only; no assignment requested.")));
     }
     if (Request.Log) Handled = GEditor->Exec(Request.World, *Request.Command, Output);
     else Handled = IConsoleManager::Get().ProcessUserConsoleInput(*Request.Command, Output, Request.World);
     FString Result = Scope + FString::Printf(TEXT("Command handled: %s\nSynchronous output%s:\n"), Handled ? TEXT("yes") : TEXT("no"), Output.Truncated ? TEXT(" (truncated at 8000 characters)") : TEXT(""));
     Result += Output.Text.IsEmpty() ? TEXT("(none)\n") : Output.Text;
-    if (Request.Log && Request.Mutates) Result += TEXT("Actual category verbosity: ") + LogState(Request.World, Request.Name) + TEXT("\n");
+    if (Request.Log && Request.Mutates)
+    {
+        const FString After = LogState(Request.World, Request.Name);
+        if (!After.IsEmpty()) Record(EChangeKind::Log, Request.Name, Request.Before, After);
+        Result += TEXT("Actual category verbosity: ") + After + TEXT("\n") + RestoreNote + TEXT("\n");
+    }
+    if (Request.Debugger && Handled)
+    {
+        // Unreal has no read of the debugger state. Before the first TurboMCP change, assume the
+        // engine default, stopped; a Stop with no record then records nothing.
+        Record(EChangeKind::Debugger, DebuggerName, TEXT("stopped"), Request.Command.EndsWith(TEXT("Start")) ? TEXT("started") : TEXT("stopped"));
+        Result += FString(RestoreNote) + TEXT(" Unreal gives no read of the debugger state: TurboMCP assumes that it was stopped before the first TurboMCP start.\n");
+    }
     Result += TEXT("Dispatch does not prove later effects. Use ReadTurboMCPEditorLog for subsequent events; no output here does not mean no effects.");
     return Result;
 }
+}
+FString TurboMCPDiagnosticConsole::RestoreRecorded()
+{
+    // Take the records first: a CVar callback must not see a list that is being restored.
+    const TArray<FChange> Restoring = MoveTemp(Changes);
+    if (Restoring.IsEmpty()) return FString();
+    UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+    FString Report;
+    for (const FChange& Change : Restoring) Report += RestoreOne(Change, World) + TEXT("\n");
+    return Report;
+}
+int32 TurboMCPDiagnosticConsole::RecordedCount()
+{
+    return Changes.Num();
+}
+void TurboMCPDiagnosticConsole::Shutdown()
+{
+    if (PlayEndHandle.IsValid()) { FEditorDelegates::ShutdownPIE.Remove(PlayEndHandle); PlayEndHandle.Reset(); }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPDiagnosticConsole(const FString& Target, const FString& Command)
 {

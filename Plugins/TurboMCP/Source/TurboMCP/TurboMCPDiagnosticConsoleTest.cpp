@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Debugging/SlateDebugging.h"
+#include "TurboMCPDiagnosticConsole.h"
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPConsoleFixture, Log, All);
 namespace
 {
@@ -23,6 +24,8 @@ bool FTurboMCPDiagnosticConsoleTest::RunTest(const FString&)
     IConsoleManager& Manager = IConsoleManager::Get();
     const TCHAR* Name = TEXT("TurboMCP.ConsoleFixture");
     if (Manager.FindConsoleObject(Name)) { AddError(TEXT("Fixture CVar already exists; refusing to replace it.")); return false; }
+    // Records of an earlier run would make the restore cases below depend on test order.
+    AddInfo(TEXT("Earlier records: ") + TurboMCPDiagnosticConsole::RestoreRecorded());
     IConsoleVariable* Variable = Manager.RegisterConsoleVariable(Name, 7, TEXT("Owned diagnostic console fixture."), ECVF_Default);
     struct FCleanup
     {
@@ -40,6 +43,39 @@ bool FTurboMCPDiagnosticConsoleTest::RunTest(const FString&)
     TestTrue(TEXT("Confirmed write reports actual value"), Edit(Command, Token).Contains(TEXT("Actual value: 12")));
     TestEqual(TEXT("Actual variable changed"), Variable->GetInt(), 12);
     TestTrue(TEXT("Token cannot be replayed"), Edit(Command, Token).StartsWith(TEXT("REFUSED:")));
+
+    // The change is recorded with the value before it, and an explicit restore puts it back.
+    TestEqual(TEXT("One change recorded"), TurboMCPDiagnosticConsole::RecordedCount(), 1);
+    const FString RestorePreview = Preview(TEXT("restore"));
+    AddInfo(RestorePreview);
+    TestTrue(TEXT("Restore preview lists the original value"), RestorePreview.Contains(TEXT("CVar TurboMCP.ConsoleFixture: original 8, TurboMCP set 12")));
+    TestEqual(TEXT("Restore preview changes nothing"), Variable->GetInt(), 12);
+    TestTrue(TEXT("Restore needs its confirmation"), Edit(TEXT("restore")).StartsWith(TEXT("REFUSED:")));
+    const FString Restored = Edit(TEXT("restore"), ConsoleToken(Preview(TEXT("restore"))));
+    AddInfo(Restored);
+    TestTrue(TEXT("Restore reports the restored value"), Restored.Contains(TEXT("restored: CVar TurboMCP.ConsoleFixture 12 -> 8")));
+    TestEqual(TEXT("Restore sets the original value"), Variable->GetInt(), 8);
+    TestEqual(TEXT("Restore clears the records"), TurboMCPDiagnosticConsole::RecordedCount(), 0);
+    TestTrue(TEXT("Nothing left to restore"), Edit(TEXT("restore")).Contains(TEXT("Nothing to restore")));
+
+    // Two changes keep the first original; a change back to it drops the record.
+    Edit(Command, ConsoleToken(Preview(Command)));
+    const FString Second = FString(Name) + TEXT(" 13");
+    Edit(Second, ConsoleToken(Preview(Second)));
+    TestTrue(TEXT("Second change keeps the first original"), Preview(TEXT("restore")).Contains(TEXT("original 8, TurboMCP set 13")));
+    const FString Back = FString(Name) + TEXT(" 8");
+    Edit(Back, ConsoleToken(Preview(Back)));
+    TestEqual(TEXT("A change back to the original drops the record"), TurboMCPDiagnosticConsole::RecordedCount(), 0);
+
+    // A value that someone else changed after TurboMCP is reported, not restored. RestoreRecorded is
+    // the play-end path.
+    Edit(Command, ConsoleToken(Preview(Command)));
+    Variable->Set(20, ECVF_SetByConsole);
+    const FString PlayEnd = TurboMCPDiagnosticConsole::RestoreRecorded();
+    AddInfo(PlayEnd);
+    TestTrue(TEXT("Foreign change is reported"), PlayEnd.Contains(TEXT("not restored: CVar TurboMCP.ConsoleFixture changed after TurboMCP set it (now 20")));
+    TestEqual(TEXT("Foreign value stays"), Variable->GetInt(), 20);
+    TestEqual(TEXT("Records are cleared after the report"), TurboMCPDiagnosticConsole::RecordedCount(), 0);
     Variable->SetFlags(ECVF_ReadOnly);
     TestTrue(TEXT("Read-only assignment refused"), Preview(Command).StartsWith(TEXT("REFUSED:")));
     Variable->ClearFlags(ECVF_ReadOnly);
@@ -55,6 +91,11 @@ bool FTurboMCPDiagnosticConsoleTest::RunTest(const FString&)
     UE_LOG(LogTurboMCPConsoleFixture, Verbose, TEXT("console-verbosity-live-marker"));
     const FString History = UTurboMCPReadToolset::ReadTurboMCPEditorLog(TEXT("LogTurboMCPConsoleFixture"), TEXT("console-verbosity-live-marker"), TEXT(""), TEXT(""), 10);
     TestTrue(TEXT("Verbosity effect visible in output history"), History.Contains(TEXT("console-verbosity-live-marker")));
+    TestTrue(TEXT("Log change states the restore rule"), LogResult.Contains(TEXT("Restore: TurboMCP restores the original value")));
+    const FString LogRestore = TurboMCPDiagnosticConsole::RestoreRecorded();
+    AddInfo(LogRestore);
+    TestTrue(TEXT("Log verbosity restore is reported"), LogRestore.Contains(TEXT("restored: Log category LogTurboMCPConsoleFixture Verbose -> ")));
+    TestEqual(TEXT("Log verbosity is back"), static_cast<int32>(LogTurboMCPConsoleFixture.GetVerbosity()), static_cast<int32>(OldLevel));
     LogTurboMCPConsoleFixture.SetVerbosity(OldLevel);
     if (Manager.FindConsoleObject(TEXT("SlateDebugger.Event.Start")))
     {
@@ -65,7 +106,14 @@ bool FTurboMCPDiagnosticConsoleTest::RunTest(const FString&)
         const FString DebugLog = UTurboMCPReadToolset::ReadTurboMCPEditorLog(TEXT("LogSlateDebugger"), TEXT("console-slate-live-marker"), TEXT(""), TEXT(""), 10);
         TestTrue(TEXT("Started debugger emits a real Slate diagnostic event"), DebugLog.Contains(TEXT("console-slate-live-marker")));
 #endif
+        TestEqual(TEXT("Debugger start is recorded"), TurboMCPDiagnosticConsole::RecordedCount(), 1);
         TestTrue(TEXT("Debugger stop is handled"), Edit(Stop, ConsoleToken(Preview(Stop))).Contains(TEXT("Command handled: yes")));
+        TestEqual(TEXT("Debugger stop returns to the original state"), TurboMCPDiagnosticConsole::RecordedCount(), 0);
+        Edit(Start, ConsoleToken(Preview(Start)));
+        const FString DebuggerRestore = TurboMCPDiagnosticConsole::RestoreRecorded();
+        AddInfo(DebuggerRestore);
+        TestTrue(TEXT("Debugger restore stops the debugger that TurboMCP started"),
+            DebuggerRestore.Contains(TEXT("restored: Slate event debugger SlateDebugger.Event started -> stopped with SlateDebugger.Event.Stop")));
     }
     else AddError(TEXT("Stock editor Slate debugger commands unavailable."));
     AddInfo(LogResult);
