@@ -18,7 +18,7 @@ import engine_distribution
 import package_consumer
 
 ROOT=Path(__file__).resolve().parents[1]
-ENGINE_PROFILES=('engine','fixture','build','package','consumer')
+ENGINE_PROFILES=('engine','fixture','build','package','consumer','live-coding')
 # The compatibility engine target only builds and runs engine suites. A package or a consumer check always
 # uses the supported baseline engine, because its evidence feeds a release.
 COMPATIBILITY_PROFILES=('engine','fixture','build')
@@ -73,6 +73,9 @@ def commands(request, engine):
     if request['profile']=='persistence-native':return [[sys.executable,'Tools/persistence-job-acceptance.py']]
     if request['profile']=='consumer':
         return [package_consumer.phase_command(phase) for phase in package_consumer.PHASES]
+    if request['profile']=='live-coding':
+        # S7: a probe project of its own, because Live Coding cannot patch the modules of the test project.
+        return [[sys.executable,'Tools/doctor.py'],[sys.executable,'Tools/live-coding-recorder.py']]
     pwsh=shutil.which('pwsh')
     if not pwsh:raise ValueError('PowerShell 7 is required')
     doctor = [sys.executable, 'Tools/doctor.py']
