@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "251b8979aa2efee1fe816b4d7e6a92f41eb7a4a3060a762aa17480ade4b1e1a2",
+  "sourceTextSha256": "9f9f70028c58b2a30aa4a2242b79d91e2b07a530b18db5d18bb3ccc0f405247c",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -640,7 +640,7 @@
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects",
-      "description": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
+      "description": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
       "parameters": [
         {
           "name": "Target",
@@ -3627,7 +3627,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes",
-      "description": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
+      "description": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
       "parameters": [
         {
           "name": "Target",
