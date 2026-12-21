@@ -47,7 +47,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 
 namespace
 {
@@ -841,7 +841,7 @@ namespace
 			return false;
 		}
 		// Unique, never saved, and non-transient so dirty tracking is observable.
-		OutFixture.Blueprint = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(
+		OutFixture.Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(
 			OutFixture.Package, FName(*Leaf), BPTYPE_Normal, UUserWidget::StaticClass(),
 			UCanvasPanel::StaticClass(), TEXT("TurboMCPWidgetRoundtripTest"), false);
 		if (OutFixture.Blueprint == nullptr || OutFixture.Blueprint->WidgetTree == nullptr)
@@ -862,7 +862,7 @@ namespace
 		OutFixture.Title = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("TitleText"));
 		if (OutFixture.Title == nullptr
-			|| !FWidgetBlueprintOperationUtils::AddWidget(OutFixture.Blueprint, OutFixture.Title,
+			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Title,
 				OutFixture.Root, 0, WidgetError))
 		{
 			OutFixture.LastError = TEXT("TitleText add failed: ") + WidgetError.ToString();
@@ -880,13 +880,13 @@ namespace
 		OutFixture.TitleSlot->SetAlignment(FVector2D(0.25, 0.5));
 		OutFixture.TitleSlot->SetAutoSize(false);
 		OutFixture.TitleSlot->SetZOrder(3);
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(OutFixture.Blueprint,
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(OutFixture.Blueprint,
 			OutFixture.Title, true);
 
 		OutFixture.Status = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("StatusText"));
 		if (OutFixture.Status == nullptr
-			|| !FWidgetBlueprintOperationUtils::AddWidget(OutFixture.Blueprint, OutFixture.Status,
+			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Status,
 				OutFixture.Root, 1, WidgetError))
 		{
 			OutFixture.LastError = TEXT("StatusText add failed: ") + WidgetError.ToString();
@@ -904,7 +904,7 @@ namespace
 		OutFixture.StatusSlot->SetAlignment(FVector2D(0.5, 0.0));
 		OutFixture.StatusSlot->SetAutoSize(false);
 		OutFixture.StatusSlot->SetZOrder(2);
-		FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(OutFixture.Blueprint,
+		TurboMCPWidgetOps::ToggleWidgetAsVariable(OutFixture.Blueprint,
 			OutFixture.Status, true);
 		{
 			TArray<UWidget*> AllWidgets;

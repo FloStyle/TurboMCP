@@ -11,14 +11,17 @@ import sys
 import time
 import uuid
 from execution_runtime import ResourceLocks, canonical, run_owned
-from tmcp_paths import find_engine
-from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure
+from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine, DEFAULT_MCP_PORT, RUNNER_MCP_PORT, MCP_PORT_VARIABLE
+from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure, restored_side_effects
 from engine_execution import preflight, finish_lease
 import engine_distribution
 import package_consumer
 
 ROOT=Path(__file__).resolve().parents[1]
-ENGINE_PROFILES=('engine','fixture','build','package','consumer')
+ENGINE_PROFILES=('engine','fixture','build','package','consumer','live-coding')
+# The compatibility engine target only builds and runs engine suites. A package or a consumer check always
+# uses the supported baseline engine, because its evidence feeds a release.
+COMPATIBILITY_PROFILES=('engine','fixture','build')
 
 
 def identity(root):
@@ -39,7 +42,16 @@ def validate_request(request, root=ROOT):
     required={'schema','commit','tree_digest','profile','suites','max_seconds'}
     if request.get('profile') == 'consumer':
         required.add('consumer_artifact')
+    # Optional: a request without the field uses the baseline engine, as every request did before.
+    if 'engine_target' in request:
+        required.add('engine_target')
     if set(request)!=required or request['schema']!=1:raise ValueError('Unknown or missing request fields')
+    target=request.get('engine_target','baseline')
+    if target not in ENGINE_TARGETS:raise ValueError('Unknown engine target')
+    if target!='baseline' and request['profile'] not in COMPATIBILITY_PROFILES:
+        raise ValueError('The compatibility engine target accepts only the build, engine and fixture profiles')
+    if target!='baseline':
+        expected_engine(target)  # Refuses when engine.lock.json names no compatibility target.
     if request['profile'] == 'consumer':
         package_consumer.validate_artifact_ref(request['consumer_artifact'])
     if request['profile'] not in ('fast','offline','persistence-native',*ENGINE_PROFILES):raise ValueError('Unknown profile')
@@ -61,6 +73,9 @@ def commands(request, engine):
     if request['profile']=='persistence-native':return [[sys.executable,'Tools/persistence-job-acceptance.py']]
     if request['profile']=='consumer':
         return [package_consumer.phase_command(phase) for phase in package_consumer.PHASES]
+    if request['profile']=='live-coding':
+        # S7: a probe project of its own, because Live Coding cannot patch the modules of the test project.
+        return [[sys.executable,'Tools/doctor.py'],[sys.executable,'Tools/live-coding-recorder.py']]
     pwsh=shutil.which('pwsh')
     if not pwsh:raise ValueError('PowerShell 7 is required')
     doctor = [sys.executable, 'Tools/doctor.py']
@@ -90,17 +105,23 @@ def main():
     parser.add_argument('--max-seconds',type=int,default=1800)
     parser.add_argument('--request',type=Path)
     parser.add_argument('--execute',action='store_true')
+    parser.add_argument('--engine-target',choices=ENGINE_TARGETS,default='baseline',
+                        help='compatibility: build and test on the compatibility_target engine of engine.lock.json, '
+                             'when the lock names one. It is not supported, and the run does not certify support.')
     args=parser.parse_args()
     if args.request:
         request=json.loads(args.request.read_text(encoding='utf8'))
     else:
         request={'schema':1,'commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                  'tree_digest':identity(ROOT),'profile':args.profile,'suites':[x for x in args.suites.split(',') if x], 'max_seconds':args.max_seconds}
+        if args.engine_target!='baseline':
+            request['engine_target']=args.engine_target
     validate_request(request)
     if not args.execute:
         print(json.dumps(request,indent=2));return 0
     if os.name!='nt':raise ValueError('Owned execution currently requires Windows')
-    engine=canonical(find_engine()) if request['profile'] in ENGINE_PROFILES else ''
+    target=request.get('engine_target','baseline')
+    engine=canonical(find_engine(expected_version=expected_engine(target)[0])) if request['profile'] in ENGINE_PROFILES else ''
     consumer=request['profile']=='consumer'
     run=ROOT/'.local/executions'/uuid.uuid4().hex
     run_created=False
@@ -118,10 +139,18 @@ def main():
     env['TURBOMCP_RUNNER_LOG_ROOT']=str(run/'suites')
     env['TURBOMCP_OWNER_ID']='executor:'+str(os.getpid())
     if engine:env['TURBOMCP_ENGINE']=engine
+    # The runner editor serves MCP on its own port, so the polls of other MCP clients on port 8000 cannot
+    # reach it during a native test. The consumer phases keep the default port of their contract.
+    mcp_port=DEFAULT_MCP_PORT if consumer else RUNNER_MCP_PORT
+    env[MCP_PORT_VARIABLE]=str(mcp_port)
+    # Set from the request only: inherited TURBOMCP_ variables were dropped above.
+    env['TURBOMCP_ENGINE_TARGET']=target
     resources=['repo:'+canonical(ROOT)]
-    if engine:resources+=['engine:'+engine,'port:8000']
+    if engine:resources+=['engine:'+engine,'port:%d'%mcp_port]
     lockroot=Path(os.environ['LOCALAPPDATA'])/'TurboMCP/execution-locks'
-    report={'request':request,'engine':engine,'results':[],'status':'running','privacy':'Local trusted-fixture execution; not an OS sandbox or network-isolation certificate'}
+    report={'request':request,'engine':engine,'engine_target':target,'results':[],'status':'running','privacy':'Local trusted-fixture execution; not an OS sandbox or network-isolation certificate'}
+    if target!='baseline':
+        report['support']='not certified: the compatibility engine target is not supported'
     start=time.monotonic()
     try:
         with ResourceLocks(lockroot,resources):
@@ -133,10 +162,10 @@ def main():
                     json.dump(context,handle)
             if engine:
                 if pending(ROOT):raise RuntimeError('Pending fixture recovery blocks engine execution: '+', '.join(pending(ROOT)))
-                preflight(engine)
+                preflight(engine,mcp_port)
                 if (ROOT/'.agent/turbo-mcp-lease.json').exists():
                     raise RuntimeError('Existing editor lease preserved; inspect before starting a new run')
-                atomic_json(run/'owner.json',{'engine':engine,'owner':env['TURBOMCP_OWNER_ID'],'pid':os.getpid()})
+                atomic_json(run/'owner.json',{'engine':engine,'owner':env['TURBOMCP_OWNER_ID'],'pid':os.getpid(),'mcp_port':mcp_port})
                 if not consumer:
                     snapshot(ROOT,run)
             atomic_json(run/'report.json',report)
@@ -169,8 +198,12 @@ def main():
                     if report['status']!='passed':
                         report['failure_evidence']=collect_failure(ROOT,run,report)
                     # run_owned has closed the Job Object before returning or raising.
-                    preflight(engine)
+                    preflight(engine,mcp_port)
                     report['restored_files']=restore(ROOT,run)
+                    # An expected editor write outside the fixtures, restored and named, not hidden.
+                    report['restored_side_effects']=restored_side_effects(run)
+                    for name in report['restored_side_effects']:
+                        print('RESTORED SIDE EFFECT: '+name+' (written by the editor during the run)',flush=True)
                     finish_lease(ROOT,env['TURBOMCP_OWNER_ID'])
             if identity(ROOT)!=request['tree_digest']:
                 report['status']='failed';report['reason']='Candidate files changed during validation; inspect before retrying'

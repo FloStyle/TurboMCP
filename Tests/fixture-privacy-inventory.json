@@ -64,14 +64,14 @@
     },
     {
       "path": "TestProject/Content/Tests/TurboMCPAcceptance.uasset",
-      "git_blob": "7ab0447b4909ea8a3152dc5e1da394e552004bca",
-      "sha256": "186a3aa6a4263b1810a53f59fa43259b2fde8f1742e5a41ea99c05a528b0b054",
+      "git_blob": "f88f0276bf7d6caf508bb84cec2f57c4d8a88890",
+      "sha256": "3d2bd4fd626adc4e9c8e1190443d31e11be8e375974652323b3e6960601e0724",
       "class": "Blueprint"
     },
     {
       "path": "TestProject/Content/Tests/TurboMCPGraphReaderChild.uasset",
-      "git_blob": "aacf64e106a6a3c561d40c4d5983af6e1587448c",
-      "sha256": "76cfc4926bfc4b4a5bbcfbe394a333a42c4c02e9637dbfaa3fde4ea613d917ae",
+      "git_blob": "078d00cf75141624ac3b2bd32cefca820df73d09",
+      "sha256": "ba2579127b3b2815a8095710d3c6e89fd5706f8dea724e49706eb61339f11f74",
       "class": "Blueprint"
     },
     {

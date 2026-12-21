@@ -1,12 +1,15 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformFileManager.h"
+#include "TurboMCPAssetDeleteFixture.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -62,7 +65,7 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     const FMD5Hash ControlHash = FMD5Hash::HashFile(*ControlFile);
     Control->BlueprintDescription = TEXT("control unsaved"); ControlPackage->SetDirtyFlag(true);
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP save undo fixture")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP save undo fixture")), nullptr);
         BP->Modify(); BP->BlueprintDescription = TEXT("edited");
     }
     const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset);
@@ -76,6 +79,8 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     const FString Undo = UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset,Confirm);
     AddInfo(Undo);
     TestTrue(TEXT("Confirmed undo executes"), Undo.StartsWith(TEXT("changed:")));
+    // UndoTransaction(false) removes the undone record, so the result must not offer a redo.
+    TestTrue(TEXT("Undo states that redo is not available"), Undo.Contains(TEXT("editor Redo is not available")));
     TestEqual(TEXT("Undo restores original value"), BP->BlueprintDescription, FString(TEXT("original")));
     TestTrue(TEXT("Replayed confirmation refuses"), UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset,Confirm).StartsWith(TEXT("error:")));
     {
@@ -85,7 +90,24 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Human transaction refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
     TestEqual(TEXT("Human change preserved"), BP->BlueprintDescription, FString(TEXT("human change")));
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP multi-package control")));
+        // The title is display text. A title that names TurboMCP is not the marker.
+        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP lookalike human edit")));
+        BP->Modify(); BP->BlueprintDescription = TEXT("lookalike change");
+    }
+    TestTrue(TEXT("Unmarked transaction with a TurboMCP title refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
+    TestEqual(TEXT("Lookalike change preserved"), BP->BlueprintDescription, FString(TEXT("lookalike change")));
+    {
+        // X-145: marked TurboMCP edits with other titles, for example GraphDead, are accepted.
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("Remove disconnected Blueprint nodes")), nullptr);
+        BP->Modify(); BP->BlueprintDescription = TEXT("marked change");
+    }
+    const FString MarkedPreview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset);
+    FString MarkedPrefix, MarkedConfirm;
+    TestTrue(TEXT("Marked transaction with any title previews"), MarkedPreview.Split(TEXT("Confirm="), &MarkedPrefix, &MarkedConfirm));
+    TestTrue(TEXT("Marked transaction with any title undoes"), UTurboMCPEditToolset::EditTurboMCPAssetUndo(Asset, MarkedConfirm).StartsWith(TEXT("changed:")));
+    TestEqual(TEXT("Marked undo restores the earlier value"), BP->BlueprintDescription, FString(TEXT("lookalike change")));
+    {
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP multi-package control")), nullptr);
         BP->Modify(); Control->Modify();
         BP->BlueprintDescription = TEXT("cross target"); Control->BlueprintDescription = TEXT("control unsaved");
     }
@@ -96,7 +118,7 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<UBlueprint> TransientControl(NewObject<UBlueprint>(GetTransientPackage(), NAME_None, RF_Transactional));
     TransientControl->BlueprintDescription = TEXT("transient before");
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP transient control")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP transient control")), nullptr);
         BP->Modify(); TransientControl->Modify();
         BP->BlueprintDescription = TEXT("transient transaction target");
         TransientControl->BlueprintDescription = TEXT("transient after");
@@ -105,13 +127,13 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
         UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
     TestEqual(TEXT("Transient state remains untouched"),TransientControl->BlueprintDescription,FString(TEXT("transient after")));
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP stale preview fixture")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP stale preview fixture")), nullptr);
         BP->Modify(); BP->BlueprintDescription = TEXT("first newer edit");
     }
     FString Prefix, StaleConfirm;
     TestTrue(TEXT("Stale-preview setup"),UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).Split(TEXT("Confirm="),&Prefix,&StaleConfirm));
     {
-        FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP newest edit fixture")));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP newest edit fixture")), nullptr);
         BP->Modify(); BP->BlueprintDescription = TEXT("human change");
         TestTrue(TEXT("Active transaction refuses undo"),UTurboMCPPreviewToolset::PreviewTurboMCPAssetUndo(Asset).StartsWith(TEXT("error:")));
         TestTrue(TEXT("Active transaction refuses save"),UTurboMCPEditToolset::EditTurboMCPSave(Asset).StartsWith(TEXT("error:")));
@@ -176,6 +198,52 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     if (TestNotNull(TEXT("Save loaded the requested target"),BP))
         TestEqual(TEXT("Loaded target retains persisted data"),BP->BlueprintDescription,FString(TEXT("partial batch saved value")));
     TestTrue(TEXT("Final control disk unchanged"),ControlHash == FMD5Hash::HashFile(*ControlFile));
+    // Issue #66: both save paths refuse a read-only package file before the write.
+    if (BP)
+    {
+        IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+        const FMD5Hash ReadOnlyHash = FMD5Hash::HashFile(*File);
+        BP->BlueprintDescription = TEXT("read-only unsaved value"); BP->GetOutermost()->SetDirtyFlag(true);
+        if (TestTrue(TEXT("Read-only fixture established"), PlatformFile.SetReadOnly(*File, true)))
+        {
+            const FString DirectReadOnly = UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Asset);
+            const FString EditorReadOnly = UTurboMCPEditToolset::EditTurboMCPSave(Asset);
+            // Restore the owned fixture before any assertion can stop the test.
+            PlatformFile.SetReadOnly(*File, false);
+            AddInfo(DirectReadOnly); AddInfo(EditorReadOnly);
+            for (const FString& ReadOnlyResult : {DirectReadOnly, EditorReadOnly})
+            {
+                TestTrue(TEXT("Read-only save is refused before the write"), ReadOnlyResult.StartsWith(TEXT("unchanged:")));
+                TestTrue(TEXT("Read-only refusal names the file state and the checkout step"),
+                    ReadOnlyResult.Contains(TEXT("is read-only")) && ReadOnlyResult.Contains(TEXT("EditTurboMCPVcsCheckout")));
+            }
+            TestTrue(TEXT("Read-only refusal preserves disk bytes"), ReadOnlyHash == FMD5Hash::HashFile(*File));
+            TestTrue(TEXT("Read-only refusal keeps the dirty flag"), BP->GetOutermost()->IsDirty());
+        }
+    }
+    // Issue #60: a failed save validation on the direct path is a tool error, not an editor stop.
+    // An illegal reference to a private object in another package fails the engine validation.
+    {
+        const FString PrivateName = Name + TEXT("_Private");
+        UPackage* PrivatePackage = CreatePackage(*(TEXT("/Game/Tests/") + PrivateName));
+        UTurboMCPAssetDeleteFixture* PrivateObject = NewObject<UTurboMCPAssetDeleteFixture>(PrivatePackage, *PrivateName, RF_NoFlags);
+        const FString HolderName = Name + TEXT("_IllegalReference");
+        const FString HolderPackageName = TEXT("/Game/Tests/") + HolderName;
+        const FString HolderFile = FPackageName::LongPackageNameToFilename(HolderPackageName, FPackageName::GetAssetPackageExtension());
+        UPackage* HolderPackage = CreatePackage(*HolderPackageName);
+        UTurboMCPAssetDeleteFixture* Holder = NewObject<UTurboMCPAssetDeleteFixture>(HolderPackage, *HolderName, RF_Public | RF_Standalone);
+        Holder->HardReference = PrivateObject;
+        const FString Invalid = UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Holder->GetPathName());
+        AddInfo(Invalid);
+        TestTrue(TEXT("Failed save validation returns the save error"), Invalid.Contains(TEXT("has no confirmed successful save")));
+        TestTrue(TEXT("The engine save message reaches the result"),
+            Invalid.Contains(TEXT("engine save message:")) && Invalid.Contains(TEXT("private object")));
+        TestFalse(TEXT("Failed validation writes no file"), FPaths::FileExists(HolderFile));
+        Holder->HardReference = nullptr;
+        Holder->ClearFlags(RF_Public | RF_Standalone);
+        Holder->MarkAsGarbage();
+        PrivateObject->MarkAsGarbage();
+    }
     return !HasAnyErrors();
 }
 #endif

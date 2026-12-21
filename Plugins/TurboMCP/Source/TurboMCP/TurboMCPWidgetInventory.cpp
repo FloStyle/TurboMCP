@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -119,7 +120,7 @@ FString ValidateRules(const FString& Json, IAssetRegistry& Registry,
     for (const auto& Pair : Object->Values)
     {
         int32 Index = 0;
-        while (Index < UE_ARRAY_COUNT(RuleNames) && Pair.Key != RuleNames[Index])
+        while (Index < static_cast<int32>(UE_ARRAY_COUNT(RuleNames)) && Pair.Key != RuleNames[Index])
         {
             ++Index;
         }
@@ -701,7 +702,7 @@ FARFilter BuildFilter(const FString& Folder, bool bRecursive)
 FString UTurboMCPReadToolset::ReadTurboMCPWidgetInventory(const FString& Rules, const FString& Folder,
     bool Recursive, const FString& MatchMode, int32 PageSize, const FString& Cursor, bool LoadUnloaded)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
     {
         return Refuse(TEXT("editor_busy"), TEXT("Widget inventory requires an idle editor outside play and transactions."));
     }

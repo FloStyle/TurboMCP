@@ -8,6 +8,7 @@
 #include "TurboMCPMaterialLabelsPromote.h"
 
 #include "TurboMCPRollback.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
 
@@ -440,8 +441,8 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	const TArray<FString> CompileErrorsBefore = UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
 
 	// Group edits in one transaction; failure paths request undo without verifying restoration.
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "MaterialLabelsPromote",
-		"TurboMCP: promote values to labels"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialLabelsPromote",
+		"TurboMCP: promote values to labels"), nullptr);
 
 	UMaterial* Material = InPlan.Material;
 

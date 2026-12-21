@@ -304,8 +304,9 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Invalid region refuses"), UTurboMCPReadToolset::ReadTurboMCPCommentList(DenseAsset, Graph->GetName(), TEXT("region:0,0,-1,4")).StartsWith(TEXT("error:")));
     for (const FString Tool : {TEXT("LookTurboMCPLayoutReport"), TEXT("ReadTurboMCPCommentList")})
     {
+        // The compact help is shortened since #74 and can omit parameters; the one-tool schema lists all.
         const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(
-            Tool.StartsWith(TEXT("Look")) ? TEXT("TurboMCP.TurboMCPLookToolset") : TEXT("TurboMCP.TurboMCPReadToolset"), Tool);
+            Tool.StartsWith(TEXT("Look")) ? TEXT("TurboMCP.TurboMCPLookToolset") : TEXT("TurboMCP.TurboMCPReadToolset"), TEXT("schema:") + Tool);
         TestTrue(*(Tool + TEXT(" exposes scope and paging in live help")), Help.Contains(TEXT("Scope"), ESearchCase::IgnoreCase)
             && Help.Contains(TEXT("Offset"), ESearchCase::IgnoreCase) && Help.Contains(TEXT("Limit"), ESearchCase::IgnoreCase));
     }

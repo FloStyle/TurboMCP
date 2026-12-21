@@ -59,11 +59,18 @@ def call(name, arguments):
     for toolset in TOOLSETS:
         answer = session.call(toolset, name, arguments)
         text = answer if isinstance(answer, str) else json.dumps(answer, sort_keys=True)
+        text = text.lstrip("\ufeff")
+        # Both tools return a JSON object. Any other text is a refusal or a raised Python
+        # exception, and accepting it would lose the dirty package list of the restore plan.
+        try:
+            details = json.loads(text)
+        except json.JSONDecodeError:
+            details = None
+        if isinstance(details, dict) and ("prepared" in details or "reloaded" in details):
+            return text
         if "not found" in text.lower():
             continue
-        if "error" in text.lower() or "failed" in text.lower():
-            raise RuntimeError(text)
-        return text
+        raise RuntimeError(text)
     raise RuntimeError("fixture isolation toolset is not registered")
 
 

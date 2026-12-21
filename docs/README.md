@@ -7,6 +7,8 @@
 - [Installation and connection](user/installation.md): prerequisites, project setup and first use.
 - [Tool reference](user/tools.md): tools declared by the plugin, grouped by toolset.
 - [Troubleshooting](user/troubleshooting.md): connection, plugin loading and unexpected results.
+- [Hide native tools in a project](user/native-tool-blocking.md): an opt-in Unreal 5.9 recipe for `BlockedNames`.
+- [Usage telemetry and friction reports](user/telemetry.md): opt-in counts, the local report and what leaves the editor.
 - [Project status](status.md): release and compatibility limits.
 
 ## Contribute
@@ -24,6 +26,7 @@ Start with [Contributing](../CONTRIBUTING.md), then [workspace setup](workspace.
 - [English-language policy](language.md): rules, automated checks and review limits.
 
 - [Reusable agent skills](agent-skills.md): field reporting, session checks and maintainer triage.
+- [Feedback flow](feedback-flow.md): session report items, local friction statistics and issue drafts.
 
 ## Understand the design
 
@@ -47,7 +50,7 @@ Architecture and design describe required behavior. The audit and acceptance evi
 
 - [Epic 5.8.3 / TurboMCP / Epic 5.9 comparison](tool-comparison.md).
 - [Engine compatibility](engine-compatibility.md) and [native feature comparison](audit/native-overlap.md).
-- [Installed-engine investigation](installed-engine.md).
+- [Installed-engine investigation](installed-engine.md) and [binary package](binary-package.md): when Unreal loads the precompiled DLL, and how to build, check and install the archive.
 - [Release guide](release.md) and [release manager checklist](release-manager.md).
 
 Agent workflow is defined in [AGENTS.md](../AGENTS.md). Historical task evidence does not override current contracts or authorize additional work.

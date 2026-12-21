@@ -13,6 +13,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
+#include "TurboMCPEngineCompat.h"
 
 /**
  * The engine-side half of the call log: every tool call, including the ENGINE's own tools.
@@ -77,6 +78,11 @@ public:
 	virtual TArray<FAnalyticsEventAttribute> GetDefaultEventAttributesSafe() const override;
 	virtual int32 GetDefaultEventAttributeCount() const override;
 	virtual FAnalyticsEventAttribute GetDefaultEventAttribute(int AttributeIndex) const override;
+#if TURBOMCP_UE59_OR_LATER
+	// Unreal 5.9 adds this pure virtual to `IAnalyticsProviderET`. It is forwarded like the other
+	// default attribute calls.
+	virtual void AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute) override;
+#endif
 	virtual void SetAppVersion(FString&& AppVersion) override;
 	virtual bool StartSession(FString InSessionID,
 		const TArray<FAnalyticsEventAttribute>& Attributes) override;

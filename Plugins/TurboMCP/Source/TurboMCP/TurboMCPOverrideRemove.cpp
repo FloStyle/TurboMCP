@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "BlueprintEditorLibrary.h"
 #include "Editor.h"
@@ -35,7 +36,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 	const FString& Asset, const FString& FunctionOrEvent)
 {
 	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
-		|| GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
 		return TEXT("unchanged: override removal requires an idle editor with undo available");
 	const FString Wanted = FunctionOrEvent.TrimStartAndEnd();
 	if (Wanted.IsEmpty())
@@ -87,7 +88,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			}
 
 			// Delete only the event node, preserving the graph and its other nodes.
-			const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "RemoveEventOverride", "TurboMCP remove event override"));
+			const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveEventOverride", "TurboMCP remove event override"), nullptr);
 			Blueprint->Modify();
 			Graph->Modify();
 			Event->Modify();
@@ -146,7 +147,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 				return TEXT("unchanged: the named function is not a parent/interface override; use EditTurboMCPFunctionRemove for local functions");
 			if (!Graph->bAllowDeletion)
 				return TEXT("unchanged: the override graph does not allow deletion");
-			const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "RemoveFunctionOverride", "TurboMCP remove function override"));
+			const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveFunctionOverride", "TurboMCP remove function override"), nullptr);
 			Blueprint->Modify();
 			Graph->Modify();
 			UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());

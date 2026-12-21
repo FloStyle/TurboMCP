@@ -15,7 +15,10 @@
 #include "Misc/DateTime.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Templates/UniquePtr.h"
+
+#include <atomic>
 
 #include "TurboMCPSettings.h"
 #include "TurboMCPCallTimeline.h"
@@ -23,6 +26,8 @@
 
 namespace
 {
+	std::atomic<FTurboMCPCallLog::FObserver> GObserver{ nullptr };
+
 	bool IsHighSurrogate(uint32 Value)
 	{
 		return Value >= 0xd800 && Value <= 0xdbff;
@@ -228,6 +233,14 @@ FString FTurboMCPCallLog::ToJsonLine(const FEntry& InEntry, int64& OutOmittedByt
 	Out += InEntry.ResultChars == FEntry::NotMeasured ? FString(TEXT(",\"result_chars\":null")) : FString::Printf(TEXT(",\"result_chars\":%d"), InEntry.ResultChars);
 	Out += InEntry.TokenEstimate == FEntry::NotMeasured ? FString(TEXT(",\"token_estimate\":null")) : FString::Printf(TEXT(",\"token_estimate\":%d"), InEntry.TokenEstimate);
 	Out += FString::Printf(TEXT(",\"error\":%s"), InEntry.bError ? TEXT("true") : TEXT("false"));
+	if (InEntry.Refusal != ETurboMCPRefusal::None)
+	{
+		Out += FString::Printf(TEXT(",\"refusal\":\"%s\""), TurboMCPRefusal::ToToken(InEntry.Refusal));
+	}
+	if (InEntry.ArgumentsHash != 0)
+	{
+		Out += FString::Printf(TEXT(",\"args_hash\":\"%016llx\""), InEntry.ArgumentsHash);
+	}
 	if (!Omissions.IsEmpty())
 	{
 		Out += TEXT(",\"omitted_utf8_bytes\":{") + Omissions + TEXT("}");
@@ -322,7 +335,7 @@ FString FTurboMCPCallLog::RenderDiskStatus() const
 		static_assert(UE_ARRAY_COUNT(Stages) == static_cast<int32>(EDiskStage::Count));
 
 		Out += TEXT("\ndisk failures this session:");
-		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Stages); ++Index)
+		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Stages)); ++Index)
 		{
 			if (DiskFailures[Index] > 0)
 			{
@@ -504,8 +517,41 @@ void FTurboMCPCallLog::AppendToFile(const FEntry& InEntry)
 	}
 }
 
+void FTurboMCPCallLog::SetObserver(FObserver InObserver)
+{
+	GObserver.store(InObserver);
+}
+
+bool FTurboMCPCallLog::HasObserver()
+{
+	return GObserver.load() != nullptr;
+}
+
+uint64 FTurboMCPCallLog::HashArguments(const FString& InArguments)
+{
+	const FTCHARToUTF8 Utf8(*InArguments, InArguments.Len());
+	uint8 Digest[FSHA1::DigestSize];
+	FSHA1::HashBuffer(Utf8.Get(), Utf8.Length(), Digest);
+	uint64 Value = 0;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		Value = (Value << 8) | Digest[Index];
+	}
+	return Value;
+}
+
 void FTurboMCPCallLog::Write(const FEntry& InEntry)
 {
+	// The observer is called before the enable check: telemetry and the disk log are separate choices.
+	// Only the singleton feeds it, so an isolated test log never reaches the editor emitter.
+	if (this == &Get())
+	{
+		if (const FObserver Observer = GObserver.load())
+		{
+			Observer(InEntry);
+		}
+	}
+
 	if (!IsEnabled())
 	{
 		return;
@@ -574,7 +620,7 @@ FTurboMCPCallLog::FScopedCall::FScopedCall(
 	FTurboMCPCallLog::Get().Write(Entry);
 }
 
-void FTurboMCPCallLog::FScopedCall::Finish(const FString& InResult, bool bInError)
+void FTurboMCPCallLog::FScopedCall::Finish(const FString& InResult, bool bInError, ETurboMCPRefusal InRefusal)
 {
 	if (bFinished)
 	{
@@ -613,8 +659,23 @@ void FTurboMCPCallLog::FScopedCall::Finish(const FString& InResult, bool bInErro
 	Entry.ResultChars = InResult.Len();
 	Entry.TokenEstimate = TurboMCPTokenEstimate(InResult);
 	Entry.bError = bInError;
+	Entry.Refusal = InRefusal;
 
-	FTurboMCPCallLog::Get().Write(Entry);
+	FTurboMCPCallLog& Log = FTurboMCPCallLog::Get();
+	// The classification and the hash read the whole answer and the whole argument text. Skip both
+	// when no reader of the record exists.
+	if (HasObserver() || Log.IsEnabled())
+	{
+		if (Entry.Refusal == ETurboMCPRefusal::None)
+		{
+			Entry.Refusal = TurboMCPRefusal::FromToolAnswer(InResult, bInError);
+		}
+		if (!Arguments.IsEmpty())
+		{
+			Entry.ArgumentsHash = HashArguments(Arguments);
+		}
+	}
+	Log.Write(Entry);
 }
 
 FTurboMCPCallLog::FScopedCall::~FScopedCall()

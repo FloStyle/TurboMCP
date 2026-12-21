@@ -62,7 +62,7 @@ EXPECTED_VERSION = (5, 8, 3)
 
 INCLUDE_RE = re.compile(r'^\s*#include\s+"([^"]+)"', re.MULTILINE)
 AICALLABLE_RE = re.compile(
-    r'UFUNCTION\s*\(\s*meta\s*=\s*\(\s*AICallable\s*\)\s*\)\s*'
+    r'UFUNCTION\s*\(\s*meta\s*=\s*\(\s*AICallable(?:\s*,[^)]*)?\s*\)\s*\)\s*'
     r"static\s+\w+\s+(\w+)\s*\(",
     re.MULTILINE,
 )

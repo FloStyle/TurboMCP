@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
@@ -47,9 +48,6 @@ namespace
 {
 	/** How many node IDs one resolve call may handle. */
 	constexpr int32 MaxNodeIdsPerCall = 25;
-
-	/** How many nodes a find call prints before it caps. */
-	constexpr int32 MaxFindResults = 40;
 
 	/** How many pins per node are printed before the list is capped. */
 	constexpr int32 MaxPinsPerNode = 40;
@@ -233,7 +231,8 @@ namespace
 			if (Pin != nullptr)
 			{
 				PinNames += Pin->PinName.ToString();
-				PinNames += TEXT(" ");
+				// A phrase term holds spaces but never a line break, so it cannot join two pin names.
+				PinNames += TEXT("\n");
                 if (bIncludeLiterals && Pin->Direction == EGPD_Input && Pin->LinkedTo.IsEmpty())
                 {
                     Fields.Add(Pin->DefaultValue);
@@ -260,6 +259,42 @@ namespace
             if (!bAny && !bFound) return false;
 		}
 		return !bAny;
+	}
+
+	/**
+	 * Splits node search text into terms.
+	 *
+	 * Whitespace, commas and pipes separate terms. A double-quoted phrase is one
+	 * term: its inner whitespace collapses to single spaces and the phrase must
+	 * occur as written in one field. Returns false with OutError for an
+	 * unterminated quote.
+	 */
+	bool SplitSearchTerms(const FString& InWords, TArray<FString>& OutTerms, FString& OutError)
+	{
+		OutTerms.Reset();
+		FString Current;
+		TArray<FString> Parts;
+		auto Flush = [&]()
+		{
+			Current.ParseIntoArrayWS(Parts);
+			const FString Term = FString::Join(Parts, TEXT(" "));
+			if (!Term.IsEmpty()) OutTerms.Add(Term);
+			Current.Reset();
+		};
+		bool bQuoted = false;
+		for (const TCHAR Ch : InWords)
+		{
+			if (Ch == TEXT('"')) { Flush(); bQuoted = !bQuoted; continue; }
+			if (!bQuoted && (FChar::IsWhitespace(Ch) || Ch == TEXT(',') || Ch == TEXT('|'))) { Flush(); continue; }
+			Current.AppendChar(Ch);
+		}
+		if (bQuoted)
+		{
+			OutError = TEXT("error: Words has an unterminated double quote. Close the phrase, for example \"Print String\".");
+			return false;
+		}
+		Flush();
+		return true;
 	}
 
 	/** Every graph of a Blueprint, or just one when a name was given. */
@@ -527,7 +562,11 @@ namespace
 // Loading a Blueprint can load its hard dependencies. Refuse known map/redirector
 // packages and incomplete dependency metadata; arbitrary native PostLoad hooks are
 // not sandboxed by this preflight.
-FString NodeSearchLoadBlocker(IAssetRegistry& Registry, FName Seed)
+//
+// InOutSafe holds packages whose closure a previous candidate of the same call
+// verified. A folder of Blueprints shares most dependencies, and a walk per
+// candidate exhausted the budget on shared packages.
+FString NodeSearchLoadBlocker(IAssetRegistry& Registry, FName Seed, TSet<FName>& InOutSafe)
 {
     using namespace UE::AssetRegistry;
     TArray<FName> Pending{Seed};
@@ -535,11 +574,16 @@ FString NodeSearchLoadBlocker(IAssetRegistry& Registry, FName Seed)
     Seen.Add(Seed);
     for (int32 Index = 0; Index < Pending.Num(); ++Index)
     {
+        if (Index > 0 && InOutSafe.Contains(Pending[Index])) continue;
         TArray<FAssetData> Assets;
         Registry.GetAssetsByPackageName(Pending[Index], Assets, true, false);
         if (Assets.ContainsByPredicate([](const FAssetData& Entry)
             { return Entry.HasAnyPackageFlags(PKG_ContainsMap) || Entry.IsRedirector(); }))
             return TEXT("map or redirector dependency");
+        // A fully loaded package loads nothing more: its hard imports are already in memory.
+        if (Index > 0)
+            if (const UPackage* Loaded = FindObjectFast<UPackage>(nullptr, Pending[Index]); Loaded && Loaded->IsFullyLoaded())
+                continue;
         TArray<FName> Dependencies;
         if (!Registry.GetDependencies(Pending[Index], Dependencies, EDependencyCategory::Package, EDependencyQuery::Hard))
             return TEXT("dependency metadata unavailable");
@@ -551,6 +595,8 @@ FString NodeSearchLoadBlocker(IAssetRegistry& Registry, FName Seed)
             Pending.Add(Dependency);
         }
     }
+    // The walk found no blocker, so the closure of every visited package is clean.
+    InOutSafe.Append(Seen);
     return FString();
 }
 }
@@ -575,41 +621,50 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     {
     if (Format != TEXT("text") && !bJson)
         return TEXT("error: Format must be text or json.");
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: node search requires an idle editor outside play and transactions.");
     if (MatchMode != TEXT("all") && MatchMode != TEXT("any"))
         return TEXT("error: MatchMode must be all or any.");
-    if (Scope != TEXT("asset") && Scope != TEXT("folder") && Scope != TEXT("project"))
-        return TEXT("error: Scope must be asset, folder or project.");
+    if (Scope != TEXT("auto") && Scope != TEXT("asset") && Scope != TEXT("folder") && Scope != TEXT("project"))
+        return TEXT("error: Scope must be auto, asset, folder or project.");
     if (PageSize < 1 || PageSize > 40)
         return TEXT("error: PageSize must be between 1 and 40.");
-    FString SearchWords = Words;
-    for (int32 Index = 0; Index < SearchWords.Len(); ++Index)
-        if (FChar::IsWhitespace(SearchWords[Index]) || SearchWords[Index] == TEXT('|')) SearchWords[Index] = TEXT(',');
-    const TArray<FString> WordList = FTurboMCPAssetResolver::SplitList(SearchWords);
-    if (WordList.IsEmpty()) return TEXT("error: no words given. Pass words separated by whitespace, commas or pipes.");
     if (Words.Len() > 2048 || NodeClass.Len() > 512 || GraphName.Len() > 512)
         return TEXT("error: search text exceeds the supported input length.");
+    TArray<FString> WordList;
+    FString TermError;
+    if (!SplitSearchTerms(Words, WordList, TermError)) return TermError;
+    if (WordList.IsEmpty()) return TEXT("error: no words given. Pass words separated by whitespace, commas or pipes, or a double-quoted phrase.");
     IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
     if (Registry.IsLoadingAssets()) return TEXT("error: Asset Registry discovery is still running. Retry when discovery finishes.");
+    // The tool help documents a content folder and an empty Asset as scopes, so
+    // auto reads the scope from Asset. A trailing slash names the same folder.
+    FString Folder = Asset;
+    Folder.RemoveFromEnd(TEXT("/"));
+    FString EffectiveScope = Scope;
+    if (Scope == TEXT("auto"))
+        EffectiveScope = Asset.IsEmpty() ? TEXT("project")
+            : Folder.StartsWith(TEXT("/")) && !Folder.Contains(TEXT(".")) && Registry.PathExists(FName(*Folder)) ? TEXT("folder")
+            : TEXT("asset");
     FARFilter Filter;
     Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
     Filter.bRecursiveClasses = true;
     TArray<FAssetData> Candidates;
-    if (Scope == TEXT("asset"))
+    if (EffectiveScope == TEXT("asset"))
     {
         if (Asset.IsEmpty()) return TEXT("error: no asset given. Pass a Blueprint path.");
         FTurboMCPAssetResolver::FResolved Resolved;
         const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
-        if (!Error.IsEmpty()) return Error;
+        if (!Error.IsEmpty())
+            return Registry.PathExists(FName(*Folder))
+                ? Error + TEXT(" Asset names a content folder: pass Scope=folder or Scope=auto.") : Error;
         Filter.SoftObjectPaths.Add(FSoftObjectPath(Resolved.ObjectPath));
     }
-    else if (Scope == TEXT("folder"))
+    else if (EffectiveScope == TEXT("folder"))
     {
-        if (!Asset.StartsWith(TEXT("/")) || Asset.EndsWith(TEXT("/")) ||
-            !FPackageName::IsValidLongPackageName(Asset + TEXT("/_Search"), true))
-            return TEXT("error: folder scope requires a content folder such as /Game/UI, without a trailing slash.");
-        Filter.PackagePaths.Add(FName(*Asset));
+        if (!Folder.StartsWith(TEXT("/")) || !FPackageName::IsValidLongPackageName(Folder + TEXT("/_Search"), true))
+            return TEXT("error: folder scope requires a content folder such as /Game/UI.");
+        Filter.PackagePaths.Add(FName(*Folder));
         Filter.bRecursivePaths = Recursive;
     }
     else
@@ -644,7 +699,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         const FAssetData LoadedAsset(Blueprint);
         const FString ObjectPath = LoadedAsset.GetObjectPathString();
         bool bInScope = false;
-        if (Scope == TEXT("asset"))
+        if (EffectiveScope == TEXT("asset"))
         {
             bInScope = Filter.SoftObjectPaths.Contains(FSoftObjectPath(ObjectPath));
         }
@@ -672,11 +727,11 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     }
     Candidates.Sort([](const FAssetData& A, const FAssetData& B)
         { return A.GetObjectPathString() < B.GetObjectPathString(); });
-    if (Scope == TEXT("asset") && Candidates.IsEmpty()) return TEXT("error: the selected asset is not a registered or fully loaded Blueprint.");
+    if (EffectiveScope == TEXT("asset") && Candidates.IsEmpty()) return TEXT("error: the selected asset is not a registered or fully loaded Blueprint.");
 
     // Bind continuation to the query and registry candidate set. Graph edits between
     // calls still require restarting: this is an index cursor, not a frozen snapshot.
-    FString Fingerprint = Scope + TEXT("|") + Asset + TEXT("|") + Words + TEXT("|") + GraphName
+    FString Fingerprint = EffectiveScope + TEXT("|") + Asset + TEXT("|") + Words + TEXT("|") + GraphName
         + TEXT("|") + MatchMode + TEXT("|") + NodeClass + FString::Printf(TEXT("|%d|%d|%d"), IncludeLiterals, Recursive, CountOnly);
     for (const FAssetData& Candidate : Candidates) Fingerprint += TEXT("|") + Candidate.GetObjectPathString();
     const FString Revision = FMD5::HashAnsiString(*Fingerprint);
@@ -707,6 +762,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         }
     };
     bool bStop = false;
+    TSet<FName> SafePackages;
     while (AssetIndex < Candidates.Num() && Visited < 16 && !bStop)
     {
         const FAssetData& Candidate = Candidates[AssetIndex];
@@ -715,7 +771,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         UBlueprint* Blueprint = LoadedBlueprints.FindRef(Candidate.GetObjectPathString());
         if (!Blueprint)
         {
-            Blocker = NodeSearchLoadBlocker(Registry, Candidate.PackageName);
+            Blocker = NodeSearchLoadBlocker(Registry, Candidate.PackageName, SafePackages);
             if (Blocker.IsEmpty())
             {
                 Blueprint = Cast<UBlueprint>(StaticLoadObject(UBlueprint::StaticClass(), nullptr,
@@ -734,9 +790,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         {
             int32 GraphMatches = 0;
             TurboMCPNodeId::FindGraphByName(Blueprint, GraphName, GraphMatches);
-            if (GraphMatches > 1 || (Graphs.IsEmpty() && Scope == TEXT("asset")))
+            if (GraphMatches > 1 || (Graphs.IsEmpty() && EffectiveScope == TEXT("asset")))
             {
-                if (Scope == TEXT("asset"))
+                if (EffectiveScope == TEXT("asset"))
                     return FString::Printf(TEXT("error: graph '%s' is missing or ambiguous in %s. Graphs: %s"),
                         *GraphName, *Candidate.GetObjectPathString(), *ListGraphNames(Blueprint));
                 AddSkip(Candidate.GetObjectPathString(), TEXT("graph name is ambiguous"));
@@ -795,10 +851,15 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
         Object->SetNumberField(TEXT("schema_version"), 1);
         Object->SetStringField(TEXT("status"), TEXT("ok"));
-        Object->SetStringField(TEXT("scope"), Scope);
+        Object->SetStringField(TEXT("scope"), EffectiveScope);
         TSharedRef<FJsonObject> Query = MakeShared<FJsonObject>();
         Query->SetStringField(TEXT("asset"), Asset);
         Query->SetStringField(TEXT("words"), Words);
+        TArray<TSharedPtr<FJsonValue>> Terms;
+        Terms.Reserve(WordList.Num());
+        for (const FString& Term : WordList) Terms.Add(MakeShared<FJsonValueString>(Term));
+        Query->SetArrayField(TEXT("terms"), Terms);
+        Query->SetStringField(TEXT("scope"), Scope);
         Query->SetStringField(TEXT("graph_name"), GraphName);
         Query->SetStringField(TEXT("match_mode"), MatchMode);
         Query->SetStringField(TEXT("node_class"), NodeClass);
@@ -823,8 +884,10 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         bJsonSuccess = true;
         return SerializeJson(Object);
     }
-    FString Result = FString::Printf(TEXT("read: nodes matching %s words [%s]\ncoverage: scan_finished=%s; complete=%s; eligible_assets=%d; next_asset_index=%d; nodes_searched_this_page=%d; matches_this_page=%d; matches_so_far=%lld; skipped_assets_so_far=%lld; results shown=%d\n"),
-        *MatchMode, *FString::Join(WordList, TEXT(", ")), bScanFinished ? TEXT("true") : TEXT("false"),
+    const FString TermText = FString::JoinBy(WordList, TEXT(", "), [](const FString& Term)
+        { return Term.Contains(TEXT(" ")) ? TEXT("\"") + Term + TEXT("\"") : Term; });
+    FString Result = FString::Printf(TEXT("read: nodes matching %s words [%s] in %s scope\ncoverage: scan_finished=%s; complete=%s; eligible_assets=%d; next_asset_index=%d; nodes_searched_this_page=%d; matches_this_page=%d; matches_so_far=%lld; skipped_assets_so_far=%lld; results shown=%d\n"),
+        *MatchMode, *TermText, *EffectiveScope, bScanFinished ? TEXT("true") : TEXT("false"),
         bScanFinished && TotalSkipped == 0 ? TEXT("true") : TEXT("false"), Candidates.Num(), AssetIndex, Searched, Matched, TotalMatched, TotalSkipped, Lines.Num());
     Result += ScopeNote + TEXT("\n");
     Result += TEXT("Scope includes nested local graphs; inherited Blueprint assets must match the asset scope separately; native implementations and runtime dispatch are not searched. Null node entries are skipped.\n");
@@ -852,7 +915,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeContext(const FString& Asset,const
     const TurboMCPNodeId::FParsed Identity = TurboMCPNodeId::Parse(NodeId);
     const FString AssetSelector = Asset.IsEmpty() && Identity.IsComplete() ? Identity.AssetName : Asset;
     const FString GraphSelector = GraphName.IsEmpty() && Identity.IsComplete() ? Identity.GraphName : GraphName;
-    if (Identity.IsComplete() && !GraphName.IsEmpty() && GraphName != Identity.GraphName)
+    if (Identity.IsComplete() && !GraphName.IsEmpty() && !GraphName.Equals(Identity.GraphName, ESearchCase::IgnoreCase))
         return TEXT("error: GraphName conflicts with the graph in NodeId. Use matching selectors or leave GraphName empty.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error=FTurboMCPAssetResolver::Resolve(AssetSelector,Resolved);

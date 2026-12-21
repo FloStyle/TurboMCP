@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "TurboMCPGraphSwapCall.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
@@ -355,7 +356,8 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 	OutReport.Empty();
 	OutError.Empty();
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
-    if (!IsInGameThread() || !GEditor || !Buffer || Buffer->ActiveCount != 1 || GEditor->IsPlaySessionInProgress() || Context.bCompile || Context.bSave)
+    // The transaction of the caller is one level below a host undo capture when there is one.
+    if (!IsInGameThread() || !GEditor || !Buffer || Buffer->ActiveCount != TurboMCPTransactionGuard::OwnedTransactionDepth() || GEditor->IsPlaySessionInProgress() || Context.bCompile || Context.bSave)
     { OutError = TEXT("unchanged: swap requires one caller-owned transaction; compile/save must be separate"); return false; }
 	if (!InPlan.bAcceptable())
 	{
@@ -452,18 +454,19 @@ bool FTurboMCPGraphSwapCall::Apply(const FPlan& InPlan, FString& OutReport, FStr
 		OutError.Empty();
 		return true;
 	}
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     { OutReport.Empty(); OutError = TEXT("unchanged: swap requires an idle editor outside an active transaction"); return false; }
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(FText::FromString(TEXT("TurboMCP swap call node")));
+    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP swap call node")), nullptr);
 	FApplyContext Context;
 	if (!ApplyCore(InPlan, Context, OutReport, OutError))
 	{
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-        const FGuid OwnedId = Buffer && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
+        const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         Transaction.Reset();
         const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
         const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
         const bool Undone = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+        if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
         // A successful undo call does not verify properties, callbacks or dirty state.
         OutError = (Undone ? TEXT("partial: rollback=applied; restoration=unverified; ") : TEXT("partial: rollback=not_confirmed; restoration=unverified; ")) + OutError
             + TEXT("\nInspect the asset before retrying or saving; compile=not_run; save=not_requested.");
@@ -488,20 +491,20 @@ FString FTurboMCPGraphSwapCall::RenderPreview(const FPlan& InPlan)
 	{
 		Out += FString::Printf(TEXT("\n- %s%s => replacement.%s; peer %s:%s"), Link.bNewInput ? TEXT("new input ") : TEXT("migrate "), *Link.PinName, *Link.NewPinName, *Link.OtherNodeId, *Link.OtherPinName);
 	}
-    if (InPlan.bTargetSelf) Out += TEXT("\nreceiver: use self; discard old receiver links/default only; receiver source nodes are retained");
-    FTurboMCPAssetResolver::FResolved R;
-    if (FTurboMCPAssetResolver::Resolve(InPlan.Asset,R).IsEmpty())
-        if (UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath))
-            if (UEdGraph* G=FindGraph(BP,InPlan.GraphName))
-                if (UEdGraphNode* N=NodeById(G,InPlan.OldNodeId))
-                    for (const UEdGraphPin* P : N->Pins)
-                        if (P && !(InPlan.bTargetSelf && P->PinName == UEdGraphSchema_K2::PN_Self) && !IsImplicitStaticReceiver(N, P) && P->Direction==EGPD_Input && P->LinkedTo.IsEmpty() && P->PinType.PinCategory!=TEXT("exec") && !P->bDefaultValueIsIgnored)
-                        {
-                            const FString Name=P->PinName.ToString();
-                            Out+=TEXT("\n- default ")+Name+TEXT(" => ")+(InPlan.PinMap.Contains(Name)?InPlan.PinMap[Name]:Name);
-                            Out+=TEXT(": ")+P->DefaultValue+TEXT(" ")+P->DefaultTextValue.ToString();
-                            if(P->DefaultObject) Out+=TEXT(" ")+P->DefaultObject->GetPathName();
-                        }
+	if (InPlan.bTargetSelf) Out += TEXT("\nreceiver: use self; discard old receiver links/default only; receiver source nodes are retained");
+	FTurboMCPAssetResolver::FResolved R;
+	if (FTurboMCPAssetResolver::Resolve(InPlan.Asset,R).IsEmpty())
+		if (UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath))
+			if (UEdGraph* G=FindGraph(BP,InPlan.GraphName))
+				if (UEdGraphNode* N=NodeById(G,InPlan.OldNodeId))
+					for (const UEdGraphPin* P : N->Pins)
+						if (P && !(InPlan.bTargetSelf && P->PinName == UEdGraphSchema_K2::PN_Self) && !IsImplicitStaticReceiver(N, P) && P->Direction==EGPD_Input && P->LinkedTo.IsEmpty() && P->PinType.PinCategory!=TEXT("exec") && !P->bDefaultValueIsIgnored)
+						{
+							const FString Name=P->PinName.ToString();
+							Out+=TEXT("\n- default ")+Name+TEXT(" => ")+(InPlan.PinMap.Contains(Name)?InPlan.PinMap[Name]:Name);
+							Out+=TEXT(": ")+P->DefaultValue+TEXT(" ")+P->DefaultTextValue.ToString();
+							if(P->DefaultObject) Out+=TEXT(" ")+P->DefaultObject->GetPathName();
+						}
 
 	Out += TEXT("\nPreview only; edit replans from current state. No compile or save. KeepOld=true deliberately leaves a disconnected old node; false removes it after transfer checks. Inspect layout after editing.");
 	return Out;

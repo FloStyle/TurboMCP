@@ -475,7 +475,6 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 
 	// The node form the pin lines below belong to, so a pin is checked against the RIGHT node.
 	const UEdGraphNode* CurrentNode = nullptr;
-	int32 CurrentNodeLine = 0;
 
 	// True when the most recent node head could not be resolved, so the pins under it are a consequence
 	// of a fault already reported rather than a second, separate one. See the `CurrentNode == nullptr`
@@ -572,7 +571,6 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 			}
 
 			CurrentNode = NodeForType;
-			CurrentNodeLine = Line.Number;
 			bLastHeadUnresolved = (NodeForType == nullptr);
 
 			// A LATENT NODE INSIDE A FUNCTION IS REFUSED, and this is the example `03_TOOLS.md` names.

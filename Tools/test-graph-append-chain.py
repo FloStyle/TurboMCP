@@ -33,7 +33,7 @@ def check(name, ok, detail=""):
 def read_graph(session):
     return session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad", {
         "asset": ASSET, "graphName": GRAPH, "detail": "full",
-        "format": "", "tokenBudget": "",
+        "format": "",
     })
 
 
@@ -41,7 +41,7 @@ def key_for_marker(text, marker):
     """Read a PrintString key from its marker rather than pinning fixture GUIDs."""
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        match = re.search(r"\(Development\|PrintString\s*;[^\n]*:%s:([0-9a-f]{6})" %
+        match = re.search(r"\((?:Development\|PrintString|Function\|/Script/Engine\.KismetSystemLibrary:PrintString)\s*;[^\n]*:%s:([0-9a-f]{6})" %
                           re.escape(GRAPH), line)
         if match and marker in "\n".join(lines[index:index + 10]):
             return match.group(1)
@@ -98,7 +98,8 @@ def main():
     check("the reader's branch fixture passes the shared parser", "0 finding(s)" in checked, checked[:700])
     check("the graph prints both branch continuations", "(:then" in before and "(:else" in before, before[:1200])
     check("the graph prints the b-prefixed variable", "bAppendFixtureBranch" in before, before[:1200])
-    check("the graph prints library calls", "Development|PrintString" in before, before[:1200])
+    # Since decc9f73 the reader prints a call node with its function path.
+    check("the graph prints library calls", "Function|/Script/Engine.KismetSystemLibrary:PrintString" in before, before[:1200])
 
     head = key_for_marker(before, "APPEND-FIXTURE-THEN-HEAD")
     tail = key_for_marker(before, "APPEND-FIXTURE-THEN-TAIL")

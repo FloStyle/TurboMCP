@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Logging/LogMacros.h"
 #include "Async/Async.h"
+#include "HAL/PlatformTime.h"
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPEditorLogFixture, Log, All);
 namespace
 {
@@ -75,6 +76,27 @@ bool FTurboMCPEditorLogTest::RunTest(const FString&)
     auto Producer = [&Concurrent]() {for (int32 I=0; I<100; ++I) Concurrent.Serialize(TEXT("parallel"),ELogVerbosity::Log,TEXT("Fixture"));};
     auto A=Async(EAsyncExecution::ThreadPool,Producer); auto B=Async(EAsyncExecution::ThreadPool,Producer); A.Wait(); B.Wait();
     TestTrue(TEXT("Concurrent output retains exact record count"), Concurrent.Read(TEXT(""),TEXT(""),TEXT(""),TEXT(""),100).Contains(TEXT("retained: 200")));
+    // Issue #65 X-149: the cost per line under heavy logging from several threads, and the cost of one
+    // read of a full ring while the threads log. Reported, not asserted: the numbers depend on the machine.
+    {
+        FTurboMCPEditorLog Heavy;
+        const FString Line = TEXT("heavy-logging-measure ") + FString::ChrN(100, TCHAR('x'));
+        constexpr int32 LinesPerThread = 5000;
+        constexpr int32 Threads = 4;
+        auto Writer = [&Heavy, &Line]() { for (int32 I = 0; I < LinesPerThread; ++I) Heavy.Serialize(*Line, ELogVerbosity::Log, TEXT("Fixture")); };
+        const double LoadStart = FPlatformTime::Seconds();
+        TArray<TFuture<void>> Futures;
+        for (int32 T = 0; T < Threads; ++T) Futures.Add(Async(EAsyncExecution::ThreadPool, Writer));
+        const double ReadStart = FPlatformTime::Seconds();
+        const FString Page = Heavy.Read(TEXT("Fixture"), TEXT("heavy-logging"), TEXT(""), TEXT(""), 10);
+        const double ReadSeconds = FPlatformTime::Seconds() - ReadStart;
+        for (TFuture<void>& Future : Futures) Future.Wait();
+        const double Seconds = FPlatformTime::Seconds() - LoadStart;
+        TestTrue(TEXT("Heavy logging keeps the ring bounded"), Heavy.Read(TEXT(""),TEXT(""),TEXT(""),TEXT(""),1).Contains(TEXT("capacity: 2048")));
+        AddInfo(FString::Printf(TEXT("editor log cost: %.0f ns per line over %d lines on %d threads; one read during the logging: %.3f ms"),
+            Seconds * 1.0e9 / (LinesPerThread * Threads), LinesPerThread * Threads, Threads, ReadSeconds * 1000.0));
+        TestFalse(TEXT("A read during heavy logging answers"), Page.IsEmpty());
+    }
     const FString Marker=TEXT("editor-log-live-")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UE_LOG(LogTurboMCPEditorLogFixture,Display,TEXT("%s"),*Marker);
     const FString Live=UTurboMCPReadToolset::ReadTurboMCPEditorLog(TEXT("LogTurboMCPEditorLogFixture"),Marker,TEXT(""),TEXT(""),10);

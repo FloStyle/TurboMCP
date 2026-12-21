@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -24,7 +25,7 @@ FString Flags(const FBPVariableDescription& Variable)
 }
 FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FString& InstanceEditable,const FString& ExposeOnSpawn,const FString& Private)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("unchanged\nrefused: requires the editor game thread, no play session and no active transaction.");
     for (const FString* Value:{&InstanceEditable,&ExposeOnSpawn,&Private})
         if (!Value->IsEmpty() && *Value!=TEXT("true") && *Value!=TEXT("false"))
@@ -67,7 +68,7 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
     if (Flags(Before)==Flags(Planned)) return TEXT("unchanged\nRequested flags already match.\n")+Report;
     if (!Edit) return TEXT("unchanged\npreview: declaration flag changes\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable.");
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP edit variable flags")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP edit variable flags")), nullptr);
     BP->Modify();
     // Edit the declaration directly: the engine metadata setters regenerate the
     // skeleton, which belongs to the caller's explicit compile step instead.

@@ -38,9 +38,11 @@
  * THE ACTUAL MECHANISM, therefore, is the engine's own deferred request plus a frame ticker:
  *
  *   CALL 1, `seconds` given:  request the session, attach a log capture, and register an
- *                             `FTSTicker` that requests the end once `seconds` of FRAME TIME have
- *                             elapsed. It returns immediately, because it must: the frames it is waiting
- *                             for can only happen once it has returned.
+ *                             `FTSTicker` that requests the end once `seconds` have elapsed after the
+ *                             world started (`PostPIEStarted`), with a separate start-up deadline. It
+ *                             returns immediately, because it must: the frames it is waiting
+ *                             for can only happen once it has returned. The ticker detaches the log
+ *                             capture when the session is torn down.
  *   CALL 2, `seconds` empty:  report whether the session is still running, and when it has finished, the
  *                             grouped warnings and errors from that window.
  *
@@ -121,4 +123,15 @@ namespace TurboMCPPlayCheck
 
 	/** True while a session this tool started is still being watched. For the panel and for tests. */
 	bool IsWatching();
+
+	/** True while the play check log device is registered on `GLog`. For tests. */
+	bool IsCapturing();
+
+	/**
+	 * Closes the watch: removes the ticker, the start delegate and the log device, and drops the records.
+	 *
+	 * Module shutdown calls this. A running session is left running: stopping it is not this
+	 * tool's decision. Safe to call when nothing is watched.
+	 */
+	void Shutdown();
 }

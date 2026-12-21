@@ -336,14 +336,20 @@ def main():
         padding = ('{"time":"2026-01-01T00:00:00.000Z","phase":"end","source":"engine",'
                    '"toolset":"padding","tool":"padding","duration_ms":0,'
                    '"result_chars":0,"token_estimate":0,"error":false}\n')
-        with open(LOG_PATH, "a", encoding="utf-8") as handle:
-            written = 0
-            while written < 4_250_000:
+        # Since 8d2b52d2 the log rotates when the NEXT record would cross the limit, and refuses
+        # to write to an active file that is already over it. So the padding stops just under the
+        # limit, with less room than any record needs.
+        limit = 4 * 1024 * 1024
+        room = 48
+        with open(LOG_PATH, "a", encoding="utf-8", newline="\n") as handle:
+            written = os.path.getsize(LOG_PATH) if os.path.isfile(LOG_PATH) else 0
+            while written + len(padding) <= limit - room:
                 handle.write(padding)
                 written += len(padding)
         size_before = os.path.getsize(LOG_PATH)
         print("    filled the log to %d bytes" % size_before)
-        check("the file is over the 4 MB limit", size_before > 4 * 1024 * 1024)
+        check("the file is just under the 4 MB limit, with no room for a record",
+              limit - room - len(padding) < size_before <= limit - room, "%d bytes" % size_before)
 
         # One call is enough: the rotation is checked on the way in to writing a line.
         session.call(READ_TOOLSET, "ReadTurboMCPStatus", {})
@@ -419,7 +425,8 @@ def main():
 
     print()
     excerpt = read_log(session, filter_text="excerpt_probe_" + "x" * 220)
-    check("long arguments explicitly report truncation", "[truncated; see disk log]" in excerpt, excerpt[:700])
+    # Since 8d2b52d2 the excerpt says "[excerpt truncated]": the disk record has its own byte limit.
+    check("long arguments explicitly report truncation", "[excerpt truncated]" in excerpt, excerpt[:700])
     check("start records do not claim a successful outcome", "outcome not observed in this record" in excerpt, excerpt[:700])
     check("session inference is explained", "not necessarily one script" in excerpt, excerpt[-600:])
 

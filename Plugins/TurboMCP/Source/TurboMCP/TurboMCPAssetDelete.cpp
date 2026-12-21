@@ -1,10 +1,12 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Editor.h"
 #include "AssetDeleteModel.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Engine/Blueprint.h"
 #include "Engine/World.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -28,7 +30,7 @@ TMap<FString, FDeleteConfirmation> Confirmations;
 FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirmation)
 {
     auto Refuse = [](const FString& Why) { return TEXT("unchanged\nrefused: ") + Why; };
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || !GEditor->CanTransact())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
         return Refuse(TEXT("Requires an idle editor outside PIE and active transactions."));
     const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPath);
     const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
@@ -43,7 +45,8 @@ FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirm
         return Refuse(TEXT("The registry must identify exactly one asset in the named package."));
     FString Filename;
     if (!FPackageName::DoesPackageExist(PackageName, &Filename)) return Refuse(TEXT("Only saved assets with an existing package file can be deleted."));
-    if (IFileManager::Get().IsReadOnly(*Filename)) return Refuse(TEXT("The package file is read-only; no permissions were changed."));
+    if (IFileManager::Get().IsReadOnly(*Filename))
+        return Refuse(TEXT("The package file is read-only, so the delete cannot remove it. Check out the asset first with EditTurboMCPVcsCheckout, then preview the delete again. For a file outside source control, clear its read-only attribute. No permissions were changed."));
     if (ISourceControlModule::Get().IsEnabled())
     {
         auto& Provider = ISourceControlModule::Get().GetProvider();
@@ -59,6 +62,15 @@ FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirm
     // StrongObjectPtr keeps an object alive through the UObject ref count,
     // which is not necessarily represented by a UObject referencer edge.
     if (Target->IsRooted() || Target->GetRefCount() > 0) return Refuse(TEXT("Live strong references or rooting prevent deletion."));
+    // A Blueprint package also holds its generated and skeleton classes, and a generated class
+    // reports itself as an asset. The stock delete removes these classes with their Blueprint,
+    // so they are part of the target. A class default object is never an asset.
+    const UBlueprint* TargetBlueprint = Cast<UBlueprint>(Target);
+    auto IsTargetCompanion = [TargetBlueprint](const UObject* Object)
+    {
+        return TargetBlueprint && (Object == TargetBlueprint->GeneratedClass.Get()
+            || Object == TargetBlueprint->SkeletonGeneratedClass.Get());
+    };
     // Registry entries can lag behind loaded objects. Package cleanup must not
     // remove another unsaved asset or invalidate a strongly held subobject.
     auto CheckLoadedPackage = [&]() -> FString
@@ -68,8 +80,8 @@ FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirm
         for (UObject* Object : Objects)
         {
             if (!IsValid(Object)) continue;
-            if (Object != Target && Object->IsAsset())
-                return TEXT("Another loaded asset exists in the package; deletion was not attempted.");
+            if (Object != Target && Object->IsAsset() && !IsTargetCompanion(Object))
+                return TEXT("Another loaded asset exists in the package: ") + Object->GetPathName() + TEXT("; deletion was not attempted.");
             if (Object->IsRooted() || Object->GetRefCount() > 0)
                 return TEXT("Live strong references or rooting in the package prevent deletion.");
         }

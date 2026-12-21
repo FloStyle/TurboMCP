@@ -18,6 +18,7 @@
 //   * end the transaction exactly once - a second Commit() is refused, not ignored;
 //   * a restore whose verification fails reports OutcomeUnknown and never claims "unchanged";
 //   * a restore whose verification succeeds reports Failed, so a caller knows the asset is safe;
+//   * a restore undoes the owned record, so the changed object is back before the verification runs;
 //   * the guard is released on every exit path, including the refusal path;
 //   * the outcome and readiness codes are the stable snake_case strings the result line publishes, so a
 //     writer cannot invent a sixth state no client can classify.
@@ -27,7 +28,14 @@
 #include "Misc/AutomationTest.h"
 
 #include "TurboMCPMutation.h"
+#include "Editor.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/Guid.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FTurboMCPMutationCoordinatorTest,
@@ -113,7 +121,7 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 			// And a Restore after a Commit is refused too, with an outcome that does NOT claim the asset is
 			// unchanged - which is the one thing a caller must never be told here.
 			TestEqual(TEXT("a Restore after Commit does not claim a known state"),
-				Mutation.Restore(/*bVerified=*/true, Code, Reason),
+				Mutation.Restore([]() { return true; }, Code, Reason),
 				ETurboMCPMutationOutcome::OutcomeUnknown);
 			TestEqual(TEXT("that refusal names transaction_not_open"), Code, TEXT("transaction_not_open"));
 		}
@@ -125,7 +133,7 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("a Commit with no open transaction is refused"),
 				Mutation.Commit(Code, Reason), ETurboMCPMutationOutcome::Refused);
 			TestEqual(TEXT("a Restore with no open transaction is OutcomeUnknown, never unchanged"),
-				Mutation.Restore(/*bVerified=*/true, Code, Reason),
+				Mutation.Restore([]() { return true; }, Code, Reason),
 				ETurboMCPMutationOutcome::OutcomeUnknown);
 		}
 	}
@@ -152,7 +160,7 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 		if (Begun == ETurboMCPMutationOutcome::Changed)
 		{
 			TestEqual(TEXT("an UNVERIFIED restoration is OutcomeUnknown and never claims unchanged"),
-				Unverified.Restore(/*bVerified=*/false, Code, Reason),
+				Unverified.Restore([]() { return false; }, Code, Reason),
 				ETurboMCPMutationOutcome::OutcomeUnknown);
 			TestEqual(TEXT("the unverified restoration names rollback_unverified"),
 				Code, TEXT("rollback_unverified"));
@@ -167,7 +175,7 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 		if (BegunAgain == ETurboMCPMutationOutcome::Changed)
 		{
 			TestEqual(TEXT("a VERIFIED restoration is Failed, so the caller knows the asset is safe"),
-				Verified.Restore(/*bVerified=*/true, Code, Reason),
+				Verified.Restore([]() { return true; }, Code, Reason),
 				ETurboMCPMutationOutcome::Failed);
 			TestTrue(TEXT("a verified restoration carries no refusal code"), Code.IsEmpty());
 		}
@@ -178,6 +186,44 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("a refused second Begin reports Refused, not Changed"),
 				BegunAgain, ETurboMCPMutationOutcome::Refused);
 			TestFalse(TEXT("a refused Begin leaves no transaction open"), Verified.IsOpen());
+		}
+	}
+
+	// --- Restore reverts the objects, not only the record (X-152) --------------------------------------
+	// `UTransBuffer::Cancel` discards the record and leaves the object changed. Restore must undo the owned
+	// record, so the value is back before the verification runs.
+	{
+		// A complete Blueprint, because the undo runs its PostEditUndo, which needs the generated classes.
+		// A bare NewObject<UBlueprint> crashed the 5.9.0 editor on that undo.
+		UPackage* ProbePackage = CreatePackage(*(TEXT("/Game/Tests/MutationRevert_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		TStrongObjectPtr<UBlueprint> Probe(FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), ProbePackage,
+			TEXT("BP_MutationRevert"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
+		if (!TestNotNull(TEXT("the revert probe Blueprint exists"), Probe.Get()))
+		{
+			return false;
+		}
+		ProbePackage->SetDirtyFlag(false);
+		Probe->BlueprintDescription = TEXT("before");
+		FTurboMCPMutationTransaction Reverting;
+		FString Code;
+		FString Reason;
+		const ETurboMCPMutationOutcome Begun = Reverting.Begin(
+			NSLOCTEXT("TurboMCPTest", "Revert", "TurboMCP coordinator revert test"), Code, Reason);
+		if (Begun == ETurboMCPMutationOutcome::Changed)
+		{
+			Reverting.NoteParticipant(Probe.Get());
+			Probe->Modify();
+			Probe->BlueprintDescription = TEXT("after");
+			const ETurboMCPMutationOutcome Restored = Reverting.Restore(
+				[&Probe]() { return Probe->BlueprintDescription == TEXT("before"); }, Code, Reason);
+			TestEqual(TEXT("a restore that reverts the object reports Failed"), Restored, ETurboMCPMutationOutcome::Failed);
+			TestEqual(TEXT("the restore puts the object back"), Probe->BlueprintDescription, FString(TEXT("before")));
+			TestFalse(TEXT("the restore leaves no transaction open"), GEditor != nullptr && GEditor->IsTransactionActive());
+			TestFalse(TEXT("the restore releases the guard"), FTurboMCPMutationTransaction::IsGuardHeld());
+		}
+		else
+		{
+			TestEqual(TEXT("a refused revert Begin reports Refused"), Begun, ETurboMCPMutationOutcome::Refused);
 		}
 	}
 

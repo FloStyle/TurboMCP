@@ -150,6 +150,8 @@ function Invoke-SuiteProcess {
         -ArgumentList (Join-Path $base "$SuiteName.py") `
         -WorkingDirectory $base -NoNewWindow -PassThru `
         -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    # Windows PowerShell 5.1 reports no ExitCode unless the process handle was opened before the exit.
+    $null = $proc.Handle
 
     if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
         # *** KILLED, AND THE KILL IS BOUNDED TO THIS CHILD'S OWN TREE. ***
@@ -209,7 +211,7 @@ function Resolve-SuiteVerdict {
     try {
         if (-not (Test-Path $script:SuiteLogRoot)) { New-Item -ItemType Directory -Path $script:SuiteLogRoot -Force | Out-Null }
         $logPath = Join-Path $script:SuiteLogRoot "$SuiteName.log"
-        Set-Content -Path $logPath -Value ($output -join "`n") -Encoding utf8
+        Write-TurboMCPUtf8File -Path $logPath -Text ($output -join "`n")
     } catch {
         # A log that cannot be written must not change the verdict, but the refusal is not silent: the
         # verdict records the path attempt in Detail instead of pretending the log exists.
@@ -296,7 +298,7 @@ function Start-EditorAndWait {
     $oldStartingEditor = $env:TURBOMCP_RUNNER_STARTING_EDITOR
     $env:TURBOMCP_RUNNER_STARTING_EDITOR = '1'
     # Use resolved names so comma-separated batches and 'all' honor rendering requirements.
-    $renderSuites = @('test-tidy-loop-cascade', 'test-material-tidy', 'test-material-label-promote', 'test-material-blocks', 'test-material-instance-quality', 'test-material-texture-parameters', 'test-graph-copy-review', 'test-bind-function-review', 'test-split-value-review', 'test-sequence-review', 'test-knots-review', 'test-positions-review', 'test-backward-review', 'test-graph-edit-workflow', 'test-tool-controls', 'test-collapse-function', 'test-function-flags', 'test-custom-event', 'test-scoped-tidy', 'test-input-entry', 'test-graph-append', 'test-vision-workflow', 'test-widget-binding-workflow', 'test-widget-variable-workflow', 'test-override-remove-workflow', 'test-override-workflow', 'test-bind-event-workflow', 'test-common-button-workflow', 'test-call-swap-workflow', 'test-event-connect-workflow', 'test-purchase-workflow', 'test-field-open-diagnostic', 'test-widget-preview', 'test-widget-roundtrip', 'test-layout-output', 'test-layout', 'test-capture', 'test-capture-selectors', 'test-capture-asset', 'test-capture-framing')
+    $renderSuites = @('test-tidy-loop-cascade', 'test-material-tidy', 'test-material-label-promote', 'test-material-blocks', 'test-material-instance-quality', 'test-material-texture-parameters', 'test-graph-copy-review', 'test-bind-function-review', 'test-split-value-review', 'test-sequence-review', 'test-knots-review', 'test-positions-review', 'test-backward-review', 'test-graph-fix-backward', 'test-graph-edit-workflow', 'test-tool-controls', 'test-collapse-function', 'test-function-flags', 'test-custom-event', 'test-scoped-tidy', 'test-graph-tidy', 'test-graph-tidy-scope', 'test-graph-knots', 'test-graph-append-chain', 'test-monday-disk-loop', 'test-input-entry', 'test-graph-append', 'test-vision-workflow', 'test-widget-binding-workflow', 'test-widget-variable-workflow', 'test-override-remove-workflow', 'test-override-workflow', 'test-bind-event-workflow', 'test-common-button-workflow', 'test-call-swap-workflow', 'test-event-connect-workflow', 'test-purchase-workflow', 'test-field-open-diagnostic', 'test-widget-preview', 'test-widget-roundtrip', 'test-layout-output', 'test-layout', 'test-capture', 'test-capture-selectors', 'test-capture-asset', 'test-capture-framing', 'test-host-capture', 'test-mcp-media-runtime')
     $diagnosticRender = @($Selected | Where-Object { $_ -in $renderSuites }).Count -gt 0
     try {
         # Keep the editor's parent alive for the duration of the suite. A short-lived
@@ -839,7 +841,8 @@ try {
         total         = $Results.Count
         suites        = $manifestSuites
     }
-    $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $manifestPath -Encoding utf8
+    # No byte order mark in either shell: Python reads the manifest as plain UTF-8.
+    Write-TurboMCPUtf8File -Path $manifestPath -Text ($manifest | ConvertTo-Json -Depth 6)
     $manifestWritten = $true
     Write-Output ("  manifest: {0}" -f $manifestPath)
 } catch {

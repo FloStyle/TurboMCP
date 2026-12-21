@@ -93,7 +93,7 @@ def declared_tool_counts():
                re.finditer(r"^class (UTurboMCP\w+Toolset)", text, re.MULTILINE)]
     counts = {}
     for match in re.finditer(
-            r"UFUNCTION\(meta = \(AICallable\)\)\s*\n\s*static FString (\w+)\(", text, re.DOTALL):
+            r"UFUNCTION\(meta = \(AICallable(?:\s*,[^)]*)?\)\)\s*\n\s*static FString (\w+)\(", text, re.DOTALL):
         owner = None
         for start, class_name in classes:
             if start < match.start():
@@ -310,8 +310,11 @@ def main():
     check("the merged call keeps the START's stamp and the end's measurement",
           any("00:00:01.000Z" in r and "336 chars" in r and "111 tokens" in r for r in rows),
           "; ".join(rows[:1]))
+    # Since 1a6684b3 an engine-only row names what the engine event does not carry, in place of
+    # the old "(engine-only: ...)" suffix: the arguments and the response size.
     check("an engine-only call says so rather than pretending to have a start",
-          any("engine-only" in r and "call_tool" in r for r in rows),
+          any("call_tool" in r and "(arguments not recorded)" in r
+              and "response size: not provided by engine" in r for r in rows),
           "; ".join(r[:70] for r in rows))
     check("a start with no end reads `completion not observed`, which is the shape a crash leaves",
           any(r.endswith("completion not observed") for r in rows) and tl.get("panel-timeline-unfinished") == ["1"],

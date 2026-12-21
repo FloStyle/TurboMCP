@@ -45,7 +45,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -109,8 +109,12 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  if(!TestNotNull(TEXT("Blueprint"),BP))return false;
 
  // FT-118: read identities must create the same concrete user-defined struct nodes.
- UUserDefinedStruct* ReaderStruct = FStructureEditorUtils::CreateUserDefinedStruct(Package, TEXT("ReaderStruct"), RF_Transient);
+ // The action database keys struct actions by asset and ignores a transient object, so the
+ // struct gets the flags of the struct factory. The package is never saved. Before this, the
+ // test passed only when the database was first built after the struct existed.
+ UUserDefinedStruct* ReaderStruct = FStructureEditorUtils::CreateUserDefinedStruct(Package, TEXT("ReaderStruct"), RF_Public | RF_Transactional);
  if (!TestNotNull(TEXT("Disposable reader struct"), ReaderStruct)) return false;
+ TestTrue(TEXT("Reader struct is an asset for the action database"), ReaderStruct->IsAsset());
  FBlueprintActionDatabase::Get().RefreshAssetActions(ReaderStruct);
  UEdGraph* StructGraph = UBlueprintEditorLibrary::AddFunctionGraph(BP, TEXT("StructIdentityProbe"));
  auto* MakeStruct = NewObject<UK2Node_MakeStruct>(StructGraph);
@@ -155,6 +159,9 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  // GC-55/56/62: labelled getter -> Branch, explicit links, then a converted replacement.
  FEdGraphPinType SyntaxBool; SyntaxBool.PinCategory = UEdGraphSchema_K2::PC_Boolean;
  TestTrue(TEXT("Declare syntax fixture variable"), FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("SyntaxValue"), SyntaxBool));
+ // The fixture Blueprint never reached the asset registry, so the action database has no
+ // change hook for it. Refresh it as the other node type tests do, after the new member.
+ FBlueprintActionDatabase::Get().RefreshAssetActions(BP);
  UEdGraph* SyntaxGraph = UBlueprintEditorLibrary::AddFunctionGraph(BP, TEXT("WriterSyntaxProbe"));
  TArray<UK2Node_FunctionEntry*> SyntaxEntries; SyntaxGraph->GetNodesOfClass(SyntaxEntries);
  const FString SyntaxEntryId = TurboMCPNodeId::MakeForNode(SyntaxEntries[0]);
@@ -538,7 +545,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  }
  const FString Refusal=Record(TEXT("Viewport requires explicit target"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),TEXT(""),TEXT("")));TestTrue(TEXT("Missing PIE target refuses"),Refusal.StartsWith(TEXT("error:")));
  ImageCheck(Record(TEXT("Editor screen"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""))));
- UWidgetBlueprint* WB=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
+ UWidgetBlueprint* WB=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
  auto* Subtree=WB->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("PurchasePanel"));
  WB->WidgetVariableNameToGuidMap.Add(Subtree->GetFName(),FGuid::NewGuid());
  auto* SubtreeSlot=CastChecked<UCanvasPanel>(WB->WidgetTree->RootWidget)->AddChildToCanvas(Subtree);SubtreeSlot->SetPosition(FVector2D(20,30));SubtreeSlot->SetSize(FVector2D(620,420));
@@ -546,7 +553,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  auto* Label=WB->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("StatusLabel"));Label->SetText(FText::FromString(TEXT("Vision fixture: READY 0123456789")));WB->WidgetVariableNameToGuidMap.Add(Label->GetFName(),FGuid::NewGuid());
  auto* Slot=Subtree->AddChildToCanvas(Label);Slot->SetPosition(FVector2D(40,40));Slot->SetSize(FVector2D(560,80));
 
- UWidgetBlueprint* WidgetTarget=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_MergeTarget"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Target"),false);
+ UWidgetBlueprint* WidgetTarget=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_MergeTarget"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Target"),false);
  if(!TestNotNull(TEXT("Widget target"),WidgetTarget))return false;
  const FString ParentName=WidgetTarget->WidgetTree->RootWidget->GetName();
  const FText OriginalText=Label->GetText();
@@ -593,7 +600,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  if(CopiedLabel){
   const FString OldWidgetName=CopiedLabel->GetName();
   UPanelSlot* OriginalSlot=CopiedLabel->Slot;
-  FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(WidgetTarget,CopiedLabel,true,true);
+  TurboMCPWidgetOps::ToggleWidgetAsVariable(WidgetTarget,CopiedLabel,true,true);
   FKismetEditorUtilities::CompileBlueprint(WidgetTarget);
   UEdGraph* RenameGraph=UBlueprintEditorLibrary::AddFunctionGraph(WidgetTarget,TEXT("ReadRenamedWidget"));
   UK2Node_VariableGet* RenameGetter=NewObject<UK2Node_VariableGet>(RenameGraph);
@@ -701,7 +708,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  USizeBox* PropertySizeBox=Cast<USizeBox>(WidgetTarget->WidgetTree->FindWidget(TEXT("PropertySizeBox")));
  if(TestNotNull(TEXT("SizeBox exists"),PropertySizeBox))TestEqual(TEXT("Width readback"),PropertySizeBox->GetWidthOverride(),240.f);
  Record(TEXT("Compile property edits"),UTurboMCPEditToolset::EditTurboMCPCompile(WidgetTarget->GetPathName()));TestTrue(TEXT("Property edits compile"),WidgetTarget->Status!=BS_Error);
- for(const FString Size:{FString(TEXT("640x240")),FString(TEXT("1920x720"))})ImageCheck(Record(TEXT("Widget preview ")+Size,UTurboMCPLookToolset::LookTurboMCPWidgetPreview(WB->GetPathName(),TEXT(""),TEXT(""),Size,TEXT("allow"))));
+ for(const FString& Size:{FString(TEXT("640x240")),FString(TEXT("1920x720"))})ImageCheck(Record(TEXT("Widget preview ")+Size,UTurboMCPLookToolset::LookTurboMCPWidgetPreview(WB->GetPathName(),TEXT(""),TEXT(""),Size,TEXT("allow"))));
  UMaterial* Material=NewObject<UMaterial>(Package,TEXT("M_Vision"),RF_Public|RF_Standalone);
  auto* Color=NewObject<UMaterialExpressionConstant3Vector>(Material);Color->Constant=FLinearColor(0.1f,0.6f,0.2f);Material->GetExpressionCollection().AddExpression(Color);Material->GetEditorOnlyData()->BaseColor.Expression=Color;Color->MaterialExpressionEditorX=-900; Color->MaterialExpressionEditorY=400; Material->EditorX=300; Material->EditorY=0; Material->PostEditChange();
  const FString MaterialFit=Record(TEXT("Material editor fit"),UTurboMCPLookToolset::LookTurboMCPCapture(Material->GetPathName(),TEXT(""),TEXT("asset-editor"),TEXT("fit"),TEXT("")));
@@ -727,7 +734,7 @@ bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
  const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
  UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetReference_") + Suffix));
  ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
- UWidgetBlueprint* BP = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
+ UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
   BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("Reference"), false);
  if (!TestNotNull(TEXT("Disposable Widget Blueprint"), BP)) return false;
  UCanvasPanel* Root = Cast<UCanvasPanel>(BP->WidgetTree->RootWidget);

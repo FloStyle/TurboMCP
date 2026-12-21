@@ -4,6 +4,8 @@
 
 Goal: install TurboMCP into a normal project's Plugins/TurboMCP folder, using an installed engine, without engine source patches. This is a compatibility target, not current certified support.
 
+Update 2026-12-19: 2.0.0 targets the Launcher 5.9.0 installation with a precompiled archive. The [binary package guide](binary-package.md) shows from the engine source why only a DLL built against that installation can load in it. The text below records the earlier 5.8 investigation.
+
 The present machine has source 5.8.3 and Launcher 5.6. The installed 5.6 tree has no ModelContextProtocol plugin descriptor, so it cannot validate this plugin's mandatory MCP dependency. Do not downgrade the source baseline or silently select that engine.
 
 For an installed 5.8.3 candidate, inspect the shipped descriptors, public headers, import libraries and precompiled manifests for ModelContextProtocol, ToolsetRegistry and SlateInspectorToolset. All mandatory dependencies must exist and be loadable. Build the plugin against that exact installed distribution with RunUAT BuildPlugin, then install the produced package into a fresh project and test discovery, calls, media, undo/rollback, save, shutdown and reload. Test a Blueprint-only consumer separately from a C++ consumer. An engine version string alone does not establish ABI compatibility.

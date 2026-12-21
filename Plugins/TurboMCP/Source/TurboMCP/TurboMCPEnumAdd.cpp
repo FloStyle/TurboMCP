@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPEnumAdd.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/UnrealString.h"
@@ -192,10 +193,10 @@ FString FTurboMCPEnumAdd::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 {
-    // Enum editor utilities open their own transactions and invoke change callbacks.
-    // Do not nest asset creation inside a caller-owned transaction or a play session.
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: enum creation requires an idle editor outside PIE and active transactions; no asset was created; save=not_requested");
+	// Enum editor utilities open their own transactions and invoke change callbacks.
+	// Do not nest asset creation inside a caller-owned transaction or a play session.
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: enum creation requires an idle editor outside PIE and active transactions; no asset was created; save=not_requested");
 	const FString ObjectPath = FString::Printf(TEXT("%s.%s"),
 		*InPlan.PackagePath, *InPlan.AssetName);
 

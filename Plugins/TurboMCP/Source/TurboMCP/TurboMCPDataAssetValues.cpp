@@ -70,7 +70,185 @@ bool IsFinite(const FProperty* Property, const void* Value)
     if (const auto* Struct = CastField<FStructProperty>(Property))
         for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
             if (!IsFinite(*It, It->ContainerPtrToValuePtr<void>(Value))) return false;
+    if (const auto* Array = CastField<FArrayProperty>(Property))
+    {
+        FScriptArrayHelper Elements(Array, Value);
+        for (int32 Index = 0; Index < Elements.Num(); ++Index)
+            if (!IsFinite(Array->Inner, Elements.GetRawPtr(Index))) return false;
+    }
+    if (const auto* Set = CastField<FSetProperty>(Property))
+    {
+        FScriptSetHelper Elements(Set, Value);
+        for (int32 Index = 0; Index < Elements.GetMaxIndex(); ++Index)
+            if (Elements.IsValidIndex(Index) && !IsFinite(Set->ElementProp, Elements.GetElementPtr(Index))) return false;
+    }
+    if (const auto* Map = CastField<FMapProperty>(Property))
+    {
+        FScriptMapHelper Entries(Map, Value);
+        for (int32 Index = 0; Index < Entries.GetMaxIndex(); ++Index)
+            if (Entries.IsValidIndex(Index) && (!IsFinite(Map->KeyProp, Entries.GetKeyPtr(Index))
+                || !IsFinite(Map->ValueProp, Entries.GetValuePtr(Index)))) return false;
+    }
     return true;
+}
+
+/** Split "(a,(b,c),"d,e")" into its depth-one elements. False when the text is not one parenthesized list. */
+bool SplitList(const FString& Text, TArray<FString>& Out)
+{
+    Out.Reset();
+    const FString List = Text.TrimStartAndEnd();
+    if (List.Len() < 2 || List[0] != TCHAR('(') || List[List.Len() - 1] != TCHAR(')')) return false;
+    int32 Depth = 0;
+    bool bQuoted = false;
+    FString Current;
+    for (int32 Index = 1; Index < List.Len() - 1; ++Index)
+    {
+        const TCHAR Character = List[Index];
+        if (Character == TCHAR('"'))
+        {
+            int32 Backslashes = 0;
+            for (int32 Previous = Index - 1; Previous >= 0 && List[Previous] == TCHAR('\\'); --Previous) ++Backslashes;
+            if (Backslashes % 2 == 0) bQuoted = !bQuoted;
+        }
+        else if (!bQuoted && Character == TCHAR('(')) ++Depth;
+        else if (!bQuoted && Character == TCHAR(')') && --Depth < 0) return false;
+        else if (!bQuoted && Character == TCHAR(',') && Depth == 0)
+        {
+            Out.Add(MoveTemp(Current));
+            Current.Reset();
+            continue;
+        }
+        Current.AppendChar(Character);
+    }
+    if (bQuoted || Depth != 0) return false;
+    if (!Current.TrimStartAndEnd().IsEmpty() || !Out.IsEmpty()) Out.Add(MoveTemp(Current));
+    return true;
+}
+
+/** The field that the engine importer selects for Name: exact, then redirected, then custom (user-defined structs). */
+const FProperty* FindImportField(const UScriptStruct* Struct, FName Name)
+{
+    if (const FProperty* Field = FindFProperty<FProperty>(Struct, Name)) return Field;
+    const FName Redirected = FProperty::FindRedirectedPropertyName(Struct, Name);
+    if (!Redirected.IsNone())
+        if (const FProperty* Field = FindFProperty<FProperty>(Struct, Redirected)) return Field;
+    return Struct->CustomFindProperty(Name);
+}
+
+FString StructFieldNames(const UScriptStruct* Struct)
+{
+    TArray<FString> Names;
+    for (TFieldIterator<FProperty> It(Struct); It; ++It)
+    {
+        const FString Name = It->GetName();
+        const FString Authored = It->GetAuthoredName();
+        Names.Add(Authored == Name ? Name : FString::Printf(TEXT("%s (%s)"), *Authored, *Name));
+    }
+    return Names.IsEmpty() ? FString(TEXT("(none)")) : FString::Join(Names, TEXT(", "));
+}
+
+/**
+ * Collect the fields that struct values in Text name and their struct does not have.
+ * The engine importer skips an unknown field without a message, so the field keeps its old or
+ * default value and the import still reports success.
+ */
+void FindUnknownFields(const FProperty* Property, const FString& Text, const FString& Path, TArray<FString>& Problems, int32 Depth)
+{
+    constexpr int32 MaxDepth = 16;
+    constexpr int32 MaxProblems = 32;
+    if (Property == nullptr || Depth > MaxDepth || Problems.Num() >= MaxProblems) return;
+    TArray<FString> Parts;
+    if (const auto* StructProperty = CastField<FStructProperty>(Property))
+    {
+        const UScriptStruct* Struct = StructProperty->Struct;
+        // A native text importer defines its own syntax, which is not Field=Value.
+        if (Struct == nullptr || (Struct->StructFlags & STRUCT_ImportTextItemNative) || !SplitList(Text, Parts)) return;
+        TArray<FString> Unknown;
+        for (const FString& RawPart : Parts)
+        {
+            const FString Part = RawPart.TrimStartAndEnd();
+            if (Part.IsEmpty()) continue;
+            int32 NameEnd = 0;
+            FString Name;
+            if (Part[0] == TCHAR('"'))
+            {
+                const int32 Close = Part.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
+                if (Close == INDEX_NONE) continue;
+                Name = Part.Mid(1, Close - 1);
+                NameEnd = Close + 1;
+            }
+            int32 Delimiter = INDEX_NONE;
+            for (int32 Index = NameEnd; Index < Part.Len() && Delimiter == INDEX_NONE; ++Index)
+                if (FCString::Strchr(TEXT("=([.<"), Part[Index])) Delimiter = Index;
+            // The engine exports an element of a fixed-size array field as Field[<digits>]=Value.
+            int32 ElementIndex = INDEX_NONE;
+            int32 ValueStart = Delimiter + 1;
+            if (Delimiter != INDEX_NONE && Part[Delimiter] == TCHAR('['))
+            {
+                int32 Close = Delimiter + 1;
+                while (Close < Part.Len() && FChar::IsDigit(Part[Close])) ++Close;
+                if (Close > Delimiter + 1 && Close - Delimiter <= 10 && Close + 1 < Part.Len()
+                    && Part[Close] == TCHAR(']') && Part[Close + 1] == TCHAR('='))
+                {
+                    ElementIndex = FCString::Atoi(*Part.Mid(Delimiter + 1, Close - Delimiter - 1));
+                    ValueStart = Close + 2;
+                }
+            }
+            if (Delimiter == INDEX_NONE || (Part[Delimiter] != TCHAR('=') && ElementIndex == INDEX_NONE))
+            {
+                Problems.Add(FString::Printf(TEXT("%s: '%s' is not in the form Field=Value."), *Path, *Part.Left(80)));
+                continue;
+            }
+            if (Name.IsEmpty()) Name = Part.Left(Delimiter).TrimStartAndEnd();
+            const FProperty* Field = !Name.IsEmpty() && Name.Len() < NAME_SIZE ? FindImportField(Struct, FName(*Name)) : nullptr;
+            if (Field == nullptr)
+            {
+                Unknown.AddUnique(Name.IsEmpty() ? FString(TEXT("(empty name)")) : Name.Left(80));
+                continue;
+            }
+            if (ElementIndex != INDEX_NONE && ElementIndex >= Field->ArrayDim)
+            {
+                Problems.Add(FString::Printf(TEXT("%s.%s: element %d is outside the fixed size %d."),
+                    *Path, *Field->GetName(), ElementIndex, Field->ArrayDim));
+                continue;
+            }
+            FindUnknownFields(Field, Part.Mid(ValueStart), Path + TEXT(".") + Field->GetName(), Problems, Depth + 1);
+        }
+        if (!Unknown.IsEmpty())
+            Problems.Add(FString::Printf(TEXT("%s: struct %s has no field %s. Valid fields: %s."),
+                *Path, *Struct->GetName(), *FString::Join(Unknown, TEXT(", ")), *StructFieldNames(Struct)));
+        return;
+    }
+    const FProperty* Element = nullptr;
+    if (const auto* Array = CastField<FArrayProperty>(Property)) Element = Array->Inner;
+    else if (const auto* Set = CastField<FSetProperty>(Property)) Element = Set->ElementProp;
+    if (Element != nullptr)
+    {
+        if (!SplitList(Text, Parts)) return;
+        for (int32 Index = 0; Index < Parts.Num(); ++Index)
+            FindUnknownFields(Element, Parts[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), Problems, Depth + 1);
+        return;
+    }
+    if (const auto* Map = CastField<FMapProperty>(Property))
+    {
+        if (!SplitList(Text, Parts)) return;
+        TArray<FString> Pair;
+        for (int32 Index = 0; Index < Parts.Num(); ++Index)
+        {
+            if (!SplitList(Parts[Index], Pair) || Pair.Num() != 2) continue;
+            FindUnknownFields(Map->KeyProp, Pair[0], FString::Printf(TEXT("%s[%d].key"), *Path, Index), Problems, Depth + 1);
+            FindUnknownFields(Map->ValueProp, Pair[1], FString::Printf(TEXT("%s[%d].value"), *Path, Index), Problems, Depth + 1);
+        }
+    }
+}
+
+/** Element count of a container value, or INDEX_NONE for any other property. */
+int32 ContainerCount(const FProperty* Property, const void* Value)
+{
+    if (const auto* Array = CastField<FArrayProperty>(Property)) return FScriptArrayHelper(Array, Value).Num();
+    if (const auto* Set = CastField<FSetProperty>(Property)) return FScriptSetHelper(Set, Value).Num();
+    if (const auto* Map = CastField<FMapProperty>(Property)) return FScriptMapHelper(Map, Value).Num();
+    return INDEX_NONE;
 }
 struct FImportMessages : FOutputDevice
 {
@@ -97,6 +275,44 @@ bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary,
     {
         Error = TEXT("Invalid property text: the value is incomplete, contains trailing text, produces an import warning, or contains a non-finite number. ") + Messages.Text;
         return false;
+    }
+    return true;
+}
+
+bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error)
+{
+    Error.Reset();
+    if (!Property || !Temporary || Text.Len() > 65536)
+    {
+        Error = TEXT("Provide at most 65536 characters of property text.");
+        return false;
+    }
+    TArray<FString> Problems;
+    FindUnknownFields(Property, Text, Property->GetName(), Problems, 0);
+    if (!Problems.IsEmpty())
+    {
+        Error = TEXT("Unknown field names; nothing was imported. ") + FString::Join(Problems, TEXT(" "));
+        return false;
+    }
+    FImportMessages Messages;
+    const TCHAR* End = Property->ImportText_Direct(*Text, Temporary, Owner, PPF_None, &Messages);
+    if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Messages.Text.IsEmpty() || !IsFinite(Property, Temporary))
+    {
+        Error = TEXT("Invalid property text: the value is incomplete, contains trailing text, produces an import warning, or contains a non-finite number. ") + Messages.Text;
+        return false;
+    }
+    // The importer gives an empty element a default value and drops a repeated set or map key.
+    TArray<FString> Parts;
+    const int32 Imported = ContainerCount(Property, Temporary);
+    if (Imported != INDEX_NONE && SplitList(Text, Parts))
+    {
+        int32 Written = 0;
+        for (const FString& Part : Parts) if (!Part.TrimStartAndEnd().IsEmpty()) ++Written;
+        if (Written != Imported)
+        {
+            Error = FString::Printf(TEXT("The text has %d element(s) and the imported value has %d. Remove the empty element or the repeated key."), Written, Imported);
+            return false;
+        }
     }
     return true;
 }

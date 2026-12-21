@@ -1766,11 +1766,11 @@
       "action": "Review release scope, open issues, source/engine identity and artifact hashes",
       "expected": "Critical fixes are accepted; deferred features and unknown causes stay open; final release-check passes before publication",
       "status": "mapped_pending",
-      "existingEquivalent": "Integrator review recorded in docs/release-1.0.0.md and Tools/release-check.py",
+      "existingEquivalent": "Integrator review recorded in docs/release-2.0.0.md and Tools/release-check.py",
       "command": [
         "git",
         "show",
-        "HEAD:docs/release-1.0.0.md"
+        "HEAD:docs/release-2.0.0.md"
       ],
       "selector": null,
       "dependencyFiles": [],
@@ -1780,9 +1780,9 @@
     }
   ],
   "releaseScope": {
-    "version": "1.0.0",
-    "ownerDecision": "2026-11-17: release the current documented tool set after critical fixes and focused acceptance; retain unfinished features for later.",
-    "plan": "docs/release-1.0.0.md",
+    "version": "2.0.0",
+    "ownerDecision": "2026-12-21: release 2.0.0 for the Unreal 5.9.0 source build after the full 5.9.0 evidence; attach the Launcher 5.9.0 Win64 archive later; fix the open issues after the release.",
+    "plan": "docs/release-2.0.0.md",
     "deferredIssue": "https://github.com/FloStyle/TurboMCP/issues/33",
     "historicalSpecifications": 97
   }

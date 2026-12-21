@@ -38,9 +38,11 @@ compilation while compiling other blueprints` (`:2243`).
     which are the two severities a report must read. That is the premise `T04` rests on, and it is now
     measured rather than assumed;
   - `deviceSaw=83`, `firstCall owner=125868 this=85736 inGame=no`: **THE LOG IS NOT DELIVERED ON THE GAME
-    THREAD.** `FTurboMCPLogCapture` keeps only messages raised on the thread that created it
-    (`TurboMCPLogCapture.cpp:62-68`), and a tool call runs on the game thread - so THAT RULE WOULD DISCARD
-    EVERY ONE OF THESE. This suite asserts the measurement; it does not claim the capture sees them.
+    THREAD.** That is the fixture's own BUFFERED device: the redirector feeds a buffered device from
+    its log thread. Issue #59 made `FTurboMCPLogCapture` unbuffered, so it gets each line on the thread
+    that logged it, and its owner-thread rule now keeps the lines of its own call. The native test
+    `TurboMCP.Diagnostics.CompileLogCapture` proves that for a compile; this suite only asserts the
+    fixture's measurement.
 
 *** THE C++ TEST REPORTS THE ENGINE'S ERROR LINES AS ITS OWN, AND THAT IS DELIBERATE. *** An `Error` line
 raised inside an automation test is a test error unless it is declared expected, and BOTH ways of declaring
@@ -69,8 +71,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tmcp import EDIT_TOOLSET, Session  # noqa: E402
 
 AUTO_TOOLSET = "AutomationTestToolset.AutomationTestToolset"
-LOG_TOOLSET = "EditorToolset.LogsToolset"
-ASSET_TOOLSET = "editor_toolset.toolsets.asset.AssetTools"
+# Unreal 5.9.0 names: the log subsystem registers its own toolset, and the C++ asset toolset replaces the
+# Python one.
+LOG_TOOLSET = "Engine.LogSubsystem"
+ASSET_TOOLSET = "EditorToolset.AssetToolset"
 
 # BOTH ASSETS EXIST IN `TestProject/Content/Tests`, AND BOTH ARE ALREADY SHARED FIXTURES. Named here rather
 # than discovered, because a suite that discovers its own input cannot say what it measured.
@@ -98,10 +102,25 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def run_native(session, name):
+    """Run one native automation test and check its pinned report."""
+    import runpy
+    support = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-widget-roundtrip.py"))
+    session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(str(raw)[:900])
+    try:
+        support["parse_run_tests_report"](raw, name)
+    except (ValueError, TypeError) as exc:
+        check("the native test %s passes" % name, False, str(exc)[:240])
+    else:
+        check("the native test %s passes" % name, True)
+
+
 def fixture_report(session):
     """The fixture's own line, read back from the editor's log toolset."""
     text = session.call(LOG_TOOLSET, "GetLogEntries",
-                        {"category": "", "pattern": "fixture: compiled", "maxEntries": 10})
+                        {"logCategory": "", "pattern": "fixture: compiled", "maxEntries": 10})
     return text if isinstance(text, str) else str(text)
 
 
@@ -113,6 +132,8 @@ def main():
     # `DiscoverTests` FIRST, because `RunTests` refuses until the report tree exists - measured while writing
     # this suite: without it the toolset answers an error and nothing runs.
     print(session.call(AUTO_TOOLSET, "DiscoverTests", {})[:200])
+    # Issue #59: the per-call capture keeps the compile lines of its own call.
+    run_native(session, "TurboMCP.Diagnostics.CompileLogCapture")
 
     listed = session.call(AUTO_TOOLSET, "ListTests", {"nameFilter": "TurboMCP.T04", "tagFilter": ""})
     check("the T04 fixture test is discovered by the editor", FIXTURE_TEST in str(listed), str(listed)[:160])
@@ -161,7 +182,7 @@ def main():
     print()
     print("=== 3. the engine's own ensure is in the editor's log, from the editor's own toolset ===")
     ensured = str(session.call(LOG_TOOLSET, "GetLogEntries",
-                               {"category": "", "pattern": "Ensure condition failed", "maxEntries": 20}))
+                               {"logCategory": "", "pattern": "Ensure condition failed", "maxEntries": 20}))
     print(ensured[:500])
     check("the engine logged its own ensure rather than only a message it carries",
           "Ensure condition failed" in ensured, ensured[:200])
@@ -175,7 +196,8 @@ def main():
 
     check("compile answers rather than erroring", not compiled.startswith("error:"), compiled[:160])
     check("the report gives a per-asset line", "BP_NodeTest" in compiled, compiled[:200])
-    check("the report says whether the asset is saved", "saved" in compiled.lower(), compiled[:200])
+    check("the report says whether the asset is saved",
+          "saved" in compiled.lower() or "did not save" in compiled.lower(), compiled[:200])
     check("the report's verdict is a word this suite recognises",
           ("clean" in compiled.lower()) or ("not clean" in compiled.lower()), compiled[:200])
 
@@ -190,10 +212,17 @@ def main():
           (not names_engine_log) or gives_counts,
           "names=%s counts=%s" % (names_engine_log, gives_counts))
 
+    # CO-11: an ensure during the compile is stated with a count and its first line. The check is on the
+    # shape only, because this call cannot force an ensure inside its own window.
+    names_ensure = "engine ensure(s) fired during this compile" in compiled
+    ensure_shape = re.search(r"engine ensure\(s\) fired during this compile: \d+; first: \S", compiled)
+    check("when the report states an ensure it gives the count and the first line",
+          (not names_ensure) or bool(ensure_shape), compiled[:300])
+
     print()
     print("=== 5. the fixture's assets exist, so it was not compiling nothing ===")
     for path in (ASSET, SECOND_ASSET):
-        exists = session.call(ASSET_TOOLSET, "exists", {"path": path})
+        exists = session.call(ASSET_TOOLSET, "Exists", {"path": path})
         # THE TOOL ANSWERS A JSON BOOLEAN, WHICH `tmcp.Session.call` MAY HAND BACK AS A PYTHON BOOL - the
         # first version of this check died with `'bool' object has no attribute 'lower'`. Measured.
         answer = exists if isinstance(exists, bool) else ("true" in str(exists).lower())

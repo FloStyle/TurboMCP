@@ -55,6 +55,13 @@ ENUMERATIONS = {
     "save": ("saved", "failed", "partial", "not_requested", "not_applicable"),
 }
 
+#: The closed set of refusal codes for the optional `refusal` key. The C++ writer is TurboMCPRefusal.cpp;
+#: docs/design/v2-telemetry-and-friction.md section 4 defines each code. Append only.
+REFUSAL_CODES = ("policy", "play_session", "foreign_transaction", "unsafe_scope", "unknown_tool",
+                 "unknown_field", "invalid_argument", "not_found", "ambiguous_id", "stale_state",
+                 "read_only_file", "checkout_required", "budget", "unsupported_kind", "verify_failed",
+                 "engine_error", "other")
+
 #: The keys every result line must carry.
 REQUIRED_KEYS = ("schema", "outcome", "code", "changed", "assets", "compile", "rollback", "save",
                  "complete", "operationId")
@@ -121,6 +128,11 @@ class TurboMCPResult:
     @property
     def operation_id(self):
         return self.fields.get("operationId")
+
+    @property
+    def refusal(self):
+        """The refusal code of a refused or failed outcome, or None when the line carries no code."""
+        return self.fields.get("refusal")
 
     @property
     def diagnostics(self):
@@ -268,6 +280,8 @@ def parse_result_line(text):
         raise ResultProtocolError("complete must be a boolean")
     if not fields["operationId"]:
         raise ResultProtocolError("operationId must be non-empty")
+    if "refusal" in fields and fields["refusal"] not in REFUSAL_CODES:
+        raise ResultProtocolError("refusal=%r is not one of %s" % (fields["refusal"], ", ".join(REFUSAL_CODES)))
     return TurboMCPResult(fields, raw=line)
 
 

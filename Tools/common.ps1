@@ -52,7 +52,17 @@ function Resolve-TurboMCPEngine {
     [CmdletBinding()]
     param([string]$Project, [string]$Engine, [string]$ExpectedVersion='', [switch]$AnyVersion)
     $repo = Get-TurboMCPRepoRoot
-    if (-not $ExpectedVersion) { $ExpectedVersion = (Get-Content (Join-Path $repo 'engine.lock.json') -Raw | ConvertFrom-Json).version }
+    if (-not $ExpectedVersion) {
+        # Only Tools/execute-tests.py sets TURBOMCP_ENGINE_TARGET, from its request. It drops inherited
+        # TURBOMCP_ variables, so a caller cannot select the compatibility engine around the request.
+        $lock = Get-Content (Join-Path $repo 'engine.lock.json') -Raw | ConvertFrom-Json
+        # The compatibility target is optional in the lock. Read it through PSObject so strict mode accepts its absence.
+        $compatibility = $lock.PSObject.Properties['compatibility_target']
+        if ($env:TURBOMCP_ENGINE_TARGET -eq 'compatibility' -and -not $compatibility) {
+            throw 'engine.lock.json names no compatibility target; use the baseline engine target'
+        }
+        $ExpectedVersion = if ($env:TURBOMCP_ENGINE_TARGET -eq 'compatibility') { $compatibility.Value.version } else { $lock.version }
+    }
     if (-not $Engine) { $Engine = $env:TURBOMCP_ENGINE }
     if (-not $Engine) { $Engine = $env:UE_ROOT }
     if (-not $Engine) {

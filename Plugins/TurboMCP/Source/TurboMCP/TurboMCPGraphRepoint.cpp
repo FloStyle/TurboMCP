@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPGraphRepoint.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
@@ -248,7 +249,8 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	const double StartSeconds = FPlatformTime::Seconds();
 
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
-    const bool AllowedTransaction = bJoinCallerTransaction ? Buffer && Buffer->ActiveCount == 1 : GEditor && !GEditor->IsTransactionActive();
+    // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
+    const bool AllowedTransaction = bJoinCallerTransaction ? Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || !AllowedTransaction || GEditor->IsPlaySessionInProgress() || Context.bCompile || Context.bSave)
     {
         Error = TEXT("unchanged: repoint requires an idle editor and separate explicit compile/save operations");
@@ -308,9 +310,10 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
     TUniquePtr<FScopedTransaction> Tx;
     if (!bJoinCallerTransaction)
-        Tx = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"));
+        Tx = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"), nullptr);
+    const int32 OwnedDepth = TurboMCPTransactionGuard::OwnedTransactionDepth();
     const FGuid OwnedId = !bJoinCallerTransaction && Tx && Tx->IsOutstanding()
-        && Buffer && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+        && Buffer && Buffer->ActiveCount == OwnedDepth && !Buffer->UndoBuffer.IsEmpty()
         ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!bJoinCallerTransaction && !OwnedId.IsValid())
     {
@@ -324,13 +327,15 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     auto FailEdit = [&]()
     {
         bool Restored = false;
-        if (!bJoinCallerTransaction && OwnedId.IsValid() && Buffer && Buffer->ActiveCount == 1)
+        if (!bJoinCallerTransaction && OwnedId.IsValid() && Buffer && Buffer->ActiveCount == OwnedDepth)
         {
             Tx.Reset(); // Finalize exactly once before undoing our own record.
             const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
             const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
             Restored = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
         }
+        // A joined transaction belongs to the caller, and the caller reports its own rollback.
+        if (!bJoinCallerTransaction && !Restored) TurboMCPTransactionGuard::NoteHostUndo();
         // Undo returning true does not verify restoration of graph or callback state.
         Out.Rollback = ETurboMCPResultRollback::Failed;
         Out.bChanged = true; // Conservatively retain potentially modified state.

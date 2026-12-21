@@ -75,7 +75,7 @@ namespace
 		}
 
 		int32 ToolCount = 0;
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : (*ToolsObject)->Values)
+		for (const auto& Entry : (*ToolsObject)->Values)
 		{
 			const TSharedPtr<FJsonObject>* ToolObject = nullptr;
 			if (!Entry.Value.IsValid() || !Entry.Value->TryGetObject(ToolObject) || ToolObject == nullptr)
@@ -89,12 +89,12 @@ namespace
 			const TSharedPtr<FJsonObject>* ParamsObject = nullptr;
 			if ((*ToolObject)->TryGetObjectField(TEXT("parameters"), ParamsObject) && ParamsObject != nullptr)
 			{
-				for (const TPair<FString, TSharedPtr<FJsonValue>>& Param : (*ParamsObject)->Values)
+				for (const auto& Param : (*ParamsObject)->Values)
 				{
 					FString Value;
 					if (Param.Value.IsValid() && Param.Value->TryGetString(Value))
 					{
-						Info.Parameters.Add(Param.Key, Value);
+						Info.Parameters.Add(FString(*Param.Key), Value);
 					}
 				}
 			}
@@ -113,7 +113,7 @@ namespace
 				}
 			}
 
-			OutTools.Add(Entry.Key, MoveTemp(Info));
+			OutTools.Add(FString(*Entry.Key), MoveTemp(Info));
 			++ToolCount;
 		}
 
@@ -221,4 +221,29 @@ const FTurboMCPTraps& FTurboMCPTraps::Get()
 const FTurboMCPTraps::FToolInfo* FTurboMCPTraps::Find(const FString& InToolName) const
 {
 	return Tools.Find(InToolName);
+}
+
+const FTurboMCPTraps::FToolInfo* FTurboMCPTraps::FindForTool(
+	const FString& InToolsetName, const FString& InBareToolName) const
+{
+	if (!InToolsetName.IsEmpty())
+	{
+		if (const FToolInfo* FullMatch = Tools.Find(InToolsetName + TEXT(".") + InBareToolName))
+		{
+			return FullMatch;
+		}
+
+		// A toolset name is `<Module>.<Class>`; the file uses the class part, because it is
+		// what agents see in describe_toolsets and it does not change when a module moves.
+		int32 LastDot = INDEX_NONE;
+		if (InToolsetName.FindLastChar(TEXT('.'), LastDot) && LastDot < InToolsetName.Len() - 1)
+		{
+			const FString ClassPart = InToolsetName.Mid(LastDot + 1);
+			if (const FToolInfo* ClassMatch = Tools.Find(ClassPart + TEXT(".") + InBareToolName))
+			{
+				return ClassMatch;
+			}
+		}
+	}
+	return Tools.Find(InBareToolName);
 }

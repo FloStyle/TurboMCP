@@ -19,7 +19,7 @@ inline UEdGraphNode* ByGuid(UEdGraph* Graph,const FGuid& Guid)
 inline UEdGraphNode* Find(UEdGraph* Graph,const FString& Id)
 {
     UEdGraphNode* Found=nullptr;
-    if(Graph) for(UEdGraphNode* Node:Graph->Nodes) if(Node && (TurboMCPNodeId::MakeForNode(Node,true)==Id.TrimStartAndEnd() || TurboMCPNodeId::MakeForNode(Node,false)==Id.TrimStartAndEnd()))
+    if(Graph) for(UEdGraphNode* Node:Graph->Nodes) if(Node && TurboMCPNodeId::MatchesNode(Node,Id))
     { if(Found) return nullptr; Found=Node; }
     return Found;
 }

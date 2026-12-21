@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "Editor.h"
@@ -30,7 +31,7 @@ namespace
 FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     const FString& GraphName, const FString& NodeId, const FString& PinName, const FString& Value)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("unchanged: refused; requires an idle editor outside an active transaction");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
@@ -42,11 +43,18 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     if (!Graph || GraphMatches != 1) return TEXT("unchanged: refused; Blueprint/graph not found or ambiguous");
     const UEdGraphSchema_K2* Schema = Cast<UEdGraphSchema_K2>(Graph->GetSchema());
     if (!Schema) return TEXT("unchanged: refused; only K2 Blueprint graphs are supported");
-    UEdGraphPin* Pin = nullptr;
+    // The shared selection rule accepts the same IDs and bare keys as the other graph tools.
+    UEdGraphNode* Selected = nullptr;
     for (UEdGraphNode* Node : Graph->Nodes)
     {
-        if (!Node || (TurboMCPNodeId::MakeForNode(Node, true) != NodeId.TrimStartAndEnd()
-            && TurboMCPNodeId::MakeForNode(Node, false) != NodeId.TrimStartAndEnd())) continue;
+        if (!Node || !TurboMCPNodeId::MatchesNode(Node, NodeId)) continue;
+        if (Selected)
+            return FString::Printf(TEXT("unchanged: refused; node ID '%s' matches more than one node in graph '%s'; use more key digits or the full reader node ID"), *NodeId, *Graph->GetName());
+        Selected = Node;
+    }
+    UEdGraphPin* Pin = nullptr;
+    if (UEdGraphNode* Node = Selected)
+    {
         for (UEdGraphPin* Candidate : Node->Pins)
         {
             if (Candidate && Candidate->Direction == EGPD_Input
@@ -80,7 +88,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"));
+    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
     Blueprint->Modify(); Graph->Modify(); Pin->GetOwningNode()->Modify();
     Schema->TrySetDefaultValue(*Pin, Value, true);
     FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
@@ -103,12 +111,13 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
         return FString(TEXT("changed: pin default verified; undo=one; compile=not_run; save=not_requested")) + VerifiedDescription;
 
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Buffer && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+    const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
         ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     Transaction.Reset(); // Finalize once, then undo only the record created by this edit.
     const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
     const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
     const bool UndoSucceeded = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+    if (!UndoSucceeded) TurboMCPTransactionGuard::NoteHostUndo();
     return UndoSucceeded
         ? TEXT("partial: pin default read-back failed; undo succeeded but restoration was not verified; inspect the Blueprint before saving or retrying; rollback=not_confirmed; save=not_requested")
         : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested");

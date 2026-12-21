@@ -33,36 +33,47 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def native_value(response):
+    """The value of a native tool answer: JSON text, which 5.9.0 can wrap in returnValue or value."""
+    try:
+        value = json.loads(response)
+    except (ValueError, TypeError):
+        return None
+    for key in ("returnValue", "value"):
+        if isinstance(value, dict) and key in value:
+            value = value[key]
+    return value
+
+
 def main():
     s = Session()
     s.connect()
 
     print("=== NOV04-38: stock asset lookup controls (not a field-cause claim) ===")
-    stock = "editor_toolset.toolsets.asset.AssetTools"
+    # Unreal 5.9.0 replaces the Python editor_toolset AssetTools of 5.8 with the C++ toolset
+    # EditorToolset.AssetToolset. FindAssets matches a case-insensitive substring of the asset
+    # name and returns object paths; GetReferencers raises "Asset or folder does not exist".
+    stock = "EditorToolset.AssetToolset"
+    asset_object = ASSET_PACKAGE + "." + ASSET
     dirty_before = s.call(READ_TOOLSET, "ReadTurboMCPDirtyList", {"limit": ""})
     for label, query, expected in [("substring", ASSET, True), ("case-insensitive", ASSET.lower(), True), ("wildcard is literal", "*" + ASSET + "*", False)]:
-        response = s.call(stock, "find_assets", {"folder_path": "/Game/Tests", "name": query}, mutates=False)
+        response = s.call(stock, "FindAssets", {"filter": {"folderPath": "/Game/Tests", "name": query}}, mutates=False)
         print(label + ": " + response)
-        try:
-            paths = json.loads(response)
-        except (ValueError, TypeError):
-            paths = None
-        check("stock finder " + label, isinstance(paths, list) and ((ASSET_PACKAGE in paths) == expected))
+        paths = native_value(response)
+        check("stock finder " + label, isinstance(paths, list) and ((asset_object in paths) == expected))
     references = []
-    for path in [ASSET_PACKAGE, ASSET_PACKAGE + "." + ASSET]:
-        response = s.call(stock, "get_referencers", {"asset_path": path}, mutates=False)
+    for path in [ASSET_PACKAGE, asset_object]:
+        response = s.call(stock, "GetReferencers", {"assetPath": path}, mutates=False)
         print(path + ": " + response)
-        try:
-            value = json.loads(response)
-        except (ValueError, TypeError):
-            value = None
+        value = native_value(response)
         check("stock referencers accepts " + path, isinstance(value, list))
         references.append(value)
     check("package and object paths agree", references[0] is not None and references[0] == references[1])
     for path in [ASSET, "/Game/Tests/Nonexistent_NOV04_38"]:
-        response = s.call(stock, "get_referencers", {"asset_path": path}, mutates=False)
+        response = s.call(stock, "GetReferencers", {"assetPath": path}, mutates=False)
         print(path + ": " + response)
-        check("stock invalid path refuses " + path, "Asset does not exist" in response)
+        check("stock invalid path refuses " + path,
+              not isinstance(native_value(response), list) and "does not exist" in response)
     dirty_after = s.call(READ_TOOLSET, "ReadTurboMCPDirtyList", {"limit": ""})
     check("read-only stock controls preserve dirty report", dirty_before == dirty_after)
 
@@ -122,9 +133,11 @@ def main():
 
     check("reports the class", "class: UserDefinedEnum" in answers["short name"])
     check("reports the object path", "object: %s.%s" % (ASSET_PACKAGE, ASSET) in answers["short name"])
+    # Since 63e8364d a loaded asset of a non-Blueprint class says "not applicable". That is a
+    # fact read from the class, not an absence inferred from missing metadata.
     check(
         "does not infer class absence from missing metadata",
-        "generated class: unknown" in answers["short name"],
+        "generated class: not applicable (non-Blueprint asset)" in answers["short name"],
     )
 
     print()

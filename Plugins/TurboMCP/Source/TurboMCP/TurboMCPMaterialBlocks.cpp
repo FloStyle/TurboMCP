@@ -8,6 +8,7 @@
 #include "TurboMCPMaterialBlocks.h"
 
 #include "TurboMCPRollback.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
 
@@ -461,9 +462,9 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		return FTurboMCPMaterial::KeyOf(&A) < FTurboMCPMaterial::KeyOf(&B);
 	});
 
-    TSet<UMaterialExpression*> MaterialOutputSources;
-    for (const FString& Output : FTurboMCPMaterial::ConnectedOutputs(Read))
-        MaterialOutputSources.Add(FTurboMCPMaterial::OutputSource(Read, Output, false));
+	TSet<UMaterialExpression*> MaterialOutputSources;
+	for (const FString& Output : FTurboMCPMaterial::ConnectedOutputs(Read))
+		MaterialOutputSources.Add(FTurboMCPMaterial::OutputSource(Read, Output, false));
 
 	for (UMaterialExpression* Reroute : Reroutes)
 	{
@@ -890,12 +891,12 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 
 	bool bOutRolledBack = false;
 
-    FTurboMCPMaterial::FPlan Current;
-    FString CurrentError;
-    if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks, FString(), false, Current, CurrentError))
-        return FString::Printf(TEXT("error: cannot recheck the material before editing: %s"), *CurrentError);
-    if (ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
-        return TEXT("error: material connections or layout changed after planning. Nothing was edited. Request a new preview.");
+	FTurboMCPMaterial::FPlan Current;
+	FString CurrentError;
+	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks, FString(), false, Current, CurrentError))
+		return FString::Printf(TEXT("error: cannot recheck the material before editing: %s"), *CurrentError);
+	if (ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+		return TEXT("error: material connections or layout changed after planning. Nothing was edited. Request a new preview.");
 
 	if (InPlan.bNothingToChange)
 	{
@@ -917,8 +918,8 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
 
 	// Group graph changes in one transaction; rollback checks expression identities only.
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "MaterialBlocks",
-		"TurboMCP: make labels follow blocks"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialBlocks",
+		"TurboMCP: make labels follow blocks"), nullptr);
 
 	UMaterial* const Material = InPlan.Material;
 
@@ -1153,9 +1154,9 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		}
 	}
 
-    TSet<FString> RerouteRemovalKeys;
-    for (const FInBlockReroute& Item : InPlan.InBlockReroutes)
-        RerouteRemovalKeys.Add(Item.RerouteKey);
+	TSet<FString> RerouteRemovalKeys;
+	for (const FInBlockReroute& Item : InPlan.InBlockReroutes)
+		RerouteRemovalKeys.Add(Item.RerouteKey);
 	for (const FInBlockReroute& Removal : InPlan.InBlockReroutes)
 	{
 		UMaterialExpression* const Reroute = ByKey.FindRef(Removal.RerouteKey);

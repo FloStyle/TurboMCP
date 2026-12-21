@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphTidy.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -3516,10 +3517,34 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         }
     }
 
+    // Box packing needs the reroute size before routing, so measure it once here.
+    FVector2D KnotSize=FVector2D::ZeroVector,KnotInputOffset=KnotSize,KnotOutputOffset=KnotSize;
+    if (Routing==TEXT("orthogonal")
+        && !MeasureRerouteGeometry(OutPlan,ChannelWidth,KnotSize,KnotInputOffset,KnotOutputOffset,OutError)) return false;
     if (bCreateBoxes)
     {
         if (OutPlan.Nodes.Num()>512) { OutError=TEXT("Generated comments support at most 512 nodes; use CreateBoxes=false for larger graphs."); return false; }
-        struct FGroup { TSet<int32> Members; FString Title; int32 RootBlock=INDEX_NONE; };
+        // Controller and CompletedPin: the loop node whose Completed wire must pass the body box.
+        struct FGroup
+        {
+            TSet<int32> Members; FString Title; int32 RootBlock=INDEX_NONE;
+            int32 Controller=INDEX_NONE; const UEdGraphPin* CompletedPin=nullptr;
+        };
+        // The router drops a Completed wire through a vertical reroute pair. Its
+        // native spline keeps horizontal tangents, so the drop bulges sideways by
+        // sqrt(3)/18 of the tangent. Without room for that bulge between a loop
+        // node and its body box, no route is clear and the direct wire crosses the box.
+        double HandoffBulge=-1.0;
+        if (Routing==TEXT("orthogonal"))
+        {
+            double Top=TNumericLimits<double>::Max(),Bottom=-Top;
+            for (const FNode& N:OutPlan.Nodes) if (!N.bIsComment)
+            { Top=FMath::Min(Top,N.PlannedY); Bottom=FMath::Max(Bottom,N.PlannedY+N.Height); }
+            // No drop inside this plan is taller than the plan, so this tangent is an upper bound.
+            const FVector2D DropTangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(
+                FVector2D::ZeroVector,FVector2D(0.0,FMath::Max(0.0,Bottom-Top))));
+            HandoffBulge=FMath::Abs(DropTangent.X)*FMath::Sqrt(3.0)/18.0;
+        }
         TArray<FGroup> Groups;
         auto Reach = [&](TArray<int32> Pending)
         {
@@ -3539,15 +3564,15 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         // Completed descendants remain within the enclosing body.
         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
         {
-            TArray<int32> Body,Completed;
+            TArray<int32> Body,Completed; const UEdGraphPin* CompletedPin=nullptr;
             for (const FWire& Wire:OutPlan.Wires)
                 if (Wire.SourceNodeIndex==I && Wire.OutputPin && !Wire.bControlFeedback)
                 {
                     if (Wire.OutputPin->PinName==TEXT("LoopBody")) Body.Add(Wire.TargetNodeIndex);
-                    if (Wire.OutputPin->PinName==TEXT("Completed")) Completed.Add(Wire.TargetNodeIndex);
+                    if (Wire.OutputPin->PinName==TEXT("Completed")) { Completed.Add(Wire.TargetNodeIndex); CompletedPin=Wire.OutputPin; }
                 }
             if (Body.IsEmpty() || SimpleLoopBodies.Contains(I)) continue;
-            FGroup Group; Group.RootBlock=OutPlan.Nodes[Body[0]].BlockIndex; Group.Title=OutPlan.Nodes[I].Node->GetNodeTitle(ENodeTitleType::ListView).ToString().Replace(TEXT("\n"),TEXT(" "))+TEXT(" / LoopBody");
+            FGroup Group; Group.RootBlock=OutPlan.Nodes[Body[0]].BlockIndex; Group.Controller=I; Group.CompletedPin=CompletedPin; Group.Title=OutPlan.Nodes[I].Node->GetNodeTitle(ENodeTitleType::ListView).ToString().Replace(TEXT("\n"),TEXT(" "))+TEXT(" / LoopBody");
             const TSet<int32> After=Reach(Completed);
             for (int32 Member:Reach(Body)) if (!After.Contains(Member)) Group.Members.Add(Member);
             // Include pure dependencies only when every execution consumer is
@@ -3633,6 +3658,18 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             // A nested title may extend above the controller row into an earlier
             // sibling's box. Pack the entire body to the right, retaining row
             // alignment and all child offsets, rather than stretching every row.
+            // PlanOrthogonalRoutes starts a Completed detour with a vertical drop at
+            // the pin plus Clearance, or 1 unit past its 8-unit node margin. Put the
+            // box edge right of the farther drop and its bulge; 2 units absorb rounding.
+            double HandoffLeft=-TNumericLimits<double>::Max();
+            if (HandoffBulge>=0.0 && Group.CompletedPin)
+            {
+                const FNode& C=OutPlan.Nodes[Group.Controller];
+                const double MarginKnotX=C.PlannedX+C.Width+8.0+1.0;
+                const double PinX=AlignmentPinPosition(Group.CompletedPin).X+C.PlannedX-C.X;
+                const double DropX=FMath::Max(PinX+ChannelWidth-KnotInputOffset.X,MarginKnotX)+KnotOutputOffset.X;
+                HandoffLeft=FMath::Max(DropX+HandoffBulge,DropX-KnotOutputOffset.X+KnotSize.X)+2.0;
+            }
             double OffsetX=0; bool Packed=false;
             for (int32 Attempt=0;Attempt<OutPlan.Nodes.Num()+OutPlan.Boxes.Num()+OutPlan.GetterCopies.Num()+4;++Attempt)
             {
@@ -3644,6 +3681,13 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                         Required=FMath::Max(Required,X+W+BoxGap-Box.PlannedX);
                 };
                 for (const FBox& Other:OutPlan.Boxes) if (!IsChild(Other)) Avoid(Other.PlannedX,Other.PlannedY,Other.PlannedWidth,Other.PlannedHeight);
+                if (HandoffLeft>-TNumericLimits<double>::Max())
+                {
+                    // The drop runs from the loop node down past the box bottom.
+                    // Avoid adds BoxGap, so the box edge lands on HandoffLeft.
+                    const FNode& C=OutPlan.Nodes[Group.Controller];
+                    Avoid(C.PlannedX,C.PlannedY,HandoffLeft-BoxGap-C.PlannedX,Box.PlannedY+Box.PlannedHeight-C.PlannedY);
+                }
                 for (int32 I=0;I<OutPlan.Nodes.Num();++I)
                 { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
                 for (const FGetterCopy& Copy:OutPlan.GetterCopies)
@@ -3715,7 +3759,8 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	// cross-tool check is what keeps the two implementations in step across a file boundary.
 	// -----------------------------------------------------------------------------------------
 	for (FNode& N : OutPlan.Nodes) { N.PlannedX = FMath::RoundToDouble(N.PlannedX); N.PlannedY = FMath::RoundToDouble(N.PlannedY); }
-    if (Routing==TEXT("orthogonal") && !PrepareOrthogonalRoutes(OutPlan,ChannelWidth,OutError)) return false;
+    if (Routing==TEXT("orthogonal")
+        && !PlanOrthogonalRoutes(OutPlan,KnotSize,KnotInputOffset,KnotOutputOffset,ChannelWidth,OutError)) return false;
 	auto TotalLengthOn = [&OutPlan](const bool bUsePlanned)
 	{
 		double Total = 0.0;
@@ -3819,20 +3864,20 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	// Compare structural quality first; use wire length only when structural metrics tie.
 	OutPlan.bAlreadyTidy = OutPlan.NodesToMove == 0 && OutPlan.BoxesToFit == 0
 		&& OutPlan.GetterCopies.Num() == 0;
-    for (const FWireRoute& Route:OutPlan.WireRoutes)
-        if (!Route.bSkipped && !Route.KnotPositions.IsEmpty()) OutPlan.bAlreadyTidy=false;
+	for (const FWireRoute& Route:OutPlan.WireRoutes)
+		if (!Route.bSkipped && !Route.KnotPositions.IsEmpty()) OutPlan.bAlreadyTidy=false;
 
-    for(const FWire& W:OutPlan.Wires)
-        if(OutPlan.IsWrapBoundary(W.SourceNodeIndex, W.TargetNodeIndex) && W.OutputPin && !W.bControlFeedback && W.OutputPin->PinType.PinCategory==TEXT("exec"))
-        {
-            const FNode& WrapSource=OutPlan.Nodes[W.SourceNodeIndex];
-            const FNode& WrapTarget=OutPlan.Nodes[W.TargetNodeIndex];
-            if(WrapTarget.PlannedY<=WrapSource.PlannedY+WrapSource.Height)
-            {
-                OutError=FString::Printf(TEXT("WrapAfter %s cannot separate this continuation into a lower row within its current scope/comment boundaries; include the complete continuation or choose another row boundary. Unchanged."),*WrapSource.Key);
-                return false;
-            }
-        }
+	for(const FWire& W:OutPlan.Wires)
+		if(OutPlan.IsWrapBoundary(W.SourceNodeIndex, W.TargetNodeIndex) && W.OutputPin && !W.bControlFeedback && W.OutputPin->PinType.PinCategory==TEXT("exec"))
+		{
+			const FNode& WrapSource=OutPlan.Nodes[W.SourceNodeIndex];
+			const FNode& WrapTarget=OutPlan.Nodes[W.TargetNodeIndex];
+			if(WrapTarget.PlannedY<=WrapSource.PlannedY+WrapSource.Height)
+			{
+				OutError=FString::Printf(TEXT("WrapAfter %s cannot separate this continuation into a lower row within its current scope/comment boundaries; include the complete continuation or choose another row boundary. Unchanged."),*WrapSource.Key);
+				return false;
+			}
+		}
 
 	if (OutPlan.bAlreadyTidy)
 	{
@@ -4374,10 +4419,10 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 		return JoinBoundedTidyLines(Lines);
 	}
 	Lines.Add(FString::Printf(TEXT("preview: %s in %s : total wire length %.1f -> %.1f across %d wire(s)"), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireLengthAfter, InPlan.WireCount));
-    int32 FeedbackCount = 0;
-    for (const FWire& Wire : InPlan.Wires) if (Wire.bControlFeedback) ++FeedbackCount;
-    if (FeedbackCount > 0)
-        Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
+	int32 FeedbackCount = 0;
+	for (const FWire& Wire : InPlan.Wires) if (Wire.bControlFeedback) ++FeedbackCount;
+	if (FeedbackCount > 0)
+		Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
 
 	if (InPlan.SelectedNodeKeys.Num() > 0)
 	{
@@ -4507,8 +4552,8 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 {
 
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions");
+	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions");
 	// A GRAPH IS NEEDED TO CREATE ANYTHING, and the plan carries the live nodes rather than the graph,
 	// so it is taken from the first node that has one.
 	UEdGraph* Graph = nullptr;
@@ -4561,7 +4606,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	const bool bWasDirtyBefore = Graph->GetOutermost()->IsDirty();
 	const int32 NodesBefore = Graph->Nodes.Num();
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "GraphTidy", "TurboMCP tidy graph"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphTidy", "TurboMCP tidy graph"), nullptr);
     if (!Transaction.IsOutstanding()) return TEXT("unchanged: could not open tidy undo transaction");
     if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph)) Blueprint->Modify();
     Graph->Modify();
@@ -4708,18 +4753,18 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 
 	const FStructuralQuality OriginalQuality = StructuralQuality(InPlan,0);
-    const FStructuralQuality ActualQuality = StructuralQuality(ActualPlan,2,&Created);
-    FString ActualQualityReason;
-    const bool bBetter = BetterLayout(OriginalQuality, ActualQuality, InPlan.WireLengthBefore, MeasuredAfter, &ActualQualityReason);
-    FString BoundaryReason;
-    if (!CheckBoundaryGrowth(InPlan, 2, BoundaryReason, &Created) && CopyFailure.IsEmpty())
-        CopyFailure = BoundaryReason;
-    FString HandoffReason;
-    const bool bHandoffWorse = FindScopedLoopBodyRegression(InPlan, 2, HandoffReason);
-    if (bHandoffWorse && !InPlan.bForce && CopyFailure.IsEmpty())
-        CopyFailure = HandoffReason;
-    if (ActualQuality.Overlaps > OriginalQuality.Overlaps && CopyFailure.IsEmpty())
-        CopyFailure = TEXT("post-edit geometry introduced overlaps, including getter copies");
+	const FStructuralQuality ActualQuality = StructuralQuality(ActualPlan,2,&Created);
+	FString ActualQualityReason;
+	const bool bBetter = BetterLayout(OriginalQuality, ActualQuality, InPlan.WireLengthBefore, MeasuredAfter, &ActualQualityReason);
+	FString BoundaryReason;
+	if (!CheckBoundaryGrowth(InPlan, 2, BoundaryReason, &Created) && CopyFailure.IsEmpty())
+		CopyFailure = BoundaryReason;
+	FString HandoffReason;
+	const bool bHandoffWorse = FindScopedLoopBodyRegression(InPlan, 2, HandoffReason);
+	if (bHandoffWorse && !InPlan.bForce && CopyFailure.IsEmpty())
+		CopyFailure = HandoffReason;
+	if (ActualQuality.Overlaps > OriginalQuality.Overlaps && CopyFailure.IsEmpty())
+		CopyFailure = TEXT("post-edit geometry introduced overlaps, including getter copies");
 	if (!CopyFailure.IsEmpty() || (!bBetter && !InPlan.bForce))
 	{
 		// ROLLBACK. The positions are put back EXACTLY, and every copy is destroyed with the consumer it
@@ -4873,10 +4918,10 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	if (bHandoffWorse && InPlan.bForce)
 		Lines.Add(TEXT("Force accepted boundary tradeoff: ") + HandoffReason
 			+ TEXT(". The surrounding nodes remained fixed."));
-    int32 FeedbackCount = 0;
-    for (const FWire& Wire : InPlan.Wires) if (Wire.bControlFeedback) ++FeedbackCount;
-    if (FeedbackCount > 0)
-        Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
+	int32 FeedbackCount = 0;
+	for (const FWire& Wire : InPlan.Wires) if (Wire.bControlFeedback) ++FeedbackCount;
+	if (FeedbackCount > 0)
+		Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
 	Lines.Add(FString::Printf(TEXT("wire length: current plan predicted %.1f; post-edit measured %.1f (%s)."), InPlan.WireLengthAfter, MeasuredAfter, bScoreMatchesPlan ? TEXT("matches the current plan") : TEXT("differs from the current plan")));
     if (InPlan.bCompactBlocks) Lines.Add(CompactMeasureSummary(OriginalQuality, ActualQuality));
     if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom %d -> %d. These diagnostics supplement the seven-measure ranking."), OriginalQuality.BodyRowDrift, ActualQuality.BodyRowDrift, OriginalQuality.CompletedAboveBody, ActualQuality.CompletedAboveBody));
@@ -5215,6 +5260,15 @@ bool FTurboMCPGraphTidy::ValidatePlannedNodeOverlaps(const FPlan& InPlan, FStrin
 bool FTurboMCPGraphTidy::PrepareOrthogonalRoutes(FPlan& Plan, double Clearance, FString& Error)
 {
     Plan.WireRoutes.Reset();
+    FVector2D Size=FVector2D::ZeroVector,Input=Size,Output=Size;
+    return MeasureRerouteGeometry(Plan,Clearance,Size,Input,Output,Error)
+        && PlanOrthogonalRoutes(Plan,Size,Input,Output,Clearance,Error);
+}
+
+bool FTurboMCPGraphTidy::MeasureRerouteGeometry(const FPlan& Plan, double Clearance,
+    FVector2D& OutKnotSize, FVector2D& OutInputOffset, FVector2D& OutOutputOffset, FString& Error)
+{
+    OutKnotSize=OutInputOffset=OutOutputOffset=FVector2D::ZeroVector;
     if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress()
         || !FMath::IsFinite(Clearance) || Clearance<20 || Clearance>400)
     { Error=TEXT("Route planning requires an idle editor and clearance from 20 to 400."); return false; }
@@ -5236,18 +5290,17 @@ bool FTurboMCPGraphTidy::PrepareOrthogonalRoutes(FPlan& Plan, double Clearance, 
     ProbeGraph->AddNode(Probe,false,false); Probe->CreateNewGuid(); Probe->AllocateDefaultPins();
     FString ProbeError;
     const bool bMeasured=PrepareAlignment(Scratch.Get(),ProbeGraph,ProbeError);
-    FVector2D Size=FVector2D::ZeroVector,Input=Size,Output=Size;
     if (bMeasured)
     {
-        Size=AlignmentNodeSize(Probe);
-        Input=AlignmentPinPosition(Probe->GetInputPin())-FVector2D(Probe->NodePosX,Probe->NodePosY);
-        Output=AlignmentPinPosition(Probe->GetOutputPin())-FVector2D(Probe->NodePosX,Probe->NodePosY);
+        OutKnotSize=AlignmentNodeSize(Probe);
+        OutInputOffset=AlignmentPinPosition(Probe->GetInputPin())-FVector2D(Probe->NodePosX,Probe->NodePosY);
+        OutOutputOffset=AlignmentPinPosition(Probe->GetOutputPin())-FVector2D(Probe->NodePosX,Probe->NodePosY);
     }
     // The probe replaces the shared Slate measurement cache. Restore the source
     // graph even when probing fails, before any caller reads its pin offsets.
     if (!PrepareAlignment(Blueprint,Graph,Error)) return false;
     if (!bMeasured) { Error=TEXT("Could not measure native reroute geometry: ")+ProbeError; return false; }
-    return PlanOrthogonalRoutes(Plan,Size,Input,Output,Clearance,Error);
+    return true;
 }
 
 // Internal routing stage. Public Tidy still leaves routing disabled until these

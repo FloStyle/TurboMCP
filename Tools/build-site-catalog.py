@@ -15,7 +15,7 @@ HEADER = "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h"
 OUTPUT = ROOT / "site/tools.json"
 DECLARATION = re.compile(
     r"/\*\*((?:(?!\*/).)*)\*/\s*"
-    r"UFUNCTION\s*\(meta\s*=\s*\(AICallable\)\)\s*"
+    r"UFUNCTION\s*\(meta\s*=\s*\(AICallable(?:\s*,[^)]*)?\)\)\s*"
     r"static\s+FString\s+(\w+)\s*\((.*?)\);", re.S
 )
 
@@ -79,7 +79,7 @@ def catalogue():
                      "toolset": f"TurboMCP.TurboMCP{group}Toolset",
                      "summary": summary, "description": description, "parameters": params,
                      "sourceLine": source.count("\n", 0, match.start(2)) + 1})
-    markers = len(re.findall(r"UFUNCTION\s*\(meta\s*=\s*\(AICallable\)\)", source))
+    markers = len(re.findall(r"UFUNCTION\s*\(meta\s*=\s*\(AICallable(?:\s*,[^)]*)?\)\)", source))
     if not rows or len(rows) != markers or len({r['name'] for r in rows}) != len(rows):
         raise ValueError(f"Incomplete or duplicate catalogue: {len(rows)} rows, {markers} AICallable declarations")
     rows.sort(key=lambda row: row["name"])

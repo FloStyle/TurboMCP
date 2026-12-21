@@ -71,8 +71,12 @@ def json_body(text):
         return None
 
 
-def text_names(text, section):
+def text_names(text, section, keep_decoration=False):
     """The names under a `section: count` line in the text output.
+
+    `keep_decoration` returns each line whole. The event and function lists need it: since 68d5b32e an event
+    line is `Name(params) [event in graph: Graph]` in BOTH renderings, so cutting the text at `[` would compare
+    a shortened text entry with a whole JSON entry.
 
     Two earlier versions of this were wrong, and both failed in ways that looked like the
     tool disagreeing with itself rather than the reader being wrong:
@@ -119,7 +123,7 @@ def text_names(text, section):
         # [CanvasPanel] visibility=...` — while a graph or variable line is a bare name.
         # Only the NAME is returned, so the two renderings are compared on names rather
         # than on a whole decoration string the JSON does not repeat.
-        if "[" in stripped:
+        if "[" in stripped and not keep_decoration:
             stripped = stripped.split("[", 1)[0].strip()
         names.append(stripped)
     return names
@@ -284,7 +288,7 @@ def main():
         # Events and functions: the JSON list must match the text list IN ORDER. The text
         # may cap a long list, so the JSON is required to be a prefix rather than equal.
         for label, key in (("events", "events"), ("functions", "functions")):
-            in_text = text_names(sig_text, label)
+            in_text = text_names(sig_text, label, keep_decoration=True)
             in_json = list(sig.get(key, []))
             print("    %-9s text=%s" % (label, in_text))
             print("    %-9s json=%s" % ("", in_json))
@@ -313,8 +317,11 @@ def main():
         check("it reports failure", tight_doc.get("ok") is False)
         check("it names the real size", "characters" in str(tight_doc.get("error", "")))
         check("it names the budget", "500" in str(tight_doc.get("error", "")))
+        # The current refusal names both ways out: a larger budget, or a lower detail level.
+        tight_error = str(tight_doc.get("error", ""))
         check("it says what to do instead",
-              "lower detail level" in str(tight_doc.get("error", "")))
+              "Raise TokenBudget" in tight_error and "request manifest detail" in tight_error,
+              tight_error[-300:])
         check("it carries no partial document", "variable_details" not in tight_doc)
 
     # The same call with room must still succeed, so the refusal is about the budget and
@@ -444,10 +451,18 @@ def main():
         check("full adds each node's C++ class", "; class " in joined)
         check("bodies does NOT carry the C++ class", "; class " not in bodies_joined)
         check("full adds the linked outputs", "; out " in joined)
-        check("full uses the long-form node IDs",
-              "/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:" in joined)
-        check("bodies uses the short-form node IDs",
-              "/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:" not in bodies_joined)
+        # Since c35140e3 (R04) an entry head carries its long-form ID at every detail level, so that each
+        # rendered entry can be resolved. The detail levels differ on the OTHER node IDs: long at full, short
+        # at bodies.
+        def long_ids_off_heads(body_text):
+            lines = [line.strip() for line in body_text.splitlines()
+                     if "/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:" in line]
+            return [line for line in lines
+                    if not re.match(r"^\(\S+ \S+ ; /Game/Tests/BP_NodeTest\.BP_NodeTest:EventGraph:[0-9a-f]+$",
+                                    line)]
+        check("full uses the long-form node IDs", len(long_ids_off_heads(joined)) > 0)
+        not_heads = long_ids_off_heads(bodies_joined)
+        check("bodies uses the short-form node IDs", not not_heads, " | ".join(not_heads[:4]))
         check("full is larger than bodies", len(joined) > len(bodies_joined),
               "%d vs %d" % (len(joined), len(bodies_joined)))
 
@@ -474,9 +489,17 @@ def main():
          "code": '(event EventBeginPlay\n  (|RerouteNode)\n'
                  '  (Development|PrintString :InString "x"))'})
     print("    %s" % str(refusal)[:200])
-    check("the engine's DSL refuses to create a reroute node",
-          "does not exist" in str(refusal) or "could not be created" in str(refusal),
-          str(refusal)[:120])
+    if "Toolset 'editor_toolset.toolsets.blueprint.BlueprintTools' not found" in str(refusal):
+        # Unreal 5.9 removed the 5.8 Python BlueprintTools toolset. Its successor, the C++ BlueprintDslToolset,
+        # is in the experimental BlueprintToolsets plugin, which is off by default and not enabled in the test
+        # project. The measurement is about that engine toolset, not about TurboMCP, so it is recorded as not
+        # measured here instead of being passed or failed.
+        print("  SKIP the engine's DSL refuses to create a reroute node")
+        print("       NOT MEASURED: this engine has no editor_toolset.toolsets.blueprint.BlueprintTools.")
+    else:
+        check("the engine's DSL refuses to create a reroute node",
+              "does not exist" in str(refusal) or "could not be created" in str(refusal),
+              str(refusal)[:120])
 
     # The refusal must not have damaged the graph. A tool that refuses AFTER writing something
     # would be worse than one that accepts, so the count is checked rather than assumed.
@@ -543,12 +566,18 @@ def main():
 
         # `is_variable` is a boolean in JSON. The text marks a variable with the word, so
         # the two must agree on WHICH widgets are variables rather than on a spelling.
+        # The flag is read from the widget's OWN tree line, `Name  [Class]  variable ...`. The first
+        # occurrence of the name in the whole text can be another section that names the same
+        # widget, and that line says nothing about the flag.
         for one in widgets:
-            in_text = ("variable" in wtext.split(one["name"], 1)[-1].split("\n", 1)[0]
-                       if one["name"] in wtext else False)
+            tree_line = next((line for line in wtext.splitlines()
+                              if re.match(r"^\s*%s\s+\[" % re.escape(one["name"]), line)), "")
+            in_text = re.search(r"\]\s+variable\b", tree_line) is not None
             check("%s: is_variable agrees with the text" % one.get("name"),
                   bool(one.get("is_variable")) == in_text,
-                  "json=%s text=%s" % (one.get("is_variable"), in_text))
+                  "json=%s text=%s | tree line %r | first mention %r"
+                  % (one.get("is_variable"), in_text, tree_line.strip(),
+                     next((l.strip() for l in wtext.splitlines() if one["name"] in l), "")))
 
     print()
     print("=== THE VISIBILITY DIFFERENCE IS DELIBERATE, AND CHECKED AS SUCH ===")
@@ -579,13 +608,17 @@ def main():
     # four sites in `4fc7f70` were brought onto, and it is the tool where ZERO IS REFUSED - the opposite of
     # `ReadTurboMCPBPLint`, whose 0 means "no budget". Both are asserted, because one parameter name carrying
     # two contracts is only safe while each tool states which one it keeps.
+    # Since ad5c385a both refusals name the budget by its unit, "character budget", state the accepted range,
+    # and say that an empty value gives the default.
     word_budget = load(session, ASSET, budget="banana")
-    check("refuses a token budget that is not a number, and names the parameter",
-          word_budget.startswith("error:") and "is not a token budget" in word_budget,
+    check("refuses a token budget that is not a number, and names the budget",
+          word_budget.startswith("error:") and "character budget must be a positive whole number" in word_budget
+          and "leave empty for the default" in word_budget,
           word_budget[:200])
     zero_budget = load(session, ASSET, budget="0")
     check("refuses a token budget of ZERO here, and says what to pass instead",
-          zero_budget.startswith("error:") and "is not usable" in zero_budget,
+          zero_budget.startswith("error:") and "character budget must be positive" in zero_budget
+          and "leave empty for the default" in zero_budget,
           zero_budget[:200])
 
     print()

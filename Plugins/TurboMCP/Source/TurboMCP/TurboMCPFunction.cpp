@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPFunction.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPBlueprintRead.h"
 
 #include "BlueprintEditorLibrary.h"
@@ -247,8 +248,8 @@ FTurboMCPFunction::FNameCheck FTurboMCPFunction::CheckName(
 FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	const FString& InInputs, const FString& InOutputs)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: function creation requires an idle editor outside PIE and active transactions");
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: function creation requires an idle editor outside PIE and active transactions");
 	const FString Wanted = InName.TrimStartAndEnd();
 	if (Wanted.IsEmpty())
 	{
@@ -456,8 +457,8 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 		Out += TEXT("\n; implementation read-back failed; inspect the created graph before compiling or saving.");
 	}
 
-    if (!LostLinks.IsEmpty())
-        Out += TEXT("\n; caller links were lost during refresh; do not save or retry creation blindly. Inspect the listed pins; rollback was not performed.");
+	if (!LostLinks.IsEmpty())
+		Out += TEXT("\n; caller links were lost during refresh; do not save or retry creation blindly. Inspect the listed pins; rollback was not performed.");
 
 	if (Check.OtherUsers.Num() > 0)
 	{
@@ -474,8 +475,8 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 
 FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: function removal requires an idle editor outside PIE and active transactions");
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: function removal requires an idle editor outside PIE and active transactions");
 	const FString Wanted = InName.TrimStartAndEnd();
 	if (Wanted.IsEmpty())
 	{

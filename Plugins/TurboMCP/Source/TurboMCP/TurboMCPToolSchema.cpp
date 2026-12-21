@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPToolSchema.h"
+#include "TurboMCPEngineCompat.h"
 
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -565,7 +566,7 @@ bool FTurboMCPToolSchema::Plan(const FString& InToolsetName, const FString& InTo
 
 	// The tool, matched the same way. `call_tool` takes the BARE name, which is what the schema
 	// publishes after the last dot, so the bare name is what is matched. The PUBLISHED FULL NAME
-	// is accepted too, because a caller who copied it out of `describe_toolset` wrote something
+	// is accepted too, because a caller who copied it out of `describe_toolset` (`describe_toolsets` on 5.9) wrote something
 	// that names the tool exactly and should not be told it does not exist.
 	const FString ToolGuess = NormaliseForMatch(WantedTool);
 	for (const FTool& Tool : Found->Tools)
@@ -596,10 +597,11 @@ bool FTurboMCPToolSchema::Plan(const FString& InToolsetName, const FString& InTo
 		return false;
 	}
 
-	// TRAPS, from the data file rather than from code (`D-07`). The name tried is the bare
-	// tool name first, because that is what the traps file keys on, then the full name.
+	// TRAPS, from the data file rather than from code (`D-07`). Native toolsets reuse bare
+	// names, so the lookup tries the toolset-qualified key before the bare name, then the
+	// published full name.
 	const FTurboMCPTraps& Traps = FTurboMCPTraps::Get();
-	const FTurboMCPTraps::FToolInfo* Info = Traps.Find(OutPlan.ResolvedTool);
+	const FTurboMCPTraps::FToolInfo* Info = Traps.FindForTool(Found->Name, OutPlan.ResolvedTool);
 	if (Info == nullptr)
 	{
 		Info = Traps.Find(OutPlan.Single.FullName);
@@ -668,7 +670,8 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 
 		Out += FString::Printf(
 			TEXT("\n; pass tool= to get one tool's signature and its trap notes. ")
-			TEXT("R-TOOL-SCHEMA is capped: a single tool's help stays under %d characters."),
+			TEXT("R-TOOL-SCHEMA is capped: a single tool's help stays under %d characters. ")
+			TEXT("For a shorter list, call ReadTurboMCPToolHelp with ToolName=names; for one full schema, ToolName=schema:<tool>."),
 			MaxToolChars);
 		return Out;
 	}
@@ -707,7 +710,9 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 		Out += FString::Printf(TEXT("\n; the schema is unusual: %s"), *Tool.OddSchemaNote);
 	}
 
-    Out += TEXT("\nCompact summary: descriptions are shortened; nested schemas and constraints may be omitted. Use describe_toolset with the full toolset name for the authoritative schema before constructing arguments.");
+    Out += TEXT("\nCompact summary: descriptions are shortened; nested schemas and constraints may be omitted. Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" with the full toolset name") TURBOMCP_DESCRIBE_TOOLSET_ARGUMENTS TEXT(" for the authoritative schema before constructing arguments.");
+    // The meta-tool above answers for a whole toolset. This route answers for this one tool.
+    Out += FString::Printf(TEXT("\nOne-tool schema: ReadTurboMCPToolHelp with ToolsetName=%s and ToolName=schema:%s."), *InPlan.ResolvedToolset, *Tool.Name);
 	Out += FString::Printf(TEXT("\nparameters: %d"), Tool.Params.Num());
 
 	// The cap. The signature, the description and the trap notes are the parts a caller acts
@@ -748,7 +753,7 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 	{
 		Out += FString::Printf(
 			TEXT("\n  ... %d more parameter(s) did not fit the %d character budget. ")
-			TEXT("Call describe_toolset on %s for the full schema."),
+			TEXT("Call ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" on %s") TURBOMCP_DESCRIBE_TOOLSET_ARGUMENTS TEXT(" for the full schema."),
 			DroppedParams, MaxToolChars, *InPlan.ResolvedToolset);
 	}
 
@@ -793,7 +798,7 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 	if (Out.Len() > MaxToolChars)
 	{
 		const FString Suffix = FString::Printf(
-			TEXT("\n[cut at %d characters; the rest is available from describe_toolset]"),
+			TEXT("\n[cut at %d characters; the rest is available from ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("]"),
 			MaxToolChars);
 		Out = Out.Left(FMath::Max(0, MaxToolChars - Suffix.Len())) + Suffix;
 	}

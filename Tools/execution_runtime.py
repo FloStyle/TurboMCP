@@ -262,6 +262,11 @@ def run_owned(command, cwd, env, log, timeout):
 
 def parent_ids():
     """Read actual process ancestry. Environment variables alone grant nothing."""
+    return {pid for pid, name in ancestry() if name != '(not running)'}
+
+
+def ancestry():
+    """This process and its live ancestors, nearest first, as (pid, executable name) pairs."""
     class ENTRY(ctypes.Structure):
         _fields_ = [('dwSize', W.DWORD), ('cntUsage', W.DWORD), ('th32ProcessID', W.DWORD),
                     ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', W.DWORD), ('cntThreads', W.DWORD),
@@ -272,16 +277,20 @@ def parent_ids():
     api.CloseHandle.argtypes=[W.HANDLE]
     snap=api.CreateToolhelp32Snapshot(2,0)
     if snap == ctypes.c_void_p(-1).value: raise ctypes.WinError(ctypes.get_last_error())
-    parents={};entry=ENTRY();entry.dwSize=ctypes.sizeof(entry)
+    parents={};names={};entry=ENTRY();entry.dwSize=ctypes.sizeof(entry)
     try:
         ok=api.Process32FirstW(snap,ctypes.byref(entry))
         while ok:
             parents[entry.th32ProcessID]=entry.th32ParentProcessID
+            names[entry.th32ProcessID]=entry.szExeFile
             ok=api.Process32NextW(snap,ctypes.byref(entry))
     finally:api.CloseHandle(snap)
-    result=set();pid=os.getpid()
-    while pid in parents and pid not in result:
-        result.add(pid);pid=parents[pid]
+    result=[];seen=set();pid=os.getpid()
+    while pid in parents and pid not in seen:
+        seen.add(pid);result.append((pid,names.get(pid,'?')));pid=parents[pid]
+    if pid not in seen:
+        # The first ancestor that is not running any more ends the chain.
+        result.append((pid,'(not running)'))
     return result
 
 
@@ -290,9 +299,18 @@ def require_context(repo, engine):
     if not context: raise RuntimeError('Use python Tools/execute-tests.py; direct engine operations require owned execution')
     data=json.loads(Path(context).read_text(encoding='utf8'))
     if data['repo'] != canonical(repo) or data['engine'] != canonical(engine):
-        raise RuntimeError('Execution context does not own this repository and engine')
-    if data['pid'] not in parent_ids() or data['token'] != os.environ.get('TURBOMCP_EXECUTION_TOKEN'):
-        raise RuntimeError('Execution owner is not a live ancestor; refusing stale or copied context')
+        # Paths only: they show which side differs and carry no secret.
+        raise RuntimeError('Execution context does not own this repository and engine. Context: %s, %s. Caller: %s, %s'
+                           % (data['repo'], data['engine'], canonical(repo), canonical(engine)))
+    # Two separate refusals, so that a caller can tell which condition failed. Both still refuse.
+    chain=ancestry()
+    if data['pid'] not in {pid for pid, name in chain if name != '(not running)'}:
+        # Process names and ids only: they show where the chain breaks and carry no secret.
+        walked=' <- '.join('%s(%d)' % (name, pid) for pid, name in chain)
+        raise RuntimeError('Execution owner is not a live ancestor; refusing stale or copied context. Ancestry: '+walked+'. Interpreter: '+sys.executable)
+    if data['token'] != os.environ.get('TURBOMCP_EXECUTION_TOKEN'):
+        state = 'missing' if not os.environ.get('TURBOMCP_EXECUTION_TOKEN') else 'different'
+        raise RuntimeError('Execution token is %s in this process; refusing stale or copied context' % state)
 
 
 if __name__ == '__main__':

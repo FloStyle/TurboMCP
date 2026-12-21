@@ -11,6 +11,8 @@
 #include "TurboMCPToolsetsInternal.h"
 #include "UObject/FieldIterator.h"
 #include "TurboMCPPlayInput.h"
+#include "TurboMCPPlayCheck.h"
+#include "TurboMCPTrace.h"
 #include "TurboMCPEditorLog.h"
 
 #include "Misc/CoreDelegates.h"
@@ -25,6 +27,7 @@
 #include "Logging.h"
 #include "TurboMCPAnalyticsProvider.h"
 #include "TurboMCPFocusGuard.h"
+#include "TurboMCPTelemetry.h"
 #include "Panel/STurboMCPPanel.h"
 #include "Tools/TurboMCPToolsets.h"
 #define LOCTEXT_NAMESPACE "FTurboMCPModule"
@@ -59,6 +62,9 @@ void FTurboMCPModule::StartupModule()
 	// unattended, so a human launching the editor to work in it is unaffected.
 	FTurboMCPFocusGuard::Install();
 
+	// Opt-in per project; see docs/design/v2-telemetry-and-friction.md.
+	FTurboMCPTelemetryEmitter::StartForEditor();
+
 	// Persist loaded-build context in the editor log for later disconnect correlation.
     // File/compiler times are diagnostic identifiers, not proof of a Git revision.
     const FString ModuleBinary = FModuleManager::Get().GetModuleFilename(TEXT("TurboMCP"));
@@ -69,7 +75,13 @@ void FTurboMCPModule::StartupModule()
 void FTurboMCPModule::ShutdownModule()
 {
     if (!bEnabledForSession) return;
+    // Remove every delegate, ticker and output device that the module added. The runtime hooks
+    // go first, while the editor log can still record what they report.
+    FTurboMCPTelemetryEmitter::StopForEditor();
     TurboMCPPlayInput::Shutdown();
+    TurboMCPPlayCheck::Shutdown();
+    // A live trace subscription would call into unloaded module code.
+    TurboMCPTrace::Shutdown();
     FTurboMCPEditorLog::Get().Stop();
 	if (LoadingPhasesCompleteHandle.IsValid())
 	{
@@ -101,12 +113,12 @@ void FTurboMCPModule::RegisterToolsets()
 		return;
 	}
 
-    TArray<FString> PolicyToolNames;
-    for (const auto& Class:TurboMCPToolsets::GetToolsetClasses())
-        for (TFieldIterator<UFunction> Function(Class.Get());Function;++Function)
-            if (Function->HasMetaData(TEXT("AICallable"))) PolicyToolNames.AddUnique(Function->GetName());
-    if (const UTurboMCPSettings* Settings=UTurboMCPSettings::Get())
-        TurboMCPToolPolicy::Initialize(*Settings,PolicyToolNames);
+	TArray<FString> PolicyToolNames;
+	for (const auto& Class:TurboMCPToolsets::GetToolsetClasses())
+		for (TFieldIterator<UFunction> Function(Class.Get());Function;++Function)
+			if (Function->HasMetaData(TEXT("AICallable"))) PolicyToolNames.AddUnique(Function->GetName());
+	if (const UTurboMCPSettings* Settings=UTurboMCPSettings::Get())
+		TurboMCPToolPolicy::Initialize(*Settings,PolicyToolNames);
 	RegisterTurboMCPToolsets();
     // Stock-engine containment: these native paths bypass the plugin's write
     // and rollback safeguards. Exact suffixes avoid blocking unrelated tools.
@@ -124,10 +136,15 @@ void FTurboMCPModule::RegisterToolsets()
                 InstalledPolicyFilters.Add(Pattern);
             }
         }
+        // Unreal 5.8 names first. Unreal 5.9 moves the data table and Blueprint tools from
+        // Python to C++ toolsets with new names, so the 5.9 names are also blocked. A pattern
+        // that matches no tool has no effect, so both sets are safe on both engines.
         const TArray<FString> Patterns = {
             TEXT("/(^|\\.)DataTableTools\\.(add_rows|set_rows|rename_rows)$/"),
             TEXT("/(^|\\.)BlueprintTools\\.(set_pin_value|compile_blueprint)$/"),
-            TEXT("/(^|\\.)ProgrammaticToolset\\.execute_tool_script$/")
+            TEXT("/(^|\\.)ProgrammaticToolset\\.execute_tool_script$/"),
+            TEXT("/(^|\\.)DataTableToolset\\.(AddRows|SetRows|RenameRows)$/"),
+            TEXT("/(^|\\.)BlueprintToolset\\.(SetPinValue|CompileBlueprint)$/")
         };
         for (const FString& Pattern : Patterns)
         {

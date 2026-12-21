@@ -76,10 +76,13 @@ def main():
     print()
     print("=== a function with no candidate says WHY, rather than being blank ===")
     # `P1`. "Nothing to promote" is an answer; an empty result is not.
+    # The current wording: "0 repeatedly consumed output value(s)" and "This tool only promotes
+    # repeated values; no changes are proposed".
     check("it reports a count of candidates",
-          "0 value(s) used more than once" in accepted, accepted[:200])
+          "0 repeatedly consumed output value(s)" in accepted, accepted[:200])
     check("it explains that a value read once gains nothing",
-          "read once gains nothing" in accepted, accepted[:300])
+          "No pure output is consumed more than once" in accepted
+          and "only promotes repeated values" in accepted, accepted[:300])
     check("it does not call the absence a failure",
           "error:" not in accepted, accepted[:120])
 

@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Misc/Guid.h"
 
 class UBlueprint;
 class UEdGraph;
@@ -110,8 +111,14 @@ public:
 		/** The nodes the caller named, for `Create`. */
 		TArray<FString> NodeKeys;
 
-		/** The box the caller named, for `Set` and `Delete`. */
+		/** The box the caller named, for `Set` and `Delete`, as a key that is unique in its graph. */
 		FString BoxKey;
+
+		/**
+		 * The full GUID of the named box. Apply selects the box by this GUID, because two
+		 * boxes can share the leading digits of a key.
+		 */
+		FGuid BoxGuid;
 
 		FString Text;
 		FString Color;

@@ -149,7 +149,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 	// The include filter is validated before anything loads, so a typo costs
 	// nothing and the error names every accepted value.
 	const FString Wanted = Include.TrimStartAndEnd().ToLower();
-	int32 Mode = 0;   // 0 = all, 1 = readers only, 2 = schema only
+	int32 Mode = 0;   // 0 = all, 1 = readers only, 2 = schema only, 3 = rows only
 	if (Wanted.IsEmpty() || Wanted == TEXT("all"))
 	{
 		Mode = 0;
@@ -162,15 +162,19 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 	{
 		Mode = 2;
 	}
+	else if (Wanted == TEXT("rows"))
+	{
+		Mode = 3;
+	}
 	else
 	{
 		return FString::Printf(
 			TEXT("error: '%s' is not an include filter. Accepted: all, readers, ")
-			TEXT("schema. Leave it empty for all."), *Include);
+			TEXT("schema, rows. Leave it empty for all."), *Include);
 	}
 
 	if (Mode == 1 && (Offset != 0 || !RowFilter.IsEmpty() || !Revision.IsEmpty()))
-		return TEXT("error: row paging and filtering require Include=all or schema.");
+		return TEXT("error: row paging and filtering require Include=all, schema or rows.");
 
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
@@ -199,7 +203,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 	if (bAllColumns && Mode != 1 && Table->GetRowStruct())
 		for (TFieldIterator<FProperty> It(Table->GetRowStruct()); It; ++It) SelectedColumns.Add(*It);
 	if (!bNamesOnly && !ColumnSelection.IsEmpty() && (Mode == 1 || !Table->GetRowStruct()))
-		return TEXT("error: columns require a row struct and include=all or schema");
+		return TEXT("error: columns require a row struct and include=all, schema or rows");
 	for (FString Column : ColumnNames)
 	{
 		Column.TrimStartAndEndInline();
@@ -244,7 +248,11 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 		{
 			Out += FString::Printf(TEXT("\nrow struct: %s"),
 				*RowStruct->GetPathName());
+		}
 
+		// A rows-only read is for a check of one or two rows; the field list can be longer than those rows.
+		if (RowStruct != nullptr && Mode != 3)
+		{
 			TArray<FRowField> Fields;
 			for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
 			{
@@ -385,7 +393,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 			Out += TEXT("\n; row names only; pass Columns=* or a comma-separated field list to read values.");
 	}
 
-	if (Mode != 2)
+	if (Mode == 0 || Mode == 1)
 	{
         // Registry existence does not establish that dependency scanning has finished.
         IAssetRegistry* Registry = IAssetRegistry::Get();

@@ -32,9 +32,13 @@ schema is not something the tool accepts.
 
 So this suite walks the same path the panel walks, for every tool:
 
-  R-TOOL-SCHEMA        -> the tool's parameter list and their TYPES, which is what the panel reads
+  the registry's toolset description -> each tool's JSON input schema, the parameter names and their
+                         TYPES, which is what `FTurboMCPPanelToolRunner::ListTools` reads
   a sample built from those types -> the JSON the panel's SAMPLE button would produce
   call the tool with it -> it must ANSWER or REFUSE INFORMATIVELY, never crash and never be unreachable
+
+R-TOOL-SCHEMA still gives the list of tool names. Its per-tool table is a compact summary with a
+2000-character budget, so it can omit parameters, and the panel does not read it.
 
 WHAT EACH CHECK PROVES, AND HOW IT COULD FAIL
 ---------------------------------------------
@@ -54,10 +58,11 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tmcp import READ_TOOLSET, Session  # noqa: E402
+from tmcp import READ_TOOLSET, Session, describe_toolset  # noqa: E402
 
 TOOLSETS = ("Read", "Look", "Preview", "Edit")
 FULL_TOOLSET = {t: "TurboMCP.TurboMCP%sToolset" % t for t in TOOLSETS}
@@ -76,16 +81,21 @@ def sample_for(schema_type):
         return []
     if schema_type == "object":
         return {}
+    if schema_type == "null":
+        return None
     return ""
 
 
-def parameters_of(text):
-    """The `name` and `type` pairs from one tool's schema answer, in the order printed."""
+def parameters_of(input_schema):
+    """The `name` and `type` pairs of one tool's JSON input schema, sorted by name as the panel does.
+
+    A property without a `type` gives "any", which the panel marks as a partial sample.
+    """
+    properties = (input_schema or {}).get("properties") or {}
     params = []
-    for line in text.splitlines():
-        match = re.match(r"\s*(\w+)\s+(\w+)\s*(required|optional)?", line)
-        if match and match.group(1) not in ("full", "name", "tool", "toolset", "the"):
-            params.append((match.group(1), match.group(2).lower()))
+    for name in sorted(properties):
+        declared = (properties[name] or {}).get("type") if isinstance(properties[name], dict) else None
+        params.append((name, declared if isinstance(declared, str) else "any"))
     return params
 
 
@@ -124,23 +134,38 @@ def main():
             failures.append("%s parsed no names" % toolset)
             continue
 
+        # The registry description is the source that the panel reads (ListTools).
+        try:
+            described = describe_toolset(session, FULL_TOOLSET[toolset])
+        except Exception as error:
+            print("  FAIL %s: the registry gave no description: %s" % (toolset, str(error)[:120]))
+            failures.append("%s description" % toolset)
+            continue
+        schemas = {item["name"].split(".")[-1]: item.get("inputSchema")
+                   for item in described.get("tools", []) if isinstance(item, dict) and item.get("name")}
+        for name in sorted(set(schemas) - set(names)):
+            unreachable.append("%s (described by the registry, absent from R-TOOL-SCHEMA)" % name)
+
         for name in names:
-            schema = session.call(READ_TOOLSET, "ReadTurboMCPToolSchema",
-                                  {"toolset": toolset, "tool": name})
-            if schema.startswith("error:"):
-                unreachable.append("%s (%s)" % (name, schema[:70]))
+            if name not in schemas:
+                unreachable.append("%s (absent from the registry description)" % name)
                 continue
 
-            params = parameters_of(schema)
+            params = parameters_of(schemas[name])
             untyped = [p for p, t in params if t not in ("string", "boolean", "integer",
-                                                         "number", "array", "object")]
+                                                         "number", "array", "object", "null")]
             if untyped:
                 typed.append("%s: %s" % (name, ", ".join(untyped)))
 
             # THE SAMPLE THE PANEL WOULD BUILD, then the call. A tool that cannot take a call built
             # from its own published schema is not testable in the panel, whatever else is true.
             args = {p: sample_for(t) for p, t in params}
+            started = time.monotonic()
             answer = session.call(FULL_TOOLSET[toolset], name, args)
+            # One flushed line per tool, so a run that the runner stops at its deadline still shows the
+            # last tool that answered and the time of each call.
+            print("    %-44s %6.1f s  %s" % (name, time.monotonic() - started,
+                                             str(answer)[:90].replace("\n", " ")), flush=True)
 
             driven[0] += 1
             if not isinstance(answer, str):

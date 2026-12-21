@@ -178,7 +178,7 @@ def main():
     # opens with `unchanged:` AND that every node is still where it was.
     before = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                           {"asset": ASSET, "graphName": CLEAN_GRAPH, "detail": "full",
-                           "format": "", "tokenBudget": ""})
+                           "format": ""})
 
     preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphFixBackward",
                            {"asset": ASSET, "graphName": CLEAN_GRAPH, "bForce": False})
@@ -190,7 +190,7 @@ def main():
 
     after_preview = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                                  {"asset": ASSET, "graphName": CLEAN_GRAPH, "detail": "full",
-                                  "format": "", "tokenBudget": ""})
+                                  "format": ""})
     check("THE PREVIEW WROTE NOTHING: the graph text is identical", before == after_preview,
           "a preview that writes is a preview nobody can trust")
 
@@ -204,7 +204,7 @@ def main():
 
     after_edit = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                               {"asset": ASSET, "graphName": CLEAN_GRAPH, "detail": "full",
-                               "format": "", "tokenBudget": ""})
+                               "format": ""})
     check("A GOOD GRAPH IS NOT DAMAGED: byte-identical after the edit", before == after_edit,
           "every node and every position must be untouched")
 
@@ -226,8 +226,10 @@ def main():
         check("%s is refused by the edit" % label, e.startswith("error:"), e[:150])
         # THE SAME WORDS. Only the `error: ` prefix is compared, because the two tools may add their own
         # framing; the REASON has to be one reason.
-        p_reason = p.split(":", 1)[1].strip()[:80] if ":" in p else p[:80]
-        e_reason = e.split(":", 1)[1].strip()[:80] if ":" in e else e[:80]
+        # The first line only: an edit result now adds a dirty_packages line under its refusal.
+        p_first, e_first = p.splitlines()[0] if p else p, e.splitlines()[0] if e else e
+        p_reason = p_first.split(":", 1)[1].strip()[:80] if ":" in p_first else p_first[:80]
+        e_reason = e_first.split(":", 1)[1].strip()[:80] if ":" in e_first else e_first[:80]
         check("%s: the two halves refuse with the SAME reason" % label, p_reason == e_reason,
               "preview %r vs edit %r" % (p_reason, e_reason))
 
@@ -257,7 +259,8 @@ def main():
     report = layout_findings(session, CLEAN_GRAPH)
     print(report[:500])
     print()
-    reported = re.search(r"total wire length:\s*(\d+(?:\.\d+)?)", report)
+    # The layout report prints "total wire length 450" in its whole-graph context line.
+    reported = re.search(r"total wire length:?\s*(\d+(?:\.\d+)?)", report)
     planned = wire_lengths(preview)
     print("    L-LAYOUT-REPORT total: %s   my before: %s"
           % (reported.group(1) if reported else "?", planned[0] if planned else "?"))
@@ -407,8 +410,17 @@ def main():
           "left alone" in kit_preview and "backward DATA" in kit_preview, kit_preview[:400])
     before_data = report_finding_count(before, "backward-data")
     after_data = report_finding_count(after, "backward-data")
+    # Since df5b0770 (R04) R1 carries an exclusive pure producer with its consumer, and that move can turn a
+    # backward data wire from the carried node forward. The preview still lists such a wire under "left
+    # alone", because the list is made before the carry is planned. So only a listed wire whose producer is
+    # NOT carried is sure to stay; the layout report must still find at least that many.
+    carried = set(re.findall(r"R1-pure\s+(\w{6})\s", kit_preview))
+    listed = re.findall(r"^\s+(\w{6})\.\w+ -> (\w{6})\.\w+\s*$", kit_preview, re.MULTILINE)
+    uncarried = [wire for wire in listed if wire[0] not in carried]
     check("the DATA wire is still there afterwards, because no rule covers it",
-          after_data >= before_data, "backward-data before %d, after %d" % (before_data, after_data))
+          len(uncarried) > 0 and before_data >= after_data >= len(uncarried),
+          "backward-data before %d, after %d; listed %s; carried %s"
+          % (before_data, after_data, listed, sorted(carried)))
 
     # IDEMPOTENT ON ITS OWN OUTPUT: the shapes it repairs are gone, so a second pass has nothing to do. This
     # is the `already tidy` case reached from a graph that genuinely needed work, which is stronger than
@@ -443,6 +455,12 @@ def main():
                                  {"asset": KIT_ASSET, "graphName": PROBE_GRAPH, "bForce": False})
     print(probe_preview)
     print()
+    if probe_preview.startswith("error: Graph is missing"):
+        # The committed TA01_HandLaid.uasset (f21b85cc) is older than TA-5 (b0f8181e), so it has no
+        # BackwardProbe graph. Under the suite runner this suite restores the runner snapshot and cannot run the
+        # kit commandlet; the snapshot has the graph only when the same run includes test-kit-ta17-ta19.
+        print("    NOTE: the kit fixture has no BackwardProbe graph. Run this suite together with")
+        print("    test-kit-ta17-ta19, which rebuilds the kit before the runner takes its fixture snapshot.")
 
     # THE SHAPES ARE ASSERTED TO EXIST BEFORE THE PASS IS JUDGED. A check on a defect that is not there
     # proves nothing, and this fixture exists precisely to be the thing that IS there.
@@ -473,8 +491,10 @@ def main():
 
     # CHECK 15: THE BOX GUARD REFUSES AND NAMES THE BOX. `boxes: 1 seen` proves the fixture HAS a box, so a
     # refusal cannot be explained by there being nothing to guard.
-    refusal = re.search(r"(\w{6}): placing it right of (\w{6}) would take it out of its comment box",
-                        probe_preview)
+    # Since ff74d265 (R04) the guard keeps every comment membership, so the refusal covers a move into a box
+    # and a move across a box edge as well as a move out of one. The words changed; the two node keys stay.
+    refusal = re.search(r"(\w{6}): placing it right of (\w{6}) would change its comment membership "
+                        r"or cross a comment boundary", probe_preview)
     check("check 15: a move is refused for leaving its comment box, and the box is NAMED",
           refusal is not None, probe_preview[:600] if refusal is None else refusal.group(0))
 

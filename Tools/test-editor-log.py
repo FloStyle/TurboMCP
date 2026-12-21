@@ -6,11 +6,11 @@ from tmcp import Session, READ_TOOLSET
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 session = Session()
 session.connect()
-name = "TurboMCP.Diagnostics.EditorLog"
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-support["parse_run_tests_report"](raw, name)
+for name in ("TurboMCP.Diagnostics.EditorLog", "TurboMCP.Diagnostics.LogCapture"):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 live = session.call(READ_TOOLSET, "ReadTurboMCPEditorLog", {"Category": "LogTurboMCPEditorLogFixture", "Contains": "editor-log-live-", "Since": "", "Cursor": "", "Limit": 10})
 print(live)
 if "editor-log-live-" not in live or "nextCursor:" not in live or "not tool-call history" not in live:

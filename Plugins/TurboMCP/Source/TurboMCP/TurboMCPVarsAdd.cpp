@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPVarsAdd.h"
+#include "TurboMCPTransactionGuard.h"
 #include "KismetCompilerMisc.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Serialization/ArchiveUObject.h"
@@ -749,7 +750,7 @@ FString FTurboMCPVarsAdd::RenderPreview(const FPlan& InPlan)
 FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 {
     // Stock AddMemberVariable performs structural compilation; never put it inside rollback scope.
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TEXT("unchanged: variable creation requires an idle editor outside a transaction; structural compilation cannot be rolled back safely");
     if (InPlan.Variables.IsEmpty()) return TEXT("unchanged: no variables requested");
 

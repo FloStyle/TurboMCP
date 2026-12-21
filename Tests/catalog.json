@@ -93,6 +93,20 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-binary-package",
+      "path": "Tools/test-binary-package.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "infrastructure-regression"
+    },
+    {
+      "id": "test-blueprint-create",
+      "path": "Tools/test-blueprint-create.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-blueprint-reference-default",
       "path": "Tools/test-blueprint-reference-default.py",
       "tier": "engine",
@@ -223,6 +237,13 @@
       "path": "Tools/test-client-retry.py",
       "tier": "offline",
       "timeout_seconds": 300,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-compile-matrix",
+      "path": "Tools/test-compile-matrix.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
       "acceptance": "not_mapped"
     },
     {
@@ -436,6 +457,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-feedback-items",
+      "path": "Tools/test-feedback-items.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-feedback-report",
       "path": "Tools/test-feedback-report.py",
       "tier": "offline",
@@ -454,6 +482,13 @@
       "path": "Tools/test-fixture-privacy-inventory.py",
       "tier": "engine",
       "timeout_seconds": 900,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-friction-report",
+      "path": "Tools/test-friction-report.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
       "acceptance": "not_mapped"
     },
     {
@@ -604,6 +639,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-host-capture",
+      "path": "Tools/test-host-capture.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-input-entry",
       "path": "Tools/test-input-entry.py",
       "tier": "engine",
@@ -730,6 +772,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-mcp-media-runtime",
+      "path": "Tools/test-mcp-media-runtime.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-member-rename",
       "path": "Tools/test-member-rename.py",
       "tier": "engine",
@@ -737,8 +786,29 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-variable-dispatcher-refusal",
+      "path": "Tools/test-variable-dispatcher-refusal.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-monday-disk-loop",
       "path": "Tools/test-monday-disk-loop.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-native-datatable-undo",
+      "path": "Tools/test-native-datatable-undo.py",
+      "tier": "engine",
+      "timeout_seconds": 300,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-native-widget-toolset",
+      "path": "Tools/test-native-widget-toolset.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
@@ -1059,10 +1129,73 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-mcp-settings-sections",
+      "path": "Tools/test-mcp-settings-sections.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-engine-compat",
+      "path": "Tools/test-engine-compat.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-transaction-marker",
+      "path": "Tools/test-transaction-marker.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-engine-target",
+      "path": "Tools/test-engine-target.py",
+      "tier": "offline",
+      "timeout_seconds": 120,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-mcp-media-blocks",
+      "path": "Tools/test-mcp-media-blocks.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-tool-access-mode",
+      "path": "Tools/test-tool-access-mode.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-mcp-meta-tools",
+      "path": "Tools/test-mcp-meta-tools.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-engine-tool-traps",
+      "path": "Tools/test-engine-tool-traps.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-traps-plugin-identity",
       "path": "Tools/test-traps-plugin-identity.py",
       "tier": "offline",
       "timeout_seconds": 300,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-tool-routing",
+      "path": "Tools/test-tool-routing.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
       "acceptance": "not_mapped"
     },
     {
@@ -1117,6 +1250,13 @@
     {
       "id": "test-widget-append-acceptance",
       "path": "Tools/test-widget-append-acceptance.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-widget-add-slot",
+      "path": "Tools/test-widget-add-slot.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
@@ -1216,6 +1356,13 @@
     {
       "id": "test-worker-scope",
       "path": "Tools/test-worker-scope.py",
+      "tier": "offline",
+      "timeout_seconds": 120,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-live-coding-harness",
+      "path": "Tools/test-live-coding-harness.py",
       "tier": "offline",
       "timeout_seconds": 120,
       "acceptance": "not_mapped"

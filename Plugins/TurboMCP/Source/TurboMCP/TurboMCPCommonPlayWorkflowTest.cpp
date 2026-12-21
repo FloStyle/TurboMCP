@@ -187,7 +187,10 @@ public:
             Test->TestTrue(TEXT("Help explains activation and separate focus"), InputHelp.Contains(TEXT("activate")) && InputHelp.Contains(TEXT("Slate focus")));
             Test->TestTrue(TEXT("Help describes combined action and menu effects"), InputHelp.Contains(TEXT("activate_gameplay")) && InputHelp.Contains(TEXT("displaces menu focus")));
             Record(TEXT("Registered PlayInput help:\n") + InputHelp);
-            Test->TestTrue(TEXT("Help gives analog menu example and limits"), InputHelp.Contains(TEXT("Gamepad_LeftY=-1")) && InputHelp.Contains(TEXT("Seconds=0.3")) && InputHelp.Contains(TEXT("exactly one row")) && InputHelp.Contains(TEXT("UI routing")));
+            // The compact help is shortened since #74 and can cut the Value description.
+            // The one-tool schema gives every parameter description in full.
+            const FString InputSchema = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCP.TurboMCPEditToolset"),TEXT("schema:EditTurboMCPPlayInput"));
+            Test->TestTrue(TEXT("Help gives analog menu example and limits"), InputSchema.Contains(TEXT("Gamepad_LeftY=-1")) && InputSchema.Contains(TEXT("Seconds=0.3")) && InputSchema.Contains(TEXT("exactly one row")) && InputSchema.Contains(TEXT("UI routing")));
 
             Record(Dispatch(TEXT("EditTurboMCPPlayInput"),TEXT("{\"Target\":\"pie:0\",\"Action\":\"focus\",\"Key\":\"\",\"Value\":\"\",\"Seconds\":\"\"}")));
             const FString Refused=Dispatch(TEXT("EditTurboMCPFunctionAdd"),TEXT("{\"Asset\":\"NotAnAsset\",\"Name\":\"MustNotEditInPIE\",\"Inputs\":\"\",\"Outputs\":\"\"}"));

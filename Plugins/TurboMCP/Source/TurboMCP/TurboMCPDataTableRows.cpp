@@ -6,17 +6,20 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPDataTableRows.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "DataTableEditorUtils.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "UObject/StructOnScope.h"
 #include "Editor/TransBuffer.h"
+#include "Engine/CompositeDataTable.h"
 #include "Engine/DataTable.h"
 #include "Misc/OutputDevice.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "TurboMCPAssetResolver.h"
 
@@ -342,6 +345,95 @@ namespace
             return false;
         }
 		return true;
+	}
+
+	/** Most composite tables named in one report. */
+	constexpr int32 MaxCompositeLines = 20;
+
+	/**
+	 * Loaded composite tables that include Table, directly or through another composite table.
+	 * Unloaded composite tables are out of scope: a composite table builds its rows from its parents when it loads.
+	 */
+	void FindIncludingComposites(const UDataTable* Table, TArray<const UCompositeDataTable*>& Out)
+	{
+		Out.Reset();
+		TArray<UObject*> Candidates;
+		GetObjectsOfClass(UCompositeDataTable::StaticClass(), Candidates, /*bIncludeDerivedClasses=*/true);
+		TSet<const UDataTable*> Included;
+		Included.Add(Table);
+		// Repeat until no composite table is added, so a composite of a composite is found in any object order.
+		for (bool bAdded = true; bAdded;)
+		{
+			bAdded = false;
+			for (const UObject* Candidate : Candidates)
+			{
+				const UCompositeDataTable* Composite = Cast<UCompositeDataTable>(Candidate);
+				if (!IsValid(Composite) || Included.Contains(Composite)) continue;
+				for (const UDataTable* Parent : Composite->GetParentTables())
+				{
+					if (Parent != nullptr && Included.Contains(Parent))
+					{
+						Included.Add(Composite);
+						Out.Add(Composite);
+						bAdded = true;
+						break;
+					}
+				}
+			}
+		}
+		Out.Sort([](const UCompositeDataTable& A, const UCompositeDataTable& B) { return A.GetPathName() < B.GetPathName(); });
+	}
+
+	/**
+	 * The requested rows of a composite table that differ from the parent table that supplies them.
+	 * The last parent with the row and the same row struct supplies it, as in UCompositeDataTable::UpdateCachedRowMap.
+	 */
+	void FindStaleCompositeRows(const UCompositeDataTable* Composite, const TArray<FName>& RowNames, TArray<FString>& OutStale)
+	{
+		const UScriptStruct* Struct = Composite->GetRowStruct();
+		for (const FName& RowName : RowNames)
+		{
+			const uint8* Expected = nullptr;
+			for (const UDataTable* Parent : Composite->GetParentTables())
+			{
+				if (Parent == nullptr || Parent->GetRowStruct() != Struct) continue;
+				if (const uint8* ParentRow = Parent->GetRowMap().FindRef(RowName)) Expected = ParentRow;
+			}
+			const uint8* Actual = Composite->GetRowMap().FindRef(RowName);
+			const bool bCurrent = Expected == nullptr
+				? Actual == nullptr
+				: (Actual != nullptr && Struct != nullptr && Struct->CompareScriptStruct(Actual, Expected, PPF_None));
+			if (!bCurrent) OutStale.Add(RowName.ToString());
+		}
+	}
+
+	/** One report section: each loaded composite table that includes Table, and whether its requested rows are current. */
+	FString CompositeReport(const UDataTable* Table, const TArray<FName>& RowNames)
+	{
+		TArray<const UCompositeDataTable*> Composites;
+		FindIncludingComposites(Table, Composites);
+		if (Composites.IsEmpty())
+		{
+			return TEXT("\ncomposite tables that include this table: none loaded. A composite table that loads later ")
+				TEXT("builds its rows from its parent tables.");
+		}
+		FString Out = FString::Printf(TEXT("\ncomposite tables that include this table: %d loaded"), Composites.Num());
+		int32 Shown = 0;
+		for (const UCompositeDataTable* Composite : Composites)
+		{
+			if (Shown++ >= MaxCompositeLines)
+			{
+				Out += FString::Printf(TEXT("\n  (%d more composite table(s) not checked)"), Composites.Num() - MaxCompositeLines);
+				break;
+			}
+			TArray<FString> Stale;
+			FindStaleCompositeRows(Composite, RowNames, Stale);
+			Out += Stale.IsEmpty()
+				? FString::Printf(TEXT("\n  %s: current for the %d requested row(s)"), *Composite->GetPathName(), RowNames.Num())
+				: FString::Printf(TEXT("\n  %s: STALE rows %s. The composite table did not rebuild; reload it or edit ")
+					TEXT("one row of a parent table in the editor."), *Composite->GetPathName(), *FString::Join(Stale, TEXT(", ")));
+		}
+		return Out;
 	}
 }
 
@@ -730,7 +822,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
                 Field.Value = OneFieldText(Struct, Scratch->GetStructMemory(), Field.Key.ToString());
         PreparedRows.Add(Pair.Key, MoveTemp(Scratch));
     }
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TEXT("unchanged: DataTable edit requires an idle editor outside an active transaction");
     // Retain value evidence, never live row pointers, for failure restoration checks.
     const bool bDirtyBefore = Table->GetOutermost()->IsDirty();
@@ -752,9 +844,10 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         }
         return true;
     };
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "DataTableRows", "TurboMCP DataTable rows"));
+    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataTableRows", "TurboMCP DataTable rows"), nullptr);
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == 1
+    // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+    const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!OwnedId.IsValid())
         return TEXT("unchanged: DataTable edit could not acquire an owned undo record");
@@ -783,6 +876,14 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
             Failures.Add(FString::Printf(TEXT("row '%s' could not be removed"), *Name));
             break;
         }
+	}
+
+	// A composite table rebuilds its rows only when a parent table broadcasts a change. The row
+	// editor sends this pre/post pair around a value write, so a direct struct copy must send it too.
+	const bool bNotifyRowData = !Order.IsEmpty();
+	if (bNotifyRowData)
+	{
+		FDataTableEditorUtils::BroadcastPreChange(Table, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
 	}
 
 	// Stop at the first mutation failure; the common failure path undoes this batch.
@@ -828,6 +929,14 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		++Written;
 	}
 
+	if (bNotifyRowData)
+	{
+		// One named row keeps the per-row callback narrow. Several rows use one table-wide call,
+		// so the composite rebuild count does not grow with the row count.
+		Table->HandleDataTableChanged(Order.Num() == 1 ? FName(*Order[0]) : NAME_None);
+		FDataTableEditorUtils::BroadcastPostChange(Table, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
+	}
+
 	Table->MarkPackageDirty();
 
 	// AND THE READ BACK, THROUGH THE TABLE rather than through this function's own variables, so the report is a
@@ -835,9 +944,9 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	// re-reads the row names and each changed value back from the table."*
 	FString ReadBack;
 	TArray<FString> VerificationFailures;
-    for (const FString& Name : Plan.Removals)
-        if (Table->GetRowMap().Contains(FName(*Name)))
-            VerificationFailures.Add(FString::Printf(TEXT("removed row '%s' is still present after edits"), *Name));
+	for (const FString& Name : Plan.Removals)
+		if (Table->GetRowMap().Contains(FName(*Name)))
+			VerificationFailures.Add(FString::Printf(TEXT("removed row '%s' is still present after edits"), *Name));
 	for (const FString& Name : Order)
 	{
         if (Table->GetRowStruct() != Struct)
@@ -888,6 +997,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	if (Failures.Num() > 0)
 	{
         const bool bUndone = RollbackRows();
+        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
         const bool bRestored = bUndone && RowStateRestored();
         OutReport = bRestored
             ? TEXT("rollback=row_state_verified; row names, exported values, row struct and package dirty state match the baseline; external callback effects are not verified; save=not_requested")
@@ -897,6 +1007,12 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         return FString::Printf(TEXT("%s: %s"), bRestored ? TEXT("unchanged") : TEXT("partial"),
             *FString::Join(Failures, TEXT("; ")));
 	}
+
+	TArray<FName> TouchedRows;
+	TouchedRows.Reserve(Order.Num() + Plan.Removals.Num());
+	for (const FString& Name : Order) TouchedRows.Add(FName(*Name));
+	for (const FString& Name : Plan.Removals) TouchedRows.AddUnique(FName(*Name));
+	OutReport += CompositeReport(Table, TouchedRows);
 
 	return FString();
 }

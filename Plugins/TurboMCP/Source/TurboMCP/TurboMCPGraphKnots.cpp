@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphKnots.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -28,12 +29,10 @@
 #include "TurboMCPGraphTidy.h"
 #include "EdGraphSchema_K2.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPBlueprintRead.h"
 
 namespace
 {
-	
-	constexpr double ColumnBand = 64.0;
-
 	
 	constexpr double NeighbourGap = 400.0;
 
@@ -54,15 +53,6 @@ namespace
 
 	/** How many crossing wires the preview lists before it caps (`P6`). */
 	constexpr int32 MaxListedWires = 40;
-
-	/** How many crossed node keys are named per wire before that too caps. */
-	constexpr int32 MaxCrossedPerWire = 8;
-
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
 
 	FString KeyOf(const UEdGraphNode* InNode)
 	{
@@ -110,12 +100,6 @@ namespace
         const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(InNode);
         Rect.MaxX = Rect.MinX + Size.X; Rect.MaxY = Rect.MinY + Size.Y;
         return Rect;
-	}
-
-	/** A node's position on the sheet, which is what this capability calls its COLUMN (`C4`). */
-	double ColumnOf(const UEdGraphNode* InNode)
-	{
-		return InNode != nullptr ? static_cast<double>(InNode->NodePosX) : 0.0;
 	}
 
 	
@@ -605,7 +589,18 @@ namespace
         UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Out.Blueprint, InGraphName, Matches);
         if (!Graph || Matches != 1 || InGraphName.TrimStartAndEnd().IsEmpty())
         {
-            OutError = TEXT("Specify one exact existing graph name; empty, missing or ambiguous graphs are refused.");
+            // List the real graphs, as the other graph tools do, so the caller corrects the name in one step.
+            TArray<UEdGraph*> AllGraphs;
+            FTurboMCPBlueprintRead::CollectGraphs(Out.Blueprint, AllGraphs);
+            TArray<FString> Names;
+            Names.Reserve(AllGraphs.Num());
+            for (const UEdGraph* Candidate : AllGraphs)
+            {
+                if (Candidate) Names.Add(Candidate->GetName());
+            }
+            OutError = FString::Printf(
+                TEXT("Specify one exact existing graph name; empty, missing or ambiguous graphs are refused. %s has these graphs: %s"),
+                *Out.ObjectPath, Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
             return false;
         }
         if (!Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
@@ -645,7 +640,7 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 {
 	OutError.Empty();
 	OutPlan = FPlan();
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
     {
         OutError = TEXT("Reroute planning requires an idle editor outside PIE and active transactions.");
         return false;
@@ -972,8 +967,8 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
-        return TEXT("error: rerouting requires an idle editor outside PIE and active transactions; unchanged");
+	if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
+		return TEXT("error: rerouting requires an idle editor outside PIE and active transactions; unchanged");
 
 	FResolved Resolved;
 	FString Error;
@@ -983,8 +978,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	}
 
 	UEdGraph* Graph = Resolved.Graph;
-    if (InPlan.GraphState != GraphState(Graph))
-        return TEXT("error: graph positions or connections changed after planning; preview again; unchanged");
+	if (InPlan.GraphState != GraphState(Graph))
+		return TEXT("error: graph positions or connections changed after planning; preview again; unchanged");
 	const UEdGraphSchema* Schema = Graph->GetSchema();
 	if (Schema == nullptr)
 	{
@@ -1067,8 +1062,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	}
 
 	// THE PASS IS MADE IN ONE TRANSACTION, because `P4` says every Edit is one undo.
-	const FScopedTransaction Transaction(
-		FText::FromString(TEXT("TurboMCP: place reroute knots")));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,
+		FText::FromString(TEXT("TurboMCP: place reroute knots")), nullptr);
 
 	// Keep dirty state when restoration has not been independently verified.
 
@@ -1194,15 +1189,12 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 
 	Graph->MarkPackageDirty();
 
-	bool bRolledBack = false;
 	int32 CrossingsAfterRollback = CrossingsAfter;
 
 	// 5. NOT BETTER MEANS ROLLED BACK. `>=` AND NOT `>`: a pass that leaves the count unchanged has
 	// added knots for nothing, so it is undone.
 	if (CrossingsAfter >= InPlan.CrossingsBefore)
 	{
-		bRolledBack = true;
-
 		// THE ROLLBACK UNDOES THE WIRES IN REVERSE ORDER, using the very knot objects the pass
 		// created. LOOKING A KNOT UP AGAIN BY ITS POSITION WOULD BE A GUESS: two wires can be planned
 		// at the same coordinates when they share one, and a position is not an identity. Holding the

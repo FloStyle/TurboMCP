@@ -194,9 +194,9 @@ FString FTurboMCPAssetCostReader::Read(const FString& AssetName, int32 Cap)
 		            "at all. That is an absent measurement rather than zero cost.");
 	}
 
-    Registry->WaitForCompletion();
-    if (Registry->IsGathering())
-        return TEXT("partial: Asset registry scanning is still active. Package sizes and dependencies are unknown; wait for scanning to finish and retry.");
+	Registry->WaitForCompletion();
+	if (Registry->IsGathering())
+		return TEXT("partial: Asset registry scanning is still active. Package sizes and dependencies are unknown; wait for scanning to finish and retry.");
 
 	FTurboMCPAssetCost Report;
 

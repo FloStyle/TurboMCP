@@ -7,7 +7,8 @@ import subprocess
 from execution_runtime import canonical
 
 
-def preflight(engine):
+def preflight(engine, port=8000):
+    """Refuse a live editor or build on this engine, and a listener on the MCP port of the run."""
     query=r"""$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | Where-Object {
         $_.Name -match '^(UnrealEditor|UnrealEditor-Cmd|UnrealBuildTool)\.exe$' -or
         ($_.Name -eq 'dotnet.exe' -and $_.CommandLine -match 'UnrealBuildTool')
@@ -22,7 +23,7 @@ def preflight(engine):
             raise RuntimeError('An existing editor/build may use this engine; no process was stopped')
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
-        sock.bind(('127.0.0.1',8000))
+        sock.bind(('127.0.0.1',port))
 
 
 def finish_lease(repo,owner):

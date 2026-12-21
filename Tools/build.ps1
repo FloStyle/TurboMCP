@@ -16,7 +16,7 @@
     WHICH IS ONE MACHINE'S LAYOUT WRITTEN AS AN INSTRUCTION. This script does the same thing and finds the
     engine the way the rest of `Tools/` does: the `-Engine` argument, then `TURBOMCP_ENGINE`, then
     `UE_ROOT`, then the Epic launcher registry, then the conventional source-build locations - AND IT
-    PREFERS THE ONE WHOSE VERSION MATCHES `5.8.3`, because a machine can have several engines and a build
+    PREFERS THE ONE WHOSE VERSION MATCHES THE PIN IN `engine.lock.json`, because a machine can have several engines and a build
     against the wrong one fails inside the engine's own headers.
 
     IT ALSO STOPS THE EDITOR FIRST, because the running editor holds `UnrealEditor-TurboMCP.dll` open and

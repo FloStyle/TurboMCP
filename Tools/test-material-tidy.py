@@ -236,7 +236,7 @@ def main():
 
     trace_before = session.call(READ_TOOLSET, "ReadTurboMCPMaterialTrace",
                                 {"asset": ASSET, "outputProperty": OUTPUT,
-                                 "bIncludeInstanceOverrides": False, "tokenBudget": 6000})
+                                 "tokenBudget": 6000})
     keys_before = set(re.findall(r";\s*([0-9a-f]{6})\b", trace_before))
     check("the trace reader named the expressions before the edit, so there is a baseline",
           len(keys_before) >= 3, "the reader named %d key(s)" % len(keys_before))
@@ -256,7 +256,7 @@ def main():
     # different code path, and the two answers must agree. A tool's own report is not evidence.
     trace_after = session.call(READ_TOOLSET, "ReadTurboMCPMaterialTrace",
                                {"asset": ASSET, "outputProperty": OUTPUT,
-                                "bIncludeInstanceOverrides": False, "tokenBudget": 6000})
+                                "tokenBudget": 6000})
     keys_after = set(re.findall(r";\s*([0-9a-f]{6})\b", trace_after))
 
     check("THE READER AGREES: every expression the reader named before is still there",

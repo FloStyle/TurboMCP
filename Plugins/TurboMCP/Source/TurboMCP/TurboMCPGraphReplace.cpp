@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphReplace.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphReachability.h"
@@ -226,7 +227,7 @@ bool FTurboMCPGraphReplace::Plan(const FString& InAsset, const FString& InGraphN
 		OutPlan.Refusals.Add(Reason);
 		return true;
 	};
-	if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GIsTransacting
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GIsTransacting
 		|| GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
 		return Refuse(TEXT("replacement requires an idle editor outside PIE, compilation and transactions"));
 	if (InText.Len() > 24000)
@@ -716,7 +717,7 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 	OutReport.Reset();
 	OutError.Reset();
 	if (!Plan.bAcceptable() || !IsInGameThread() || !GEditor || !GEditor->CanTransact() || GIsTransacting
-		|| GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
 	{
 		OutError = TEXT("unchanged: replacement requires a validated plan and an idle editor with undo");
 		return false;
@@ -756,12 +757,16 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 
 	UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
 	if (!Buffer) { OutError = TEXT("unchanged: editor undo is unavailable"); return false; }
-	GEditor->BeginTransaction(NSLOCTEXT("TurboMCP", "GraphReplace", "TurboMCP replace a graph body"));
-	const FGuid OwnedId = Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+	// The guard above accepts no open transaction, or only the transaction of a host undo capture
+	// (Unreal 5.9). Inside a capture this transaction nests one level deeper, and every exit must
+	// still end it.
+	const int32 OwnedDepth = Buffer->ActiveCount + 1;
+	GEditor->BeginTransaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphReplace", "TurboMCP replace a graph body"), nullptr);
+	const FGuid OwnedId = Buffer->ActiveCount == OwnedDepth && !Buffer->UndoBuffer.IsEmpty()
 		? Buffer->UndoBuffer.Last()->GetId() : FGuid();
 	auto OwnsActiveTransaction = [&]()
 	{
-		return OwnedId.IsValid() && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+		return OwnedId.IsValid() && Buffer->ActiveCount == OwnedDepth && !Buffer->UndoBuffer.IsEmpty()
 			&& Buffer->UndoBuffer.Last()->GetId() == OwnedId;
 	};
 	ON_SCOPE_EXIT { if (OwnsActiveTransaction()) GEditor->EndTransaction(); };
@@ -777,6 +782,8 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 			const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
 			bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
 		}
+		// The capture keeps a transaction open, so the editor refuses the owned undo. The host can undo the call.
+		if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
 		OutError = TEXT("partial: ") + Failure
 			+ (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo failed or unavailable; restoration is unverified"))
 			+ TEXT("; inspect the graph before retrying; compile=not_run; save=not_requested");

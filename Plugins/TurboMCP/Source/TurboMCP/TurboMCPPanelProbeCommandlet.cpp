@@ -27,7 +27,7 @@
 // as a member, so constructing the runner by value needs the complete type - a forward declaration is
 // enough to declare a pointer but not to instantiate the owning class. The error surfaces three levels
 // down in Core, which is why the three messages name templates rather than this file.
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "TurboMCPEngineCompat.h"
 
 #include "Logging.h"
 #include "TurboMCPCallTimeline.h"

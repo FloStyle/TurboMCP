@@ -11,10 +11,14 @@ workspace.local.json. Start with the [execution and recovery guide](../docs/audi
 | `python Tools/execute-tests.py --profile build --execute` | Owned incremental build and artifact verification |
 | `python Tools/execute-tests.py --profile engine --suites <name> --execute` | Build and run explicit catalogued engine suites |
 | `python Tools/execute-tests.py --profile fixture --suites <name> --execute` | Regenerate the acceptance fixture and retain first/second trials |
+| `python Tools/execute-tests.py --profile live-coding --max-seconds 7200 --execute` | S7: build a probe project, reload a TurboMCP toolset class with Live Coding, and check the call recorder ([S7 Live Coding reload](../docs/audit/ue59-candidate.md#s7-live-coding-reload)) |
 | `python Tools/recover-tests.py <run-id> --execute` | Recover one interrupted run after ownership checks |
 | `python Tools/doctor.py` | Verify engine revision and project discovery |
 | `python Tools/update-todo.py` | Regenerate the task index |
 | `python Tools/export-public.py --preview --output .local/public-preview` | Prepare a complete source export for review |
+| `python Tools/binary_package.py --tree <package> --commit <sha> --engine-version <x.y.z> --engine <root>` | Check a BuildPlugin package; add `--archive <dir>` to write the release ZIP and its SHA-256 ([binary package](../docs/binary-package.md)) |
+| `python Tools/friction-report.py --project <project>` | Friction statistics per tool from the local call log; `--json` for the feedback flow |
+| `python Tools/feedback-items.py validate <items.jsonl>` | Check session report items; `next-id`, `signature` and `drafts` write local issue drafts only |
 
 Omit `--execute` to inspect a test request. Set `--max-seconds` for an explicit
 total deadline. Logs, snapshots and feedback remain under ignored .local paths.

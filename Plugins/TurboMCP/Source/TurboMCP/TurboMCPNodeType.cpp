@@ -36,7 +36,11 @@
 #include "K2Node_Self.h"
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "Components/ActorComponent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "ObjectEditorUtils.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Object.h"
@@ -165,7 +169,75 @@ namespace
 		bool bLatent = false;
 		const UBlueprintNodeSpawner* Spawner = nullptr;
 		UObject* Owner = nullptr;
+        /** Set for a bound event: the component or widget property and the delegate it binds. */
+        const FObjectProperty* BoundProperty = nullptr;
+        const FMulticastDelegateProperty* BoundDelegate = nullptr;
 	};
+
+    // Mirrors the creation in TurboMCPWidgetBoundEvent.cpp. The stock bound event action
+    // exists only for a selected variable, so discovery and creation build the node here.
+    UEdGraphNode* CreateBoundEvent(const FEntry& Entry, UEdGraph* Graph)
+    {
+        UK2Node_ComponentBoundEvent* Node = NewObject<UK2Node_ComponentBoundEvent>(Graph, NAME_None, RF_Transactional);
+        if (!Node) return nullptr;
+        Graph->AddNode(Node, false, false);
+        Node->CreateNewGuid();
+        Node->InitializeComponentBoundEventParams(Entry.BoundProperty, Entry.BoundDelegate);
+        Node->AllocateDefaultPins();
+        return Node;
+    }
+
+    /** The refusal for a display ID that several class-qualified entries share. */
+    FString AmbiguousTypeNote(const TSet<FString>& InTypeIds)
+    {
+        TArray<FString> Sorted = InTypeIds.Array();
+        Sorted.Sort();
+        return TEXT("ambiguous display type ID; use one class-qualified ID from node-type discovery: ") + FString::Join(Sorted, TEXT(", "));
+    }
+
+    /**
+     * One entry per assignable delegate of every component and child widget property.
+     *
+     * The stock bound event action needs a selected variable as its binding, and the
+     * action filter refuses it without one, so the database scan above never offers it.
+     * Only event graphs hold events. Signatures with a return value or a writable output
+     * are left out, as the widget event tool refuses them.
+     */
+    void CollectBoundEventEntries(const UBlueprint* InBlueprint, UEdGraph* InGraph, TArray<FEntry>& OutEntries)
+    {
+        const UClass* Skeleton = InBlueprint->SkeletonGeneratedClass.Get();
+        if (Skeleton == nullptr || !InBlueprint->UbergraphPages.Contains(InGraph)) return;
+        for (TFieldIterator<FObjectProperty> PropertyIt(Skeleton, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+        {
+            const FObjectProperty* Property = *PropertyIt;
+            const UClass* PropertyClass = Property->PropertyClass.Get();
+            if (PropertyClass == nullptr || !Property->HasAnyPropertyFlags(CPF_BlueprintVisible)
+                || !(PropertyClass->IsChildOf<UActorComponent>() || PropertyClass->IsChildOf<UWidget>())) continue;
+            for (TFieldIterator<FMulticastDelegateProperty> DelegateIt(PropertyClass, EFieldIteratorFlags::IncludeSuper); DelegateIt; ++DelegateIt)
+            {
+                const FMulticastDelegateProperty* Delegate = *DelegateIt;
+                const UClass* DelegateOwner = Delegate->GetOwnerClass();
+                if (DelegateOwner == nullptr || !Delegate->HasAnyPropertyFlags(CPF_BlueprintAssignable) || !Delegate->SignatureFunction
+                    || FObjectEditorUtils::IsVariableCategoryHiddenFromClass(Delegate, PropertyClass)) continue;
+                bool bWritableOutput = false;
+                for (TFieldIterator<FProperty> ParamIt(Delegate->SignatureFunction.Get()); ParamIt && !bWritableOutput; ++ParamIt)
+                    bWritableOutput = ParamIt->HasAnyPropertyFlags(CPF_ReturnParm)
+                        || (ParamIt->HasAnyPropertyFlags(CPF_OutParm) && !ParamIt->HasAnyPropertyFlags(CPF_ConstParm));
+                if (bWritableOutput) continue;
+                const FString Id = TurboMCPNodeId::MakeBoundEventTypeId(Property->GetFName(), DelegateOwner, Delegate->GetFName());
+                if (Id.IsEmpty()) continue;
+                FEntry Entry;
+                Entry.TypeId = Id;
+                Entry.LegacyTypeId = Id;
+                Entry.BoundProperty = Property;
+                Entry.BoundDelegate = Delegate;
+                Entry.OwningClass = TurboMCPNodeId::DeclaringClassPath(DelegateOwner);
+                Entry.SearchKeywords = FString::Printf(TEXT("bound event component widget %s %s %s %s"), *Property->GetName(),
+                    *Delegate->GetName(), *DelegateOwner->GetName(), *Delegate->GetDisplayNameText().ToString());
+                OutEntries.Add(MoveTemp(Entry));
+            }
+        }
+    }
 
     UEdGraphNode* CreateInputGetter(const FEntry& Entry, UEdGraph* Graph)
     {
@@ -361,6 +433,10 @@ namespace
                         {
                             Entry.OwningClass = OwnerClass->GetPathName();
                             Entry.SearchKeywords += TEXT(" ") + OwnerClass->GetName();
+                            // The menu ID omits the class, so two classes that declare one
+                            // dispatcher name gave one ID. The menu ID stays a legacy alias.
+                            const FString ClassId = TurboMCPNodeId::MakeDispatcherTypeId(ActionInfo.GetNodeClass(), OwnerClass, Property->GetFName());
+                            if (!ClassId.IsEmpty()) Entry.TypeId = ClassId;
                         }
                     }
 				// Member-variable IDs must match the reader, not friendly menu labels.
@@ -428,6 +504,8 @@ namespace
 				OutEntries.Add(MoveTemp(Entry));
 			}
 		}
+
+        CollectBoundEventEntries(InBlueprint, InGraph, OutEntries);
 
         // The live designer tree is authoritative before a new variable reaches the skeleton.
         const UWidgetBlueprint* WidgetBP = Cast<UWidgetBlueprint>(InBlueprint);
@@ -539,7 +617,7 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
         if (Entry.TypeId == InTypeId || (!bHasExactId && (Entry.LegacyTypeId == InTypeId || Entry.Aliases.Contains(InTypeId)))) MatchingTypes.Add(Entry.TypeId);
     if (MatchingTypes.Num() > 1)
     {
-        OutNote = TEXT("ambiguous display type ID; use a class-qualified Variable|owner|Get/Set|name or Function|path ID from node-type discovery");
+        OutNote = AmbiguousTypeNote(MatchingTypes);
         return nullptr;
     }
 	for (const FEntry& Entry : Entries)
@@ -580,6 +658,7 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
                 }
         }
         if(Entry.bDesignerGetter || !Entry.InputScope.IsEmpty()) return CreateInputGetter(Entry,ProbeGraph);
+        if (Entry.BoundDelegate) return CreateBoundEvent(Entry, ProbeGraph);
 		FBlueprintActionInfo ActionInfo(Entry.Owner, Entry.Spawner);
 		UEdGraphNode* Spawned = Entry.Spawner->Invoke(ProbeGraph, ActionInfo.GetBindings(),
 			FVector2D::ZeroVector);
@@ -644,7 +723,7 @@ FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
         if (Entry.TypeId == InTypeId || (!bHasExactId && (Entry.LegacyTypeId == InTypeId || Entry.Aliases.Contains(InTypeId)))) MatchingTypes.Add(Entry.TypeId);
     if (MatchingTypes.Num() > 1)
     {
-        OutNote = TEXT("ambiguous display type ID; use a class-qualified Variable|owner|Get/Set|name or Function|path ID from node-type discovery");
+        OutNote = AmbiguousTypeNote(MatchingTypes);
         return ESpawnResult::NoSuchTypeId;
     }
 	for (const FEntry& Entry : Entries)
@@ -659,6 +738,20 @@ FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
             OutNode=CreateInputGetter(Entry,InGraph);
             if(!OutNode) OutNote=TEXT("function input getter allocation failed");
             return OutNode?ESpawnResult::Spawned:ESpawnResult::SpawnerDeclined;
+        }
+        if (Entry.BoundDelegate)
+        {
+            // The compiler refuses two bindings of one delegate on one property.
+            if (const UK2Node_ComponentBoundEvent* Existing = FKismetEditorUtilities::FindBoundEventForComponent(
+                    InBlueprint, Entry.BoundDelegate->GetFName(), Entry.BoundProperty->GetFName()))
+            {
+                OutNote = FString::Printf(TEXT("the Blueprint already has this bound event: %s. Link to that node instead; nothing was created."),
+                    *TurboMCPNodeId::MakeForNode(Existing, true));
+                return ESpawnResult::SpawnerDeclined;
+            }
+            OutNode = CreateBoundEvent(Entry, InGraph);
+            if (!OutNode) OutNote = TEXT("bound event allocation failed");
+            return OutNode ? ESpawnResult::Spawned : ESpawnResult::SpawnerDeclined;
         }
 		FBlueprintActionInfo ActionInfo(Entry.Owner, Entry.Spawner);
 		UEdGraphNode* Spawned = Entry.Spawner->Invoke(InGraph, ActionInfo.GetBindings(), FVector2D::ZeroVector);

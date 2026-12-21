@@ -30,7 +30,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 
 // Fixture setup uses engine APIs. Only recorded tool calls count as tool evidence.
 // Common UI is enabled in TestProject, not made a TurboMCP dependency.
@@ -82,7 +82,7 @@ bool FTurboMCPCommonButtonWorkflowTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Edited style compiles"), Style->Status != BS_Error);
     TestEqual(TEXT("Compile preserves padding"), ReadStyle(TEXT("ButtonPadding")), PaddingAfter);
     TestEqual(TEXT("Compile preserves nested color"), ReadStyle(TEXT("NormalHovered.TintColor.SpecifiedColor")), ColorAfter);
-    UWidgetBlueprint* BP = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReview"), BPTYPE_Normal, ButtonClass, UCanvasPanel::StaticClass(), TEXT("CommonButtonReview"), false);
+    UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReview"), BPTYPE_Normal, ButtonClass, UCanvasPanel::StaticClass(), TEXT("CommonButtonReview"), false);
     if (!TestNotNull(TEXT("Button fixture created"), BP)) return false;
     UTextBlock* Label = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
     Label->bIsVariable = true; BP->WidgetVariableNameToGuidMap.Add(Label->GetFName(), FGuid::NewGuid()); Label->SetText(FText::FromString(TEXT("Purchase")));

@@ -72,17 +72,20 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPPreviewToolset
 
-68 declared tools.
+71 declared tools.
 
 | Function | Description |
 | --- | --- |
 | `PreviewTurboMCPAssetDelete` | Check one saved asset for deletion without deleting it; loading and garbage collection may run |
 | `PreviewTurboMCPFunctionLibraryCreate` | Validate a new Blueprint function library at an unused destination; no disk save or overwrite |
 | `PreviewTurboMCPDataAssetCreate` | Create a fresh typed Data Asset, preserving class defaults |
+| `PreviewTurboMCPBlueprintCreate` | Validate a new Blueprint or Widget Blueprint derived from a native parent class; creates nothing |
+| `PreviewTurboMCPAssetDuplicate` | Validate a copy of one existing asset at a new destination; creates nothing |
 | `PreviewTurboMCPPlayInvoke` | Validate a scoped PIE runtime call without executing it |
 | `PreviewTurboMCPCustomEventAdd` | Validate creation of a standalone typed custom event in an existing event graph |
 | `PreviewTurboMCPDiagnosticConsole` | Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes |
 | `PreviewTurboMCPDataAssetProperty` | Preview one data-asset property using temporary validation |
+| `PreviewTurboMCPPropertyValues` | Validate several class default or designer widget property values on temporary storage; nothing is written |
 | `PreviewTurboMCPInterfaceRemove` | Remove a directly implemented interface while keeping its function bodies as ordinary functions |
 | `PreviewTurboMCPDispatcherAdd` | Declare an event dispatcher with named, typed input parameters |
 | `PreviewTurboMCPFunctionRename` | Rename an owned Blueprint function and discovered callers |
@@ -147,17 +150,20 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPEditToolset
 
-81 declared tools.
+84 declared tools.
 
 | Function | Description |
 | --- | --- |
 | `EditTurboMCPAssetDelete` | Permanently delete one saved asset after fresh checks and preview confirmation; no undo or automatic retry |
 | `EditTurboMCPFunctionLibraryCreate` | Create a new Blueprint function library at an unused destination; no disk save or overwrite |
 | `EditTurboMCPDataAssetCreate` | Create a fresh typed Data Asset, preserving class defaults |
+| `EditTurboMCPBlueprintCreate` | Create a new Blueprint or Widget Blueprint derived from a native parent class, in memory and compiled; no disk save or overwrite |
+| `EditTurboMCPAssetDuplicate` | Duplicate one existing asset to a new package with the editor duplicate operation; no disk save or overwrite |
 | `EditTurboMCPPlayInvoke` | Validate a scoped PIE runtime call and execute it once with preview confirmation |
 | `EditTurboMCPCustomEventAdd` | Create a standalone typed custom event in an existing event graph |
 | `EditTurboMCPDiagnosticConsole` | Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects |
 | `EditTurboMCPDataAssetProperty` | Edit one data-asset property using temporary validation |
+| `EditTurboMCPPropertyValues` | Write several class default or designer widget property values in memory in one undo transaction, and read each one back |
 | `EditTurboMCPInterfaceRemove` | Remove a directly implemented interface while keeping its function bodies as ordinary functions |
 | `EditTurboMCPMenuActivate` | Request activation of one named runtime button through normal Slate input |
 | `EditTurboMCPDispatcherAdd` | Declare an event dispatcher with named, typed input parameters |
@@ -241,3 +247,54 @@ Generated from plugin declarations. For validation and compatibility limits, see
 4. Call `PreviewTurboMCPGraphReplace` and inspect each listed addition, update and deletion. Submit the same text to `EditTurboMCPGraphReplace` if the preview is correct. If the graph changes, read a fresh edit export and review the changes again.
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
+
+### Reads during a play session
+
+TurboMCP applies one rule to its read tools while a Play In Editor session runs. The dispatch checks the rule before the tool runs.
+
+| Read | During play |
+| --- | --- |
+| Plugin state, call log, tool help and registry reads, for example `ReadTurboMCPStatus`, `ReadTurboMCPAssetSearch`, `ReadTurboMCPRefsBatch` | Runs |
+| Play-world reads, for example `ReadTurboMCPPlayInputState`, `ReadTurboMCPSlateText`, `ReadTurboMCPPlayFunction` | Runs |
+| Reads of the assets that the call names, for example `ReadTurboMCPBlueprintLoad`, `ReadTurboMCPGraphLoad`, `ReadTurboMCPDataAssetProperty`, `ReadTurboMCPWidgetTree` | Runs, and loads only the named assets |
+| `ReadTurboMCPNodeFind` | Refused. Use `ReadTurboMCPGraphLoad` for one named graph or `ReadTurboMCPBlueprintLoad` for one named Blueprint |
+| `ReadTurboMCPWidgetInventory` | Refused. Use `ReadTurboMCPAssetSearch` to find Widget Blueprints without a load, then `ReadTurboMCPWidgetTree` for one named Widget Blueprint |
+| `ReadTurboMCPBulkExport` | Runs with `Reader=ReadTurboMCPRefsBatch`. Refused with the two scan readers above |
+
+A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
+
+### Find a tool without the full toolset schema
+
+The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
+
+| ToolName | Result |
+| --- | --- |
+| `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 8000 characters. A full page gives a `names:<offset>` continuation. |
+| `<bare tool name>` | Compact help of one tool: parameters and known traps, at most 2000 characters. |
+| `schema:<bare tool name>` | The full registry schema of one tool, not shortened. An empty `ToolsetName` searches all toolsets. |
+
+### Native toolsets on Unreal 5.9
+
+The native Unreal 5.9 toolsets stay available next to TurboMCP. A native tool skips the TurboMCP guards: it has no preview, no confirmation, no transaction guard, no recovery lock and no call record. `ReadTurboMCPToolHelp` prints this rule and the known traps for each native tool. With no arguments, it also lists the areas below. The plugin skill `/Skills/TurboMCP/native-routing` (from `AgentSkillToolset.GetSkills`) gives the same map.
+
+TurboMCP has no tools for these areas. Use the native toolsets.
+
+| Area | Native toolsets |
+| --- | --- |
+| Widget move, wrap, replace, animations | `UMGEditor.WidgetBlueprintEditorSubsystem` |
+| View models, widget analysis | `MVVMToolset`, `WidgetStaticAnalysisToolset` |
+| UI state and input | `CommonUIToolset`, `InputToolset`, `SlateInspectorToolset`, `WidgetFinderSubsystem`, `SlateDebuggerSubsystem` |
+| Animation and Sequencer | `AnimBlueprintDslToolset`, IK Rig toolsets, `LevelSequenceEditorSubsystem`, SequencerScripting libraries |
+| Gameplay systems | `GameplayTagsToolset`, `GASToolsets`, `StateTreeToolset`, `AIModuleToolset`, `GameFeaturesToolset` |
+| Effects and procedural content | `NiagaraToolsets`, `PCGToolset`, `MetaSoundToolset`, `TextureGraphTools` |
+| Material authoring | `MaterialToolset`, `MaterialInstanceToolset`. These writes leave no undo entry over MCP. |
+| Levels, actors, meshes | `LevelToolset`, `ActorToolset`, `StaticMeshToolset`, `SkeletalMeshToolset` |
+| Asset move, folders, tags | `AssetToolset` |
+| Source control history and changelists | `SourceControl.SourceControlHelpers` |
+| Logs, console variables, performance | `LogSubsystem`, `ConsoleSubsystem`, `PerfToolset` |
+| Scene and viewport images | `SceneCaptureToolset` |
+| Plugins, settings, tests, Live Coding | `PluginToolset`, `ConfigSettingsToolset`, `AutomationTestToolset`, `LiveCodingToolset` |
+
+The full inventory and the overlap of each TurboMCP tool are in the [5.9.0-release overlap audit](../audit/ue59-release-overlap-2026-12-19.md).
+
+To hide risky native tools for a whole project, see [Hide native tools in a project](native-tool-blocking.md).
