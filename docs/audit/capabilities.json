@@ -2052,6 +2052,7 @@
         "Tools/test-capture-selectors.py",
         "Tools/test-capture.py",
         "Tools/test-layout-output.py",
+        "Tools/test-mcp-media-runtime.py",
         "Tools/test-tool-text-inventory.py",
         "Tools/test-vision-workflow.py"
       ],

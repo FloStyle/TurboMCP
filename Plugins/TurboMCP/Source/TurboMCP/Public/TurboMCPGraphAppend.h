@@ -278,6 +278,7 @@ private:
     friend class FTurboMCPAppendFailureTest;
     friend class FTurboMCPGraphAppendPlacementTest;
     friend class FTurboMCPDelegateAppendTest;
+    friend class FTurboMCPHostCaptureTest;
 #endif
     static bool ExecuteGraph(const FPlan& InPlan, UBlueprint* Blueprint, UEdGraph* Graph,
         FString& OutReport, FString& OutError, bool bScratch, bool bJoinCallerTransaction, TArray<UEdGraphNode*>* OutCreatedByForm = nullptr);
