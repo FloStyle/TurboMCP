@@ -3692,10 +3692,11 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                     continue;
                 }
                 // Without routing, an exec wire that passes this box from above-left is one direct
-                // curve. The box moves right of the curve inside the box rows.
+                // curve. The box moves right of that curve and its chord inside the box rows.
                 if (From.Y>=Box.PlannedY || To.Y<=BoxBottom || From.X>=Box.PlannedX || To.X<=From.X) continue;
                 const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(From,To));
-                double CurveRight=-TNumericLimits<double>::Max();
+                // The compact score measures the straight chord, so the box also clears the chord.
+                double CurveRight=From.X+(To.X-From.X)*(BoxBottom-From.Y)/(To.Y-From.Y);
                 FVector2D Sample=From;
                 for (int32 Step=1;Step<=32;++Step)
                 {
@@ -3707,7 +3708,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                             CurveRight=FMath::Max(CurveRight,Sample.X+(Next.X-Sample.X)*(Y-Sample.Y)/FMath::Max(Next.Y-Sample.Y,0.000001));
                     Sample=Next;
                 }
-                if (CurveRight>-TNumericLimits<double>::Max()) Drops.Emplace(Wire.SourceNodeIndex,CurveRight+BoxGap);
+                Drops.Emplace(Wire.SourceNodeIndex,CurveRight+BoxGap);
             }
             auto Pack=[&](bool bOptional,double& OffsetX)
             {
