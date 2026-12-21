@@ -810,7 +810,6 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		}
 
 		// THE LONG PURE-MATH RUN, four nodes deep, which `T-BP-3` reads for the promotable operator.
-		UEdGraphPin* MathValue = nullptr;
 		{
 			UK2Node_CallFunction* First = MakeCall(Hand, UKismetMathLibrary::StaticClass(),
 				TEXT("Add_IntInt"), X, 700.0);
@@ -840,7 +839,6 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 				Previous = Next->GetReturnValuePin();
 				X += 300.0;
 			}
-			MathValue = Previous;
 		}
 
 		// A CALL WITH SEVERAL EXEC OUTPUTS: PrintString has one, so a second is added by the sequence

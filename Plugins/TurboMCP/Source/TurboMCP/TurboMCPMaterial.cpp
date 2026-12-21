@@ -155,29 +155,6 @@ namespace
 		return InA.Equals(InB, ESearchCase::IgnoreCase);
 	}
 
-	/**
-	 * The name of a parameter association.
-	 *
-	 * `StaticEnum<T>()` DOES NOT EXIST for this enum and was checked rather than assumed:
-	 * `EMaterialParameterAssociation` is declared `enum EMaterialParameterAssociation : int` in
-	 * `MaterialParameters.h:25`, a plain integer enum rather than a `UENUM` with generated reflection
-	 * helpers, so the engine's own name lookup is not available for it. The values are read from that
-	 * declaration - `LayerParameter`, `BlendParameter`, `GlobalParameter`, in that order - and the
-	 * NAME is a fixed map rather than a switch, so a value this does not know prints its number
-	 * instead of being silently called something it is not.
-	 */
-	FString AssociationName(const TEnumAsByte<EMaterialParameterAssociation>& InAssociation)
-	{
-		switch (static_cast<EMaterialParameterAssociation>(InAssociation.GetValue()))
-		{
-		case EMaterialParameterAssociation::LayerParameter:  return TEXT("layer");
-		case EMaterialParameterAssociation::BlendParameter:  return TEXT("blend");
-		case EMaterialParameterAssociation::GlobalParameter: return TEXT("global");
-		default: break;
-		}
-		return FString::Printf(TEXT("(%d)"), InAssociation.GetValue());
-	}
-
 } // namespace
 
 FString FTurboMCPMaterial::KeyOf(const UMaterialExpression* InExpression)

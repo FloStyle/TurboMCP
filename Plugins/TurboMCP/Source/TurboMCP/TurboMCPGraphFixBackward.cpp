@@ -105,12 +105,6 @@ namespace
 	 *  says when the two differ - a capped list printed as though it were complete is a wrong count. */
 	constexpr int32 MaxListedKeys = 12;
 
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
-
 	/** A node's key, which is how this pass names a node and how it resolves one again. */
 	FString KeyOf(const UEdGraphNode* InNode)
 	{

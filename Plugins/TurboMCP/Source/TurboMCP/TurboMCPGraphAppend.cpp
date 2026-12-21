@@ -138,18 +138,6 @@ namespace
         return Matches == 1 ? Graph : nullptr;
 	}
 
-	/**
-	 * A value written after a pin name, read as the literal the format prints.
-	 *
-	 * THE FORMAT PRINTS A LINK AS `(-> Node:Pin)`, so a value that starts with `(` is a LINK and not a literal.
-	 * Reporting that as a refusal rather than writing it as text is the difference between "this tool cannot do
-	 * that yet" and a graph that compiles with a string where a wire was meant.
-	 */
-	bool ValueIsALink(const FString& InValue)
-	{
-		return InValue.StartsWith(TEXT("("));
-	}
-
 	/** Plan validates the graph-text escape layer before any live mutation. */
 	FString Unquote(const FString& InValue)
 	{

@@ -49,9 +49,6 @@ namespace
 	/** How many node IDs one resolve call may handle. */
 	constexpr int32 MaxNodeIdsPerCall = 25;
 
-	/** How many nodes a find call prints before it caps. */
-	constexpr int32 MaxFindResults = 40;
-
 	/** How many pins per node are printed before the list is capped. */
 	constexpr int32 MaxPinsPerNode = 40;
 

@@ -63,12 +63,6 @@ namespace
 			|| Cast<UK2Node_Tunnel>(InNode) != nullptr;
 	}
 
-	/** True when a node is a knot, which carries a wire rather than doing work. */
-	bool IsKnot(const UEdGraphNode* InNode)
-	{
-		return Cast<UK2Node_Knot>(InNode) != nullptr;
-	}
-
 	/** The variable a node writes, or an empty name. */
 	FName WriteOf(const UEdGraphNode* InNode)
 	{

@@ -38,9 +38,6 @@ namespace
 	/** The folder every capture goes to. */
 	const FString CaptureFolderName = TEXT("Captures");
 
-	/** Said in words, so an absent measurement never prints as a zero (`P1`). */
-	const TCHAR* const NotAvailable = TEXT("NOT AVAILABLE");
-
 	/** True when the widget is a plain reroute knot. */
 	bool IsKnot(const UEdGraphNode* InNode)
 	{
