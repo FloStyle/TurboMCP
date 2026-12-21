@@ -76,8 +76,6 @@ public:
 	static FString RenderPreview(const FPlan& InPlan);
 
 private:
-	friend class FTurboMCPReplacePlanTest;
-	static bool ApplyInternal(const FPlan& Plan, FString& OutReport, FString& OutError, bool bFailAfterRemoval);
 	static bool Execute(const FPlan& Plan, UBlueprint& Blueprint, UEdGraph& Graph,
 		UEdGraph* DiscoveryGraph, FString& OutError, bool bFailAfterRemoval = false);
 };

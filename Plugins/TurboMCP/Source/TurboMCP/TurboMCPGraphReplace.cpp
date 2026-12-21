@@ -718,11 +718,6 @@ bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString
 	bFailAfterRemoval = bFailNextApplyForTest;
 	bFailNextApplyForTest = false;
 #endif
-	return ApplyInternal(Plan, OutReport, OutError, bFailAfterRemoval);
-}
-
-bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport, FString& OutError, bool bFailAfterRemoval)
-{
 	OutReport.Reset();
 	OutError.Reset();
 	if (!Plan.bAcceptable() || !IsInGameThread() || !GEditor || !GEditor->CanTransact() || GIsTransacting

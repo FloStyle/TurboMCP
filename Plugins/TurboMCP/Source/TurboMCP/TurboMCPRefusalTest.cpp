@@ -203,7 +203,6 @@ bool FTurboMCPRefusalTextTest::RunTest(const FString& Parameters)
 	for (const FCase& Case : Cases)
 	{
 		const ETurboMCPRefusal Code = TurboMCPRefusal::FromToolAnswer(FString(Case.Answer), false);
-		TestTrue(FString::Printf(TEXT("'%s' is not other"), Case.Answer), Code != ETurboMCPRefusal::Other);
 		TestTrue(FString::Printf(TEXT("'%s' gives %s, not %s"), Case.Answer, TurboMCPRefusal::ToToken(Case.Expected),
 			TurboMCPRefusal::ToToken(Code)), Code == Case.Expected);
 	}
