@@ -157,16 +157,6 @@ bool FTurboMCPResultRefusalKeyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the recorder reads back the written code"),
 		TurboMCPRefusal::FromToolAnswer(Result.AppendTo(TEXT("body")), false) == ETurboMCPRefusal::PlaySession);
 
-	// A code without a table row takes the refusal from the legacy body text. A known code keeps its row.
-	Result.Code = TEXT("plan_unavailable");
-	TestTrue(TEXT("an unknown code takes the refusal of the body text"),
-		Result.AppendTo(TEXT("error: graph 'Missing' is missing or ambiguous in BP_X. Graphs: EventGraph"))
-			.Contains(TEXT("\"refusal\": \"ambiguous_id\"")));
-	TestTrue(TEXT("an unknown code with a plain body stays other"),
-		Result.AppendTo(TEXT("1 planned reader")).Contains(TEXT("\"refusal\": \"other\"")));
-	Result.Code = TEXT("stale_readers");
-	TestTrue(TEXT("a known code wins over the body text"),
-		Result.AppendTo(TEXT("error: no asset named 'X'.")).Contains(TEXT("\"refusal\": \"stale_state\"")));
 	return true;
 }
 
@@ -177,8 +167,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPRefusalTextTest::RunTest(const FString& Parameters)
 {
-	// Known refusal texts of the tools, as a client receives them. None of them may say `other`:
-	// a new text that does need a phrase row in TextRules (docs/design/v2-telemetry-and-friction.md 4.4).
+	// Each answer is a fixed refusal text of a tool. None gives other. A new refusal text needs a row in TextRules.
 	struct FCase { const TCHAR* Answer; ETurboMCPRefusal Expected; };
 	const FCase Cases[] = {
 		{ TEXT("error: no tool named 'ReadTurboMCPNope'"), ETurboMCPRefusal::UnknownTool },

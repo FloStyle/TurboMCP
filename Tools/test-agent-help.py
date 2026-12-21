@@ -250,8 +250,8 @@ def main():
           isinstance(tool_schema.get("inputSchema"), dict) and "placement" in json.dumps(tool_schema.get("inputSchema")).lower(), body[:300])
     required = tool_schema.get("inputSchema", {}).get("required", [])
     check("one-tool schema names its required parameters on the first line",
-          head.endswith("; required parameters: %s. Send each required parameter, also when its value is empty; "
-                        "Unreal 5.9 refuses a call without one and a call with an unknown parameter name."
+          head.endswith("; required parameters: %s. Send each required parameter, also with an empty value. "
+                        "Unreal 5.9 refuses a call that omits one. It also refuses an unknown parameter name."
                         % (", ".join(required) if required else "none")) and required, head)
     check("one-tool schema is much smaller than the toolset description",
           len(full) * 5 < len(json.dumps(edit_schema)), "%d vs %d" % (len(full), len(json.dumps(edit_schema))))
