@@ -1345,6 +1345,13 @@
       "tier": "offline",
       "timeout_seconds": 120,
       "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-live-coding-harness",
+      "path": "Tools/test-live-coding-harness.py",
+      "tier": "offline",
+      "timeout_seconds": 120,
+      "acceptance": "not_mapped"
     }
   ]
 }
