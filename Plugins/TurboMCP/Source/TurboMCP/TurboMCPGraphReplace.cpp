@@ -757,12 +757,16 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 
 	UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
 	if (!Buffer) { OutError = TEXT("unchanged: editor undo is unavailable"); return false; }
+	// The guard above accepts no open transaction, or only the transaction of a host undo capture
+	// (Unreal 5.9). Inside a capture this transaction nests one level deeper, and every exit must
+	// still end it.
+	const int32 OwnedDepth = Buffer->ActiveCount + 1;
 	GEditor->BeginTransaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphReplace", "TurboMCP replace a graph body"), nullptr);
-	const FGuid OwnedId = Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+	const FGuid OwnedId = Buffer->ActiveCount == OwnedDepth && !Buffer->UndoBuffer.IsEmpty()
 		? Buffer->UndoBuffer.Last()->GetId() : FGuid();
 	auto OwnsActiveTransaction = [&]()
 	{
-		return OwnedId.IsValid() && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+		return OwnedId.IsValid() && Buffer->ActiveCount == OwnedDepth && !Buffer->UndoBuffer.IsEmpty()
 			&& Buffer->UndoBuffer.Last()->GetId() == OwnedId;
 	};
 	ON_SCOPE_EXIT { if (OwnsActiveTransaction()) GEditor->EndTransaction(); };
@@ -780,6 +784,8 @@ bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport,
 		}
 		OutError = TEXT("partial: ") + Failure
 			+ (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo failed or unavailable; restoration is unverified"))
+			// The capture keeps a transaction open, so the editor refuses the owned undo. The host can undo the call.
+			+ (!bUndone && TurboMCPTransactionGuard::IsCallInHostCapture() ? TEXT("; the call runs inside the undo capture of the host, so use the undo of the host") : TEXT(""))
 			+ TEXT("; inspect the graph before retrying; compile=not_run; save=not_requested");
 		return false;
 	}
