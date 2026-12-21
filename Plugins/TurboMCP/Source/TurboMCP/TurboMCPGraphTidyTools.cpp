@@ -96,11 +96,10 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphPositions(const FString& Asset, c
 			|| X < MIN_int32 || X > MAX_int32 || Y < MIN_int32 || Y > MAX_int32
 			|| FMath::FloorToDouble(X) != X || FMath::FloorToDouble(Y) != Y)
 			return TEXT("error: each position requires exactly the keys node (reader ID), x and y (integer graph coordinates); example [{\"node\":\"exact reader node ID\",\"x\":100,\"y\":200}]; unchanged");
-		UEdGraphNode* Found = nullptr;
-		for (UEdGraphNode* Node : Graph->Nodes)
-			if (TurboMCPNodeId::MatchesNode(Node, Id))
-			{ if (Found) return TEXT("error: ambiguous node ID; unchanged"); Found = Node; }
-		if (!Found || Seen.Contains(Found)) return TEXT("error: node missing or repeated; use a unique hexadecimal key of at least six digits or an exact reader ID in this graph; unchanged");
+		FString IdError;
+		UEdGraphNode* Found = TurboMCPNodeId::SelectNode(Graph, Id, IdError);
+		if (!Found) return TEXT("error: ") + IdError + TEXT(" Unchanged.");
+		if (Seen.Contains(Found)) return TEXT("error: node repeated; name each node once; unchanged");
 		Seen.Add(Found);
 		if (Found->NodePosX != int32(X) || Found->NodePosY != int32(Y)) Moves.Add({Found, int32(X), int32(Y)});
 	}
@@ -321,11 +320,9 @@ namespace
   TSet<UEdGraphNode*> Selected;
   for(const FString& Id:NodeIds)
   {
-   UEdGraphNode* Found=nullptr;
-   for(UEdGraphNode* N:Graph->Nodes)
-    if(N && (TurboMCPNodeId::MakeForNode(N,true)==Id || TurboMCPNodeId::MakeForNode(N,false)==Id))
-    { if(Found) return TEXT("error: ambiguous node ID; unchanged"); Found=N; }
-   if(!Found) return TEXT("error: node ID not found; unchanged");
+   FString IdError;
+   UEdGraphNode* Found=TurboMCPNodeId::SelectNode(Graph,Id,IdError);
+   if(!Found) return TEXT("error: ")+IdError+TEXT(" Unchanged.");
    Selected.Add(Found);
    if(Found->IsA<UEdGraphNode_Comment>())
    {
@@ -349,10 +346,10 @@ namespace
   UEdGraphNode* Destination=nullptr;
   if(!DestinationBox.IsEmpty())
   {
-   for(UEdGraphNode* N:Graph->Nodes)
-    if(N && N->IsA<UEdGraphNode_Comment>() && (TurboMCPNodeId::MakeForNode(N,true)==DestinationBox || TurboMCPNodeId::MakeForNode(N,false)==DestinationBox))
-    {if(Destination) return TEXT("error: destination box is ambiguous; unchanged");Destination=N;}
-   if(!Destination) return TEXT("error: destination comment ID not found; unchanged");
+   FString BoxError;
+   Destination=TurboMCPNodeId::SelectNode(Graph,DestinationBox,BoxError);
+   if(!Destination) return TEXT("error: destination box: ")+BoxError+TEXT(" Unchanged.");
+   if(!Destination->IsA<UEdGraphNode_Comment>()) return TEXT("error: destination box ID names a node that is not a comment box; unchanged");
    if(!AllUnboxed) return TEXT("error: destination-box transfer requires unboxed nodes only; unchanged");
   }
   auto MoveError = [&](int32 OffsetX,int32 OffsetY) -> FString

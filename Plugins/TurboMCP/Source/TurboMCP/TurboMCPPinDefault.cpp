@@ -44,14 +44,9 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     const UEdGraphSchema_K2* Schema = Cast<UEdGraphSchema_K2>(Graph->GetSchema());
     if (!Schema) return TEXT("unchanged: refused; only K2 Blueprint graphs are supported");
     // The shared selection rule accepts the same IDs and bare keys as the other graph tools.
-    UEdGraphNode* Selected = nullptr;
-    for (UEdGraphNode* Node : Graph->Nodes)
-    {
-        if (!Node || !TurboMCPNodeId::MatchesNode(Node, NodeId)) continue;
-        if (Selected)
-            return FString::Printf(TEXT("unchanged: refused; node ID '%s' matches more than one node in graph '%s'; use more key digits or the full reader node ID"), *NodeId, *Graph->GetName());
-        Selected = Node;
-    }
+    FString NodeError;
+    UEdGraphNode* Selected = TurboMCPNodeId::SelectNode(Graph, NodeId, NodeError);
+    if (!Selected) return TEXT("unchanged: refused; ") + NodeError;
     UEdGraphPin* Pin = nullptr;
     if (UEdGraphNode* Node = Selected)
     {

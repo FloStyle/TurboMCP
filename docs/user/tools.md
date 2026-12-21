@@ -263,6 +263,22 @@ TurboMCP applies one rule to its read tools while a Play In Editor session runs.
 
 A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
 
+### Node IDs
+
+All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::SelectNode`.
+
+| Form | Example | Accepted where |
+| --- | --- | --- |
+| Long ID | `/Game/UI/WBP_Card.WBP_Card:EventGraph:3fa91c` | Every tool that takes a node ID |
+| Short ID | `WBP_Card:EventGraph:3fa91c` | Every tool that takes a node ID |
+| Bare key: six or more hexadecimal digits | `3fa91c` | Every tool that also takes an asset and a graph |
+
+- A long or short ID must name the asset and the graph of the call. Letter case of the asset and graph names is ignored.
+- A key is a prefix of the node GUID. A key with more digits than the reader printed also matches.
+- A node in a collapsed graph has an ID that names its Blueprint and the collapsed graph.
+- A bare key or a short key that fits two or more nodes is refused. The refusal lists the full ID of each node that fits.
+- `ReadTurboMCPNodeResolve`, `ReadTurboMCPTrace` and `EditTurboMCPTrace` take no graph, so they refuse a bare key.
+
 ### Find a tool without the full toolset schema
 
 The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:

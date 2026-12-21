@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "UObject/NameTypes.h"
@@ -228,6 +229,35 @@ namespace TurboMCPNodeId
      * Callers MUST count matches over the graph and refuse more than one.
      */
     bool MatchesNode(const UEdGraphNode* Node, const FString& Id);
+
+    /**
+     * The one node of a graph that an ID names, by the MatchesNode rule.
+     *
+     * The graph is the scope of a bare key. Returns null when the ID is not a
+     * node ID, names no node, or names more than one node. OutError then holds
+     * the shared refusal text with no status prefix, so every tool refuses one
+     * case with one text. The ambiguity text lists the full ID of each match.
+     *
+     * @param OutMatchCount  Optional. How many nodes matched, so a caller can
+     *                       tell "names no node" from "is ambiguous".
+     */
+    UEdGraphNode* SelectNode(const UEdGraph* InGraph, const FString& InId, FString& OutError,
+        int32* OutMatchCount = nullptr);
+
+    /**
+     * The shared refusal text for an ID that names more than one node.
+     *
+     * Lists the long ID of each match, so the caller can send one of them again.
+     */
+    FString AmbiguousIdMessage(const FString& InId, TConstArrayView<UEdGraphNode*> InMatches);
+
+    /**
+     * The shared refusal text for a bare key in a tool that takes no graph.
+     *
+     * A bare key needs a graph to name one node. A tool without an asset and a
+     * graph parameter MUST refuse a bare key with this text.
+     */
+    FString BareKeyWithoutScopeMessage(const FString& InId);
 
     /**
      * The path that names a declaring class in a creation ID.

@@ -358,22 +358,8 @@ namespace
 		OutNodes.Reset();
 		for (const FString& Key : InNodeKeys)
 		{
-			UEdGraphNode* Found = nullptr;
-			int32 Matches = 0;
-			for (UEdGraphNode* Node : InGraph->Nodes)
-			{
-				if (NodeAnswersToKey(Node, Key))
-				{
-					Found = Node;
-					++Matches;
-				}
-			}
-			if (Matches > 1)
-			{
-				OutRefusals.Add(FString::Printf(TEXT("ambiguous node id '%s' matches %d nodes in graph '%s'"),
-					*Key, Matches, *InGraph->GetName()));
-				continue;
-			}
+			FString KeyError;
+			UEdGraphNode* Found = TurboMCPNodeId::SelectNode(InGraph, Key, KeyError);
 			if (Found == nullptr)
 			{
 				// NAMED RATHER THAN COUNTED. "one of the nodes was not found" would leave the caller to
@@ -390,9 +376,8 @@ namespace
 						Samples.Add(KeyOf(Node));
 					}
 				}
-				OutRefusals.Add(FString::Printf(
-					TEXT("no node with id '%s' in graph '%s' (the graph's own ids look like: %s)"),
-					*Key, *InGraph->GetName(), *FString::Join(Samples, TEXT(", "))));
+				OutRefusals.Add(FString::Printf(TEXT("%s The graph's own keys look like: %s"),
+					*KeyError, *FString::Join(Samples, TEXT(", "))));
 				continue;
 			}
 			if (OutNodes.Contains(Found))

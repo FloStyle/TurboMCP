@@ -222,7 +222,7 @@ public:
 	/**
 	 * Resolve node identities and inspect pins; may load assets, without requesting edits, compile or save.
 	 * Reports engine references, titles, type identities and up to 40 pins per node. Type identities do not guarantee writer support. Mixed results include per-ID refusals; similar key prefixes are suggestions, not replacement identities.
-	 * @param NodeIds Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result.
+	 * @param NodeIds Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result. This tool takes no graph, so a bare key is refused; use ReadTurboMCPNodeContext with Asset and GraphName for a bare key.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPNodeResolve(const FString& NodeIds);
@@ -1320,7 +1320,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Requires an idle editor and usable node bounds. Selection includes nodes fully contained in selected comments. Collision checks use node rectangles; estimated wire lengths do not prove rendered layout quality.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused; prefer a full path.
      * @param GraphName Required unique graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused; copy the name from the graph reader.
-     * @param NodeIds Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
+     * @param NodeIds Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
      * @param DeltaX Required signed 32-bit integer offset in graph units; positive moves right, negative left. Zero leaves X unchanged. Coordinate overflow is refused. Example: 128.
      * @param DeltaY Required signed 32-bit integer offset in graph units; positive moves down, negative up. Zero leaves Y unchanged. Coordinate overflow is refused. Example: -64.
      * @param DestinationBox Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement.
@@ -1333,7 +1333,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Requires an idle editor and usable node bounds. Selection includes nodes fully contained in selected comments. Collision checks use node rectangles; estimated wire lengths do not prove rendered layout quality.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused; prefer a full path.
      * @param GraphName Required unique graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused; copy the name from the graph reader.
-     * @param NodeIds Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
+     * @param NodeIds Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
      * Searches candidate positions near linked outside nodes; not a global optimum. No outside links or no shorter feasible candidate produces no proposal. Apply returned offsets and DestinationBox with EditTurboMCPGraphGroupMove; it rechecks current geometry.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1350,7 +1350,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	/** Preview call swap. Options is optional JSON: {"pin_map":{"Old":"New"},"new_inputs":{"NewInput":{"node":"reader node ID","pin":"OutputPin"}}}. Unmapped pins retain exact names; KeepOld defaults true, intentionally leaving the original disconnected. Validates connected pins and compatible unconnected input defaults using a probe. Preview does not apply the swap and is not a reservation; edit replans. No compile or save.
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param NodeId Exact reader ID of the existing call node to replace; empty is invalid.
+	 * @param NodeId Existing call node to replace. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty is invalid.
 	 * @param ReplacementTypeId Exact replacement call type ID returned by node-type discovery for this graph. Do not use a display name or guessed C++ name.
 	 * @param KeepOld true or yes (also empty) keeps the original node disconnected; false or no removes it after verification. Other values are refused.
 	 * @param Options JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {"pin_map":{"Old":"New"}}. Unknown fields are refused.
@@ -1369,9 +1369,9 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Both selected pins are outputs. Every consumer of SourcePin is redirected; this does not connect an output to an input or transfer the source node's other inputs/defaults. Inspect the preview and read back the graph after editing.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused.
      * @param GraphName Required unique existing graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused.
-     * @param SourceNodeId Required source reader node ID in the named graph. Empty or unresolved IDs are refused.
+     * @param SourceNodeId Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused.
      * @param SourcePin Required exact output pin name, case-sensitive and not trimmed. Must have linked consumers. Example: ReturnValue when exposed by the source node.
-     * @param TargetNodeId Existing target reader node ID, or empty to create a node using TargetTypeId. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
+     * @param TargetNodeId Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
      * @param TargetTypeId Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
      * @param TargetPin Required exact output pin name on the existing or new target, case-sensitive and not trimmed. Must be compatible with every source consumer. Example: ReturnValue; this is not an execute input.
      * @param KeepSource Required boolean text: true/1 retains the source; false/0 requests deletion. Empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
@@ -1433,7 +1433,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Existing pins and links are preserved. No shrink, compile or save. An equal target is a clean no-op.
      * @param Asset Blueprint asset path or unique name. Loading may execute project callbacks.
      * @param GraphName Exact graph name in the Blueprint.
-     * @param NodeId Exact full reader ID of the existing supported node.
+     * @param NodeId Existing supported node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs.
      * @param Count Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1468,7 +1468,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
     /** Preview the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save.
      * @param Asset Blueprint path or unique asset name. Loading may execute project callbacks. Requires an idle editor outside PIE or compilation.
      * @param GraphName Exact unique K2 graph name from the reader.
-     * @param NodeId Exact full or short reader ID for a Create Event node in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
+     * @param NodeId Create Event node: a reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
      * @param FunctionName Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -2353,7 +2353,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Requires an idle editor and usable node bounds. Selection includes nodes fully contained in selected comments. Collision checks use node rectangles; estimated wire lengths do not prove rendered layout quality.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused; prefer a full path.
      * @param GraphName Required unique graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused; copy the name from the graph reader.
-     * @param NodeIds Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
+     * @param NodeIds Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
      * @param DeltaX Required signed 32-bit integer offset in graph units; positive moves right, negative left. Zero leaves X unchanged. Coordinate overflow is refused. Example: 128.
      * @param DeltaY Required signed 32-bit integer offset in graph units; positive moves down, negative up. Zero leaves Y unchanged. Coordinate overflow is refused. Example: -64.
      * @param DestinationBox Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement.
@@ -2396,7 +2396,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	/** Replace one call node and transfer its compatible links and unconnected input defaults. KeepOld=true deliberately retains the old node disconnected; false removes it after transfer checks. Replans against current state; preview first. A failure after mutation attempts undo but reports restoration as unverified. No automatic compile, save or tidy. Use the returned new ID for later calls; the deleted old ID is no longer valid.
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param NodeId Exact reader ID of the existing call node to replace; empty is invalid.
+	 * @param NodeId Existing call node to replace. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty is invalid.
 	 * @param ReplacementTypeId Exact replacement call type ID returned by node-type discovery for this graph. Do not use a display name or guessed C++ name.
 	 * @param KeepOld true or yes (also empty) keeps the original node disconnected; false or no removes it after verification. Other values are refused.
 	 * @param Options JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {"pin_map":{"Old":"New"}}. Unknown fields are refused.
@@ -2415,9 +2415,9 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Both selected pins are outputs. Every consumer of SourcePin is redirected; this does not connect an output to an input or transfer the source node's other inputs/defaults. Inspect the preview and read back the graph after editing.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused.
      * @param GraphName Required unique existing graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused.
-     * @param SourceNodeId Required source reader node ID in the named graph. Empty or unresolved IDs are refused.
+     * @param SourceNodeId Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused.
      * @param SourcePin Required exact output pin name, case-sensitive and not trimmed. Must have linked consumers. Example: ReturnValue when exposed by the source node.
-     * @param TargetNodeId Existing target reader node ID, or empty to create a node using TargetTypeId. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
+     * @param TargetNodeId Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
      * @param TargetTypeId Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
      * @param TargetPin Required exact output pin name on the existing or new target, case-sensitive and not trimmed. Must be compatible with every source consumer. Example: ReturnValue; this is not an execute input.
      * @param KeepSource Required boolean text: true/1 retains the source; false/0 requests deletion. Empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
@@ -2479,7 +2479,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Existing pins and links are preserved. No shrink, compile or save. An equal target is a clean no-op.
      * @param Asset Blueprint asset path or unique name. Loading may execute project callbacks.
      * @param GraphName Exact graph name in the Blueprint.
-     * @param NodeId Exact full reader ID of the existing supported node.
+     * @param NodeId Existing supported node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs.
      * @param Count Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2516,7 +2516,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
     /** Edit the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save.
      * @param Asset Blueprint path or unique asset name. Loading may execute project callbacks. Requires an idle editor outside PIE or compilation.
      * @param GraphName Exact unique K2 graph name from the reader.
-     * @param NodeId Exact full or short reader ID for a Create Event node in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
+     * @param NodeId Create Event node: a reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
      * @param FunctionName Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
