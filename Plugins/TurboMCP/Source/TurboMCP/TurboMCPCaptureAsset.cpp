@@ -675,13 +675,13 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		FBox2D Bounds(ForceInit);
 		for (UEdGraphNode* Node : Editor->GetCurrentGraph()->Nodes)
 		{
-			FVector2D Min, Max;
+			FVector2f Min, Max;
 			if (!Node || !Panel->GetBoundsForNode(Node, Min, Max, 48.0f))
 			{
 				OutError = TEXT("Material graph node bounds are not ready. Retry after the editor finishes drawing. No image was written.");
 				return false;
 			}
-			Bounds += Min; Bounds += Max;
+			Bounds += FVector2D(Min); Bounds += FVector2D(Max);
 		}
 		const FVector2D ViewSize(Panel->GetCachedGeometry().GetLocalSize());
 		if (!Bounds.bIsValid || Bounds.GetSize().X <= 0 || Bounds.GetSize().Y <= 0 || ViewSize.X <= 0 || ViewSize.Y <= 0)
@@ -694,10 +694,10 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		// zoom fits, then center using that measured zoom rather than the request.
 		float RequestedZoom = Zoom;
 		float ActualZoom = 1.0f;
-		FVector2D ActualLocation;
+		FVector2f ActualLocation;
 		for (int32 Attempt = 0; Attempt < 32; ++Attempt)
 		{
-			Editor->SetViewLocation(Bounds.Min, RequestedZoom);
+			Editor->SetViewLocation(FVector2f(Bounds.Min), RequestedZoom);
 			Editor->GetViewLocation(ActualLocation, ActualZoom);
 			if (ActualZoom <= Zoom) { break; }
 			RequestedZoom *= 0.8f;
@@ -707,7 +707,7 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 			OutError = TEXT("The material graph is too large to fit at the editor's minimum zoom. No image was written. Use smaller graphs or the current-view capture.");
 			return false;
 		}
-		Editor->SetViewLocation(Bounds.GetCenter() - ViewSize / (2.0 * ActualZoom), ActualZoom);
+		Editor->SetViewLocation(FVector2f(Bounds.GetCenter() - ViewSize / (2.0 * ActualZoom)), ActualZoom);
 		FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
 		Widget->SlatePrepass(1.0f);
 		InOutDescription += TEXT("\nmaterial framing: fit all measured graph nodes; node positions and selection preserved; the graph view is restored or the editor closed after the capture.");
