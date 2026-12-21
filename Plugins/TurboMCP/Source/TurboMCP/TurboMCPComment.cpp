@@ -712,8 +712,8 @@ FString FTurboMCPComment::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPComment::Apply(const FPlan& InPlan)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
-        return TEXT("unchanged: comment edit requires idle editor game thread with undo available");
+	if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
+		return TEXT("unchanged: comment edit requires idle editor game thread with undo available");
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty())

@@ -340,18 +340,18 @@ FString FTurboMCPWidgetTreeSync::Read(const FString& Asset)
 
 	// THE SAME RENDERER THE WRITER'S PARSER ACCEPTS, which is `D-15`'s requirement that the reader and the
 	// writer share one code path. There is no second printer.
-    FString Context;
-    if (WidgetBlueprint->GeneratedClass)
-        Context += CommonButtonContext(WidgetBlueprint->GeneratedClass->GetDefaultObject(), TEXT("compiled class defaults; not a live instance"));
-    if (WidgetBlueprint->WidgetTree)
-        WidgetBlueprint->WidgetTree->ForEachWidget([&](UWidget* Widget)
-        {
-            Context += CommonButtonContext(Widget, Widget->GetPathName());
-            const FString DesignerContext = ReadDesignerContext(Widget);
-            if (!DesignerContext.IsEmpty())
-                Context += TEXT("\n; Designer context: ") + Widget->GetPathName()
-                    + TEXT("; ") + DesignerContext.Replace(TEXT("\n"), TEXT("\n; "));
-        });
+	FString Context;
+	if (WidgetBlueprint->GeneratedClass)
+		Context += CommonButtonContext(WidgetBlueprint->GeneratedClass->GetDefaultObject(), TEXT("compiled class defaults; not a live instance"));
+	if (WidgetBlueprint->WidgetTree)
+		WidgetBlueprint->WidgetTree->ForEachWidget([&](UWidget* Widget)
+		{
+			Context += CommonButtonContext(Widget, Widget->GetPathName());
+			const FString DesignerContext = ReadDesignerContext(Widget);
+			if (!DesignerContext.IsEmpty())
+				Context += TEXT("\n; Designer context: ") + Widget->GetPathName()
+					+ TEXT("; ") + DesignerContext.Replace(TEXT("\n"), TEXT("\n; "));
+		});
 	return TurboMCPWidgetTreeText::Render(Tree, 0)
 		+ TEXT("\n; Coverage: hierarchy, names, classes, paths, variable flags, non-default visibility and selected slot padding.\n")
 		+ TEXT("; This is not a complete widget export: other properties, bindings and animations are not included.\n")

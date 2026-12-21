@@ -33,9 +33,9 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPStructNew(
 FString UTurboMCPEditToolset::EditTurboMCPStructNew(
 	const FString& Path, const FString& Fields)
 {
-    // Refuse before type loading, source-control checkout or asset mutation.
-    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
+	// Refuse before type loading, source-control checkout or asset mutation.
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
 	// Rebuild the plan; an earlier preview does not reserve a path or freeze editor state.
 	FTurboMCPStruct::FPlanNew Plan;
 	FString Error;
@@ -71,9 +71,9 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(
 FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 	const FString& Struct, const FString& Changes)
 {
-    // Refuse before type loading, source-control checkout or asset mutation.
-    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
+	// Refuse before type loading, source-control checkout or asset mutation.
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
 	FTurboMCPStruct::FPlanFields Plan;
 	FString Error;
 	if (!FTurboMCPStruct::PlanFieldEdits(Struct, Changes, Plan, Error))

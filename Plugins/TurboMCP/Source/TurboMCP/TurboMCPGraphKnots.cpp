@@ -967,8 +967,8 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
-        return TEXT("error: rerouting requires an idle editor outside PIE and active transactions; unchanged");
+	if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
+		return TEXT("error: rerouting requires an idle editor outside PIE and active transactions; unchanged");
 
 	FResolved Resolved;
 	FString Error;
@@ -978,8 +978,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	}
 
 	UEdGraph* Graph = Resolved.Graph;
-    if (InPlan.GraphState != GraphState(Graph))
-        return TEXT("error: graph positions or connections changed after planning; preview again; unchanged");
+	if (InPlan.GraphState != GraphState(Graph))
+		return TEXT("error: graph positions or connections changed after planning; preview again; unchanged");
 	const UEdGraphSchema* Schema = Graph->GetSchema();
 	if (Schema == nullptr)
 	{

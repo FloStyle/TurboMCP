@@ -943,9 +943,9 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	// re-reads the row names and each changed value back from the table."*
 	FString ReadBack;
 	TArray<FString> VerificationFailures;
-    for (const FString& Name : Plan.Removals)
-        if (Table->GetRowMap().Contains(FName(*Name)))
-            VerificationFailures.Add(FString::Printf(TEXT("removed row '%s' is still present after edits"), *Name));
+	for (const FString& Name : Plan.Removals)
+		if (Table->GetRowMap().Contains(FName(*Name)))
+			VerificationFailures.Add(FString::Printf(TEXT("removed row '%s' is still present after edits"), *Name));
 	for (const FString& Name : Order)
 	{
         if (Table->GetRowStruct() != Struct)
