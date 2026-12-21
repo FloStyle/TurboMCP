@@ -536,15 +536,15 @@ public:
         if (Stage==3)
         {
             // Gamepad to each client in turn. Isolation is the contract: never the other client.
-            // Delivery is recorded only: Unreal 5.9.0 with a CommonUI viewport can drop it (issue #8).
+            // An axis, not a face button: CommonUI consumes face buttons as UI actions before the player.
             Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("focus"),TEXT(""),TEXT(""),TEXT("")));
-            GamepadHold=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("hold"),TEXT("Gamepad_FaceButton_Bottom"),TEXT(""),TEXT("1"));Record(GamepadHold);
+            GamepadHold=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("hold"),TEXT("Gamepad_RightX"),TEXT("0.5"),TEXT("1"));Record(GamepadHold);
             Stage=4;Next=FPlatformTime::Seconds()+0.15;return false;
         }
         if (Stage==4)
         {
-            const bool SelectedDown=Worlds[GamepadTarget]->GetFirstPlayerController()->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
-            const bool OtherDown=Worlds[1-GamepadTarget]->GetFirstPlayerController()->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+            const bool SelectedDown=Worlds[GamepadTarget]->GetFirstPlayerController()->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f;
+            const bool OtherDown=Worlds[1-GamepadTarget]->GetFirstPlayerController()->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f;
             Test->TestFalse(TEXT("Gamepad input did not reach the other client"),OtherDown);
             if (GamepadHold.StartsWith(TEXT("error:")))
             {
@@ -553,10 +553,11 @@ public:
             }
             else
             {
+                Test->TestTrue(TEXT("Selected client received the gamepad axis"),SelectedDown);
                 Record(UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[GamepadTarget]));
                 Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
             }
-            Record(FString::Printf(TEXT("Gamepad result for client %d: %s; selected player key down: %s"),GamepadTarget,
+            Record(FString::Printf(TEXT("Gamepad result for client %d: %s; selected player axis set: %s"),GamepadTarget,
                 GamepadHold.StartsWith(TEXT("error:"))?TEXT("refused"):TEXT("admitted"),SelectedDown?TEXT("yes"):TEXT("no")));
             if (GamepadTarget==1) {GamepadTarget=0;Stage=3;return false;}
             GEditor->RequestEndPlayMap();Stage=5;return false;
