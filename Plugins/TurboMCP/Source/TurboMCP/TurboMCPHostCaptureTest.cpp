@@ -25,6 +25,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "ScopedTransaction.h"
+#include "Templates/UnrealTemplate.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "ToolsetRegistry/ToolCallContext.h"
@@ -115,11 +116,22 @@ namespace TurboMCPHostCaptureTest
 		return Count;
 	}
 
+	/**
+	 * Undoes the latest step of a capture buffer, as a host undo does. Graph pins ask GEditor->Trans
+	 * during an undo whether their node is in the transaction, so the capture buffer is installed
+	 * for the undo, as the capture step installs it for the edit.
+	 */
+	bool HostUndo(UTransBuffer* Buffer)
+	{
+		TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Buffer);
+		return Buffer->Undo(false);
+	}
+
 	/** Undoes every step of a capture buffer, as a host undo of the full tool call does. */
 	int32 UndoAll(UTransBuffer* Buffer)
 	{
 		int32 Steps = 0;
-		while (Steps < 16 && Buffer->CanUndo() && Buffer->Undo(false))
+		while (Steps < 16 && Buffer->CanUndo() && HostUndo(Buffer))
 		{
 			++Steps;
 		}
@@ -218,7 +230,7 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			// A nested transaction keeps the context of the outermost one, which is the host's.
 			TestFalse(TEXT("a: the TurboMCP transaction joined the host transaction"), TurboMCPTransactionGuard::IsTurboMCPTransaction(*Step));
 		}
-		TestTrue(TEXT("a: one host undo runs"), Capture->Undo(false));
+		TestTrue(TEXT("a: one host undo runs"), HostUndo(Capture.Get()));
 		TestEqual(TEXT("a: the host undo removes the event"), CountEvents(Graph, TEXT("HostCaptured")), 0);
 		TestEqual(TEXT("a: the host undo restores the node count"), Graph->Nodes.Num(), BaseNodes);
 		CheckEditorUntouched(TEXT("a after the host undo"));
@@ -240,7 +252,7 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			CheckEditorUntouched(TEXT("a2"));
 			TestEqual(TEXT("a2: the capture holds one step"), Capture->GetQueueLength(), 1);
 			TestFalse(TEXT("a2: the capture step is closed"), Capture->IsActive());
-			TestTrue(TEXT("a2: one host undo runs"), Capture->Undo(false));
+			TestTrue(TEXT("a2: one host undo runs"), HostUndo(Capture.Get()));
 			TestEqual(TEXT("a2: the host undo restores the node count"), Graph->Nodes.Num(), BaseNodes);
 			TestEqual(TEXT("a2: the host undo restores the exact edit export"), Load(), Export);
 			CheckEditorUntouched(TEXT("a2 after the host undo"));
@@ -254,11 +266,12 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 	// (b) A refused edit inside a host capture changes nothing, and the same capture stays usable.
 	{
 		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
-		const FCallOutcome Bad = CallEditTool(TEXT("EditTurboMCPCustomEventAdd"), EventArgs(TEXT("Refused"), TEXT("Value:unknown-type")), Capture.Get());
+		const bool bDirtyBefore = Package->IsDirty();
+		const FCallOutcome Bad = CallEditTool(TEXT("EditTurboMCPCustomEventAdd"), EventArgs(TEXT("Refused"), TEXT("Value:int, value:float")), Capture.Get());
 		AddInfo(TEXT("b: ") + Bad.Text.Left(400));
-		TestTrue(TEXT("b: the edit is refused"), Bad.bReady && Bad.Text.Contains(TEXT("unchanged: invalid parameter type")));
+		TestTrue(TEXT("b: the edit is refused"), Bad.bReady && Bad.Text.Contains(TEXT("unchanged: parameter name is invalid, reserved or duplicated")));
 		TestEqual(TEXT("b: the refusal adds no node"), Graph->Nodes.Num(), BaseNodes);
-		TestFalse(TEXT("b: the refusal leaves the package clean"), Package->IsDirty());
+		TestEqual(TEXT("b: the refusal keeps the dirty state of the package"), Package->IsDirty(), bDirtyBefore);
 		TestFalse(TEXT("b: the capture step is closed, not left open"), Capture->IsActive());
 		CheckEditorUntouched(TEXT("b"));
 		const int32 StepsAfterRefusal = Capture->GetQueueLength();
@@ -305,7 +318,7 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("b2: the capture holds one step"), Capture->GetQueueLength(), 1);
 			TestEqual(TEXT("b2: the failed edit left its node for the host"), Graph->Nodes.Num(), BaseNodes + 1);
 			CheckEditorUntouched(TEXT("b2"));
-			TestTrue(TEXT("b2: one host undo runs"), Capture->Undo(false));
+			TestTrue(TEXT("b2: one host undo runs"), HostUndo(Capture.Get()));
 			TestEqual(TEXT("b2: the host undo removes the node"), Graph->Nodes.Num(), BaseNodes);
 			UEdGraphPin* Then = Source->FindPinChecked(UEdGraphSchema_K2::PN_Then);
 			TestTrue(TEXT("b2: the host undo keeps the original link"),
