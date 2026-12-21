@@ -171,7 +171,7 @@ namespace
 		{
 			TArray<FWords> Result;
 			Result.SetNum(static_cast<int32>(UE_ARRAY_COUNT(FamilyRules)));
-			for (int32 Index = 0; Index < UE_ARRAY_COUNT(FamilyRules); ++Index)
+			for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(FamilyRules)); ++Index)
 			{
 				SplitWords(FamilyRules[Index].Keyword, Result[Index]);
 			}
@@ -563,7 +563,7 @@ namespace TurboMCPTelemetry
 		FWords Words;
 		SplitWords(InText, Words);
 		const TArray<FWords>& Keywords = KeywordWords();
-		for (int32 Index = 0; Index < UE_ARRAY_COUNT(FamilyRules); ++Index)
+		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(FamilyRules)); ++Index)
 		{
 			if (ContainsWords(Words, Keywords[Index]))
 			{

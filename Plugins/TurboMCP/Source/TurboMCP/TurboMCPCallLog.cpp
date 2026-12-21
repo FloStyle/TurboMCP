@@ -335,7 +335,7 @@ FString FTurboMCPCallLog::RenderDiskStatus() const
 		static_assert(UE_ARRAY_COUNT(Stages) == static_cast<int32>(EDiskStage::Count));
 
 		Out += TEXT("\ndisk failures this session:");
-		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Stages); ++Index)
+		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Stages)); ++Index)
 		{
 			if (DiskFailures[Index] > 0)
 			{

@@ -120,7 +120,7 @@ FString ValidateRules(const FString& Json, IAssetRegistry& Registry,
     for (const auto& Pair : Object->Values)
     {
         int32 Index = 0;
-        while (Index < UE_ARRAY_COUNT(RuleNames) && Pair.Key != RuleNames[Index])
+        while (Index < static_cast<int32>(UE_ARRAY_COUNT(RuleNames)) && Pair.Key != RuleNames[Index])
         {
             ++Index;
         }
