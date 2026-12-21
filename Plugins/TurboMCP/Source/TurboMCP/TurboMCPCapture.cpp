@@ -8,6 +8,7 @@
 
 #include "TurboMCPCapture.h"
 #include "TurboMCPPlayViewport.h"
+#include "TurboMCPCaptureFiles.h"
 #include "Rendering/SlateRenderer.h"
 
 #include "Tools/TurboMCPToolsets.h"
@@ -796,10 +797,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
         // Slate graph render targets do not retain meaningful output alpha; export the composited RGB.
         for(FColor& Pixel:PicturePixels) Pixel.A=255;
         TArray64<uint8> PicturePng; FImageUtils::PNGCompressImageArray(Width,Height,PicturePixels,PicturePng);
-        const FString PictureFolder=FPaths::ProjectSavedDir()/TEXT("TurboMCP/Captures");
-        IFileManager::Get().MakeDirectory(*PictureFolder,true);
-        const FString PicturePath=FPaths::ConvertRelativePathToFull(PictureFolder/FString::Printf(TEXT("%s_%s_native_%dx%d_%s.png"),*Blueprint->GetName(),*Graph->GetName(),Width,Height,*FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-        if(PicturePng.IsEmpty() || !FFileHelper::SaveArrayToFile(PicturePng,*PicturePath)) return TEXT("error: capture PNG could not be saved");
+        FString PicturePath, PictureError;
+        if(!TurboMCPCaptureFiles::Write(PicturePng,FString::Printf(TEXT("%s_%s_native_%dx%d"),*Blueprint->GetName(),*Graph->GetName(),Width,Height),PicturePath,PictureError))
+            return TEXT("error: capture PNG could not be saved: ")+PictureError;
         // This is a scale warning, not an OCR/readability verdict. Even a 1:1
         // image can contain clipped or small text, so always inspect the pixels.
         const FString Readability=NativeZoom<0.75f
@@ -1050,21 +1050,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			}
 			else
 			{
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
 				const FString SafeGraph = Graph->GetName().Replace(TEXT(" "), TEXT("_"));
-				ImagePath = FPaths::Combine(Folder,
-					FString::Printf(TEXT("%s_%s_window.png"),
-						*Blueprint->GetName(), *SafeGraph));
-
-				if (!FFileHelper::SaveArrayToFile(PngBytes, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
-				else
+				if (TurboMCPCaptureFiles::Write(PngBytes,
+					FString::Printf(TEXT("%s_%s_window"), *Blueprint->GetName(), *SafeGraph), ImagePath, RenderError))
 				{
 					// What was framed, stated plainly so the caller is not misled into
 					// thinking this is a picture of the graph alone.
@@ -1163,18 +1151,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			}
 			else
 			{
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-				ImagePath = FPaths::Combine(Folder,
-					FString::Printf(TEXT("%s_%s_debug-window_%dx%d.png"),
-						*Blueprint->GetName(), *Graph->GetName(), Width, Height));
-
-				if (!FFileHelper::SaveArrayToFile(PngData, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
+				TurboMCPCaptureFiles::Write(PngData,
+					FString::Printf(TEXT("%s_%s_debug-window_%dx%d"), *Blueprint->GetName(), *Graph->GetName(), Width, Height),
+					ImagePath, RenderError);
 			}
 		}
 		else
@@ -1254,10 +1233,6 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			}
 			else
 			{
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
 				// The name says what was framed, so a folder of captures is readable
 				// without opening them.
 				const FString SafeGraph = Graph->GetName().Replace(TEXT(" "), TEXT("_"));
@@ -1267,16 +1242,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 				// for a precedence mistake.
 				const FString ModeLabel = WantedMode.IsEmpty()
 					? FString(TEXT("graph")) : WantedMode;
-				const FString FileName = FString::Printf(TEXT("%s_%s_%s_%dx%d.png"),
-					*Blueprint->GetName(), *SafeGraph, *ModeLabel,
-					Width, Height);
-				ImagePath = FPaths::Combine(Folder, FileName);
-
-				if (!FFileHelper::SaveArrayToFile(PngData, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
+				TurboMCPCaptureFiles::Write(PngData,
+					FString::Printf(TEXT("%s_%s_%s_%dx%d"), *Blueprint->GetName(), *SafeGraph, *ModeLabel, Width, Height),
+					ImagePath, RenderError);
 			}
 		}
 
