@@ -440,9 +440,9 @@ bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
     ON_SCOPE_EXIT { TurboMCPToolPolicy::ResetRecoveryForTest(); };
     FString Error;
     if (!TestFalse(TEXT("No recovery latch before the test"), TurboMCPToolPolicy::IsRecoveryRequired(Error))) return false;
-    if (!TestFalse(TEXT("No transaction is open before the test"), GEditor->IsTransactionActive())) return false;
     UTransBuffer* EditorBuffer = Cast<UTransBuffer>(GEditor->Trans);
     if (!TestNotNull(TEXT("Editor transaction buffer"), EditorBuffer)) return false;
+    if (!TestFalse(TEXT("No transaction is open before the test"), EditorBuffer->IsActive())) return false;
     const FString PackageName = TEXT("/Game/Tests/BatchHostCapture_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BatchHostCaptureFixture"),
