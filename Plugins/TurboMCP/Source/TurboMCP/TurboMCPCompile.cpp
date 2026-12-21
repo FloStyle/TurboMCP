@@ -482,7 +482,6 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
         // Native pin setters can change memory without setting that flag.
 
 		const int32 MarkBeforeSave = Capture.Mark();
-		const int32 ErrorMarkBeforeSave = Capture.ErrorMark();
 
 		// The asset object is needed for the save call, so it is loaded when it
 		// is not already in memory. Asset loading may run engine load callbacks.
@@ -591,7 +590,6 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 		const bool bStillDirty = Package->IsDirty();
 
 		const int32 WarningsHere = Capture.WarningCountSince(MarkBeforeSave);
-		const int32 ErrorsHere = Capture.ErrorCountSince(ErrorMarkBeforeSave);
 
 		if (bSaved && !bStillDirty)
 		{

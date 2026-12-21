@@ -31,12 +31,6 @@
 
 namespace
 {
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
-
 	/** The node key of a node, in the form the node id uses: unique in its graph. */
 	FString KeyOf(const UEdGraphNode* InNode)
 	{

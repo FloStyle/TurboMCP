@@ -77,7 +77,7 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
     };
     UK2Node_VariableSet* Purchase = AddFlow(Graph, TEXT("Purchase"), TEXT("PurchaseValue"), 0, 1, 2);
     AddFlow(Graph, TEXT("Refund"), TEXT("RefundValue"), 600, 10, 20);
-    UK2Node_VariableSet* Audit = AddFlow(OtherGraph, TEXT("Audit"), TEXT("AuditValue"), 0, 100, 200);
+    AddFlow(OtherGraph, TEXT("Audit"), TEXT("AuditValue"), 0, 100, 200);
     UK2Node_CallFunction* Correct = AddCall(Graph, 350, 300, 40, 2);
     const FString Asset = BP->GetPathName(), GraphName = Graph->GetName();
     const FString SourceId = TurboMCPNodeId::MakeForNode(Correct, true), TargetId = TurboMCPNodeId::MakeForNode(Purchase, true);

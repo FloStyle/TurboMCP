@@ -77,16 +77,6 @@ namespace
 		return Enter < Exit;
 	}
 
-	/** True for a node the layout checks should ignore. */
-	bool IsIgnored(const UEdGraphNode* InNode)
-	{
-		// A comment box is a region, not a node in the flow, and a knot is a
-		// reroute that the format treats as invisible.
-		return InNode == nullptr
-			|| InNode->IsA<UEdGraphNode_Comment>()
-			|| InNode->IsA<UK2Node_Knot>();
-	}
-
 	// A vertical edge is intentional only when its control output and the other
 	// branch establish the lane. A mere difference in Y is not enough: it could
 	// be the very layout defect the report is meant to expose. Follow a short,

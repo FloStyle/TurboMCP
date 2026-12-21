@@ -34,9 +34,6 @@
 namespace
 {
 	
-	constexpr double ColumnBand = 64.0;
-
-	
 	constexpr double NeighbourGap = 400.0;
 
 	/** `StackClearance`: how far an existing knot is inflated when testing free space (`C5`). */
@@ -56,15 +53,6 @@ namespace
 
 	/** How many crossing wires the preview lists before it caps (`P6`). */
 	constexpr int32 MaxListedWires = 40;
-
-	/** How many crossed node keys are named per wire before that too caps. */
-	constexpr int32 MaxCrossedPerWire = 8;
-
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
 
 	FString KeyOf(const UEdGraphNode* InNode)
 	{
@@ -112,12 +100,6 @@ namespace
         const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(InNode);
         Rect.MaxX = Rect.MinX + Size.X; Rect.MaxY = Rect.MinY + Size.Y;
         return Rect;
-	}
-
-	/** A node's position on the sheet, which is what this capability calls its COLUMN (`C4`). */
-	double ColumnOf(const UEdGraphNode* InNode)
-	{
-		return InNode != nullptr ? static_cast<double>(InNode->NodePosX) : 0.0;
 	}
 
 	
@@ -1207,15 +1189,12 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 
 	Graph->MarkPackageDirty();
 
-	bool bRolledBack = false;
 	int32 CrossingsAfterRollback = CrossingsAfter;
 
 	// 5. NOT BETTER MEANS ROLLED BACK. `>=` AND NOT `>`: a pass that leaves the count unchanged has
 	// added knots for nothing, so it is undone.
 	if (CrossingsAfter >= InPlan.CrossingsBefore)
 	{
-		bRolledBack = true;
-
 		// THE ROLLBACK UNDOES THE WIRES IN REVERSE ORDER, using the very knot objects the pass
 		// created. LOOKING A KNOT UP AGAIN BY ITS POSITION WOULD BE A GUESS: two wires can be planned
 		// at the same coordinates when they share one, and a position is not an identity. Holding the

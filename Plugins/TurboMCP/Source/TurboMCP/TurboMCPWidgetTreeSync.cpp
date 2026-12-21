@@ -234,42 +234,6 @@ namespace
 		}
 	}
 
-	/** Every path in a tree, in the order the tree holds them, so a diff can be a set operation. */
-	void CollectPaths(const TurboMCPWidgetTreeText::FNode& InNode,
-		TArray<FString>& OutPaths)
-	{
-		if (InNode.Name.IsEmpty())
-		{
-			return;
-		}
-
-		OutPaths.Add(InNode.Path);
-		for (const TurboMCPWidgetTreeText::FNode& Child : InNode.Children)
-		{
-			CollectPaths(Child, OutPaths);
-		}
-	}
-
-	/** The node at a path, or null. Paths are what the text addresses widgets BY. */
-	const TurboMCPWidgetTreeText::FNode* FindByPath(
-		const TurboMCPWidgetTreeText::FNode& InNode, const FString& InPath)
-	{
-		if (InNode.Path == InPath)
-		{
-			return &InNode;
-		}
-
-		for (const TurboMCPWidgetTreeText::FNode& Child : InNode.Children)
-		{
-			if (const TurboMCPWidgetTreeText::FNode* Found = FindByPath(Child, InPath))
-			{
-				return Found;
-			}
-		}
-
-		return nullptr;
-	}
-
 	/**
 	 * Loads and validates the target, so every entry point refuses the same way.
 	 *
@@ -309,18 +273,6 @@ namespace
 		}
 
 		return WidgetBlueprint;
-	}
-
-	/** The verb's own name, for messages - a caller should never have to map an enum back to a word. */
-	FString VerbName(FTurboMCPWidgetTreeSync::EVerb InVerb)
-	{
-		switch (InVerb)
-		{
-		case FTurboMCPWidgetTreeSync::EVerb::Append:  return TEXT("append");
-		case FTurboMCPWidgetTreeSync::EVerb::Replace: return TEXT("replace");
-		case FTurboMCPWidgetTreeSync::EVerb::Patch:   return TEXT("patch");
-		default:                                      return TEXT("?");
-		}
 	}
 }
 
