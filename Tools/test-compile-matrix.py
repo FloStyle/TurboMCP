@@ -78,6 +78,48 @@ def case_diagnostics(failures):
         failures.append('counts were %r' % ((errors, warnings),))
 
 
+CLANG_LOG = '''clang-cl: warning: argument unused during compilation: '/c' [-Wunused-command-line-argument]
+C:/UE/Engine/Source/Runtime/Core/Public\\Misc/Char.h(22,9): warning: 'const' type qualifier on return type has no effect [-Wignored-qualifiers]
+D:\\w\\Plugins\\TurboMCP\\Source\\TurboMCP\\TurboMCPTraps.cpp(92,56): warning: loop variable 'Param' binds to a temporary [-Wrange-loop-construct]
+D:\\w\\Plugins\\TurboMCP\\Source\\TurboMCP\\TurboMCPThing.cpp(12,5): error: code will never be executed [-Werror,-Wunreachable-code-aggressive]
+D:\\w\\Plugins\\TurboMCP\\Source\\TurboMCP\\TurboMCPThing.cpp(20,1): error: use of undeclared identifier 'Foo'
+D:\\w\\Plugins\\TurboMCP\\Source\\TurboMCP\\TurboMCPThing.cpp(21,1): note: candidate found here
+D:/w/Plugins/TurboMCP/Source/TurboMCP/TurboMCPOther.h:7:3: warning: unused variable 'X' [-Wunused-variable]
+'''
+# The header warning repeats in a second translation unit; the report lists it once.
+CLANG_SECOND_LOG = '''D:/w/Plugins/TurboMCP/Source/TurboMCP/TurboMCPOther.h:7:3: warning: unused variable 'X' [-Wunused-variable]
+'''
+MSVC_ABSOLUTE_LOG = '''D:\\w\\Plugins\\TurboMCP\\Source\\TurboMCP\\TurboMCPThing.cpp(40): warning C4100: unreferenced parameter
+'''
+
+
+def case_clang_diagnostics(failures):
+    with tempfile.TemporaryDirectory() as temp:
+        base = pathlib.Path(temp)
+        log = base / 'leg-c.log'
+        log.write_text('TurboMCPTraps.cpp exit=0 errors=0 warnings=1\n', encoding='utf-8')
+        logs = base / 'logs'
+        logs.mkdir()
+        (logs / 'TurboMCPTraps.log').write_text(CLANG_LOG, encoding='utf-8')
+        (logs / 'TurboMCPOther.log').write_text(CLANG_SECOND_LOG, encoding='utf-8')
+        found = matrix.parse_diagnostics(matrix.leg_text(log, base))
+    listed = sorted('%s:%d:%s:%s' % (d['file'], d['line'], d['severity'], d['code']) for d in found)
+    expected = sorted([
+        'Plugins/TurboMCP/Source/TurboMCP/TurboMCPTraps.cpp:92:warning:-Wrange-loop-construct',
+        'Plugins/TurboMCP/Source/TurboMCP/TurboMCPThing.cpp:12:error:-Wunreachable-code-aggressive',
+        'Plugins/TurboMCP/Source/TurboMCP/TurboMCPThing.cpp:20:error:error',
+        'Plugins/TurboMCP/Source/TurboMCP/TurboMCPOther.h:7:warning:-Wunused-variable',
+    ])
+    if listed != expected:
+        failures.append('clang diagnostics parsed as %r' % listed)
+    if matrix.count_diagnostics(found) != (2, 2):
+        failures.append('clang counts were %r' % (matrix.count_diagnostics(found),))
+    absolute = matrix.parse_diagnostics(MSVC_ABSOLUTE_LOG)
+    if [(d['file'], d['code']) for d in absolute] != [
+            ('Plugins/TurboMCP/Source/TurboMCP/TurboMCPThing.cpp', 'C4100')]:
+        failures.append('an absolute MSVC path parsed as %r' % absolute)
+
+
 def case_report(failures):
     legs = [
         {'leg': 'A', 'status': 'passed', 'errors': 0, 'warnings': 0},
@@ -158,7 +200,7 @@ def case_clang_conversion(failures):
         failures.append('clang lost an include path')
     if '/D WITH_EDITOR=1' not in converted:
         failures.append('clang lost a definition')
-    if '-isystem "C:/MSVC/14.50.35717/INCLUDE"' not in converted:
+    if '-imsvc "C:/MSVC/14.50.35717/INCLUDE"' not in converted:
         failures.append('external includes were not converted: %r' % converted)
     if '/std:c++20' not in converted:
         failures.append('clang lost the language standard')
@@ -171,6 +213,7 @@ def main():
     case_needs_compile(failures)
     case_short_path(failures)
     case_diagnostics(failures)
+    case_clang_diagnostics(failures)
     case_report(failures)
     case_toolchains(failures)
     case_missing_toolset(failures)
@@ -182,7 +225,8 @@ def main():
     if failures:
         print('RESULT: FAIL (%d case(s))' % len(failures))
         return 1
-    print('RESULT: PASS (short path, diagnostics, report, log lines, missing toolset, '
+    print('RESULT: PASS (short path, diagnostics, clang diagnostics, report, log lines, '
+          'missing toolset, '
           'exit codes, compiler version, clang conversion)')
     return 0
 

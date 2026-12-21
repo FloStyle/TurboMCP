@@ -15,7 +15,9 @@ current HEAD and writes one report:
 * C: clang-cl 19 or newer, syntax only, with unreachable code as an error.
 
 It refuses a dirty tree, records the HEAD commit, and passes only when every leg
-has zero errors and zero warnings in TurboMCP sources. A missing 14.44 toolset or
+has zero errors and zero warnings in TurboMCP sources. The report lists each
+TurboMCP diagnostic once, in the MSVC or the clang-cl format; legs B and C read
+the per-file compiler logs of the wrapper. A missing 14.44 toolset or
 a missing or old clang-cl fails its leg; none is skipped.
 
 A change that touches no compiled source takes the short path: no leg runs and
@@ -37,7 +39,14 @@ import uuid
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE_PREFIXES = ('Plugins/', 'TestProject/Source/')
 SOURCE_SUFFIXES = ('.Build.cs', '.Target.cs')
-DIAGNOSTIC = re.compile(r'^(Plugins/TurboMCP/[^(]+)\((\d+)\):\s*(error|warning)\s+(C\d{4})')
+# A direct compile prints the absolute source path, so a path prefix before
+# Plugins/TurboMCP is accepted. Engine paths do not match.
+DIAGNOSTIC = re.compile(r'^(?:.*?[\\/])?(Plugins[\\/]TurboMCP[\\/][^(]+)\((\d+)\):\s*(error|warning)\s+(C\d{4})')
+# clang-cl prints file(line,col): or file:line:col:, then the severity and an
+# optional [-Wflag] or [-Werror,-Wflag] list. A note line is not a diagnostic.
+CLANG_DIAGNOSTIC = re.compile(
+    r'^(?:.*?[\\/])?(Plugins[\\/]TurboMCP[\\/][^(:]+)(?:\((\d+),\d+\)|:(\d+):\d+):\s*'
+    r'(?:fatal\s+)?(error|warning):.*?(?:\[(?:-Werror,)?(-W[^\],]+)[^\]]*\])?\s*$')
 MSVC_144_ROOT = re.compile(r'^14\.44\.\d+$')
 CLANG = re.compile(r'clang version (\d+)\.(\d+)\.(\d+)')
 VERSIONS = pathlib.Path(r'C:\Program Files\Microsoft Visual Studio')
@@ -116,13 +125,46 @@ def short_path_applies(head, main_head, paths):
 
 
 def parse_diagnostics(text):
+    """Return the TurboMCP diagnostics in MSVC or clang-cl format, each one once.
+
+    A header diagnostic repeats in every translation unit that includes the
+    header; the report lists it once. A clang diagnostic without a warning
+    flag gets the code 'error' or 'warning'.
+    """
     found = []
+    seen = set()
     for line in text.splitlines():
-        match = DIAGNOSTIC.match(line.strip())
+        line = line.strip()
+        match = DIAGNOSTIC.match(line)
         if match:
-            found.append({'file': match.group(1), 'line': int(match.group(2)),
-                          'severity': match.group(3), 'code': match.group(4)})
+            item = {'file': match.group(1).replace('\\', '/'), 'line': int(match.group(2)),
+                    'severity': match.group(3), 'code': match.group(4)}
+        else:
+            match = CLANG_DIAGNOSTIC.match(line)
+            if not match:
+                continue
+            item = {'file': match.group(1).replace('\\', '/'),
+                    'line': int(match.group(2) or match.group(3)),
+                    'severity': match.group(4), 'code': match.group(5) or match.group(4)}
+        key = (item['file'], item['line'], item['severity'], item['code'])
+        if key not in seen:
+            seen.add(key)
+            found.append(item)
     return found
+
+
+def leg_text(log, scratch):
+    """Return the leg log and the per-file compiler logs that the wrapper wrote.
+
+    compile-with-msvc.py prints one summary line per file; the compiler
+    diagnostics are only in <scratch>/logs/<file>.log.
+    """
+    parts = [log.read_text(encoding='utf-8', errors='replace')] if log.is_file() else []
+    logs = pathlib.Path(scratch) / 'logs'
+    if logs.is_dir():
+        parts += [path.read_text(encoding='utf-8', errors='replace')
+                  for path in sorted(logs.glob('*.log'))]
+    return '\n'.join(parts)
 
 
 def count_diagnostics(diagnostics):
@@ -218,7 +260,7 @@ def leg_b(repo, out):
         process = subprocess.run([sys.executable, 'Tools/compile-with-msvc.py', '--msvc', str(toolset),
                                   '--scratch', str(scratch)], cwd=str(repo), stdout=handle,
                                  stderr=subprocess.STDOUT)
-    diagnostics = parse_diagnostics(log.read_text(encoding='utf-8', errors='replace'))
+    diagnostics = parse_diagnostics(leg_text(log, scratch))
     reason = None if process.returncode == 0 else 'compile exited %d' % process.returncode
     return run_leg('B', 'MSVC 14.44', cl, version, toolset.name, log, out, diagnostics, reason)
 
@@ -239,7 +281,7 @@ def leg_c(repo, out):
         process = subprocess.run([sys.executable, 'Tools/compile-with-msvc.py', '--clang',
                                   '--msvc', str(clang), '--scratch', str(scratch)],
                                  cwd=str(repo), stdout=handle, stderr=subprocess.STDOUT)
-    diagnostics = parse_diagnostics(log.read_text(encoding='utf-8', errors='replace'))
+    diagnostics = parse_diagnostics(leg_text(log, scratch))
     reason = None if process.returncode == 0 else 'clang exited %d' % process.returncode
     return run_leg('C', 'clang-cl', clang, version, None, log, out, diagnostics, reason)
 
