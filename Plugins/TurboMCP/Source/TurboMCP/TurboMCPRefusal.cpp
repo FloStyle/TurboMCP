@@ -44,24 +44,19 @@ namespace
 		{ TEXT("inventory_registry_failed"),      ETurboMCPRefusal::EngineError },
 	};
 
-	struct FPrefixRule
+	/** A rule on the start or the end of a result code. */
+	struct FAffixRule
 	{
-		const TCHAR* Prefix;
+		const TCHAR* Text;
 		ETurboMCPRefusal Refusal;
 	};
 
-	constexpr FPrefixRule PrefixRules[] = {
+	constexpr FAffixRule PrefixRules[] = {
 		{ TEXT("invalid_"), ETurboMCPRefusal::InvalidArgument },
 		{ TEXT("stale_"),   ETurboMCPRefusal::StaleState },
 	};
 
-	struct FSuffixRule
-	{
-		const TCHAR* Suffix;
-		ETurboMCPRefusal Refusal;
-	};
-
-	constexpr FSuffixRule SuffixRules[] = {
+	constexpr FAffixRule SuffixRules[] = {
 		{ TEXT("_missing"),    ETurboMCPRefusal::NotFound },
 		{ TEXT("_unresolved"), ETurboMCPRefusal::NotFound },
 		{ TEXT("_not_found"),  ETurboMCPRefusal::NotFound },
@@ -676,16 +671,16 @@ namespace TurboMCPRefusal
 				return Rule.Refusal;
 			}
 		}
-		for (const FSuffixRule& Rule : SuffixRules)
+		for (const FAffixRule& Rule : SuffixRules)
 		{
-			if (ResultCode.EndsWith(Rule.Suffix, ESearchCase::CaseSensitive))
+			if (ResultCode.EndsWith(Rule.Text, ESearchCase::CaseSensitive))
 			{
 				return Rule.Refusal;
 			}
 		}
-		for (const FPrefixRule& Rule : PrefixRules)
+		for (const FAffixRule& Rule : PrefixRules)
 		{
-			if (ResultCode.StartsWith(Rule.Prefix, ESearchCase::CaseSensitive))
+			if (ResultCode.StartsWith(Rule.Text, ESearchCase::CaseSensitive))
 			{
 				return Rule.Refusal;
 			}
