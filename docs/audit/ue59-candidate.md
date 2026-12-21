@@ -345,7 +345,7 @@ Build: `Build.bat TurboMCPTestEditor Win64 Development` on `79f6006f` (plugin tr
 | `6e5b6937` | `0bc18010` | 35 | 35 passed. |
 | `c5588cca` | `0bc18010` | 36 | 34 passed, test-tidy-loop-cascade failed (expected), test-widget-persistence blocked (expected). |
 
-The last four runs are the final sweep: all 144 catalogued engine suites on `0bc18010`. Result: 142 pass, 1 fail, 1 blocked. Both non-passing results are expected. On 2026-12-20 the tidy fix `442b8f73` made test-tidy-loop-cascade pass (run `9d334167`). The result is now 143 pass and 1 blocked by design.
+The last four runs are the final sweep: all 144 catalogued engine suites on `0bc18010`. Result: 142 pass, 1 fail, 1 blocked. Both non-passing results are expected. On 2026-12-20 the tidy fix `442b8f73` made test-tidy-loop-cascade pass (run `9d334167`). The result is now 143 pass and 1 blocked by design. The [fourth pass](#sweep-on-one-tree-2026-12-21-fourth-pass) gives the same result with all 144 suites on one tree, `b7a9f770`.
 
 ### Final result of every engine suite
 
@@ -559,6 +559,50 @@ The consumer phases check the exact archive and manifest hashes, install 405 fil
 - With `-NoVFS`, UnrealBuildTool rewrites the engine response files before `-NoEngineChanges` refuses the build. The next build then compiles every engine module again.
 - Earlier attempts of this pass are not evidence: packages `c2c1a47d`, `8ed15f75` and `458b6444` of `80e8c7be`, and consumer runs `3044cd23`, `af09f71a`, `93b8363f` and `96390542`. Their causes are in the table of changes above.
 
+## Sweep on one tree (2026-12-21, fourth pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`, engine BuildId `8fb3a0ed-7fac-435b-ba5b-1bd1b3c037a9` before and after the pass. Candidate commit: `b7a9f770` (plugin tree `6682b0f5`, the tree of the package of run `5ce32f63`). Each run used `python Tools/execute-tests.py --profile engine --suites <suites> --execute` with Windows PowerShell 5.1 first on `PATH` as `pwsh.exe` and `UE-CmdLineArgs=-DDC=(ProjectPak,EnginePak,Local(DeprecationWarning=false))`. The runner editor served MCP on `127.0.0.1:18000`.
+
+Build: `Build.bat TurboMCPTestEditor Win64 Development` on `b7a9f770`: up to date, zero errors, zero warnings. The runner builds of the sweep and of the V1 gate runs had zero errors and zero compiler warnings. Run `934de607` compiled 164 actions, because the S7 attempt below had rewritten the toolset header with its original bytes. The other runner builds were up to date. In run `4d59fe7a` the runner started the editor again after test-save-undo-workflow and after test-tool-controls, as in run `c5588cca`.
+
+| Run | Suites | Result |
+| --- | --- | --- |
+| `782f291f` | 37: the suites of run `09f716bf` | 37 passed |
+| `7a609fa6` | 36: the suites of run `00bf8302` | 36 passed |
+| `934de607` | 35: the suites of run `6e5b6937` | 35 passed |
+| `4d59fe7a` | 36: the suites of run `c5588cca` | 35 passed, test-widget-persistence blocked (expected) |
+| `8bc737cf` | 8: the V1 gate suites | 7 passed, test-replace-plan failed (see below) |
+| `6be5a064` | 8: the V1 gate suites | 8 passed |
+
+The four requests use the suite split and the order rules of the third pass: test-graph-fix-backward runs after test-kit-ta17-ta19 in run `7a609fa6`, and test-fixture-privacy-inventory runs in run `782f291f`, without the kit commandlet. Result: all 144 catalogued engine suites on one tree, 143 pass and 1 blocked by design (test-widget-persistence, until R04-FOLLOWUP-PERSISTENCE). Each suite has the result of its request in the table above. This replaces the mixed result of the third pass and of run `9d334167`.
+
+V1 gate (E6): run `6be5a064` ran test-replace-plan, test-graph-edit-workflow, test-graph-append, test-append-failure, test-call-log-sink, test-data-asset-create, test-datatable-rows and test-widget-roundtrip in one request, the command of `Tests/acceptance.json`. All eight pass. The first request, run `8bc737cf`, failed only on test-replace-plan: `TurboMCP.Replace.LinkedRetention` passed, but the automation report held one engine warning, `LogHttp: HTTP request timed out after 3.00 seconds URL=https://www.google.com/generate_204`. The editor Home Screen sends this connection check (`SHomeScreen.cpp`) after a start, and test-replace-plan is the first suite of that request. The suite refuses any native warning. The same warning is in 2 of the last 12 editor logs of this machine, and a name resolution failure of the same check is in one more. This is the network of this machine, not TurboMCP. The same request passed again with no change (run `6be5a064`).
+
+### S7 Live Coding reload
+
+No harness is committed. Two runs of a test harness on `b7a9f770` with uncommitted edits reached the Live Coding compile, but neither reloaded a class. The second run shows an engine defect that a contained harness cannot avoid.
+
+The harness of the attempt:
+
+- A test project Python tool runs the console command `LiveCoding.Compile`. The runner editor starts with `-unattended`, so Live Coding does not start with the editor. The command starts it. The 5.9.0 runner editor also registers `LiveCodingToolset.LiveCodingToolset`, because the plugin is a built-in game feature plugin.
+- A suite adds a plain C++ member to `UTurboMCPReadToolset` on the empty line after `GENERATED_BODY()` in `TurboMCPToolsets.h`. The class size changes, so a reload makes a new class (`DeferredRegistry.h` compares size and hash). No line moves. The suite puts the original bytes back after the compile.
+- The runner backs up that header only when the request selects the suite, and restores it after the editor stops.
+
+| Run | Result | Cause |
+| --- | --- | --- |
+| `02b85ffe` | `Live coding canceled` after 9 s | The header change needs about 161 compile actions. LiveCodingConsole asks for a confirmation above its action limit of 100. The console cannot open its confirmation dialog (`Failed to create dialog`, Windows error 1813), so the answer is No. The console reads `UE-CmdLineArgs`, and `-ini:Engine:[LiveCodingConsole]:bDisableActionLimit=True` removes the limit. |
+| `219fb0ed` | `Live coding succeeded, no code changes detected` | UnrealBuildTool compiled 161 `.lc.obj` files, but the console loaded the two project modules with 2 translation units in all, and no patch loaded. |
+
+Cause of the second result, from the 5.9.0 source: `StartLiveCoding` in `LiveCodingModule.cpp` gives Live++ the project root of the build virtual file system as `Z:\UEVFS\<name of the .uproject file>`, here `TurboMCPTest`. UnrealBuildTool names that root after the project folder (`CppRootPaths.cs`, `GetDirectoryName`), here `TestProject`: the objects are at `Z:/UEVFS/TestProject/...`. Live++ cannot map the objects of the project and plugin modules, so it finds no changed code. Live Coding with the UBA virtual file system therefore cannot patch a module of a project whose folder name differs from its `.uproject` name.
+
+A sound harness needs one of these changes:
+
+1. A test project whose folder name is the name of its `.uproject` file. A rename touches 28 tracked files, with 34 lines that name the project file or its log, and the editor then compiles the project modules and fills a new derived data cache.
+2. A target build without the UBA virtual file system. This compiles the engine modules again and gives the engine a new BuildId, so the package of run `5ce32f63` no longer loads in it.
+3. An engine fix in `LiveCodingModule.cpp`. TurboMCP does not change engine files.
+
+With one of them, the harness of the attempt is small: one test project Python tool, one suite, a suite-scoped header backup in `Tools/execution_recovery.py`, a request-scoped `UE-CmdLineArgs` entry in `Tools/execute-tests.py` and a 1200 s suite deadline (about 220 added lines with the unit tests).
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -570,7 +614,7 @@ The consumer phases check the exact archive and manifest hashes, install 405 fil
 - Closed on 2026-12-19: the failures of the second pass. The final sweep on `0bc18010` gives 142 pass, 1 fail and 1 blocked of 144 engine suites. All 12 suites of the second pass that had test or runner drift pass, and test-graph-swap-call passes on the committed acceptance asset. See [the third pass](#final-verification-on-590-release-2026-12-19-third-pass).
 - Partly closed on 2026-12-20: test-tidy-loop-cascade passes after `442b8f73` (run `9d334167`). Issues #6 and #7 are partly resolved: a visual acceptance of the full cascade is still open. test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
-- Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). The 5.9.0 `LiveCodingToolset` (`EnableLiveCoding`, `IsLiveCodingReady`, `CompileLiveCoding`) can start a Live Coding compile with no user interaction. A toolset class replacement needs a layout change of a tracked toolset header inside a runner session, and the runner refuses changed candidate files. No reviewed harness exists, so the reload did not run and S7 stays unverified at run time.
+- Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). On 2026-12-21 a test harness reached the Live Coding compile in the runner editor (runs `02b85ffe`, `219fb0ed`), but 5.9.0 Live Coding cannot patch the modules of this test project: it maps the build virtual file system root by the `.uproject` name, and UnrealBuildTool uses the folder name. No harness is committed, and S7 stays unverified at run time. See [S7 Live Coding reload](#s7-live-coding-reload) for the cause and the three possible changes.
 - Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
 - Open: the package DLL is built on the source engine and loads only in that engine build. A Launcher 5.9.0 build and its consumer runs are still needed for the public archive.
 - Engine fact for the owner: the 5.9.0 registry refuses an unknown parameter name and a missing parameter without a C++ default. A client must send the exact parameter names.
