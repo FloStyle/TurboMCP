@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "a9566fb04ef66093e630e5519fe45fc34c136966",
+  "plugin_tree": "10528ddd0c20ad377c86b37268c84892b78d0fb9",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 202,
@@ -482,7 +482,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDiagnosticConsole.cpp",
-          "line": 172
+          "line": 332
         }
       ],
       "test_references": [
@@ -1208,7 +1208,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 376
+          "line": 411
         }
       ],
       "test_references": [],
@@ -1232,7 +1232,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 499
+          "line": 534
         }
       ],
       "test_references": [],
@@ -1737,7 +1737,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 269
+          "line": 304
         }
       ],
       "test_references": [],
@@ -1760,7 +1760,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 800
+          "line": 835
         }
       ],
       "test_references": [],
@@ -2043,7 +2043,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCapture.cpp",
-          "line": 97
+          "line": 98
         }
       ],
       "test_references": [
@@ -2188,7 +2188,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreview.cpp",
-          "line": 48
+          "line": 49
         }
       ],
       "test_references": [
@@ -2585,7 +2585,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDiagnosticConsole.cpp",
-          "line": 168
+          "line": 328
         }
       ],
       "test_references": [
@@ -3286,7 +3286,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 374
+          "line": 409
         }
       ],
       "test_references": [],
@@ -3309,7 +3309,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 497
+          "line": 532
         }
       ],
       "test_references": [],
@@ -3682,7 +3682,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 267
+          "line": 302
         }
       ],
       "test_references": [],
@@ -3704,7 +3704,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 798
+          "line": 833
         }
       ],
       "test_references": [],
@@ -4294,6 +4294,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-diagnostic-console.py",
         "Tools/test-editor-log.py"
       ],
       "static_call_evidence": "parsed_call",

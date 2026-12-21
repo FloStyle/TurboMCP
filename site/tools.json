@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "251b8979aa2efee1fe816b4d7e6a92f41eb7a4a3060a762aa17480ade4b1e1a2",
+  "sourceTextSha256": "f9400327837b7e8633f6421cd4ebae8c372951de9b0b994d11306fdd5c1a1a3c",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -640,7 +640,7 @@
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects",
-      "description": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
+      "description": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
       "parameters": [
         {
           "name": "Target",
@@ -654,14 +654,14 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, or an existing CVar name with an optional single value. No chaining or newlines. Preview reads current state without changing it."
+          "description": "One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, an existing CVar name with an optional single value, or restore. No chaining or newlines. Preview reads current state without changing it."
         },
         {
           "name": "Confirmation",
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Session changes are not saved; restore the previous value when finished."
+          "description": "Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Changes are not saved to config; play end or Command restore puts back the original values."
         }
       ],
       "sourceLine": 1722
@@ -2431,7 +2431,7 @@
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally",
-      "description": "Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.",
+      "description": "Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. The dependency count of the Blueprint itself does not limit the scan. Limits: more than 4096 direct referencer packages refuse, and so does an unloaded referencer with a map, a redirector or more than 2048 unloaded hard dependencies; each refusal names the next step. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.",
       "parameters": [
         {
           "name": "Asset",
@@ -2462,7 +2462,7 @@
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving",
-      "description": "Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout and no guaranteed undo across compilation. Unsupported cases refuse before mutation; see PreviewTurboMCPVariableRename.",
+      "description": "Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout and no guaranteed undo across compilation. Unsupported cases, including event dispatchers, refuse before mutation; see PreviewTurboMCPVariableRename.",
       "parameters": [
         {
           "name": "Asset",
@@ -3627,7 +3627,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes",
-      "description": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
+      "description": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
       "parameters": [
         {
           "name": "Target",
@@ -3641,7 +3641,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, or an existing CVar name with an optional single value. No chaining or newlines. Preview reads current state without changing it."
+          "description": "One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, an existing CVar name with an optional single value, or restore. No chaining or newlines. Preview reads current state without changing it."
         }
       ],
       "sourceLine": 793
@@ -5231,7 +5231,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally",
-      "description": "Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.",
+      "description": "Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. The dependency count of the Blueprint itself does not limit the scan. Limits: more than 4096 direct referencer packages refuse, and so does an unloaded referencer with a map, a redirector or more than 2048 unloaded hard dependencies; each refusal names the next step. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.",
       "parameters": [
         {
           "name": "Asset",
@@ -5255,7 +5255,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references",
-      "description": "Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes, child default overrides and event dispatchers refuse; rename a dispatcher in the Blueprint editor. Dynamic/native references are outside inspection. No save or checkout.",
+      "description": "Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, more than 256 referencer packages (direct or transitive), child-name collisions, unsupported bindings/reference nodes and child default overrides refuse. Event dispatchers and delegate variables are out of scope: rename a dispatcher in the Blueprint editor, then compile its users. Dynamic/native references are outside inspection. No save or checkout.",
       "parameters": [
         {
           "name": "Asset",
