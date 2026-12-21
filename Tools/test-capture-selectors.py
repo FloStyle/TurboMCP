@@ -373,7 +373,8 @@ def main():
 
     missing = capture(session, "neighbours", target="BP_NodeTest:EventGraph:ffffff", size="1")
     check("a key that matches nothing is refused", refused(missing))
-    check("the refusal points at R-NODE-FIND", "R-NODE-FIND" in missing)
+    # The shared node ID rule names the reader that gives a current ID (issue #64).
+    check("the refusal points at ReadTurboMCPNodeFind", "ReadTurboMCPNodeFind" in missing)
 
     huge = capture(session, "neighbours", target=root_id or "BP_NodeTest:EventGraph:000000",
                    size="99999")

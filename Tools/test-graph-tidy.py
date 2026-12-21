@@ -173,8 +173,8 @@ def without_image_names(preview):
 
 
 def image_paths(preview):
-    """The image paths that a preview names, one for each before, after or tile line."""
-    return re.findall(r"^\S[^\n]*?: (\S.*?\.png)$", preview, re.M)
+    """Every PNG path that a preview names."""
+    return re.findall(r"\S+\.png", preview)
 
 
 def without_dirty_report(answer):
@@ -310,8 +310,8 @@ def main():
     # MaxCaptureFiles of them, so each one is in the capture folder with the capture name form.
     images = image_paths(preview_again)
     check("the preview images are in the capture folder with the capture name form",
-          images and all(re.search(r"/TurboMCP/Captures/[^/]+_[0-9A-F]{32}\.png$", path.replace("\\", "/"))
-                         for path in images), images)
+          bool(images) and all(re.search(r"/TurboMCP/Captures/[^/]+_[0-9A-F]{32}\.png$", path.replace("\\", "/"))
+                               for path in images), str(images))
 
     # -----------------------------------------------------------------------------------------
     print()
