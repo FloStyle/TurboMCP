@@ -406,26 +406,26 @@ public:
 	/**
 	 * Read retained call-log records, newest first. Does not clear the log or change recording settings; this request may itself be recorded.
 	 * Engine records may lack arguments or resolved names. Unknown sizes are not zero. Arguments and results are escaped single-line excerpts capped at 200 characters with an explicit truncation marker. Records are not the same as completed calls; use ReadTurboMCPCallCost for call totals.
-	 * @param Filter Required string. Case-insensitive substring of toolset, tool, source, arguments or status (ok/error/incomplete). Empty matches all records; e.g. BP_NodeTest. This call can match its own recorded filter argument.
+	 * @param Filter Optional string. Case-insensitive substring of toolset, tool, source, arguments or status (ok/error/incomplete). Omitted or empty matches all records; e.g. BP_NodeTest. This call can match its own recorded filter argument.
 	 * @param Limit Optional string of positive decimal digits, e.g. 50. Omitted or empty uses 50; values above 500 are capped at 500. Zero, signs and fractions are refused.
-	 * @param Since Required timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated.
+	 * @param Since Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Limit = ""))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Filter = "", Limit = ""))
 	static FString ReadTurboMCPCallLog(
 		const FString& Filter,
 		const FString& Limit,
-		const FString& Since);
+		const FString& Since = TEXT(""));
 
 	/**
 	 * Summarize retained call costs, durations and failures. Does not clear the log or change recording settings; this request may itself be recorded.
 	 * Related records are grouped into calls. Rankings and totals cover matching retained calls, not all historical activity. Unknown measurements are not zero; token counts are estimates.
-	 * @param Since Required timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Empty has no lower bound. Selects calls strictly after the timestamp using text comparison; other date formats are not normalized or validated.
+	 * @param Since Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Selects calls strictly after the timestamp using text comparison; other date formats are not normalized or validated.
 	 * @param Filter Optional string. Case-insensitive substring of the tool label, toolset, tool or source; e.g. TurboMCPReadToolset. Omitted or empty includes all retained calls. Unlike CallLog, does not search arguments or status.
 	 * @param Cap Optional string of positive decimal digits, e.g. 10. Omitted or empty uses 10; values above 50 are capped at 50. Limits displayed rows per list, not analysis or totals. Zero, signs and fractions are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPCallCost(
-		const FString& Since,
+		const FString& Since = TEXT(""),
 		const FString& Filter = TEXT(""),
 		const FString& Cap = TEXT(""));
 
@@ -1372,11 +1372,11 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * @param SourceNodeId Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused.
      * @param SourcePin Required exact output pin name, case-sensitive and not trimmed. Must have linked consumers. Example: ReturnValue when exposed by the source node.
      * @param TargetNodeId Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
-     * @param TargetTypeId Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
+     * @param TargetTypeId Optional supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
      * @param TargetPin Required exact output pin name on the existing or new target, case-sensitive and not trimmed. Must be compatible with every source consumer. Example: ReturnValue; this is not an execute input.
      * @param KeepSource Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Read", TargetNodeId = ""))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read", TargetNodeId = "", TargetTypeId = ""))
 	static FString PreviewTurboMCPGraphRepoint(
 		const FString& Asset, const FString& GraphName, const FString& SourceNodeId,
 		const FString& SourcePin, const FString& TargetNodeId, const FString& TargetTypeId,
@@ -2418,11 +2418,11 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * @param SourceNodeId Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused.
      * @param SourcePin Required exact output pin name, case-sensitive and not trimmed. Must have linked consumers. Example: ReturnValue when exposed by the source node.
      * @param TargetNodeId Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
-     * @param TargetTypeId Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
+     * @param TargetTypeId Optional supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
      * @param TargetPin Required exact output pin name on the existing or new target, case-sensitive and not trimmed. Must be compatible with every source consumer. Example: ReturnValue; this is not an execute input.
      * @param KeepSource Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Write", TargetNodeId = ""))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write", TargetNodeId = "", TargetTypeId = ""))
 	static FString EditTurboMCPGraphRepoint(
 		const FString& Asset, const FString& GraphName, const FString& SourceNodeId,
 		const FString& SourcePin, const FString& TargetNodeId, const FString& TargetTypeId,

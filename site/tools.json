@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "de38a807087391c07005e21f7bccb076f76e5cc7c764918e3061489abd50af76",
+  "sourceTextSha256": "0aab721f209a35b72d867a0151d5db799ac8805dfb64def0a8cfa2333127eca7",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -1393,7 +1393,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused."
+          "description": "Optional supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused."
         },
         {
           "name": "TargetPin",
@@ -4335,7 +4335,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused."
+          "description": "Optional supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused."
         },
         {
           "name": "TargetPin",
@@ -5739,9 +5739,9 @@
         {
           "name": "Since",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Empty has no lower bound. Selects calls strictly after the timestamp using text comparison; other date formats are not normalized or validated."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Selects calls strictly after the timestamp using text comparison; other date formats are not normalized or validated."
         },
         {
           "name": "Filter",
@@ -5772,7 +5772,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required string. Case-insensitive substring of toolset, tool, source, arguments or status (ok/error/incomplete). Empty matches all records; e.g. BP_NodeTest. This call can match its own recorded filter argument."
+          "description": "Optional string. Case-insensitive substring of toolset, tool, source, arguments or status (ok/error/incomplete). Omitted or empty matches all records; e.g. BP_NodeTest. This call can match its own recorded filter argument."
         },
         {
           "name": "Limit",
@@ -5784,9 +5784,9 @@
         {
           "name": "Since",
           "type": "const FString&",
-          "required": true,
-          "default": null,
-          "description": "Required timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated."
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated."
         }
       ],
       "sourceLine": 414
