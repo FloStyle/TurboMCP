@@ -418,7 +418,7 @@ def main():
     left_alone = re.search(r"left alone: (\d+) backward DATA", kit_preview)
     left_alone_count = int(left_alone.group(1)) if left_alone else 0
     check("the preview lists exactly the backward DATA wires that the edit leaves",
-          left_alone_count == len(listed) and after_data == left_alone_count and after_data <= before_data,
+          len(listed) == min(left_alone_count, 12) and after_data == left_alone_count and after_data <= before_data,
           "backward-data before %d, after %d; preview count %d; listed %s; carried %s"
           % (before_data, after_data, left_alone_count, listed, sorted(carried)))
     # Check 16, the part that TA-4 carries: the exclusive pure chain moves with its consumer and lands

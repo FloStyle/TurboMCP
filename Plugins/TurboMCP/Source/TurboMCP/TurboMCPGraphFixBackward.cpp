@@ -789,12 +789,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 
 		for (UEdGraphPin* Pin : Node->Pins)
 		{
-			if (Pin == nullptr || Pin->Direction != EGPD_Output || Pin->LinkedTo.Num() == 0)
+			// Step 9 counts backward data wires on the layout that the edit writes.
+			if (Pin == nullptr || Pin->Direction != EGPD_Output || Pin->LinkedTo.Num() == 0
+				|| Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec)
 			{
 				continue;
 			}
-
-			const bool bIsExec = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
 
 			for (UEdGraphPin* Link : Pin->LinkedTo)
 			{
@@ -826,12 +826,6 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 					continue;
 				}
 
-				// A backward data wire is counted after every rule has planned its moves (step 7b):
-				// the R1 pure carry and R2 can repair one, so a count made here would overstate it.
-				if (!bIsExec)
-				{
-					continue;
-				}
 
 				++OutPlan.BackwardExecFound;
 
@@ -1412,9 +1406,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 
 	// ---- 9. Backward data wires that the edit leaves --------------------------------------------
 	//
-	// Counted with the report's predicate on the layout that the edit writes: the planned one when the
-	// edit applies, the current one when it writes nothing. The R1 pure carry and R2 move producers left
-	// of their consumers, so a count made before planning listed wires that the edit repairs.
+	// The R1 pure carry and R2 can repair a data wire, so the count uses the report's predicate on the
+	// layout that the edit writes: the planned one when the edit applies, else the current one.
 	auto RectAfterEdit = [&OutPlan](const FNode& InNode)
 	{
 		FTurboMCPLayoutReport::FRect Rect = PlannedRect(InNode);
@@ -1531,8 +1524,7 @@ FString FTurboMCPGraphFixBackward::RenderPreview(const FPlan& InPlan)
 			? FString::Printf(TEXT("; the first %d are listed"), InPlan.UncoveredDataWires.Num())
 			: FString();
 		Out += FString::Printf(
-			TEXT("\n    left alone: %d backward DATA wire(s) that no rule covers, because R1 repairs exec ")
-			TEXT("wires only and a data wire is repaired only through a getter or a pure node%s:"),
+			TEXT("\n    left alone: %d backward DATA wire(s) that stay backward in the layout that the edit writes%s:"),
 			InPlan.UncoveredDataWiresTotal, *CapNote);
 		for (const FString& Wire : InPlan.UncoveredDataWires)
 		{
@@ -1746,7 +1738,7 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 	if (InPlan.UncoveredDataWiresTotal > 0)
 	{
 		Out += FString::Printf(
-			TEXT("\n    left alone: %d backward DATA wire(s) that no rule covers"),
+			TEXT("\n    left alone: %d backward DATA wire(s) that stay backward in the layout that the edit writes"),
 			InPlan.UncoveredDataWiresTotal);
 	}
 
