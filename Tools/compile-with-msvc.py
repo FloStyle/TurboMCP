@@ -198,8 +198,10 @@ def to_clang_shared(lines):
     """Translate MSVC shared flags into clang-cl equivalents.
 
     The PCH flags are dropped because clang compiles syntax only, /external:I
-    becomes -isystem so engine headers stay external, and the MSVC-only warning
-    switches are dropped; clang gets its own unreachable-code error instead.
+    becomes -imsvc so engine headers stay system headers, and the MSVC-only
+    warning switches are dropped; clang gets its own unreachable-code error
+    instead. The internal MSVC switches /d1, /d2 and /dx are dropped: clang-cl
+    reads an unknown slash argument as a file name and fails.
     """
     converted = []
     for raw in lines:
@@ -211,11 +213,29 @@ def to_clang_shared(lines):
             continue
         if lowered.startswith('/we') or lowered.startswith('/wd') or lowered.startswith('/wx'):
             continue
+        if lowered.startswith(('/d1', '/d2', '/dx', '/external:w')):
+            continue
         if lowered.startswith('/external:i'):
-            converted.append('-isystem ' + line[len('/external:I'):].strip())
+            converted.append('-imsvc ' + line[len('/external:I'):].strip())
             continue
         converted.append(line)
     return converted
+
+
+def clang_includes(includes, pch_header):
+    """Turn the forced includes into front-end includes for clang-cl, order kept.
+
+    For /FI the clang-cl driver looks for <header>.pch, finds the MSVC PCH next
+    to the shared PCH header and fails on it. A front-end -include skips that
+    lookup. The shared PCH header comes first when the response file omits it.
+    """
+    paths = [flag[3:].strip().strip('"') for flag in includes]
+    if not any(pathlib.Path(path) == pathlib.Path(pch_header) for path in paths):
+        paths.insert(0, pch_header)
+    result = []
+    for path in paths:
+        result += ['-Xclang -include', f'-Xclang "{path}"']
+    return result
 
 
 def exit_code(errors, warnings, allow_warnings):
@@ -275,8 +295,10 @@ def main(argv=None):
 
     reference = references[0]
     if args.file:
-        wanted = pathlib.Path(args.file).stem + '.obj.rsp'
-        matches = [p for p in references if p.name == wanted]
+        # UBT names a response file <file>.cpp.obj.rsp; older layouts used <stem>.obj.rsp.
+        name = pathlib.Path(args.file).name
+        wanted = {name + '.obj.rsp', pathlib.Path(name).stem + '.obj.rsp'}
+        matches = [p for p in references if p.name in wanted]
         if not matches:
             print('BLOCKED: no response file for %s' % args.file)
             return 2
@@ -296,7 +318,12 @@ def main(argv=None):
         return 2
 
     if args.clang:
-        converted = to_clang_shared(read_rsp(shared, roots))
+        # The per-file response carries /std: and other trailing flags, as for MSVC.
+        merged = read_rsp(shared, roots)
+        has_std = any(line.lower().startswith('/std:') for line in merged)
+        merged += [flag for flag in trailing
+                   if flag not in merged and not (has_std and flag.lower().startswith('/std:'))]
+        converted = to_clang_shared(merged)
         shared = scratch / 'shared.rsp'
         shared.write_text('\n'.join(converted) + '\n', encoding='utf-8')
         print('clang: syntax-only, shared flags %s' % shared)
@@ -332,18 +359,28 @@ def main(argv=None):
         lines = [f'"{source}"']
         if args.sources:
             lines.append(f'/I"{sources.as_posix()}"')
-        lines += [f'@"{shared}"'] + includes
+        lines.append(f'@"{shared}"')
         if args.clang:
-            lines += [f'/FI"{yuu}"', '-fsyntax-only',
+            lines += clang_includes(includes, yuu)
+            lines += ['-fsyntax-only',
                       '-Werror=unreachable-code-aggressive', '/nologo', '/TP']
         else:
-            lines += [f'/Yu"{yuu}"', f'/Fp"{pch}"', f'/Fo"{obj}"', '/nologo', '/TP']
+            lines += includes + [f'/Yu"{yuu}"', f'/Fp"{pch}"', f'/Fo"{obj}"', '/nologo', '/TP']
         per_file = scratch / (source.stem + '.rsp')
         per_file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         code = run([str(cl), '@' + str(per_file)], engine_source, log)
         text = log.read_text(encoding='utf-8', errors='replace')
-        errors = len(re.findall(r' error ', text))
-        warnings = len(re.findall(r' warning C', text))
+        if args.clang:
+            # Every error counts. A warning counts only in plugin code: the engine
+            # headers come in through /I, so clang reports their own warnings too,
+            # and the gate is about TurboMCP sources only.
+            errors = len(re.findall(r'(?m)^.+[:(]\d+[,:]\d+\)?: (?:fatal )?error:', text))
+            errors += len(re.findall(r'(?m)^(?:clang-cl: )?(?:fatal )?error:', text))
+            warnings = len(re.findall(
+                r'(?m)^.*Plugins[\\/]TurboMCP[\\/][^(:]+[:(]\d+[,:]\d+\)?: warning:', text))
+        else:
+            errors = len(re.findall(r' error ', text))
+            warnings = len(re.findall(r' warning C', text))
         c4702 = len(re.findall(r'C4702', text))
         total_errors += errors
         total_warnings += warnings
@@ -359,6 +396,9 @@ def main(argv=None):
     if failed:
         print('failing files: %s' % ', '.join(failed))
     status = exit_code(total_errors, total_warnings, args.allow_warnings)
+    if status == 0 and failed:
+        # A compiler that exits non-zero with no counted diagnostic still failed.
+        status = 1
     if status == 3:
         print('DIAGNOSIS ONLY: %d warnings, not a pass' % total_warnings)
     elif status == 0:
