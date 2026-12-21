@@ -451,6 +451,8 @@ class FPlayTargetProbe : public IAutomationLatentCommand
     double Deadline=FPlatformTime::Seconds()+45;
     double Next=0;
     FString Evidence=TEXT("Focused PIE target isolation; not the full CommonPlay suite.\n");
+    FString GamepadHold;
+    int32 GamepadTarget=1;
     bool WasActive=false;
     bool OwnsPlay=false;
     void Record(const FString& Text)
@@ -504,6 +506,24 @@ public:
             Test->TestFalse(TEXT("Selected-client hold admitted"),Hold.StartsWith(TEXT("error:")));
             const FString WrongRelease=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[1],TEXT("release"),TEXT(""),TEXT(""),TEXT(""));Record(WrongRelease);
             Test->TestTrue(TEXT("Other client cannot release owned input"),WrongRelease.Contains(TEXT("another")));
+            // The console target selects only the exec world: the answer must name the other client and the editor.
+            const FWorldContext* TargetContext=GEditor->GetWorldContextFromWorld(Worlds[0].Get());
+            const FWorldContext* OtherContext=GEditor->GetWorldContextFromWorld(Worlds[1].Get());
+            if (Test->TestTrue(TEXT("Both client world contexts exist"),TargetContext && OtherContext))
+            {
+                const FString Client=FString::Printf(TEXT("pie:%d"),TargetContext->PIEInstance);
+                const FString Prefix=TEXT("Other live worlds in this process: ");
+                for (const FString& Text:{UTurboMCPPreviewToolset::PreviewTurboMCPDiagnosticConsole(Client,TEXT("Log list LogTemp")),
+                    UTurboMCPPreviewToolset::PreviewTurboMCPDiagnosticConsole(Client,TEXT("Log LogTemp log"))})
+                {
+                    Record(Text);
+                    TArray<FString> ConsoleLines,Listed;Text.ParseIntoArrayLines(ConsoleLines);
+                    for (const FString& Candidate:ConsoleLines) if (Candidate.StartsWith(Prefix)) Candidate.RightChop(Prefix.Len()).ParseIntoArray(Listed,TEXT(", "));
+                    Test->TestTrue(TEXT("Named-client console answer states process-wide scope"),Text.Contains(TEXT("Scope: process-wide")));
+                    Test->TestTrue(TEXT("Named-client console answer names the editor and the other client, not the target"),
+                        Listed.Contains(TEXT("editor")) && Listed.Contains(FString::Printf(TEXT("pie:%d"),OtherContext->PIEInstance)) && !Listed.Contains(Client));
+                }
+            }
             Stage=2;Next=FPlatformTime::Seconds()+0.15;return false;
         }
         if (Stage==2)
@@ -511,12 +531,43 @@ public:
             Test->TestTrue(TEXT("Selected player received key"),Worlds[0]->GetFirstPlayerController()->IsInputKeyDown(EKeys::K));
             Test->TestFalse(TEXT("Other player did not receive key"),Worlds[1]->GetFirstPlayerController()->IsInputKeyDown(EKeys::K));
             Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[0],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
-            GEditor->RequestEndPlayMap();Stage=3;return false;
+            GamepadTarget=1;Stage=3;return false;
+        }
+        if (Stage==3)
+        {
+            // Gamepad to each client in turn. Isolation is the contract: never the other client.
+            // An axis, not a face button: CommonUI consumes face buttons as UI actions before the player.
+            Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("focus"),TEXT(""),TEXT(""),TEXT("")));
+            GamepadHold=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("hold"),TEXT("Gamepad_RightX"),TEXT("0.5"),TEXT("1"));Record(GamepadHold);
+            Stage=4;Next=FPlatformTime::Seconds()+0.15;return false;
+        }
+        if (Stage==4)
+        {
+            const bool SelectedDown=Worlds[GamepadTarget]->GetFirstPlayerController()->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f;
+            const bool OtherDown=Worlds[1-GamepadTarget]->GetFirstPlayerController()->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f;
+            Test->TestFalse(TEXT("Gamepad input did not reach the other client"),OtherDown);
+            if (GamepadHold.StartsWith(TEXT("error:")))
+            {
+                Test->TestTrue(TEXT("Gamepad refusal states that no input was sent"),GamepadHold.Contains(TEXT("no input was sent"),ESearchCase::IgnoreCase));
+                Test->TestFalse(TEXT("Refused gamepad input reached no client"),SelectedDown);
+            }
+            else
+            {
+                Test->TestTrue(TEXT("Selected client received the gamepad axis"),SelectedDown);
+                Record(UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[GamepadTarget]));
+                Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
+            }
+            Record(FString::Printf(TEXT("Gamepad result for client %d: %s; selected player axis set: %s"),GamepadTarget,
+                GamepadHold.StartsWith(TEXT("error:"))?TEXT("refused"):TEXT("admitted"),SelectedDown?TEXT("yes"):TEXT("no")));
+            if (GamepadTarget==1) {GamepadTarget=0;Stage=3;return false;}
+            GEditor->RequestEndPlayMap();Stage=5;return false;
         }
         if (GEditor->IsPlaySessionInProgress()) return false;
         OwnsPlay=false;
         for (const FString& Token:Tokens)
             Test->TestTrue(TEXT("Ended-session token refuses"),UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Token).StartsWith(TEXT("error:")));
+        const FString EditorConsole=UTurboMCPPreviewToolset::PreviewTurboMCPDiagnosticConsole(TEXT("editor"),TEXT("Log list LogTemp"));Record(EditorConsole);
+        Test->TestTrue(TEXT("Console names no other world after play ends"),EditorConsole.Contains(TEXT("Other live worlds in this process: none")));
         Record(TEXT("Two-client probe finished; assertions determine result. No full-suite claim."));return true;
     }
 };

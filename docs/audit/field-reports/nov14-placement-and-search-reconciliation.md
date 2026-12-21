@@ -18,6 +18,8 @@ Stock Unreal 5.8.4 exposes Find-in-Blueprints indexed search data through `FFind
 
 The field assets and exact original revision are unavailable. The prior full append wrapper failure on its literal-count assertion is retained; the focused inventory pass does not certify that wrapper.
 
+Unreal 5.9.0 review (2026-12-21): the API is the same, and a decode of the saved tag can load a string table asset. The design, its size and the owner decisions are in [NOV13-03 saved index search on Unreal 5.9.0](../nov13-03-saved-index-ue59.md).
+
 ## NOV10-02: one-client policy refusal
 
 The November 10 report says every read call failed in one of six concurrent clients, while the other clients and editor kept working. It does not retain an exact failing tool name, error payload, client toolset list, or transport log. Current `TurboMCPToolPolicy::IsAllowed` has distinct text for an unknown policy entry, a disabled preference, and a recovery latch; none uses the reported phrase "tool policy unavailable." `TurboMCPCallRecorder.cpp` checks the wrapped tool and policy before executing it, but this source review cannot establish whether that client's error came from the plugin, a stale client registration, or the external MCP layer. The earlier NOV09-18 discovery fix only covers known unknown-name and disabled-tool paths. Do not infer a concurrency defect or close NOV10-02 from those tests.

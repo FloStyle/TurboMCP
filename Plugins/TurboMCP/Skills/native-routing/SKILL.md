@@ -22,6 +22,7 @@ TurboMCP adds four toolsets: `TurboMCP.TurboMCPReadToolset`, `LookToolset`, `Pre
 | Refactor or lay out a graph | Preview and Edit `GraphRepoint`, `GraphSwapCall`, `GraphTidy`, `GraphKnots`, `GraphDead` | `BlueprintToolset.ArrangeGraphLayered` |
 | Pin default, compile | `EditTurboMCPPinDefault`, `EditTurboMCPCompile` | `BlueprintToolset.SetPinValue`, `CompileBlueprint` |
 | Delete, revert, save an asset | Preview and Edit `AssetDelete`, `AssetRevert`; `EditTurboMCPSave`, `ReadTurboMCPDirtyList` | `AssetToolset.Delete` (force delete), `ReloadAsset`, `SaveAsset` |
+| Find an asset, list its referencers | `ReadTurboMCPAssetSearch`, `ReadTurboMCPRefs`, `ReadTurboMCPRefsBatch` | `AssetToolset.FindAssets` (substring, no wildcard, saved assets only), `GetReferencers` (full path only) |
 | Data table rows | Preview and Edit `DataTableRows` | `DataTableToolset.AddRows`, `SetRows`, `RemoveRows` (no undo entry) |
 | Widget properties and bindings | `ReadTurboMCPWidgetProperty`, Preview and Edit `WidgetProperty`, `WidgetRetarget`, `WidgetSubtreeCopy` | none |
 | Process-wide console change | Preview and Edit `DiagnosticConsole` | `ConsoleSubsystem.RunConsoleCommand` |
