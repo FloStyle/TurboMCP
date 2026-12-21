@@ -295,7 +295,7 @@ Unreal gives no read of the Slate event debugger state. TurboMCP assumes that th
 
 ### Capture files
 
-Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders.
+Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. A limit below 50 can delete the first images of that call before it returns.
 
 ### Node IDs and member names
 

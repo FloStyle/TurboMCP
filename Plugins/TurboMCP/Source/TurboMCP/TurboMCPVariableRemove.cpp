@@ -574,10 +574,8 @@ bool DefaultValue(UBlueprint* Blueprint, FName Name, FString& Out)
     return Property && FBlueprintEditorUtils::PropertyValueToString(Property, reinterpret_cast<const uint8*>(CDO), Out);
 }
 
-// The scan of variable remove: the direct referencers of the owner class package and of its child
-// class packages. A reader of the member imports the class that declares it or a child class, so a
-// package that reaches the owner only through other packages holds no reader. Returns the refusal
-// reason without the "error: " prefix, or an empty string with the sorted candidates in OutPackages.
+// A reader imports the declaring class or a child class, so only direct referencers of those packages can hold one.
+// Returns the refusal reason without the "error: " prefix, or empty and the sorted candidates in OutPackages.
 FString ScanPackages(const TArray<FName>& ClassPackages, TFunctionRef<bool(FName, TArray<FName>&)> GetReferencers,
     TFunctionRef<bool(FName)> IsUnsaved, TFunctionRef<bool(FName, FString&)> InspectCandidate, TArray<FName>& OutPackages)
 {

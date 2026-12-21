@@ -4144,7 +4144,7 @@ namespace
    for (UEdGraphPin* Q:N->Pins) if(Q && Q->PinId==P->PinId) return Q;
    return nullptr;
   };
-  // The capture writer keeps the newest images within the MaxCaptureFiles setting (issue #65 CP-23).
+  // The capture writer keeps the newest images within the MaxCaptureFiles setting.
   const FString Stem=FPaths::MakeValidFileName(Blueprint->GetName()+TEXT("_")+Original->GetName()+TEXT("_tidy"));
   Result=TEXT("Native graph previews (transient copy; no live asset changes):");
   for(int32 Side=0;Side<2;++Side)

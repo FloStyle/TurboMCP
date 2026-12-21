@@ -137,7 +137,7 @@ bool FTurboMCPNodeIdBareKeyEveryToolTest::RunTest(const FString& Parameters)
             TurboMCPCaptureSelector::Resolve(TEXT("neighbours"), UniqueKey, 0, Asset, Graph, nullptr, Selection, Why)
             && Selection.Targets.Contains(A));
         ExpectResolved(TEXT("LookTurboMCPCapture neighbours"), Why);
-        // A full ID MUST name the graph of the call; before the shared rule, the key alone was used.
+        // A full ID MUST name the graph of the call.
         const FString OtherGraphId = FString::Printf(TEXT("%s:%s:%s"), *BP->GetName(), *Target->GetName(), *UniqueKey);
         Why.Reset();
         TestFalse(TEXT("Capture neighbours refuses a full ID of another graph"),
