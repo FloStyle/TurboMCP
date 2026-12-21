@@ -287,14 +287,14 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	OutPlan.Asset = InAsset.TrimStartAndEnd();
 	OutPlan.GraphName = InGraphName.TrimStartAndEnd();
 
-    // Reader branch headings describe output groups, not executable writer links.
-    // Reject them before validation rather than silently discarding control flow.
-    for (const auto& Line : TurboMCPGraphTextLex::SplitLines(InText))
-        if (Line.Text.TrimStart().StartsWith(TEXT(":")))
-        {
-            OutError = FString::Printf(TEXT("line %d: reader-only branch section. Append and replace do not infer wires from :then/:else headings. Label the Branch with '; label Choice' after its form, then put execute (-> Choice:then) or execute (-> Choice:else) inside each destination node form. Use the exact input/output pin names from the reader or node-type preview."), Line.Number);
-            return false;
-        }
+	// Reader branch headings describe output groups, not executable writer links.
+	// Reject them before validation rather than silently discarding control flow.
+	for (const auto& Line : TurboMCPGraphTextLex::SplitLines(InText))
+		if (Line.Text.TrimStart().StartsWith(TEXT(":")))
+		{
+			OutError = FString::Printf(TEXT("line %d: reader-only branch section. Append and replace do not infer wires from :then/:else headings. Label the Branch with '; label Choice' after its form, then put execute (-> Choice:then) or execute (-> Choice:else) inside each destination node form. Use the exact input/output pin names from the reader or node-type preview."), Line.Number);
+			return false;
+		}
 
 	// ---- 1. THE CHECKER RUNS FIRST, BECAUSE IT IS THE GATE EVERY WRITER DEPENDS ON -----------------
 	//
@@ -1193,8 +1193,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     };
 	// Use one transaction for live edits. Failure attempts undo; restoration remains unverified.
 	TUniquePtr<FScopedTransaction> Transaction;
-    if (!bScratch && !bJoinCallerTransaction)
-        Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
+	if (!bScratch && !bJoinCallerTransaction)
+		Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
 	if (!bScratch) Blueprint->Modify();
 	Graph->Modify();
 

@@ -113,12 +113,12 @@ void FTurboMCPModule::RegisterToolsets()
 		return;
 	}
 
-    TArray<FString> PolicyToolNames;
-    for (const auto& Class:TurboMCPToolsets::GetToolsetClasses())
-        for (TFieldIterator<UFunction> Function(Class.Get());Function;++Function)
-            if (Function->HasMetaData(TEXT("AICallable"))) PolicyToolNames.AddUnique(Function->GetName());
-    if (const UTurboMCPSettings* Settings=UTurboMCPSettings::Get())
-        TurboMCPToolPolicy::Initialize(*Settings,PolicyToolNames);
+	TArray<FString> PolicyToolNames;
+	for (const auto& Class:TurboMCPToolsets::GetToolsetClasses())
+		for (TFieldIterator<UFunction> Function(Class.Get());Function;++Function)
+			if (Function->HasMetaData(TEXT("AICallable"))) PolicyToolNames.AddUnique(Function->GetName());
+	if (const UTurboMCPSettings* Settings=UTurboMCPSettings::Get())
+		TurboMCPToolPolicy::Initialize(*Settings,PolicyToolNames);
 	RegisterTurboMCPToolsets();
     // Stock-engine containment: these native paths bypass the plugin's write
     // and rollback safeguards. Exact suffixes avoid blocking unrelated tools.

@@ -467,12 +467,12 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		return FString::Printf(TEXT("error: %s has no material to write into"), *InPlan.Asset);
 	}
 
-    FTurboMCPMaterial::FPlan Current;
-    FString CurrentError;
-    if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks,
-        FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
-        ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
-        return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing changed.");
+	FTurboMCPMaterial::FPlan Current;
+	FString CurrentError;
+	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks,
+		FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
+		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing changed.");
 
 	const FString WiringBefore = ConnectionSnapshot(Current, false);
 	const TArray<FString> CompileErrorsBefore = UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);

@@ -514,9 +514,9 @@ FString FTurboMCPGraphDead::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
 {
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
-        || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: dead-node removal requires an idle editor outside PIE and active transactions.");
+	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
+		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: dead-node removal requires an idle editor outside PIE and active transactions.");
 
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);

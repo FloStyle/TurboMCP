@@ -489,20 +489,20 @@ FString FTurboMCPGraphSwapCall::RenderPreview(const FPlan& InPlan)
 	{
 		Out += FString::Printf(TEXT("\n- %s%s => replacement.%s; peer %s:%s"), Link.bNewInput ? TEXT("new input ") : TEXT("migrate "), *Link.PinName, *Link.NewPinName, *Link.OtherNodeId, *Link.OtherPinName);
 	}
-    if (InPlan.bTargetSelf) Out += TEXT("\nreceiver: use self; discard old receiver links/default only; receiver source nodes are retained");
-    FTurboMCPAssetResolver::FResolved R;
-    if (FTurboMCPAssetResolver::Resolve(InPlan.Asset,R).IsEmpty())
-        if (UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath))
-            if (UEdGraph* G=FindGraph(BP,InPlan.GraphName))
-                if (UEdGraphNode* N=NodeById(G,InPlan.OldNodeId))
-                    for (const UEdGraphPin* P : N->Pins)
-                        if (P && !(InPlan.bTargetSelf && P->PinName == UEdGraphSchema_K2::PN_Self) && !IsImplicitStaticReceiver(N, P) && P->Direction==EGPD_Input && P->LinkedTo.IsEmpty() && P->PinType.PinCategory!=TEXT("exec") && !P->bDefaultValueIsIgnored)
-                        {
-                            const FString Name=P->PinName.ToString();
-                            Out+=TEXT("\n- default ")+Name+TEXT(" => ")+(InPlan.PinMap.Contains(Name)?InPlan.PinMap[Name]:Name);
-                            Out+=TEXT(": ")+P->DefaultValue+TEXT(" ")+P->DefaultTextValue.ToString();
-                            if(P->DefaultObject) Out+=TEXT(" ")+P->DefaultObject->GetPathName();
-                        }
+	if (InPlan.bTargetSelf) Out += TEXT("\nreceiver: use self; discard old receiver links/default only; receiver source nodes are retained");
+	FTurboMCPAssetResolver::FResolved R;
+	if (FTurboMCPAssetResolver::Resolve(InPlan.Asset,R).IsEmpty())
+		if (UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath))
+			if (UEdGraph* G=FindGraph(BP,InPlan.GraphName))
+				if (UEdGraphNode* N=NodeById(G,InPlan.OldNodeId))
+					for (const UEdGraphPin* P : N->Pins)
+						if (P && !(InPlan.bTargetSelf && P->PinName == UEdGraphSchema_K2::PN_Self) && !IsImplicitStaticReceiver(N, P) && P->Direction==EGPD_Input && P->LinkedTo.IsEmpty() && P->PinType.PinCategory!=TEXT("exec") && !P->bDefaultValueIsIgnored)
+						{
+							const FString Name=P->PinName.ToString();
+							Out+=TEXT("\n- default ")+Name+TEXT(" => ")+(InPlan.PinMap.Contains(Name)?InPlan.PinMap[Name]:Name);
+							Out+=TEXT(": ")+P->DefaultValue+TEXT(" ")+P->DefaultTextValue.ToString();
+							if(P->DefaultObject) Out+=TEXT(" ")+P->DefaultObject->GetPathName();
+						}
 
 	Out += TEXT("\nPreview only; edit replans from current state. No compile or save. KeepOld=true deliberately leaves a disconnected old node; false removes it after transfer checks. Inspect layout after editing.");
 	return Out;
