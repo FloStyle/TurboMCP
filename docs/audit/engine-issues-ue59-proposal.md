@@ -63,7 +63,7 @@ Plugin work remains OCT27-14: validate on temporary owned state, preserve extern
 
 ## PIE stop result versus teardown errors (NOV04-37 / X-119)
 
-Status: response/state disagreement reproduced on 2026-11-05 and traced to stock result interception. The reported persistent PIE session remains unreproduced. No engine changes.
+Status: response/state disagreement reproduced on 2026-11-05 and traced to stock result interception. Not reproduced on Unreal 5.9.0 (see the 5.9.0 result below). The reported persistent PIE session remains unreproduced. No engine changes.
 
 The field report says three stock stop calls returned teardown script-error text, with PIE still running after one call. Current stock `EditorAppToolset.cpp` implements `StopPIE` around line 965: it starts `FPIEShutdownWatcher` before `RequestEndPlayMap`. The watcher around line 831 subscribes to `ShutdownPIE`, completes only after that event, and reports a 30-second timeout. `IsPIERunning` checks `GEditor->PlayWorld`. The inspected file has no local modifications. This contradicts an immediate-success diagnosis; it does not explain the reported error interception or prove shutdown always succeeds.
 
@@ -80,6 +80,16 @@ Run `fc8d5b53ec3746bab9a54082abc7cca7` built successfully on stock Unreal, then 
 Reproduction `8a4f59ba87ee40608ad3a351aaa17bd0` passed its assertions with a separate `AutomationTestToolset.GetTestResults` query: clean control and null-reference case each fired ShutdownPIE and left no PlayWorld or active session. Expected diagnostics are limited to the exact fixture null-reference message, observed twice. Failed runs `fc8d5b53ec3746bab9a54082abc7cca7` and `45eaa5ea51a848b1b761087a3b9c8a13` remain evidence. Offline gate `6d4e2328e5f84535b1720d5eab3fa05f` passed. Run the focused reproduction with `TMCP_PIE_STOP_ONLY=1` and the supervised engine suite `test-vision-workflow`.
 
 Current stock-engine workflow: call `EditorToolset.EditorAppToolset.StopPIE`, retain any script error, then independently call `EditorToolset.EditorAppToolset.IsPIERunning`. Only proceed with editor mutations after it returns false. If true, report the active session and investigate; do not equate the stop request with completion or blindly repeat mutations. The reported persistent session remains unreproduced. The engine output defect remains open for upstream correction; a passing reproduction is not a fix.
+
+### Unreal 5.9.0 result (2026-12-21)
+
+Status on 5.9.0: the result replacement does not occur. The persistent play session stays unreproduced.
+
+1. Run `03b5d175` (engine `3eff6772`, plugin `80af4e10`) ran the focused probe with the 5.8 assertions. Both stop calls returned `{"returnValue":null}`. The fixture script error was logged twice. After each call, `PlayWorld` was absent and no session was in progress. The outer `RunTests` report kept its JSON. The probe failed only on the 5.8 assertion "Stock result reproduces the fixture script error".
+2. Cause: `ObjectFunctionToolCall.cpp` in the 5.9.0 `ToolsetRegistry` calls `ExceptionHandler->StopCapturing()` after the synchronous invocation, before the asynchronous phase. A script error during play shutdown is outside the capture. A script error in the synchronous part of a tool still replaces its result, as designed.
+3. Commit `e5ba0218` asserts the 5.9.0 behaviour: no tool error in both cases, two fixture script errors, a stopped session and an outer report with its JSON. Run `17a13716` passes it (`TMCP_PIE_STOP_ONLY=1`, suite `test-vision-workflow`).
+
+The workflow above stays good practice: after `StopPIE`, check `IsPIERunning` before an edit.
 
 
 ## NOV04-36: text presence and visible snapshot disagree
