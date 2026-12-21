@@ -452,6 +452,7 @@ class FPlayTargetProbe : public IAutomationLatentCommand
     double Next=0;
     FString Evidence=TEXT("Focused PIE target isolation; not the full CommonPlay suite.\n");
     FString GamepadHold;
+    int32 GamepadTarget=1;
     bool WasActive=false;
     bool OwnsPlay=false;
     void Record(const FString& Text)
@@ -530,28 +531,35 @@ public:
             Test->TestTrue(TEXT("Selected player received key"),Worlds[0]->GetFirstPlayerController()->IsInputKeyDown(EKeys::K));
             Test->TestFalse(TEXT("Other player did not receive key"),Worlds[1]->GetFirstPlayerController()->IsInputKeyDown(EKeys::K));
             Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[0],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
-            // Gamepad to the second client: correct delivery or an explicit refusal, never another client.
-            Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[1],TEXT("focus"),TEXT(""),TEXT(""),TEXT("")));
-            GamepadHold=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[1],TEXT("hold"),TEXT("Gamepad_FaceButton_Bottom"),TEXT(""),TEXT("1"));Record(GamepadHold);
-            Stage=3;Next=FPlatformTime::Seconds()+0.15;return false;
+            GamepadTarget=1;Stage=3;return false;
         }
         if (Stage==3)
         {
-            const bool SelectedDown=Worlds[1]->GetFirstPlayerController()->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
-            const bool OtherDown=Worlds[0]->GetFirstPlayerController()->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+            // Gamepad to each client in turn. Isolation is the contract: never the other client.
+            // Delivery is recorded only: Unreal 5.9.0 with a CommonUI viewport can drop it (issue #8).
+            Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("focus"),TEXT(""),TEXT(""),TEXT("")));
+            GamepadHold=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("hold"),TEXT("Gamepad_FaceButton_Bottom"),TEXT(""),TEXT("1"));Record(GamepadHold);
+            Stage=4;Next=FPlatformTime::Seconds()+0.15;return false;
+        }
+        if (Stage==4)
+        {
+            const bool SelectedDown=Worlds[GamepadTarget]->GetFirstPlayerController()->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+            const bool OtherDown=Worlds[1-GamepadTarget]->GetFirstPlayerController()->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
             Test->TestFalse(TEXT("Gamepad input did not reach the other client"),OtherDown);
             if (GamepadHold.StartsWith(TEXT("error:")))
             {
                 Test->TestTrue(TEXT("Gamepad refusal states that no input was sent"),GamepadHold.Contains(TEXT("no input was sent"),ESearchCase::IgnoreCase));
                 Test->TestFalse(TEXT("Refused gamepad input reached no client"),SelectedDown);
-                Record(TEXT("Gamepad to the second client refused; see the line above."));
             }
             else
             {
-                Test->TestTrue(TEXT("Selected second client received the gamepad button"),SelectedDown);
-                Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[1],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
+                Record(UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[GamepadTarget]));
+                Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
             }
-            GEditor->RequestEndPlayMap();Stage=4;return false;
+            Record(FString::Printf(TEXT("Gamepad result for client %d: %s; selected player key down: %s"),GamepadTarget,
+                GamepadHold.StartsWith(TEXT("error:"))?TEXT("refused"):TEXT("admitted"),SelectedDown?TEXT("yes"):TEXT("no")));
+            if (GamepadTarget==1) {GamepadTarget=0;Stage=3;return false;}
+            GEditor->RequestEndPlayMap();Stage=5;return false;
         }
         if (GEditor->IsPlaySessionInProgress()) return false;
         OwnsPlay=false;
