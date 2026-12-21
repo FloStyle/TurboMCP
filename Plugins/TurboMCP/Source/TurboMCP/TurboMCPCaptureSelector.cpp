@@ -379,7 +379,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			return false;
 		}
 
-		// Issue #64: the shared rule and its refusal texts, as in the node mode of the capture.
+		// The shared ID rule and its refusal texts, as in the node mode of the capture.
 		UEdGraphNode* Root = TurboMCPNodeId::SelectNode(InGraph, InTarget, OutWhy);
 		if (Root == nullptr)
 		{
@@ -734,7 +734,7 @@ bool TurboMCPCaptureSelector::ProbeSelection(
 		{
 			continue;
 		}
-		// Issue #64: the shared rule accepts a bare key or a full ID, and refuses with the shared texts.
+		// The shared ID rule accepts a bare key or a full ID, and refuses with the shared texts.
 		FString IdError;
 		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(InGraph, Token, IdError);
 		if (Match == nullptr)
