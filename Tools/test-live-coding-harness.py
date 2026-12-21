@@ -118,6 +118,26 @@ class EvidenceParserTests(unittest.TestCase):
         self.assertEqual(installed.groups(), ('4', '4'))
 
 
+class EngineGeneratedStateTests(unittest.TestCase):
+    def test_scan_reads_engine_and_plugin_outputs_and_skips_plugin_sources(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            engine = Path(folder)
+            files = ['Engine/Intermediate/Build/Win64/UnrealEditor/Inc/NetCore/UHT/NetCore.init.gen.cpp',
+                     'Engine/Plugins/A/B/Intermediate/Build/Win64/UnrealEditor/Inc/B/UHT/B.init.gen.cpp',
+                     'Engine/Plugins/A/B/Source/Intermediate/Build/Win64/UnrealEditor/Inc/X/UHT/X.gen.cpp']
+            for name in files:
+                (engine / name).parent.mkdir(parents=True)
+                (engine / name).write_text('x')
+            before = harness.engine_generated_state(engine)
+            self.assertEqual(sorted(before), sorted(files[:2]))
+            (engine / files[0]).write_text('changed')
+            (engine / files[1]).unlink()
+            after = harness.engine_generated_state(engine)
+            self.assertEqual(harness.changed_files(before, after), sorted(files[:2]))
+            self.assertEqual(harness.changed_files(after, after), [])
+
+
 class SourceAgreementTests(unittest.TestCase):
     """The log lines that the harness waits for must still exist in the plugin source."""
 
