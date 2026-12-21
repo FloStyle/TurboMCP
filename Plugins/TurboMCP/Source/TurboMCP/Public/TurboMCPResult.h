@@ -93,7 +93,8 @@ struct FTurboMCPResult
 	int32 Omitted = 0;
 	/**
 	 * The refusal code of a refused or failed outcome. `None` lets `RenderLine` derive it from `Code`
-	 * (docs/design/v2-telemetry-and-friction.md section 4.3). Other outcomes never render it.
+	 * (docs/design/v2-telemetry-and-friction.md section 4.3). When `Code` has no row, `AppendTo`
+	 * derives it from the body text (section 4.4). Other outcomes never render it.
 	 */
 	ETurboMCPRefusal Refusal = ETurboMCPRefusal::None;
 
