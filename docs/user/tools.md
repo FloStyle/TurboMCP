@@ -281,6 +281,18 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 2. Find its users with `ReadTurboMCPNodeFind` and `ReadTurboMCPRefs`.
 3. Compile each user with `EditTurboMCPCompile`, and fix each bound event that still uses the old name.
 
+### Diagnostic console changes
+
+`EditTurboMCPDiagnosticConsole` changes process-wide settings: CVar values, log category verbosity and the Slate event debugger. TurboMCP records the value before its first change of each setting.
+
+| Event | Result |
+| --- | --- |
+| A play session ends | TurboMCP restores every recorded setting and writes the result to the editor log (category `LogTurboMCP`). |
+| `Command` is `restore` | The preview lists the recorded settings and gives a confirmation. The edit with that confirmation restores them and reports each one. |
+| A setting changed after TurboMCP set it | TurboMCP does not restore it. The report names the current, the TurboMCP and the original value. |
+
+Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
+
 ### Find a tool without the full toolset schema
 
 The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
