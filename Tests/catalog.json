@@ -639,6 +639,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-host-capture",
+      "path": "Tools/test-host-capture.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-input-entry",
       "path": "Tools/test-input-entry.py",
       "tier": "engine",
@@ -760,6 +767,13 @@
     {
       "id": "test-material-tidy",
       "path": "Tools/test-material-tidy.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-mcp-media-runtime",
+      "path": "Tools/test-mcp-media-runtime.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
