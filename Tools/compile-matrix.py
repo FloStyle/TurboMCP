@@ -224,6 +224,34 @@ def run_leg(identifier, compiler, path, version, family, log, scratch, diagnosti
             'log': str(log), 'scratch': str(scratch)}
 
 
+EVIDENCE = re.compile(r'^RESULT: \S+; evidence: (.+report\.json)\s*$', re.M)
+
+
+def read_log(path):
+    """Return the text of a log in UTF-16 with a byte order mark, or in UTF-8."""
+    data = pathlib.Path(path).read_bytes()
+    if data[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return data.decode('utf-16', errors='replace')
+    return data.decode('utf-8', errors='replace')
+
+
+def build_text(runner_text):
+    """Return the step logs of the runner build that the leg A output names.
+
+    The runner prints only a summary and the path of its report. The UBT
+    output, with the toolchain line and the compiler diagnostics, is in the
+    step logs next to that report. Returns an empty string when the runner
+    names no report.
+    """
+    match = EVIDENCE.search(runner_text)
+    if not match:
+        return ''
+    run = pathlib.Path(match.group(1).strip()).parent
+    if not run.is_dir():
+        return ''
+    return '\n'.join(read_log(path) for path in sorted(run.glob('*.log')))
+
+
 def leg_a(repo, out):
     log = out / 'leg-a.log'
     with log.open('w', encoding='utf-8') as handle:
@@ -231,9 +259,12 @@ def leg_a(repo, out):
                                   '--execute'], cwd=str(repo), stdout=handle,
                                  stderr=subprocess.STDOUT)
     text = log.read_text(encoding='utf-8', errors='replace')
+    build_log = out / 'leg-a-build.log'
+    build_log.write_text(build_text(text), encoding='utf-8')
+    text += '\n' + build_log.read_text(encoding='utf-8')
     version = family = None
     try:
-        version, family = load_toolchain().toolchain_from_file(log)
+        version, family = load_toolchain().toolchain_from_file(build_log)
     except (OSError, ValueError):
         pass
     diagnostics = parse_diagnostics(text)
