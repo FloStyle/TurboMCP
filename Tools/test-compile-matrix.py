@@ -120,6 +120,36 @@ def case_clang_diagnostics(failures):
         failures.append('an absolute MSVC path parsed as %r' % absolute)
 
 
+BUILD_STEP_LOG = '''Using Visual Studio 14.50.35739 toolchain (C:\\VS\\VC\\Tools\\MSVC\\14.50.35717) and Windows 10.0.26100.0 SDK
+[1/2] Compile [x64] TurboMCPThing.cpp
+D:\\w\\Plugins\\TurboMCP\\Source\\TurboMCP\\TurboMCPThing.cpp(40): warning C4100: 'X': unreferenced parameter
+Result: Succeeded
+'''
+
+
+def case_build_logs(failures):
+    with tempfile.TemporaryDirectory() as temp:
+        run = pathlib.Path(temp) / 'run'
+        run.mkdir()
+        (run / 'report.json').write_text('{}', encoding='utf-8')
+        (run / '00.log').write_text('doctor: PASS\n', encoding='utf-8')
+        (run / '01.log').write_bytes(BUILD_STEP_LOG.encode('utf-16'))
+        runner = 'RUN: build.ps1\nRESULT: PASSED; evidence: %s\n' % (run / 'report.json')
+        text = matrix.build_text(runner)
+        found = matrix.parse_diagnostics(runner + text)
+        if [(d['file'], d['code']) for d in found] != [
+                ('Plugins/TurboMCP/Source/TurboMCP/TurboMCPThing.cpp', 'C4100')]:
+            failures.append('the leg A build logs gave %r' % found)
+        build_log = pathlib.Path(temp) / 'leg-a-build.log'
+        build_log.write_text(text, encoding='utf-8')
+        sys.path.insert(0, str(HERE))
+        toolchain = load('check_toolchain', 'check-toolchain.py')
+        if toolchain.toolchain_from_file(build_log) != ('14.50.35739', '14.50.35717'):
+            failures.append('the leg A toolchain line did not parse')
+        if matrix.build_text('RESULT: FAILED\n') != '':
+            failures.append('a runner output without a report must give no build text')
+
+
 def case_report(failures):
     legs = [
         {'leg': 'A', 'status': 'passed', 'errors': 0, 'warnings': 0},
@@ -214,6 +244,7 @@ def main():
     case_short_path(failures)
     case_diagnostics(failures)
     case_clang_diagnostics(failures)
+    case_build_logs(failures)
     case_report(failures)
     case_toolchains(failures)
     case_missing_toolset(failures)
@@ -225,7 +256,8 @@ def main():
     if failures:
         print('RESULT: FAIL (%d case(s))' % len(failures))
         return 1
-    print('RESULT: PASS (short path, diagnostics, clang diagnostics, report, log lines, '
+    print('RESULT: PASS (short path, diagnostics, clang diagnostics, leg A build logs, '
+          'report, log lines, '
           'missing toolset, '
           'exit codes, compiler version, clang conversion)')
     return 0
