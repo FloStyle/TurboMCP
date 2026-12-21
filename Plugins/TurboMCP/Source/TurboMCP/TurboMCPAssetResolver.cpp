@@ -241,7 +241,7 @@ bool FTurboMCPAssetResolver::TryDirectForms(const FString& InInput, FResolved& O
 	}
 
 	const bool bMayNameGeneratedClass = SubObjectName.IsEmpty()
-		&& ObjectName.Len() > UE_ARRAY_COUNT(ClassSuffix) - 1
+		&& ObjectName.Len() > static_cast<int32>(UE_ARRAY_COUNT(ClassSuffix)) - 1
 		&& ObjectName.EndsWith(ClassSuffix);
 	if (UObject* Loaded = FindObject<UObject>(nullptr, *InInput))
 	{
