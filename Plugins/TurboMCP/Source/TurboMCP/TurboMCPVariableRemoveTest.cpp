@@ -282,6 +282,11 @@ bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Child override refuses explicit migration gap"), Preview().Contains(TEXT("Child default override")));
     SetDefault(Child, TEXT("Value"), 42);
     TestTrue(TEXT("Case-only rename refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Owner->GetPathName(), TEXT("Value"), TEXT("value")).Contains(TEXT("Case-only")));
+    // Issue #64: rename selects a member with the same letter-case rule as variable add and remove.
+    const FString OtherCase = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Owner->GetPathName(), TEXT("value"), TEXT("RenamedValue"));
+    TestTrue(TEXT("Rename finds a member written in another letter case"), OtherCase.StartsWith(TEXT("preview:")));
+    TestTrue(TEXT("Same name in the declared case is unchanged"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Owner->GetPathName(), TEXT("value"), TEXT("Value")).StartsWith(TEXT("unchanged:")));
     auto* Defaults = NewObject<UK2Node_GetClassDefaults>(CallerGraph);
     Defaults->CreateNewGuid(); CallerGraph->AddNode(Defaults, false, false); Defaults->AllocateDefaultPins();
     UEdGraphPin* ClassPin = Defaults->FindPin(TEXT("Class"));
@@ -349,6 +354,46 @@ bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
     const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCPEditToolset"), TEXT("EditTurboMCPVariableRename"));
     AddInfo(Help);
     TestTrue(TEXT("Help explains confirmation and compilation"), Help.Contains(TEXT("Confirm")) && Help.Contains(TEXT("compile")));
+    return !HasAnyErrors();
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+// VA-12: a dispatcher is refused by name with the next step, and an ordinary remove reports
+// how many registered packages its bounded scan inspected.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableDispatcherRefusalTest,
+    "TurboMCP.Variables.DispatcherRefusal", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPVariableDispatcherRefusalTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DispatcherRefusal_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
+    UBlueprint* Owner = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Dispatcher"), BPTYPE_Normal,
+        UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    if (!Owner) { AddError(TEXT("Dispatcher fixture creation failed.")); return false; }
+    const FString Asset = Owner->GetPathName();
+    const FString Added = UTurboMCPEditToolset::EditTurboMCPDispatcherAdd(Asset, TEXT("OnDone"), TEXT(""));
+    AddInfo(Added);
+    if (!TestTrue(TEXT("Dispatcher fixture added"), Added.StartsWith(TEXT("edited:")))) return false;
+    FEdGraphPinType Type; Type.PinCategory = UEdGraphSchema_K2::PC_Int;
+    FBlueprintEditorUtils::AddMemberVariable(Owner, TEXT("UnusedCount"), Type, TEXT("1"));
+    FKismetEditorUtilities::CompileBlueprint(Owner);
+    const int32 Declarations = Owner->NewVariables.Num();
+
+    const FString Remove = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("OnDone"));
+    AddInfo(Remove);
+    TestTrue(TEXT("Dispatcher remove refuses by kind"), Remove.StartsWith(TEXT("error:")) && Remove.Contains(TEXT("dispatchers")));
+    const FString Rename = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("OnDone"), TEXT("OnFinished"));
+    AddInfo(Rename);
+    TestTrue(TEXT("Dispatcher rename refusal names the working tools"), Rename.StartsWith(TEXT("error:"))
+        && Rename.Contains(TEXT("ReadTurboMCPNodeFind")) && Rename.Contains(TEXT("EditTurboMCPCompile")));
+    TestEqual(TEXT("Refusals keep every declaration"), Owner->NewVariables.Num(), Declarations);
+
+    const FString Ordinary = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("UnusedCount"));
+    AddInfo(Ordinary);
+    TestTrue(TEXT("Unused member previews with its bounded scan size"), Ordinary.StartsWith(TEXT("preview:"))
+        && Ordinary.Contains(TEXT("registered packages inspected:")));
     return !HasAnyErrors();
 }
 #endif

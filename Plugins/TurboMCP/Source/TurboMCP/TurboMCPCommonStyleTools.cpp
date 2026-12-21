@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -44,7 +45,7 @@ struct FStyleImportErrors : FOutputDevice
 };
 FString StyleOperation(const FString& Asset,const FString& Path,const FString* Input,bool Apply)
 {
-    if (!IsInGameThread() || !GEditor || (Input && (GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || !GEditor->CanTransact())))
+    if (!IsInGameThread() || !GEditor || (Input && (GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())))
         return TEXT("error: Style preview/edit requires an idle editor outside play and active transactions. Nothing changed.");
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error=FTurboMCPAssetResolver::Resolve(Asset,Resolved);
@@ -103,7 +104,7 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     const FString After=Export(Property,Temporary);
     if (!Apply) return TEXT("preview: Shared style value only; nothing changed.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+After+Limits;
     if (Property->Identical(Live,Temporary)) return TEXT("unchanged: Style already has this value.\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
-    const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"));
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"), nullptr);
     BP->Modify();Defaults->SetFlags(RF_Transactional);Defaults->Modify();Defaults->PreEditChange(Root);
     Property->CopyCompleteValue(Live,Temporary);
     FPropertyChangedEvent Changed(Root,EPropertyChangeType::ValueSet);Defaults->PostEditChangeProperty(Changed);

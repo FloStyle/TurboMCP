@@ -102,7 +102,9 @@
 
 [CmdletBinding()]
 param(
-    [string] $Project = "$PSScriptRoot\..\TestProject\TurboMCPTest.uproject",
+    # Empty by default: Windows PowerShell 5.1 leaves $PSScriptRoot empty in a parameter default of a
+    # script with comment help and CmdletBinding, so the default is set in the body.
+    [string] $Project = '',
     # EMPTY ON PURPOSE: resolved below by Tools/common.ps1, which prefers an engine whose
     # Engine/Build/Build.version matches the version this project targets. See that file.
     [string] $Engine  = '',
@@ -154,12 +156,11 @@ if ($env:TURBOMCP_RUNNER_OWNS_FIXTURES -eq '1' -and $env:TURBOMCP_RUNNER_STARTIN
 if (-not $Engine) { $Engine = Resolve-TurboMCPEngine -Project $Project }
 
 # Resolve to a real absolute path, so log lines and log paths do not print `..`.
+if (-not $Project) { $Project = Join-Path $PSScriptRoot '..\TestProject\TurboMCPTest.uproject' }
 $Project = [System.IO.Path]::GetFullPath($Project)
 
 $EditorExe  = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor.exe'
 $ShaderWorker = Join-Path $Engine 'Engine\Binaries\Win64\ShaderCompileWorker.exe'
-$McpUrl     = 'http://localhost:8000/mcp'
-$McpPort    = 8000
 $ProbeScript = Join-Path $PSScriptRoot 'check-mcp-server.py'
 
 function Step  { param([string]$T) Write-Host "`n=== $T ===" -ForegroundColor Cyan }
@@ -182,6 +183,11 @@ $Problems = @()
 # process whose command line cannot be read is NOT owned, because an unprovable owner is not an owner.
 # ---------------------------------------------------------------------------------------------
 . (Join-Path $PSScriptRoot 'ownership.ps1')
+
+# `ownership.ps1` reads TURBOMCP_MCP_PORT. The editor gets the same port on its command line, so the
+# clients of the runner and the editor agree without a change to the project settings.
+$McpPort    = $script:TurboMCPMcpPort
+$McpUrl     = "http://127.0.0.1:$McpPort/mcp"
 
 $OwnerId = if ($env:TURBOMCP_OWNER_ID) { $env:TURBOMCP_OWNER_ID } else { "start-editor:$PID" }
 # The external plugin binary lives in the test project's Binaries folder. Computed before the -Stop
@@ -452,7 +458,7 @@ if ($Running -or $PortBusy) {
                 $LeaseRecord = Read-TurboMCPLease -RepoRoot $RepoRoot
                 if ($LeaseRecord -and -not ($LeaseRecord.PSObject.Properties.Name -contains 'Unreadable' -and $LeaseRecord.Unreadable)) {
                     $LeaseRecord | Add-Member -NotePropertyName EditorPid -NotePropertyValue $Running[0].Id -Force
-                    $LeaseRecord | ConvertTo-Json -Depth 4 | Set-Content -Path $LeasePath -Encoding utf8
+                    Write-TurboMCPUtf8File -Path $LeasePath -Text ($LeaseRecord | ConvertTo-Json -Depth 4)
                 }
                 Write-Host "`nRESULT: PASS (an existing healthy editor was reused)" -ForegroundColor Green
                 exit 0
@@ -525,6 +531,9 @@ if (-not [string]::IsNullOrWhiteSpace($Culture)) { $Args += @("-culture=$Culture
 # seconds. -nullrhi is not an option for this project, and the script's own check list says why: a -NullRHI
 # editor never needs ShaderCompileWorker.exe, AND THAT IS THE CHECK A HEADLESS RUN HIDES.
 $Args += @('-nosplash','-nosound','-nopause','-unattended')
+# -ModelContextProtocolPort overrides ServerPortNumber of the project settings (5.9.0
+# ModelContextProtocolSettings.cpp, GetServerPortNumber).
+$Args += @("-ModelContextProtocolPort=$McpPort")
 
 $StartTime = Get-Date
 Write-Host "  $EditorExe $($Args -join ' ')"
@@ -552,7 +561,7 @@ Write-Host "  PID $EditorPid"
 $LeaseRecord = Read-TurboMCPLease -RepoRoot $RepoRoot
 if ($LeaseRecord -and -not ($LeaseRecord.PSObject.Properties.Name -contains 'Unreadable' -and $LeaseRecord.Unreadable)) {
     $LeaseRecord | Add-Member -NotePropertyName EditorPid -NotePropertyValue $EditorPid -Force
-    $LeaseRecord | ConvertTo-Json -Depth 4 | Set-Content -Path $LeasePath -Encoding utf8
+    Write-TurboMCPUtf8File -Path $LeasePath -Text ($LeaseRecord | ConvertTo-Json -Depth 4)
     Write-Host "  lease records editor pid $EditorPid (the launcher's pid is not the owner of an editor)"
 }
 

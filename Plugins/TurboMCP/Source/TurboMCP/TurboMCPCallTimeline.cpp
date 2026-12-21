@@ -15,7 +15,6 @@ namespace
 	const TCHAR* const PhaseStart = TEXT("start");
 	const TCHAR* const PhaseEnd = TEXT("end");
 	const TCHAR* const SourcePlugin = TEXT("plugin");
-	const TCHAR* const SourceEngine = TEXT("engine");
 
 	bool IsStart(const FTurboMCPCallLog::FEntry& InEntry)
 	{

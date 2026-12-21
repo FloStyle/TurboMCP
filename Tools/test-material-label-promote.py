@@ -191,7 +191,7 @@ def connect():
 def read_labels(session):
     """`R-MAT-LABELS` through the reader, which is a DIFFERENT code path from the writer."""
     return session.call(READ_TOOLSET, "ReadTurboMCPMaterialLabels",
-                        {"asset": ASSET, "tokenBudget": 8000})
+                        {"asset": ASSET})
 
 
 def read_load(session):

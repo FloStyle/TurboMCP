@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "BlueprintEditorLibrary.h"
 #include "Blueprint/UserWidget.h"
 #include "Editor.h"
@@ -32,7 +33,7 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
     const FString& ExpectedParent, const FString& Confirmation)
 {
     auto Refuse=[](const FString& Reason) { return TEXT("unchanged\nrefused: ")+Reason; };
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Requires the idle editor game thread, no play session and no active transaction."));
     if (!Asset.StartsWith(TEXT("/")) || !NewParent.StartsWith(TEXT("/")))
         return Refuse(TEXT("Asset and NewParent must be exact object paths, not display names."));

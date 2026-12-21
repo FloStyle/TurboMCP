@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "Editor.h"
@@ -52,7 +53,7 @@ bool SelectFunction(UK2Node_CreateDelegate* Node,const FString& Name,FString& Er
 FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const FString& NodeId,const FString& FunctionName)
 {
     auto Refuse=[](const FString& Why){return TEXT("unchanged\nrefused: ")+Why;};
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Requires an idle editor game thread outside play and active transactions."));
     if (GraphName.IsEmpty() || NodeId.IsEmpty() || FunctionName.IsEmpty())
         return Refuse(TEXT("GraphName, NodeId and FunctionName are required."));
@@ -80,8 +81,9 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
     if (!Edit) return TEXT("unchanged\npreview: retarget existing Create Event\n")+Report+TEXT("\nIdentity, position, object input and delegate consumers are preserved. No compile or save.");
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if (!Buffer || !GEditor->CanTransact()) return Refuse(TEXT("Undo is unavailable."));
-    auto Tx=MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP","DelegateRetarget","TurboMCP retarget Create Event"));
-    if (!Tx->IsOutstanding() || Buffer->ActiveCount!=1 || Buffer->UndoBuffer.IsEmpty()) return Refuse(TEXT("Could not acquire an owned undo transaction."));
+    auto Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","DelegateRetarget","TurboMCP retarget Create Event"), nullptr);
+    // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+    if (!Tx->IsOutstanding() || Buffer->ActiveCount!=TurboMCPTransactionGuard::OwnedTransactionDepth() || Buffer->UndoBuffer.IsEmpty()) return Refuse(TEXT("Could not acquire an owned undo transaction."));
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     const FString LiveBefore=Structure(Graph);
     BP->Modify();Graph->Modify();for (UEdGraphNode* Item:Graph->Nodes) if (Item) Item->Modify();
@@ -90,6 +92,7 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
         Tx.Reset();const int32 Index=Buffer->GetQueueLength()-Buffer->GetUndoCount()-1;
         const FTransaction* Record=Index>=0?Buffer->GetTransaction(Index):nullptr;
         const bool Undone=Record && Record->GetId()==Owned && GEditor->UndoTransaction(false);
+        if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
         return FString(TEXT("partial\nretarget verification failed; rollback="))+(Undone?TEXT("applied; restoration unverified"):TEXT("failed"))+TEXT("\n")+Error+TEXT("\nInspect the asset before retrying. No compile or save.");
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);Graph->NotifyGraphChanged();

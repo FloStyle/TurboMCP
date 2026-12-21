@@ -27,6 +27,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "UObject/Package.h"
+#include "Editor.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialInstanceQualityTest,
     "TurboMCP.Material.InstanceQuality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialInstanceQualityTest::RunTest(const FString& Parameters)
@@ -132,9 +133,16 @@ bool FTurboMCPMaterialInstanceQualityTest::RunTest(const FString& Parameters)
     const FString Mixed = UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Child->GetPathName(), {Assignment, TEXT("Missing = ") + Texture->GetPathName()});
     TestTrue(TEXT("Mixed invalid batch refused"), Mixed.StartsWith(TEXT("error:")));
     TestEqual(TEXT("Mixed refusal writes nothing"), Child->TextureParameterValues.Num(), 0);
+    // Factory-made assets are transactional; this NewObject fixture needs the flag for undo records.
+    Child->SetFlags(RF_Transactional);
     const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Child->GetPathName(), {Assignment}); AddInfo(Edit);
     TestTrue(TEXT("Valid texture override changed"), Edit.StartsWith(TEXT("changed:")));
     TestEqual(TEXT("One local texture override"), Child->TextureParameterValues.Num(), 1);
+    // MI-04: the edit is one editor undo step.
+    TestTrue(TEXT("Editor undo runs for the texture override"), GEditor && GEditor->UndoTransaction());
+    TestEqual(TEXT("Undo removes the texture override"), Child->TextureParameterValues.Num(), 0);
+    TestTrue(TEXT("Editor redo runs for the texture override"), GEditor && GEditor->RedoTransaction());
+    TestEqual(TEXT("Redo restores the texture override"), Child->TextureParameterValues.Num(), 1);
     UTexture* Actual = nullptr;
     TestTrue(TEXT("Effective texture read-back"), Child->GetTextureParameterValue(FMaterialParameterInfo(TEXT("SurfaceTexture")), Actual) && Actual == Texture);
     Capture(TEXT("after-red.png"), true);

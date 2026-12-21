@@ -27,19 +27,11 @@
       "Enabled": true
     },
     {
-      "Name": "UMGToolSet",
-      "Enabled": true
-    },
-    {
       "Name": "SlateInspectorToolset",
       "Enabled": true
     },
     {
       "Name": "AutomationTestToolset",
-      "Enabled": true
-    },
-    {
-      "Name": "SemanticSearchToolset",
       "Enabled": true
     },
     {

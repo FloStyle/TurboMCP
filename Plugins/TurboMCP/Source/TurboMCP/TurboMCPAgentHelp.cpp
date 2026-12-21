@@ -8,6 +8,7 @@
 // The tool declarations live with the rest of the toolsets, so that one header
 // describes the whole tool surface and UnrealHeaderTool sees them together.
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPEngineCompat.h"
 
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
@@ -42,8 +43,42 @@ namespace
 	constexpr int32 HelpBudgetChars = 2000;
 	constexpr int32 IndexBudgetChars = 4000;
 
+	/**
+	 * Budget of one name listing page, and of the one line after each name. The largest
+	 * TurboMCP toolset (Edit, about 80 tools) fits on one page at 64 characters a line, where
+	 * the engine toolset description of the same toolset is about 130000 characters.
+	 */
+	constexpr int32 NamesBudgetChars = 8000;
+	constexpr int32 NameLineChars = 64;
+
 	/** Where a too-long single description is cut when it has no sentence stop. */
 	constexpr int32 MaxSentenceFallbackChars = 160;
+
+	/**
+	 * Native toolsets on Unreal 5.9. Agents otherwise learn of the native-only areas from
+	 * describe_toolsets answers that are too large to read, and the guard rule is the fact
+	 * they need before a native write.
+	 */
+	const TCHAR* const NativeToolsetsSection =
+		TEXT("\nNative toolsets on Unreal 5.9 (names checked in the 5.9.0 source; the editor list above is authoritative):")
+		TEXT("\n- A native tool skips the TurboMCP guards: no preview, no confirmation, no transaction guard, no recovery lock, no call record. Read its traps here first.")
+		TEXT("\n- Widget move, wrap, replace, animations: UMGEditor.WidgetBlueprintEditorSubsystem")
+		TEXT("\n- View models and widget analysis: MVVMToolset, WidgetStaticAnalysisToolset")
+		TEXT("\n- UI state and input: CommonUIToolset, InputToolset, SlateInspectorToolset, WidgetFinderSubsystem, SlateDebuggerSubsystem")
+		TEXT("\n- Animation and Sequencer: AnimBlueprintDslToolset, IK Rig toolsets, LevelSequenceEditorSubsystem, SequencerScripting libraries")
+		TEXT("\n- Gameplay: GameplayTagsToolset, GASToolsets, StateTreeToolset, AIModuleToolset, GameFeaturesToolset")
+		TEXT("\n- Effects and procedural content: NiagaraToolsets, PCGToolset, MetaSoundToolset, TextureGraphTools")
+		TEXT("\n- Material authoring: MaterialToolset, MaterialInstanceToolset (no undo entry over MCP)")
+		TEXT("\n- Levels, actors, meshes: LevelToolset, ActorToolset, StaticMeshToolset, SkeletalMeshToolset")
+		TEXT("\n- Asset move, folders, tags: AssetToolset")
+		TEXT("\n- Source control history and changelists: SourceControl.SourceControlHelpers")
+		TEXT("\n- Logs, console variables, performance: LogSubsystem, ConsoleSubsystem, PerfToolset")
+		TEXT("\n- Scene and viewport images: SceneCaptureToolset")
+		TEXT("\n- Plugins, settings, tests, Live Coding: PluginToolset, ConfigSettingsToolset, AutomationTestToolset, LiveCodingToolset");
+
+	/** One line for a native tool's help, because the guards are what an agent assumes. */
+	const TCHAR* const NativeGuardLine =
+		TEXT("\nguards: native tool. It skips the TurboMCP preview, confirmation, transaction guard, recovery lock and call record.");
 
     // Kinds describe only our four declared toolsets. Never infer effects from
     // a third-party name containing words such as Read or Edit.
@@ -269,7 +304,18 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolIndex()
 	{
 		return Result + TEXT("\nThe registry schema list could not be read.");
 	}
-	Toolsets.Sort([](const FToolsetEntry& A, const FToolsetEntry& B) { return A.Name < B.Name; });
+	// TurboMCP's own toolsets come first, then the others by name. Unreal 5.9 registers many more engine
+	// toolsets, and in plain name order they filled the index budget before any TurboMCP toolset appeared.
+	Toolsets.Sort([](const FToolsetEntry& A, const FToolsetEntry& B)
+	{
+		const bool bTurboMCPA = SourceOf(A.Name) == TEXT("TurboMCP");
+		const bool bTurboMCPB = SourceOf(B.Name) == TEXT("TurboMCP");
+		if (bTurboMCPA != bTurboMCPB)
+		{
+			return bTurboMCPA;
+		}
+		return A.Name < B.Name;
+	});
 
 	int32 ToolCount = 0;
 	int32 TurboMCPCount = 0;
@@ -281,9 +327,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolIndex()
 	Result += FString::Printf(TEXT("\n%d toolsets in total, %d of them TurboMCP, %d available tools"),
 		Toolsets.Num(), TurboMCPCount, ToolCount);
 
-	const FString Guide = TEXT("\nUse ReadTurboMCPToolHelp with an exact ToolsetName and empty ToolName to list its tools. ")
-		TEXT("Continue with the returned list:<offset>. To search, use ToolName=find:0:<words> and set ToolsetName ")
-		TEXT("to one toolset or leave it empty to search all. Pass a bare tool name for its parameters and traps.");
+	const FString Guide = TEXT("\nUse ReadTurboMCPToolHelp with an exact ToolsetName and ToolName=names for every tool name with one line. ")
+		TEXT("Empty ToolName gives compact pages; continue with the returned list:<offset>. To search, use ToolName=find:0:<words> and set ToolsetName ")
+		TEXT("to one toolset or leave it empty to search all. Pass a bare tool name for its parameters and traps, or schema:<bare name> for its full schema.");
 	int32 Shown = 0;
 	for (const FToolsetEntry& Toolset : Toolsets)
 	{
@@ -327,7 +373,20 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		ListOffset = FCString::Atoi(*OffsetText);
 		WantedTool.Empty();
 	}
-
+	// names and names:<offset> list every tool of one toolset with one line each.
+	bool bNamesMode = false;
+	if (WantedTool == TEXT("names") || WantedTool.StartsWith(TEXT("names:")))
+	{
+		const FString OffsetText = WantedTool == TEXT("names") ? FString(TEXT("0")) : WantedTool.Mid(6);
+		if (WantedToolset.IsEmpty() || OffsetText.IsEmpty() || OffsetText.Len() > 8)
+			return TEXT("error: use ToolsetName with ToolName=names, or names:<nonnegative offset> from the previous page");
+		for (TCHAR Ch : OffsetText)
+			if (Ch < TEXT('0') || Ch > TEXT('9'))
+				return TEXT("error: names offset must contain decimal digits only");
+		ListOffset = FCString::Atoi(*OffsetText);
+		bNamesMode = true;
+		WantedTool.Empty();
+	}
 
 
 	if (!UToolsetRegistry::IsAvailable())
@@ -351,7 +410,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
     {
         KnownToolsetNames.Sort();
         return TEXT("Available toolsets:\n") + FString::Join(KnownToolsetNames, TEXT("\n"))
-            + TEXT("\nPass ToolsetName to list its tools. For ReadTurboMCPToolSchema, use Toolset and Tool instead.");
+            + TEXT("\nPass ToolsetName to list its tools. For ReadTurboMCPToolSchema, use Toolset and Tool instead.")
+            + NativeToolsetsSection;
     }
 
 	// Does this name already name a toolset exactly? Checked before any split,
@@ -373,7 +433,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 	// Only treat the toolset argument as a joined `Toolset.Tool` when the tool
 	// name was left empty AND the argument does not name a toolset as given. That
 	// keeps both supported: a toolset name with dots, and one joined name.
-	if (WantedTool.IsEmpty() && !WantedToolset.IsEmpty() && !IsKnownToolset(WantedToolset))
+	if (!bNamesMode && WantedTool.IsEmpty() && !WantedToolset.IsEmpty() && !IsKnownToolset(WantedToolset))
 	{
 		FString JoinedToolset;
 		FString JoinedTool;
@@ -422,6 +482,39 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		return Error + TEXT(" ReadTurboMCPToolIndex lists registered toolsets.");
 	}
 
+    // schema:<tool> returns the registry object of one tool. The engine meta-tool of Unreal 5.8
+    // describes a whole toolset only, which is about 130000 characters for the Edit toolset.
+    if (WantedTool.StartsWith(TEXT("schema:")))
+    {
+        const FString SchemaTool = WantedTool.Mid(7).TrimStartAndEnd();
+        if (SchemaTool.IsEmpty() || SchemaTool.Len() > 256)
+            return TEXT("error: use ToolName=schema:<bare tool name>; ToolsetName may be empty to search all toolsets");
+        const TSharedPtr<FJsonObject>* Found = nullptr;
+        TArray<FString> Owners;
+        for (const FToolsetEntry& Entry : Toolsets)
+        {
+            if (!ToolsetMatches(Entry.Name)) continue;
+            for (const TSharedPtr<FJsonObject>& Tool : Entry.Tools)
+            {
+                if (!BareToolName(Field(Tool, TEXT("name"))).Equals(SchemaTool, ESearchCase::IgnoreCase)) continue;
+                Owners.Add(Entry.Name);
+                if (Found == nullptr) Found = &Tool;
+            }
+        }
+        if (Found == nullptr)
+            return FString::Printf(TEXT("error: no available tool named '%s' in the requested toolset scope. Use ToolName=names with a ToolsetName to list exact names."),
+                *SchemaTool.Left(96).Replace(TEXT("\r"), TEXT("\\r")).Replace(TEXT("\n"), TEXT("\\n")));
+        if (Owners.Num() > 1)
+            return TEXT("error: the tool name is in more than one toolset: ") + FString::Join(Owners, TEXT(", ")) + TEXT(". Pass the exact ToolsetName.");
+        FString SchemaJson;
+        const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+            TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&SchemaJson);
+        if (!FJsonSerializer::Serialize(Found->ToSharedRef(), Writer))
+            return TEXT("error: the registry schema of this tool could not be serialized");
+        return FString::Printf(TEXT("read: full registry schema of %s.%s, %d characters, not shortened\n"),
+            *Owners[0], *BareToolName(Field(*Found, TEXT("name"))), SchemaJson.Len()) + SchemaJson;
+    }
+
     // Read-only discovery over the live registry; sorted pages do not imply routing preference.
     // Syntax: find:<offset>:<words>. Keep the query intact after the first separator.
     if (WantedTool.StartsWith(TEXT("find:")))
@@ -462,7 +555,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             if (Result.Len() + Row.Len() + FooterReserve > HelpBudgetChars)
             {
                 if (End == Offset)
-                    return TEXT("error: a tool name exceeds the search budget; inspect describe_toolset directly");
+                    return TEXT("error: a tool name exceeds the search budget; inspect ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" directly");
                 break;
             }
             Result += Row;
@@ -471,6 +564,44 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
         Result += TEXT("\nUse an exact tool name for parameters and traps. Search does not authorize edits or bypass refusals.");
         return Result;
     }
+
+	// Name mode: every tool of the named toolset, one line each, on as few pages as the budget allows.
+	if (bNamesMode && ScopedToolset != nullptr)
+	{
+		const FToolsetEntry& Entry = *ScopedToolset;
+		if (ListOffset > 0 && ListOffset >= Entry.Tools.Num())
+			return FString::Printf(TEXT("error: names offset %d is outside this toolset's %d tools; restart with ToolName=names"), ListOffset, Entry.Tools.Num());
+		FString Names = FString::Printf(TEXT("read: %s, %d tools, names from offset %d"), *Entry.Name, Entry.Tools.Num(), ListOffset);
+		Names.Reserve(NamesBudgetChars);
+		// Reserve the continuation and the routing footer so that they are never cut. The reserve is the
+		// real footer length plus one continuation line, so the rows get the rest of the budget.
+		static const FString RoutingFooter = TEXT("\nFor one tool: ToolName=<bare name> gives compact help and traps; ToolName=schema:<bare name> gives its full registry schema.");
+		constexpr int32 ContinuationReserve = 96;
+		const int32 FooterReserve = RoutingFooter.Len() + ContinuationReserve;
+		int32 Next = ListOffset;
+		for (; Next < Entry.Tools.Num(); ++Next)
+		{
+			const TSharedPtr<FJsonObject>& Tool = Entry.Tools[Next];
+			FString Line = FirstSentence(Field(Tool, TEXT("description")));
+			Line.ReplaceInline(TEXT("\r"), TEXT(" "));
+			Line.ReplaceInline(TEXT("\n"), TEXT(" "));
+			Line.RemoveFromEnd(TEXT("."));
+			if (Line.Len() > NameLineChars) Line = Line.Left(NameLineChars - 3).TrimEnd() + TEXT("...");
+			const FString Row = FString::Printf(TEXT("\n%s - %s"), *BareToolName(Field(Tool, TEXT("name"))), *Line);
+			if (Names.Len() + Row.Len() > NamesBudgetChars - FooterReserve)
+			{
+				if (Next == ListOffset)
+					return TEXT("error: a tool name exceeds the names budget; use ToolName=find:0:<words> instead");
+				break;
+			}
+			Names += Row;
+		}
+		if (Next < Entry.Tools.Num())
+			Names += FString::Printf(TEXT("\n%d more. Continue with the same ToolsetName and ToolName=\"names:%d\"."), Entry.Tools.Num() - Next, Next);
+		else Names += TEXT("\nEnd of toolset.");
+		Names += RoutingFooter;
+		return Names;
+	}
 
 	// Summary mode: one page of the named toolset.
 	if (WantedTool.IsEmpty() && ScopedToolset != nullptr)
@@ -502,7 +633,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		if (Next < Entry.Tools.Num())
 			Summary += FString::Printf(TEXT("\n%d more. Continue with the same ToolsetName and ToolName=\"list:%d\"."), Entry.Tools.Num() - Next, Next);
 		else Summary += TEXT("\nEnd of toolset.");
-		Summary += TEXT("\nPass a listed bare tool name for full parameters and traps.");
+		Summary += TEXT("\nPass a listed bare tool name for full parameters and traps. ToolName=names lists every tool with one line.");
 
 		return Summary;
 	}
@@ -526,6 +657,16 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			FString Help = FString::Printf(TEXT("read: %s.%s"), *Entry.Name, *Bare);
 			Help += FString::Printf(TEXT("\nkind: %s   source: %s"),
 				*KindForTool(Entry.Name, Bare), *SourceOf(Entry.Name));
+			if (!Entry.Name.StartsWith(TEXT("TurboMCP.")))
+			{
+				Help += NativeGuardLine;
+			}
+            // The play-session rule decides whether the call runs at all, so it precedes optional detail.
+            if (Entry.Name.StartsWith(TEXT("TurboMCP.")) && KindForTool(Entry.Name, Bare) == TEXT("Read"))
+            {
+                const FString PlayRule = TurboMCPToolPolicy::DescribePlaySessionRule(Bare);
+                if (!PlayRule.IsEmpty()) Help += TEXT("\n") + PlayRule;
+            }
             // Keep execution and destructive effects before optional detail and truncation.
             if (Entry.Name.StartsWith(TEXT("TurboMCP.")))
             {
@@ -535,6 +676,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
                     Help += TEXT("\nusage: Format=json returns one JSON document with hits, skipped assets, coverage and next_cursor. Follow every cursor until null; scan_finished does not imply complete when assets were skipped. CountOnly omits hit rows, not counts. Keep search arguments and assets unchanged between pages. Data Asset properties are outside graph search: use ReadTurboMCPRefsBatch and ReadTurboMCPDataAssetProperty before concluding an asset is unused.");
                 else if (Bare == TEXT("ReadTurboMCPPlayCheck"))
                     Help += TEXT("\neffects: starts PIE and executes project code; NOT a passive read.");
+                else if (Bare == TEXT("LookTurboMCPCapture"))
+                    Help += TEXT("\neffects: no automatic undo; editor callbacks may run; a capture is not proof of graph correctness.");
                 else if (Bare == TEXT("LookTurboMCPWidgetPreview"))
                     Help += TEXT("\neffects: Execution=allow runs widget/project code, including construction. The requested callback runs after construction; it does not simulate pointer/focus input. Empty/deny refuses. Effects are not sandboxed or reversible; this is NOT a passive image read.");
                 else if (Bare == TEXT("EditTurboMCPSave"))
@@ -551,7 +694,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
                     Help += TEXT("\nlarge plans: use PlanOffset=0 and PlanLimit=1..20 for numbered planned node, reader, generated-box and route-knot coordinates. Continue at the reported next offset while the graph is unchanged. Request GeometryOffset/GeometryLimit in separate calls for measured score evidence; a page replans the current graph and never reserves a later edit.");
                 }
                 else if (Bare == TEXT("EditTurboMCPAssetUndo"))
-                    Help += TEXT("\neffects: undoes only the latest matching TurboMCP transaction. Requires its preview GUID; never skips unrelated edits. No explicit compile or save. Redo remains available after success.");
+                    Help += TEXT("\neffects: undoes only the latest matching TurboMCP transaction. Requires its preview GUID; never skips unrelated edits. No explicit compile or save. The undone record is removed, so editor Redo is not available.");
                 else if (Bare == TEXT("PreviewTurboMCPAssetRevert"))
                     Help += TEXT("\neffects: preview only; does not discard edits. Returns a one-use confirmation for EditTurboMCPAssetRevert, valid for 60 seconds and invalidated by memory or disk changes. Supports saved Blueprint and data-asset packages only; refuses open asset editors and detected live-world references. The edit discards ALL unsaved edits in the named package and may reset undo.");
                 else if (Bare == TEXT("EditTurboMCPAssetRevert"))
@@ -661,12 +804,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 				}
 				else
 				{
-					Help += TEXT("\nparameters: unavailable (schema has no properties object). Use describe_toolset; do not assume this tool takes no arguments.");
+					Help += TEXT("\nparameters: unavailable (schema has no properties object). Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("; do not assume this tool takes no arguments.");
 				}
             }
             else
             {
-                Help += TEXT("\nparameters: unavailable (schema has no inputSchema object). Use describe_toolset; do not guess arguments.");
+                Help += TEXT("\nparameters: unavailable (schema has no inputSchema object). Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("; do not guess arguments.");
             }
 
 			if (Bare == TEXT("ReadTurboMCPRefsBatch") && KindOf(Entry.Name) == TEXT("Read"))
@@ -675,7 +818,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 			}
 
 			// Traps come from the data file, never from code (D-07).
-			const FTurboMCPTraps::FToolInfo* Info = Traps.Find(Bare);
+			const FTurboMCPTraps::FToolInfo* Info = Traps.FindForTool(Entry.Name, Bare);
 			if (Info != nullptr && Info->Parameters.Num() > 0)
 			{
 				// Supplemental notes describe engine-specific forms; the registry
@@ -721,7 +864,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             const int32 DetailBudget = FMath::Max(0, HelpBudgetChars - RequiredSummary.Len());
             if (Help.Len() > DetailBudget)
             {
-                const FString Notice = TEXT("\n[Compact help shortened. Use describe_toolset with this toolset_name for full parameter descriptions and constraints.]");
+                // Point to the one-tool schema: the engine meta-tool returns the whole toolset.
+                const FString Notice = FString::Printf(TEXT("\n[Compact help shortened. Call ReadTurboMCPToolHelp with this ToolsetName and ToolName=schema:%s for full parameter descriptions and constraints.]"), *Bare);
                 FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len()));
                 int32 LastLine = INDEX_NONE;
                 if (Prefix.FindLastChar(TEXT('\n'), LastLine)) Prefix.LeftInline(LastLine);

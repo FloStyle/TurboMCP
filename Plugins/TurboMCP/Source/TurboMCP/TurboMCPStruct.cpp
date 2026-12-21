@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPStruct.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Editor.h"
 #include "TurboMCPTypeParser.h"
 
@@ -938,9 +939,9 @@ FString FTurboMCPStruct::RenderPreviewNew(const FPlanNew& InPlan)
 
 FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 {
-    // Struct editor operations compile and notify dependents; do not nest them in another edit.
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested");
+	// Struct editor operations compile and notify dependents; do not nest them in another edit.
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested");
 	const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *InPlan.PackagePath, *InPlan.AssetName);
 
 	// REFUSED RATHER THAN OVERWRITTEN. A name someone else chose is not this tool's to replace, which is what `P8`
@@ -960,7 +961,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	}
 
 	// ONE TRANSACTION, so the work is one undo step (`P4`).
-	const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"), nullptr);
 
 	// *** THE ENGINE'S OWN CREATOR, NOT A HAND-BUILT `UUserDefinedStruct`, AND THIS ONE CALL IS THE WHOLE
 	// MEASUREMENT. *** `CreateUserDefinedStruct` installs the `UUserDefinedStructEditorData` that `AddVariable`
@@ -1591,9 +1592,9 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 
 FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 {
-    // Struct editor operations compile and notify dependents; do not nest them in another edit.
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested");
+	// Struct editor operations compile and notify dependents; do not nest them in another edit.
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested");
 	// THE TARGET IS RE-RESOLVED HERE, NOT TRUSTED FROM THE PLAN. `D-45` requires it and the reason is that a plan is
 	// made and applied in two calls, so the object can be gone in between.
 	UObject* Loaded = LoadObject<UObject>(nullptr, *InPlan.ObjectPath);
@@ -1605,7 +1606,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
-	const FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
 
 	int32 Added = 0;
 	int32 Changed = 0;
@@ -1694,7 +1695,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 					if (FStructVariableDescription* Mutable =
 							FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
 					{
-						Mutable->Category = FName(*Change.Field.Category);
+						// The engine has no category setter that records undo.
+						if (Mutable->Category != FName(*Change.Field.Category))
+						{
+							FStructureEditorUtils::ModifyStructData(Struct);
+							Mutable->Category = FName(*Change.Field.Category);
+						}
 					}
 				}
 			}
@@ -1765,7 +1771,13 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 				if (FStructVariableDescription* Mutable =
 						FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
 				{
-					Mutable->Category = FName(*Change.Field.Category);
+					// The engine has no category setter that records undo, and ChangeVariableType
+					// returns early for an unchanged type, so record the description here.
+					if (Mutable->Category != FName(*Change.Field.Category))
+					{
+						FStructureEditorUtils::ModifyStructData(Struct);
+						Mutable->Category = FName(*Change.Field.Category);
+					}
 				}
 			}
 			break;
@@ -1828,12 +1840,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			Added, Changed, Moved, Removed);
 	}
 
-    // Field changes may have succeeded even when an option setter rejected a value.
-    for (const FFieldChange& Change : InPlan.Changes)
-        if (Change.Op == EFieldOp::Add || Change.Op == EFieldOp::Change)
-            VerifyFieldOptions(Struct, GuidOfField(Struct, Change.Field.Name), Change.Field, Vanished);
-    if (!Vanished.IsEmpty())
-        return FString::Printf(TEXT("partial: requested settings were not applied: %s; other field changes may remain; inspect the unsaved struct before retrying or saving; no rollback was attempted"), *FString::Join(Vanished, TEXT(", ")));
+	// Field changes may have succeeded even when an option setter rejected a value.
+	for (const FFieldChange& Change : InPlan.Changes)
+		if (Change.Op == EFieldOp::Add || Change.Op == EFieldOp::Change)
+			VerifyFieldOptions(Struct, GuidOfField(Struct, Change.Field.Name), Change.Field, Vanished);
+	if (!Vanished.IsEmpty())
+		return FString::Printf(TEXT("partial: requested settings were not applied: %s; other field changes may remain; inspect the unsaved struct before retrying or saving; no rollback was attempted"), *FString::Join(Vanished, TEXT(", ")));
 
 	// Compile the final field list; individual editor operations may also compile.
 	FStructureEditorUtils::CompileStructure(Struct);

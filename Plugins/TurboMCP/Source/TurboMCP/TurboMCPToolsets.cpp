@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPModule.h"
 #include "TurboMCPSettings.h"
 #include "TurboMCPToolPolicy.h"
@@ -131,7 +132,7 @@ namespace TurboMCPToolsets
 			State += TEXT("\ncall_tool arguments example: {\"toolset_name\":\"TurboMCP.TurboMCPReadToolset\",\"tool_name\":\"ReadTurboMCPStatus\",\"arguments\":{}}");
 			State += TEXT("\nUse separate toolset_name and bare tool_name fields. Omitting toolset_name searches top-level MCP tools only; a joined Toolset.Tool name is not a substitute. For Tool not found, check these fields and discovery before restarting.");
 		}
-		State += TEXT("\nTurboMCP safety policy filters native DataTableTools.add_rows/set_rows/rename_rows, BlueprintTools.set_pin_value/compile_blueprint and ProgrammaticToolset.execute_tool_script. They may be absent from discovery; this is intentional.");
+		State += TEXT("\nTurboMCP safety policy filters native DataTableTools.add_rows/set_rows/rename_rows, BlueprintTools.set_pin_value/compile_blueprint and ProgrammaticToolset.execute_tool_script, and on Unreal 5.9 DataTableToolset.AddRows/SetRows/RenameRows and BlueprintToolset.SetPinValue/CompileBlueprint. They may be absent from discovery; this is intentional. Other native write tools are not filtered.");
 		State += TEXT("\nReplacements: Preview/EditTurboMCPDataTableRows, EditTurboMCPPinDefault (or Preview/EditTurboMCPGraphPatch), EditTurboMCPCompile and EditTurboMCPSave. For supported graph batches use Preview/EditTurboMCPBatchEdit; arbitrary scripts have no equivalent. Discover exact schemas before calling.");
 
 		return State;
@@ -326,7 +327,7 @@ FString UTurboMCPEditToolset::ReadTurboMCPEditQueue()
     if (!GIsEditor || !GEditor) return Result + TEXT("\nreadiness: blocked; the editor is unavailable.");
     const bool bPlaying = GEditor->IsPlaySessionInProgress();
     const bool bSimulating = GEditor->IsSimulateInEditorInProgress();
-    const bool bActiveTransaction = GEditor->IsTransactionActive();
+    const bool bActiveTransaction = TurboMCPTransactionGuard::IsForeignTransactionActive();
     const bool bCanTransact = GEditor->CanTransact();
     FString RecoveryReason;
     const bool bRecovery = TurboMCPToolPolicy::IsRecoveryRequired(RecoveryReason);

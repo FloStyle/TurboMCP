@@ -12,7 +12,7 @@ import re
 import runpy
 import uuid
 from execution_runtime import require_context
-from tmcp import Session, toolset_for, READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, LOOK_TOOLSET
+from tmcp import Session, describe_toolset, toolset_for, READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, LOOK_TOOLSET
 
 
 def build_graph(call, evidence, persist):
@@ -435,7 +435,6 @@ def record_break_regression(call, evidence, persist):
 
 def record_event_regressions(call, evidence, persist, only_case=None):
     """Record J1/J2/J6 on fresh Actor event graphs, never substitute functions."""
-    engine_tools = 'editor_toolset.toolsets.blueprint.BlueprintTools'
     for case, entries, calls_per_entry in [('J1', 1, 3), ('J2', 1, 2), ('J6A', 3, 2), ('J6B', 3, 2)]:
         if only_case is not None and case != only_case:
             continue
@@ -443,8 +442,13 @@ def record_event_regressions(call, evidence, persist, only_case=None):
         asset, graph = '/Game/Tests/' + name, 'EventGraph'
         row = dict(asset=asset, graph=graph, acceptance=False, chains=[])
         evidence.setdefault('regressions', {})[case] = row
-        call('create', _toolset=engine_tools, folder_path='/Game/Tests', asset_name=name,
-             asset_type={'refPath': '/Script/Engine.Actor'})
+        # Unreal 5.9 removed the Python toolset editor_toolset.toolsets.blueprint.BlueprintTools, and
+        # its error answer did not stop the suite. The plugin's own create tool makes the same Actor
+        # Blueprint, and its answer names the created asset.
+        call('PreviewTurboMCPBlueprintCreate', parentClass='/Script/Engine.Actor', packagePath=asset)
+        created = call('EditTurboMCPBlueprintCreate', parentClass='/Script/Engine.Actor', packagePath=asset)
+        if '\nCreated Blueprint: ' + asset + '.' + name not in created:
+            raise RuntimeError(case + ': the Blueprint was not created: ' + created)
         factory_nodes = read_positions(call, asset, graph)
         if factory_nodes:
             call('EditTurboMCPGraphRemove',asset=asset,graphName=graph,nodes=json.dumps(list(factory_nodes)),links='[]')
@@ -1178,7 +1182,8 @@ def run():
 
     try:
         for toolset in (READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, LOOK_TOOLSET):
-            response = session.rpc('tools/call', {'name': 'describe_toolset', 'arguments': {'toolset_name': toolset}})
+            # Saved in the reply shape that the reader below expects, on Unreal 5.8 and 5.9.
+            response = {'content': [{'type': 'text', 'text': json.dumps(describe_toolset(session, toolset))}]}
             (directory / (toolset.split('.')[-1] + '.json')).write_text(json.dumps(response, indent=2), encoding='utf-8')
         # Compare compact help with the live schema, not a hand-maintained
         # parameter list. All tools named by X-129 must retain required names.

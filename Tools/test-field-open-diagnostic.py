@@ -1,7 +1,7 @@
 """Focused observation only: native asset opening versus dirty state; never saves."""
 import json
 import time
-from tmcp import Session, READ_TOOLSET
+from tmcp import Session, READ_TOOLSET, describe_toolset
 
 session = Session()
 session.connect()
@@ -14,7 +14,7 @@ def observe(label):
 
 # Preserve server discovery in the supervisor log, then verify the native schema.
 print(json.dumps(session.rpc('tools/call', {'name':'list_toolsets','arguments':{}})), flush=True)
-schema = session.rpc('tools/call', {'name':'describe_toolset','arguments':{'toolset_name':'EditorToolset.EditorAppToolset'}})
+schema = describe_toolset(session, 'EditorToolset.EditorAppToolset')
 print(json.dumps(schema), flush=True)
 if 'OpenEditorForAsset' not in json.dumps(schema):
     raise RuntimeError('Native open schema unavailable; no asset opened')

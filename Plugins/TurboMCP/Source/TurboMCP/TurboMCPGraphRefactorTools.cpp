@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "EdGraph/EdGraphPin.h"
@@ -210,7 +211,7 @@ FString Fingerprint(UEdGraph* Graph)
 }
 FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOperation& Operation,bool bCanCreateNodes=true)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive()) return TEXT("unchanged\nrefused: requires idle editor game thread outside PIE/transactions");
+    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive()) return TEXT("unchanged\nrefused: requires idle editor game thread outside PIE/transactions");
     FTurboMCPAssetResolver::FResolved R; FString Error=FTurboMCPAssetResolver::Resolve(Asset,R);
     if(!Error.IsEmpty()) return TEXT("unchanged\nrefused: ")+Error;
     UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath); int32 Matches=0;
@@ -227,8 +228,9 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
         +TEXT("\ncompile/save=deferred");
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if(!Buffer || !GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable");
-    TUniquePtr<FScopedTransaction> Tx=MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP","GraphRefactor","TurboMCP graph refactor"));
-    if(!Tx->IsOutstanding() || Buffer->ActiveCount!=1 || Buffer->UndoBuffer.IsEmpty()) return TEXT("unchanged\nrefused: owned transaction unavailable");
+    TUniquePtr<FScopedTransaction> Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","GraphRefactor","TurboMCP graph refactor"), nullptr);
+    // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+    if(!Tx->IsOutstanding() || Buffer->ActiveCount!=TurboMCPTransactionGuard::OwnedTransactionDepth() || Buffer->UndoBuffer.IsEmpty()) return TEXT("unchanged\nrefused: owned transaction unavailable");
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     BP->Modify(); Graph->Modify(); for(UEdGraphNode* N:Graph->Nodes) if(N) N->Modify();
     Report.Reset();
@@ -237,6 +239,7 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
         Tx.Reset(); const int32 Index=Buffer->GetQueueLength()-Buffer->GetUndoCount()-1;
         const FTransaction* Record=Index>=0?Buffer->GetTransaction(Index):nullptr;
         const bool UndoApplied=Record && Record->GetId()==Owned && GEditor->UndoTransaction(false);
+        if(!UndoApplied) TurboMCPTransactionGuard::NoteHostUndo();
         // Undo success does not prove complete restoration of properties or callback effects.
         // Do not clear dirty state or report unchanged without a complete comparison.
         return FString(UndoApplied

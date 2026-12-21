@@ -5,11 +5,13 @@ Generated from declarations, definitions and static test references. All runtime
 | Tool | Definition | Static call evidence | Runtime | Investment |
 | --- | --- | --- | --- | --- |
 | EditTurboMCPAssetDelete | [TurboMCPAssetDelete.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetDelete.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| EditTurboMCPAssetDuplicate | [TurboMCPAssetCreate.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetCreate.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPAssetRevert | [TurboMCPGraphTidyTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPAssetUndo | [TurboMCPGraphTidyTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPBatchEdit | [TurboMCPBatchEditTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPBindFunction | [TurboMCPGraphRefactorTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPBindNewEvent | [TurboMCPGraphRefactorTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| EditTurboMCPBlueprintCreate | [TurboMCPAssetCreate.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetCreate.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPBlueprintReparent | [TurboMCPBlueprintReparent.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPBlueprintReparent.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPCallLog | [TurboMCPCallLogTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallLogTools.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPCallLogClear | [TurboMCPCallLogTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallLogTools.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
@@ -63,8 +65,9 @@ Generated from declarations, definitions and static test references. All runtime
 | EditTurboMCPOverrideAdd | [TurboMCPOverrideAddTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPOverrideAddTools.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPOverrideRemove | [TurboMCPOverrideRemove.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPOverrideRemove.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPPinDefault | [TurboMCPPinDefault.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPinDefault.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
-| EditTurboMCPPlayInput | [TurboMCPPlayInput.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInput.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
-| EditTurboMCPPlayInvoke | [TurboMCPPlayInvoke.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInvoke.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| EditTurboMCPPlayInput | [TurboMCPPlayInput.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInput.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
+| EditTurboMCPPlayInvoke | [TurboMCPPlayInvoke.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInvoke.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
+| EditTurboMCPPropertyValues | [TurboMCPPropertyValues.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPropertyValues.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPSave | [TurboMCPCompile.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPSaveWithoutThumbnail | [TurboMCPCompile.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPStructFields | [TurboMCPStructTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp) | parsed_call | not certified | compare-native-before-expanding |
@@ -91,11 +94,13 @@ Generated from declarations, definitions and static test references. All runtime
 | LookTurboMCPToolset | [TurboMCPToolsets.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolsets.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | LookTurboMCPWidgetPreview | [TurboMCPWidgetPreview.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreview.cpp) | parsed_call | not certified | compare-native-before-expanding |
 | PreviewTurboMCPAssetDelete | [TurboMCPAssetDelete.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetDelete.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| PreviewTurboMCPAssetDuplicate | [TurboMCPAssetCreate.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetCreate.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPAssetRevert | [TurboMCPGraphTidyTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPAssetUndo | [TurboMCPGraphTidyTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPBatchEdit | [TurboMCPBatchEditTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPBindFunction | [TurboMCPGraphRefactorTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPBindNewEvent | [TurboMCPGraphRefactorTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| PreviewTurboMCPBlueprintCreate | [TurboMCPAssetCreate.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetCreate.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPBlueprintReparent | [TurboMCPBlueprintReparent.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPBlueprintReparent.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPComment | [TurboMCPCommentTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCommentTools.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPCommonButtonStyle | [TurboMCPCommonStyleTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCommonStyleTools.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
@@ -144,6 +149,7 @@ Generated from declarations, definitions and static test references. All runtime
 | PreviewTurboMCPNodeType | [TurboMCPNodeTypeTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeTypeTools.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPOverrideAdd | [TurboMCPOverrideAddTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPOverrideAddTools.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPPlayInvoke | [TurboMCPPlayInvoke.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInvoke.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| PreviewTurboMCPPropertyValues | [TurboMCPPropertyValues.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPropertyValues.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | PreviewTurboMCPStructFields | [TurboMCPStructTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp) | parsed_call | not certified | compare-native-before-expanding |
 | PreviewTurboMCPStructNew | [TurboMCPStructTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp) | parsed_call | not certified | compare-native-before-expanding |
 | PreviewTurboMCPToolset | [TurboMCPToolsets.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolsets.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |

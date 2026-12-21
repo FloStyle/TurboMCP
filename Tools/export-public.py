@@ -97,10 +97,34 @@ def source_files(release=False):
     return [(ROOT / path, path, data) for path, _, data in source_entries(staged_tree(), release)]
 
 
+def long_path(path):
+    """The path with each Windows 8.3 short name of its existing part expanded.
+
+    resolve() expands a short name such as FLORIA~1, so a temporary folder under a short
+    name looked like a link. GetLongPathNameW expands short names only; it does not follow
+    a link or a junction, so the comparison below still detects them.
+    """
+    if os.name != 'nt':
+        return path
+    import ctypes
+    existing, tail = path, []
+    while not existing.exists() and existing.parent != existing:
+        tail.append(existing.name)
+        existing = existing.parent
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetLongPathNameW(str(existing), buffer, len(buffer))
+    if length == 0 or length >= len(buffer):
+        return path
+    result = pathlib.Path(buffer.value)
+    for name in reversed(tail):
+        result = result / name
+    return result
+
+
 def output_paths(raw_output):
     requested = pathlib.Path(raw_output)
     out = requested.resolve()
-    if out != pathlib.Path(os.path.abspath(requested)):
+    if out != long_path(pathlib.Path(os.path.abspath(requested))):
         raise ValueError('Output path must not traverse a filesystem link or alias')
     manifest = out.with_name(out.name + '.manifest.json')
     if os.path.lexists(manifest):

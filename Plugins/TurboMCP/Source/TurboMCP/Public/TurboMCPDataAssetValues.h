@@ -34,6 +34,16 @@ private:
  */
 bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error);
 
+/** Import property text of any value shape, containers included, into temporary storage.
+ * Refuses before the import when a struct value names a field that its struct does not have.
+ * The engine skips such a field without a message, so the import alone cannot detect it.
+ * A struct with a native text importer is not checked for unknown fields.
+ * Refuses after the import on any importer message, trailing text, a non-finite number,
+ * or a container whose element count differs from the text (an empty element or a duplicate key).
+ * Error names the unknown fields and the valid fields. Never touches live property memory.
+ */
+bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error);
+
 /** Resolve an exact object path without loading or constructing anything. Keys are external
  * references; values marked instanced must already belong to Owner. The retained reference
  * keeps the resolved object alive until the caller finishes planning/application.

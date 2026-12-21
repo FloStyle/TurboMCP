@@ -17,7 +17,7 @@ from execution_runtime import canonical, require_context, run_owned
 import engine_distribution
 from plugin_identity import (check_installed_discovery, consumer_observations, ordinary,
                              verify_consumer_listener, verify_consumer_process)
-from tmcp import EDIT_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, StructuredAnswer
+from tmcp import DESCRIBE_TOOLSET, DESCRIBE_TOOLSETS, EDIT_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, StructuredAnswer, describe_toolset
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +34,13 @@ OBJECT = ASSET + '.BFL_InstallSmoke'
 PARENT = '/Script/Engine.BlueprintFunctionLibrary'
 READ_TOOL = 'ReadTurboMCPAssetDescribe'
 CREATE_TOOL = 'EditTurboMCPFunctionLibraryCreate'
+# The editor stops when the local cache path has 119 or more characters (GMaxCacheRootLen in
+# FileSystemCacheStore.cpp). A short folder name keeps the owned path below that limit.
+CACHE_DIRECTORY = 'DDC'
+MAX_CACHE_PATH = 118
+# The owned cache starts empty, so the first start compiles the global shaders and the default
+# materials. On the 5.9.0 source build that took more than 240 s (run af09f71a).
+READY_SECONDS = 1200
 
 
 def hex_id(value, length):
@@ -353,11 +360,20 @@ def write_new(path, content):
         handle.write(content)
 
 
+def consumer_cache(owned):
+    """Return the owned local cache folder, or refuse a path that the editor stops on."""
+    cache = owned / CACHE_DIRECTORY
+    if len(str(cache)) > MAX_CACHE_PATH:
+        raise RuntimeError(f'Consumer cache path has {len(str(cache))} characters; the editor stops at '
+                           f'{MAX_CACHE_PATH + 1}. Use a shorter repository path: {cache}')
+    return cache
+
+
 def generate_project(owned, phase):
     name = PROJECTS[phase]
     project = owned / (name + '.uproject')
     config = owned / 'Config'
-    for directory in (config, owned / 'Content', owned / 'Temp', owned / 'DerivedDataCache'):
+    for directory in (config, owned / 'Content', owned / 'Temp', consumer_cache(owned)):
         directory.mkdir()
     descriptor = {'FileVersion': 3, 'Plugins': [{'Name': 'TurboMCP', 'Enabled': True}]}
     if phase == 'cpp':
@@ -398,6 +414,12 @@ bEnableTurboMCP=True
 bEnableCallLog=False
 
 [/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]
+bAutoStartServer=True
+bEnableToolSearch=True
+ServerPortNumber=8000
+ServerUrlPath=/mcp
+
+[/Script/ModelContextProtocol.ModelContextProtocolSettings]
 bAutoStartServer=True
 bEnableToolSearch=True
 ServerPortNumber=8000
@@ -511,7 +533,8 @@ def project_metadata_outputs(data, project, engine, build_id):
             or Path(data['ReceiptFile']) != receipt_path or receipt['TargetName'] != target
             or receipt['Platform'] != 'Win64' or receipt['Configuration'] != 'Development'
             or receipt['Version'].get('BuildId') not in (None, '', build_id)
-            or data['FileToLoadOrderManifest'] or data['MergeModules'] is not False):
+            or data['FileToLoadOrderManifest'] or data['MergeModules'] is not False
+            or data.get('FileToExecutableClassManifestInputs')):
         raise ValueError('UBT target metadata does not identify the owned Win64 editor receipt')
     mappings = {
         module_path: {project.stem: f'UnrealEditor-{project.stem}.dll'},
@@ -528,7 +551,36 @@ def project_metadata_outputs(data, project, engine, build_id):
             selected[destination] = item
     if not selected:
         raise ValueError('UBT did not generate the owned consumer module manifest input')
-    return {**data, 'FileToManifest': selected}, receipt_path, module_path
+    result = {**data, 'FileToManifest': selected}
+    if 'FileToClassManifestInputs' in data:
+        # Unreal 5.9 also writes a native class manifest beside each module manifest. The
+        # packaged plugin keeps its own; only the project manifest is written.
+        classes = {path.with_suffix('.uclasses'): modules for path, modules in mappings.items()}
+        selected_classes = {}
+        seen = set()
+        for destination, inputs in data['FileToClassManifestInputs'].items():
+            path = Path(destination)
+            if path not in classes or path in seen or set(inputs) != set(classes[path]):
+                raise ValueError(f'Unexpected UBT class manifest output: {destination}')
+            seen.add(path)
+            if path == module_path.with_suffix('.uclasses'):
+                selected_classes[destination] = inputs
+        result['FileToClassManifestInputs'] = selected_classes
+    return result, receipt_path, module_path
+
+
+def metadata_version(makefile, metadata):
+    """Return the -Version of the stock WriteMetadata action for this target metadata.
+
+    The version changes between engine releases (2 on 5.8, 4 on 5.9), and the
+    metadata mode refuses any other value. The UBT makefile holds the action.
+    """
+    ordinary(makefile)
+    pattern = re.escape(f'-Mode=WriteMetadata -Input="{metadata}" -Version=').encode('utf-8') + rb'(\d+)'
+    versions = set(re.findall(pattern, makefile.read_bytes()))
+    if len(versions) != 1:
+        raise ValueError('UBT makefile does not name one WriteMetadata version for the consumer target')
+    return int(versions.pop())
 
 
 def write_stock_project_receipt(ubt, project, engine, build_id, env, evidence):
@@ -557,8 +609,9 @@ def write_stock_project_receipt(ubt, project, engine, build_id, env, evidence):
         write_new(input_path, json.dumps(selected, indent=2) + '\n')
         report['selected_input_sha256'] = digest(input_path)
         # Match an ordinary recursive UBT action. This skips the default engine trace.
+        version_number = metadata_version(metadata.with_name('Makefile.bin'), metadata)
         command = [str(ubt), f'-Session={owned.parent.name}', '-Mode=WriteMetadata',
-                   f'-Input={input_path}', '-Version=2']
+                   f'-Input={input_path}', f'-Version={version_number}']
         report['command'] = command
         with (owned / 'ubt-metadata.log').open('xb') as output:
             result = subprocess.run(command, cwd=engine / 'Engine/Source', env=env, stdout=output,
@@ -616,8 +669,12 @@ def build_consumer(project, engine, build_id, env, evidence):
     seed = engine / 'Engine/Intermediate/Build/XmlConfigCache.bin'
     if ordinary(seed, optional=True) and not cache.exists():
         cache.write_bytes(seed.read_bytes())
+    # Unreal 5.9 compiles with virtual paths (bUseVFS). -NoUBA turns off the UBA detours that
+    # resolve them, and cl.exe then cannot open its response files. Keep UBA local, without
+    # remote agents and without a shared cache, so the log shows each local action.
     command = [str(ubt), name + 'Editor', 'Win64', 'Development', f'-Project={project}', f'-Module={name}',
-               '-NoHotReload', '-NoEngineChanges', '-NoUBA', '-NoXGE', '-NoFASTBuild', '-NoSNDBS',
+               '-NoHotReload', '-NoEngineChanges', '-UBADisableRemote', '-UBACache=', '-NoXGE', '-NoFASTBuild',
+               '-NoSNDBS',
                f'-Log={owned / "ubt.log"}']
     if cache.exists():
         command.append(f'-XmlConfigCache={cache}')
@@ -697,19 +754,25 @@ def call_text(session, name, arguments, *, mutates=False, before_send=None):
     result = session.rpc('tools/call', {'name': name, 'arguments': arguments},
                          mutates=mutates, before_send=before_send)
     blocks = result.get('content') if isinstance(result, dict) else None
-    if (not isinstance(blocks, list) or not blocks
-            or any(not isinstance(block, dict) or not isinstance(block.get('text'), str) for block in blocks)):
+    # Unreal 5.9 adds image blocks after the text block of a capture result. Only the text
+    # blocks carry the answer, so a block without text is allowed when it has a type.
+    text_blocks = [block for block in blocks if isinstance(block, dict)
+                   and block.get('type', 'text') == 'text'] if isinstance(blocks, list) else []
+    if (not isinstance(blocks, list) or not text_blocks
+            or any(not isinstance(block, dict) for block in blocks)
+            or any(not isinstance(block.get('text'), str) for block in text_blocks)
+            or any(not isinstance(block.get('type'), str) for block in blocks if block not in text_blocks)):
         if mutates:
             raise UnknownMutation('Consumer edit returned no usable result')
         raise ValueError(f'Consumer tool returned no text: {name}')
-    text = StructuredAnswer([block['text'] for block in blocks], None).unwrapped_text()
+    text = StructuredAnswer([block['text'] for block in text_blocks], None).unwrapped_text()
     if result.get('isError'):
         raise ValueError(f'Consumer tool reported an MCP error: {text[:320]}')
     return text
 
 
 def verify_schema(session, toolset, tool, field):
-    schema = json.loads(call_text(session, 'describe_toolset', {'toolset_name': toolset}))
+    schema = describe_toolset(session, toolset)
     matches = [row['inputSchema'] for row in schema['tools'] if row['name'].rsplit('.', 1)[-1] == tool]
     if len(matches) != 1:
         raise ValueError(f'Installed schema did not expose exactly one {tool}')
@@ -783,7 +846,7 @@ def smoke(session, content, evidence):
         raise ValueError('Installed MCP server did not establish a session')
     listed = session.rpc('tools/list')
     names = {row['name'] for row in listed['tools']}
-    if not {'list_toolsets', 'describe_toolset', 'call_tool'}.issubset(names):
+    if not {'list_toolsets', 'call_tool'}.issubset(names) or not names & {DESCRIBE_TOOLSET, DESCRIBE_TOOLSETS}:
         raise ValueError('Installed MCP server did not advertise expected discovery tools')
     listed = call_text(session, 'list_toolsets', {})
     registered = re.findall(r'^- ([^:\r\n]+)', listed, re.M)
@@ -863,7 +926,7 @@ def launch_and_probe(project, engine, modules, env, evidence):
                 raise RuntimeError('Consumer editor exited during identity verification')
 
         try:
-            deadline = time.monotonic() + 240
+            deadline = time.monotonic() + READY_SECONDS
             while time.monotonic() < deadline:
                 if editor.poll() is not None:
                     raise RuntimeError(f'Consumer editor did not start: exit {editor.returncode}')
@@ -910,7 +973,7 @@ def execute_phase(repo, engine, run, request, phase, evidence):
     ignored = {'UBT_EXTRA_ARGS', 'UNREALBUILDTOOL_TMP', 'UE_ADDITIONAL_PLUGIN_PATHS'}
     env = {key: value for key, value in os.environ.items() if key.upper() not in ignored}
     env.update(TEMP=str(owned / 'Temp'), TMP=str(owned / 'Temp'))
-    env['UE-LOCALDATACACHEPATH'] = str(owned / 'DerivedDataCache')
+    env['UE-LOCALDATACACHEPATH'] = str(consumer_cache(owned))
     modules = {plugin / DLL: data['dll_sha256']}
     if phase == 'cpp':
         env = ubt_environment(engine, env)

@@ -24,7 +24,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "TurboMCPNodeId.h"
 
 // Disposable designer setup is a prerequisite, not widget-authoring tool evidence.
@@ -42,7 +42,7 @@ bool FTurboMCPWidgetVariableWorkflowTest::RunTest(const FString& Parameters)
         Package->SetDirtyFlag(false);
     };
     auto Record=[&](const TCHAR* Name,const FString& Value){Transcript+=FString::Printf(TEXT("\n=== %s ===\n%s\n"),Name,*Value);return Value;};
-    UWidgetBlueprint* BP=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Variable"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetVariableReview"),false);
+    UWidgetBlueprint* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Variable"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetVariableReview"),false);
     if(!BP)return false;
     UTextBlock* Label=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("PurchaseLabel"));
     UTextBlock* Other=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("OtherLabel"));

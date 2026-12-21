@@ -9,7 +9,9 @@
 
 #include "HAL/PlatformTLS.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/StringBuilder.h"
 
 namespace
 {
@@ -25,6 +27,9 @@ namespace
 
 	/** Characters of one log line kept for the summary. */
 	constexpr int32 MaxStoredLineChars = 200;
+
+	/** Ensure lines kept. A compile result names only the first one. */
+	constexpr int32 MaxStoredEnsures = 16;
 }
 
 FTurboMCPLogCapture::FTurboMCPLogCapture()
@@ -54,6 +59,14 @@ void FTurboMCPLogCapture::Detach()
 	bAttached = false;
 }
 
+bool FTurboMCPLogCapture::IsRecorded(ELogVerbosity::Type InVerbosity)
+{
+	const ELogVerbosity::Type Level =
+		static_cast<ELogVerbosity::Type>(InVerbosity & ELogVerbosity::VerbosityMask);
+	return Level == ELogVerbosity::Warning || Level == ELogVerbosity::Error
+		|| Level == ELogVerbosity::Fatal;
+}
+
 void FTurboMCPLogCapture::Serialize(
 	const TCHAR* InMessage,
 	ELogVerbosity::Type InVerbosity,
@@ -61,19 +74,99 @@ void FTurboMCPLogCapture::Serialize(
 {
 	// Only the thread that owns this capture. Engine log lines arrive from many
 	// threads, and a warning raised elsewhere during a save belongs to other
-	// work, so counting it would blame the wrong asset.
+	// work, so counting it would blame the wrong asset. The device is unbuffered,
+	// so the owner thread is also the thread that logged the line.
 	if (FPlatformTLS::GetCurrentThreadId() != OwnerThreadId)
 	{
 		return;
 	}
 
-	const bool bIsWarning = InVerbosity == ELogVerbosity::Warning;
-	const bool bIsError = InVerbosity == ELogVerbosity::Error
-		|| InVerbosity == ELogVerbosity::Fatal;
+	RecordLine(InMessage, InVerbosity, InCategory);
+}
 
-	if (!bIsWarning && !bIsError)
+void FTurboMCPLogCapture::SerializeRecord(const UE::FLogRecord& InRecord)
+{
+	// The base class formats every structured record before Serialize can
+	// filter it. This device sees every line of every thread, so it filters
+	// first and formats only the lines that it keeps.
+	if (FPlatformTLS::GetCurrentThreadId() != OwnerThreadId || !IsRecorded(InRecord.GetVerbosity()))
 	{
 		return;
+	}
+
+	TStringBuilder<512> Text;
+	InRecord.FormatMessageTo(Text);
+	RecordLine(*Text, InRecord.GetVerbosity(), InRecord.GetCategory());
+}
+
+void FTurboMCPLogCapture::RecordLine(
+	const TCHAR* InMessage,
+	ELogVerbosity::Type InVerbosity,
+	const FName& InCategory)
+{
+	if (!IsRecorded(InVerbosity))
+	{
+		return;
+	}
+
+	const ELogVerbosity::Type Level =
+		static_cast<ELogVerbosity::Type>(InVerbosity & ELogVerbosity::VerbosityMask);
+	const bool bIsError = Level != ELogVerbosity::Warning;
+
+	FString Message = InMessage != nullptr ? InMessage : TEXT("");
+	Message.TrimStartAndEndInline();
+
+	// Keep the first line only. Engine warnings often carry a multi-line
+	// callstack or a dump that has no place in a tool result.
+	FString SecondLine;
+	int32 Newline = INDEX_NONE;
+	if (Message.FindChar(TEXT('\n'), Newline))
+	{
+		SecondLine = Message.Mid(Newline + 1);
+		Message.LeftInline(Newline);
+		Message.TrimEndInline();
+		int32 SecondNewline = INDEX_NONE;
+		if (SecondLine.FindChar(TEXT('\n'), SecondNewline))
+		{
+			SecondLine.LeftInline(SecondNewline);
+		}
+		SecondLine.TrimStartAndEndInline();
+	}
+
+	if (Message.Len() > MaxStoredLineChars)
+	{
+		Message = Message.Left(MaxStoredLineChars).TrimEnd() + TEXT("...");
+	}
+
+	// A compile must state that an ensure fired. The condition line and
+	// the message line arrive as two log lines, or as one line with a newline
+	// when a debugger is attached.
+	if (Message.StartsWith(TEXT("Ensure condition failed:")))
+	{
+		++EnsureTotal;
+		bAwaitEnsureMessage = false;
+		if (EnsureLines.Num() < MaxStoredEnsures)
+		{
+			FString EnsureText = Message;
+			if (!SecondLine.IsEmpty())
+			{
+				EnsureText += TEXT(" -- ") + SecondLine.Left(MaxStoredLineChars);
+			}
+			else
+			{
+				bAwaitEnsureMessage = true;
+			}
+			EnsureLines.Add(MoveTemp(EnsureText));
+		}
+	}
+	else if (bAwaitEnsureMessage)
+	{
+		bAwaitEnsureMessage = false;
+		// A bare ensure() has no message; its next line is the stack heading.
+		if (!Message.IsEmpty() && !Message.StartsWith(TEXT("Stack:")))
+		{
+			EnsureLines.Last() += TEXT(" -- ") + Message;
+		}
 	}
 
 	if (bIsError)
@@ -90,24 +183,13 @@ void FTurboMCPLogCapture::Serialize(
 
 		FEntry ErrorEntry;
 		ErrorEntry.Category = InCategory.ToString();
-		ErrorEntry.Message = InMessage != nullptr ? InMessage : TEXT("");
-		ErrorEntry.Message.TrimStartAndEndInline();
-		ErrorEntry.Verbosity = InVerbosity;
-
-		int32 ErrorNewline = INDEX_NONE;
-		if (ErrorEntry.Message.FindChar(TEXT('\n'), ErrorNewline))
-		{
-			ErrorEntry.Message = ErrorEntry.Message.Left(ErrorNewline).TrimEnd();
-		}
-
-		if (ErrorEntry.Message.Len() > MaxStoredLineChars)
-		{
-			ErrorEntry.Message = ErrorEntry.Message.Left(MaxStoredLineChars).TrimEnd() + TEXT("...");
-		}
-
+		ErrorEntry.Message = MoveTemp(Message);
+		ErrorEntry.Verbosity = Level;
 		ErrorEntries.Add(MoveTemp(ErrorEntry));
 		return;
 	}
+
+	++WarningTotal;
 
 	if (WarningEntries.Num() >= MaxStoredWarnings)
 	{
@@ -117,31 +199,18 @@ void FTurboMCPLogCapture::Serialize(
 
 	FEntry Entry;
 	Entry.Category = InCategory.ToString();
-	Entry.Message = InMessage != nullptr ? InMessage : TEXT("");
-	Entry.Message.TrimStartAndEndInline();
-	Entry.Verbosity = InVerbosity;
-
-	// Keep the first line only. Engine warnings often carry a multi-line
-	// callstack or a dump that has no place in a tool result.
-	int32 Newline = INDEX_NONE;
-	if (Entry.Message.FindChar(TEXT('\n'), Newline))
-	{
-		Entry.Message = Entry.Message.Left(Newline).TrimEnd();
-	}
-
-	if (Entry.Message.Len() > MaxStoredLineChars)
-	{
-		Entry.Message = Entry.Message.Left(MaxStoredLineChars).TrimEnd() + TEXT("...");
-	}
-
+	Entry.Message = MoveTemp(Message);
+	Entry.Verbosity = Level;
 	WarningEntries.Add(MoveTemp(Entry));
 }
 
 FString FTurboMCPLogCapture::SummariseSince(int32 InMark, int32 InMax) const
 {
+	// The mark is a warning TOTAL. The store equals the total until the cap, so
+	// the clamp gives the first stored entry after the mark.
 	const int32 FirstIndex = FMath::Clamp(InMark, 0, WarningEntries.Num());
 	const int32 Available = WarningEntries.Num() - FirstIndex;
-	if (Available <= 0)
+	if (WarningCountSince(InMark) <= 0)
 	{
 		return FString();
 	}
@@ -154,9 +223,10 @@ FString FTurboMCPLogCapture::SummariseSince(int32 InMark, int32 InMax) const
 		Summary += FString::Printf(TEXT("\n      %s: %s"), *Entry.Category, *Entry.Message);
 	}
 
-	if (Available > Shown)
+	const int32 NotShown = WarningCountSince(InMark) - Shown;
+	if (NotShown > 0)
 	{
-		Summary += FString::Printf(TEXT("\n      (%d more warning(s) not shown)"), Available - Shown);
+		Summary += FString::Printf(TEXT("\n      (%d more warning(s) not shown)"), NotShown);
 	}
 
 	return Summary;
@@ -194,4 +264,10 @@ FString FTurboMCPLogCapture::SummariseErrorsSince(int32 InMarkErrorTotal, int32 
 	}
 
 	return Summary;
+}
+
+FString FTurboMCPLogCapture::FirstEnsureSince(int32 InMarkEnsureTotal) const
+{
+	const int32 Index = FMath::Max(0, InMarkEnsureTotal);
+	return EnsureLines.IsValidIndex(Index) ? EnsureLines[Index] : FString();
 }

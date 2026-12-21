@@ -55,7 +55,7 @@ def check(name, ok, detail=""):
 
 def override_counts(session):
     text = session.call(READ_TOOLSET, "ReadTurboMCPOverrides",
-                        {"asset": ASSET, "filter": "", "include": "", "limit": ""})
+                        {"asset": ASSET, "include": ""})
     for line in text.splitlines():
         if line.strip().startswith("counts:"):
             # `counts: 23 overridable, 5 already overridden here, 18 still available`
@@ -92,7 +92,7 @@ def reads_as_overridden(session, name):
     to guess.
     """
     text = session.call(READ_TOOLSET, "ReadTurboMCPOverrides",
-                        {"asset": ASSET, "filter": "", "include": "", "limit": ""})
+                        {"asset": ASSET, "include": ""})
     in_block = False
     for line in text.splitlines():
         if line[:1] not in (" ", "\t", "") and not line.startswith("read:"):
@@ -226,10 +226,11 @@ def main():
                                  {"asset": ASSET, "functionOrEvent": TAKEN})
     print(taken_preview)
     print()
+    # Current wording: "Already overridden in 'EventGraph'. Edit will return unchanged".
     check("the preview says it is already overridden",
-          "ALREADY OVERRIDDEN" in taken_preview, taken_preview[:120])
+          "Already overridden" in taken_preview, taken_preview[:120])
     check("it says WHERE", "EventGraph" in taken_preview)
-    check("it says the edit will refuse", "will REFUSE" in taken_preview)
+    check("it says the edit will refuse", "Edit will return unchanged" in taken_preview)
 
     print()
     print("=== the edit creates it, and reads back what the editor now reports ===")
@@ -307,7 +308,8 @@ def main():
     # editor's own RemoveFunctionGraph. The graph's name is the function's name for an event
     # override in the event graph, which is what the Edit reported as `created:`.
     import re as _re2  # noqa: PLC0415
-    made = _re2.search(r"created: (\S+) in graph", edit)
+    # The edit names the new node as "created: <node ID>; graph=<graph>".
+    made = _re2.search(r"created: (\S+); graph=", edit)
     if made:
         removal = session.call(EDIT_TOOLSET, "EditTurboMCPOverrideRemove",
                                {"asset": ASSET, "functionOrEvent": FREE})
@@ -316,7 +318,9 @@ def main():
               removal.startswith("changed:") or removal.startswith("unchanged:"),
               removal[:80])
         check("removal describes its scope", "Only the event node was removed" in removal)
-        check("removal warns about disconnected logic", "may now be disconnected" in removal)
+        # The removal now lists the connections it detached ("detached connections: none" for a bare event).
+        check("removal warns about disconnected logic",
+              "may now be disconnected" in removal or "detached connections:" in removal)
         check("removal explains persistence and compile limits",
               "are not saved" in removal and "full compile has not been performed" in removal)
         check("removal names current follow-up tools",

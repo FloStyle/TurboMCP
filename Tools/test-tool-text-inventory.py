@@ -1,16 +1,13 @@
 """Inventory live TurboMCP schemas and help; does not invoke the inventoried tools."""
 import json
-from tmcp import Session, READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET
+from tmcp import Session, READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, describe_toolset
 
 session = Session()
 session.connect()
 count = 0
 for toolset in (READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET):
-    response = session.rpc('tools/call', {'name':'describe_toolset', 'arguments':{'toolset_name':toolset}})
-    if response.get('isError'):
-        raise RuntimeError(response)
-    texts = [block['text'] for block in response.get('content', []) if block.get('type') == 'text']
-    schema = json.loads('\n'.join(texts))
+    # Unreal 5.9 renames the meta-tool to describe_toolsets. The helper uses the one the server lists.
+    schema = describe_toolset(session, toolset)
     tools = schema['tools']
     if not tools:
         raise RuntimeError('No tools returned for ' + toolset)
@@ -29,7 +26,7 @@ for toolset in (READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET):
             'EditTurboMCPSave': ('Partial saves are not rolled back', 'thumbnail code', '/Game/Tests/BP_NodeTest', '25 entries'),
             'EditTurboMCPSaveWithoutThumbnail': ('save callbacks still run', 'Partial saves are not rolled back'),
             'EditTurboMCPCompile': ('reinstance classes', 'Does not save'),
-            'EditTurboMCPAssetUndo': ('preview GUID', 'Redo remains available'),
+            'EditTurboMCPAssetUndo': ('preview GUID', 'Redo is not available'),
             'LookTurboMCPWidgetPreview': ('kind: Execute', 'Execution=allow', 'not sandboxed or reversible'),
             'PreviewTurboMCPAssetRevert': ('preview only; does not discard edits', 'confirmation'),
             'EditTurboMCPAssetRevert': ('discards ALL unsaved edits', 'current preview confirmation', 'may reset undo'),

@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphAppend.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPRollback.h"
 #include "TurboMCPAssetResolver.h"
@@ -74,7 +75,12 @@ namespace
             Records.Add(Record);
         }
         Records.Sort();
-        FString State; for (const FString& Record : Records) Append(State, Record);
+        // The graph path and the record count come first, so the state of an empty graph is not
+        // empty. Apply reads an empty state as "no plan state" and refuses the plan as stale.
+        FString State;
+        Append(State, Graph->GetPathName());
+        Append(State, FString::FromInt(Records.Num()));
+        for (const FString& Record : Records) Append(State, Record);
         return State;
     }
 
@@ -130,18 +136,6 @@ namespace
         UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName, Matches);
         if (!Graph) return nullptr;
         return Matches == 1 ? Graph : nullptr;
-	}
-
-	/**
-	 * A value written after a pin name, read as the literal the format prints.
-	 *
-	 * THE FORMAT PRINTS A LINK AS `(-> Node:Pin)`, so a value that starts with `(` is a LINK and not a literal.
-	 * Reporting that as a refusal rather than writing it as text is the difference between "this tool cannot do
-	 * that yet" and a graph that compiles with a string where a wire was meant.
-	 */
-	bool ValueIsALink(const FString& InValue)
-	{
-		return InValue.StartsWith(TEXT("("));
 	}
 
 	/** Plan validates the graph-text escape layer before any live mutation. */
@@ -293,14 +287,14 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	OutPlan.Asset = InAsset.TrimStartAndEnd();
 	OutPlan.GraphName = InGraphName.TrimStartAndEnd();
 
-    // Reader branch headings describe output groups, not executable writer links.
-    // Reject them before validation rather than silently discarding control flow.
-    for (const auto& Line : TurboMCPGraphTextLex::SplitLines(InText))
-        if (Line.Text.TrimStart().StartsWith(TEXT(":")))
-        {
-            OutError = FString::Printf(TEXT("line %d: reader-only branch section. Append and replace do not infer wires from :then/:else headings. Label the Branch with '; label Choice' after its form, then put execute (-> Choice:then) or execute (-> Choice:else) inside each destination node form. Use the exact input/output pin names from the reader or node-type preview."), Line.Number);
-            return false;
-        }
+	// Reader branch headings describe output groups, not executable writer links.
+	// Reject them before validation rather than silently discarding control flow.
+	for (const auto& Line : TurboMCPGraphTextLex::SplitLines(InText))
+		if (Line.Text.TrimStart().StartsWith(TEXT(":")))
+		{
+			OutError = FString::Printf(TEXT("line %d: reader-only branch section. Append and replace do not infer wires from :then/:else headings. Label the Branch with '; label Choice' after its form, then put execute (-> Choice:then) or execute (-> Choice:else) inside each destination node form. Use the exact input/output pin names from the reader or node-type preview."), Line.Number);
+			return false;
+		}
 
 	// ---- 1. THE CHECKER RUNS FIRST, BECAUSE IT IS THE GATE EVERY WRITER DEPENDS ON -----------------
 	//
@@ -853,7 +847,12 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
         FString ScratchReport, MeasureError;
         if (!Preflight(OutPlan, ScratchReport, MeasureError, &OutPlan)) OutPlan.Refusals.Add(MeasureError);
     }
-    if (OutPlan.bPlacementRequested && OutPlan.bAcceptable()) OutPlan.PlacementSourceState = PlacementSourceState(Graph);
+    if (OutPlan.bPlacementRequested && OutPlan.bAcceptable())
+    {
+        OutPlan.PlacementSourceState = PlacementSourceState(Graph);
+        // Count after measurement, so the result states the footprints that Apply writes.
+        OutPlan.Overlap = CountPlacementOverlaps(Graph, OutPlan);
+    }
 	return true;
 }
 
@@ -940,6 +939,7 @@ FString FTurboMCPGraphAppend::RenderPreview(const FPlan& InPlan)
 		}
 		Out += TEXT("\n; existing bounds keep each stored positive dimension and estimate only a missing ");
 		Out += TEXT("one; footprint labels distinguish scratch-measured nodes from estimated fallback geometry.");
+		Out += DescribePlacementOverlap(InPlan.Overlap);
 	}
 
 	Out += RenderExistingGeometry(InPlan);
@@ -952,9 +952,10 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
 	OutReport.Empty();
 	OutError.Empty();
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+    // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
     const bool TransactionAllowed = bJoinCallerTransaction
-        ? Buffer && Buffer->ActiveCount == 1
-        : GEditor && !GEditor->IsTransactionActive();
+        ? Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
+        : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
     if (!IsInGameThread() || !GEditor || !TransactionAllowed || GEditor->IsPlaySessionInProgress())
     {
         OutError = TEXT("unchanged: graph write requires an idle editor outside an active transaction");
@@ -1193,8 +1194,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     };
 	// Use one transaction for live edits. Failure attempts undo; restoration remains unverified.
 	TUniquePtr<FScopedTransaction> Transaction;
-    if (!bScratch && !bJoinCallerTransaction)
-        Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"));
+	if (!bScratch && !bJoinCallerTransaction)
+		Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
 	if (!bScratch) Blueprint->Modify();
 	Graph->Modify();
 
@@ -1849,6 +1850,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		Out += TEXT("\n; existing bounds keep each stored positive dimension and estimate only a missing ");
 		Out += TEXT("one; placement retains the plan footprint evidence; missing existing bounds remain estimated. ");
 		Out += TEXT("Live Slate geometry has not been verified.");
+		// The scratch run inside Plan happens before the count exists; only the live report carries it.
+		if (!bScratch) Out += DescribePlacementOverlap(InPlan.Overlap);
 	}
 
     // Report only performed operations; compilation and persistence remain explicit.

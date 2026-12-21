@@ -36,9 +36,9 @@ FString UTurboMCPLookToolset::LookTurboMCPLayoutReport(
 	const FString& Asset,
 	const FString& GraphName, double AlignmentTolerance, const FString& Scope, int32 Offset, int32 Limit)
 {
-    if (Offset < 0 || Limit < 1 || Limit > 120) return TEXT("error: Offset must be nonnegative and Limit must be between 1 and 120");
-    if (!FMath::IsFinite(AlignmentTolerance) || AlignmentTolerance < 0.0 || AlignmentTolerance > 1024.0)
-        return TEXT("error: AlignmentTolerance must be finite and between 0 and 1024 graph units");
+	if (Offset < 0 || Limit < 1 || Limit > 120) return TEXT("error: Offset must be nonnegative and Limit must be between 1 and 120");
+	if (!FMath::IsFinite(AlignmentTolerance) || AlignmentTolerance < 0.0 || AlignmentTolerance > 1024.0)
+		return TEXT("error: AlignmentTolerance must be finite and between 0 and 1024 graph units");
 	if (Asset.IsEmpty())
 	{
 		return TEXT("error: no asset given. Pass a Blueprint in any path form, for ")

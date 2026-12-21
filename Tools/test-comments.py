@@ -26,6 +26,7 @@ That second half is recorded in TestRecord.md as unverified rather than claimed.
 """
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -151,7 +152,11 @@ def main():
     check("node IDs are printed", "StandardMacros:DoOnce:" in out)
     check("the box's own ID is the long form",
           "StandardMacros.StandardMacros:DoOnce:" in out)
-    check("a graph with no boxes says so", "no comment boxes" in out)
+    # Since aaefc71e the list names only graphs that hold a box, and the counts line gives
+    # the total; a graph without a box is no longer printed with its own sentence.
+    total = re.search(r"counts: (\d+) box\(es\)", out)
+    check("the counts line gives the box total", total is not None and int(total.group(1)) >= 20,
+          total.group(0) if total else "(no counts line)")
     check("colours are hex", "#" in out)
 
     print()
@@ -161,7 +166,8 @@ def main():
     print(empty[:600])
     print()
     check("reports zero boxes", "counts: 0 box(es)" in empty)
-    check("says the graphs were looked at", "no comment boxes" in empty)
+    check("says the graphs were looked at",
+          "No comment box exists in the graphs that were read" in empty)
     check("does not leave a bare zero", "No comment box exists" in empty)
 
     print()
@@ -180,7 +186,7 @@ def main():
     print(one[:700])
     print()
     check("reports the named graph", "graph DoOnce" in one)
-    check("finds its one box", "1 comment box(es)" in one)
+    check("finds its one box", "counts: 1 box(es)" in one)
     check("does not report other graphs", "ForEachLoop" not in one)
 
     print()

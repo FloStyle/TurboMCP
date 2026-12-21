@@ -92,6 +92,8 @@ Required keys:
 
 Add a diagnostics array when individual failures need stable codes and target paths.
 Add `effects` for UI changes, script execution, files, and known external effects.
+Add `refusal` to a `refused` or `failed` line, with one code of the closed set in [the telemetry design](design/v2-telemetry-and-friction.md) section 4.
+The refusal code does not change the human text of the refusal.
 Do not represent unobserved effects as false. Use unknown where necessary.
 
 Reserve space for metadata before applying an output budget.
@@ -149,6 +151,13 @@ Do not use global Undo to recover an unrelated transaction.
 Track transaction ownership explicitly through the available engine API.
 End a transaction exactly once. A scoped destructor must not end it a second time.
 Canceling a transaction record is not restoration.
+Open every TurboMCP transaction with the context `TurboMCPTransactionGuard::TransactionContext`.
+`EditTurboMCPAssetUndo` accepts only a transaction with this context. A title is display text, not a marker.
+
+Inside a 5.9 host undo capture, the capture transaction is the outer transaction.
+An owned transaction is then at depth 2, not 1. Compare the depth with `TurboMCPTransactionGuard::OwnedTransactionDepth()`.
+No owned undo can run inside a capture. A rollback that did not run calls `TurboMCPTransactionGuard::NoteHostUndo()`.
+The call recorder then adds one line to the answer: `host_undo: the call runs inside the undo capture of the host, so use the undo of the host`.
 
 ## ARC04 — Compile baseline and diagnostics
 
@@ -430,6 +439,13 @@ Check append and rotation failures. Surface them without changing an edit's fact
 Serialize rotation and append together.
 Bound oversized records and state what was omitted.
 Do not claim logs prove an edit's final state.
+
+Usage telemetry (2.0.0, owner exception of 2026-12-19) is opt-in per project and off by default.
+It sends aggregated counts through the engine StudioTelemetry module only.
+It never sends arguments, results, asset paths or error text.
+An allowlist check drops any other field before the engine receives the event.
+`TURBOMCP_TELEMETRY=0` turns it off for one user. TurboMCP adds no service, URL, credential or HTTP client.
+See [the telemetry design](design/v2-telemetry-and-friction.md).
 
 ## ARC15 — Repository workflow and release authority
 

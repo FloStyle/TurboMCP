@@ -7,6 +7,12 @@ Usage:
     python Tools/tmcp.py --tool ReadTurboMCPStatus
     python Tools/tmcp.py --tool ReadTurboMCPToolHelp --args '{"ToolsetName":"TurboMCP.TurboMCPReadToolset","ToolName":"ReadTurboMCPToolIndex"}'
     python Tools/tmcp.py --raw --tool ReadTurboMCPToolIndex
+    python Tools/tmcp.py --tool ReadTurboMCPToolHelp --args '{"ToolsetName":"TurboMCP.TurboMCPEditToolset","ToolName":"names"}'
+    python Tools/tmcp.py --tool ReadTurboMCPToolHelp --args '{"ToolsetName":"TurboMCP.TurboMCPEditToolset","ToolName":"schema:EditTurboMCPGraphAppend"}'
+
+ToolName=names lists every tool of one toolset with one line. ToolName=schema:<tool> returns the full
+schema of one tool. The engine meta-tool describe_toolset answers for a whole toolset, which is about
+130000 characters for the Edit toolset.
 
 Exits non-zero when the server is unreachable, the tool errors, or the answer
 looks like an error line, so it can be used as a check rather than read by eye.
@@ -35,11 +41,20 @@ import datetime
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
-URL = "http://localhost:8000/mcp"
+from tmcp_paths import mcp_url
+
+URL = mcp_url()
 PROTOCOL_VERSION = "2025-11-25"
+
+#: The start of the Unreal 5.9 server's answer when an editor slow task blocks a tool call. The server
+#: adds that the call made no changes.
+SLOW_TASK_REFUSAL = "Not run: the Unreal Editor is running a slow task"
+#: How long one tool call waits for a slow task to end before it returns the refusal.
+SLOW_TASK_WAIT_SECONDS = 60.0
 
 # The toolset that owns the agent help tools. TurboMCP's toolsets are reached
 # through call_tool, so every call needs the real toolset name.
@@ -86,8 +101,12 @@ class StructuredAnswer:
     engine splits a long answer across blocks, and a client that reads only the first one sees a partial answer.
     """
 
-    def __init__(self, blocks, result, is_error=False, tool="", toolset=""):
+    def __init__(self, blocks, result, is_error=False, tool="", toolset="", media=()):
         self.blocks = list(blocks)
+        # Non-text content blocks (image, audio, resource_link), in answer order. Unreal 5.9 puts each
+        # FToolsetImage of a result in its own image block after the text block, and the text holds a
+        # reference in place of the image. Unreal 5.8 sends text blocks only, so this list stays empty.
+        self.media = list(media)
         self.result = result
         self.is_error = bool(is_error)
         self.tool = tool
@@ -359,6 +378,46 @@ class Session:
         return r
 
 
+#: The MCP meta-tool that describes a toolset. Unreal 5.8 names it describe_toolset and takes one toolset_name.
+#: Unreal 5.9 names it describe_toolsets, takes a toolset_names list and include_schemas, and answers with one
+#: JSON text block: {"toolsets": {name: description}, "errors": {name: message}}. Each description has the same
+#: shape as the 5.8 answer, a "tools" list whose entries carry "inputSchema" when include_schemas is true.
+DESCRIBE_TOOLSET = "describe_toolset"
+DESCRIBE_TOOLSETS = "describe_toolsets"
+
+
+def meta_tool_names(session):
+    """The names of the top-level MCP tools that the server lists with tools/list."""
+    listing = session.rpc("tools/list", {}) or {}
+    return {tool.get("name") for tool in listing.get("tools", []) if isinstance(tool, dict)}
+
+
+def describe_tool_name(session, names=None):
+    """The name of the meta-tool that describes toolsets on this server: describe_toolsets on 5.9."""
+    if names is None:
+        names = meta_tool_names(session)
+    return DESCRIBE_TOOLSETS if DESCRIBE_TOOLSETS in names else DESCRIBE_TOOLSET
+
+
+def describe_toolset(session, toolset_name, names=None):
+    """The JSON description of one toolset, with the input schema of each tool, on Unreal 5.8 or 5.9.
+
+    Returns the parsed object with its "tools" list. Raises RuntimeError when the server reports an error for
+    the toolset. The call is read-only, so a reconnect may repeat it.
+    """
+    tool = describe_tool_name(session, names)
+    if tool == DESCRIBE_TOOLSETS:
+        reply = session.rpc("tools/call", {"name": tool, "arguments": {
+            "toolset_names": [toolset_name], "include_schemas": True}}, mutates=False)
+        data = json.loads(reply["content"][0]["text"])
+        errors = data.get("errors") or {}
+        if toolset_name in errors:
+            raise RuntimeError("%s refused %s: %s" % (tool, toolset_name, errors[toolset_name]))
+        return data["toolsets"][toolset_name]
+    reply = session.rpc("tools/call", {"name": tool, "arguments": {"toolset_name": toolset_name}}, mutates=False)
+    return json.loads(reply["content"][0]["text"])
+
+
 def toolset_for(tool):
     """The toolset that owns a tool, from its name prefix."""
     if tool.startswith("Look"):
@@ -371,42 +430,86 @@ def toolset_for(tool):
 
 
 def fetch_blocks(session, toolset, tool, args=None, mutates=None):
-    """The raw text blocks of one answer, in order, plus the transport's error flag.
+    """The text blocks of one answer, in order, plus the transport's error flag.
+
+    The non-text blocks are left out. Use `fetch_content` to get them too.
+    """
+    blocks, is_error, _media = fetch_content(session, toolset, tool, args, mutates)
+    return blocks, is_error
+
+
+def split_content(result):
+    """Split one `tools/call` result into (text blocks, error flag, media blocks).
+
+    A text block gives its `text` value. Every other block type is kept whole in the media list, so a
+    5.9 image result is not lost. A block of an unknown shape becomes a visible text marker instead of
+    an empty string.
+    """
+    if not isinstance(result, dict) or "content" not in result:
+        # Not an answer at all. The caller gets a single synthetic block so the failure is visible rather than
+        # becoming an empty string that a classifier might read as "nothing happened".
+        return (["(no content) %s" % json.dumps(result)[:400]],
+                bool(result.get("isError")) if isinstance(result, dict) else False, [])
+
+    blocks = []
+    media = []
+    for block in result.get("content") or []:
+        if isinstance(block, dict):
+            kind = block.get("type", "text")
+            if kind == "text":
+                # *** THE BLOCK'S `text` IS TAKEN AS ITS VALUE, NOT AS `str()` OF ITS DICT. ***
+                # MEASURED: `str(block.get("text", ""))` was written as `str(block)` by mistake in the first
+                # version, which turned every block into the Python repr of the whole content object -
+                # `"{'type': 'text', 'text': 'changed: ...'}"` - so a wrapped FString could never be unwrapped and
+                # every later parse saw a repr instead of an answer.
+                blocks.append(str(block.get("text", "") or ""))
+            else:
+                media.append(block)
+        elif isinstance(block, str):
+            blocks.append(block)
+    return blocks, bool(result.get("isError")), media
+
+
+def describe_media(block):
+    """One short line for a non-text block, without its base64 data."""
+    kind = block.get("type", "?")
+    if kind in ("image", "audio"):
+        data = block.get("data") or ""
+        return "[%s %s, %d base64 chars]" % (kind, block.get("mimeType", "?"), len(data))
+    if kind == "resource_link":
+        return "[resource_link %s]" % block.get("uri", "?")
+    return "[%s block]" % kind
+
+
+def fetch_content(session, toolset, tool, args=None, mutates=None):
+    """The text blocks of one answer in order, the transport's error flag, and the media blocks.
 
     Split out from `Session.call` so BOTH the text method and the structured method read the same blocks. ARC02
     requires the structured method to extract every block in order; having two code paths extract them
     differently is how one of them ends up seeing a partial answer.
     """
-    result = session.rpc(
-        "tools/call",
-        {
-            "name": "call_tool",
-            "arguments": {
-                "toolset_name": toolset,
-                "tool_name": tool,
-                "arguments": args or {},
+    deadline = time.monotonic() + SLOW_TASK_WAIT_SECONDS
+    while True:
+        result = session.rpc(
+            "tools/call",
+            {
+                "name": "call_tool",
+                "arguments": {
+                    "toolset_name": toolset,
+                    "tool_name": tool,
+                    "arguments": args or {},
+                },
             },
-        },
-        2,
-        mutates=mutates,
-    )
-    if not isinstance(result, dict) or "content" not in result:
-        # Not an answer at all. The caller gets a single synthetic block so the failure is visible rather than
-        # becoming an empty string that a classifier might read as "nothing happened".
-        return ["(no content) %s" % json.dumps(result)[:400]], bool(result.get("isError")) if isinstance(result, dict) else False
-
-    blocks = []
-    for block in result.get("content") or []:
-        if isinstance(block, dict):
-            # *** THE BLOCK'S `text` IS TAKEN AS ITS VALUE, NOT AS `str()` OF ITS DICT. ***
-            # MEASURED: `str(block.get("text", ""))` was written as `str(block)` by mistake in the first
-            # version, which turned every block into the Python repr of the whole content object -
-            # `"{'type': 'text', 'text': 'changed: ...'}"` - so a wrapped FString could never be unwrapped and
-            # every later parse saw a repr instead of an answer.
-            blocks.append(str(block.get("text", "") or ""))
-        elif isinstance(block, str):
-            blocks.append(block)
-    return blocks, bool(result.get("isError"))
+            2,
+            mutates=mutates,
+        )
+        blocks, is_error, media = split_content(result)
+        # The 5.9 server refuses every tool while an editor slow task runs, for example the asset
+        # validation after a save, and states that the call made no changes. So a repeat is not a second
+        # write. A modal dialog refusal is not repeated: only a person can close the dialog.
+        if not (blocks and blocks[0].startswith(SLOW_TASK_REFUSAL)) or time.monotonic() >= deadline:
+            return blocks, is_error, media
+        time.sleep(0.5)
 
 
 def call_structured(session, toolset, tool, args=None, mutates=None, requires_result=None):
@@ -419,8 +522,8 @@ def call_structured(session, toolset, tool, args=None, mutates=None, requires_re
     """
     if requires_result is None:
         requires_result = str(toolset).startswith("TurboMCP.")
-    answer = StructuredAnswer(*fetch_blocks(session, toolset, tool, args, mutates),
-                              tool=tool, toolset=toolset)
+    blocks, is_error, media = fetch_content(session, toolset, tool, args, mutates)
+    answer = StructuredAnswer(blocks, None, is_error, tool=tool, toolset=toolset, media=media)
     text = answer.unwrapped_text()
     answer.result = tmcp_result.parse_answer(text)
     if requires_result and answer.result is None:
@@ -501,6 +604,8 @@ def main():
 
         text = answer.body if not args.raw else answer.unwrapped_text()
         print(text)
+        for block in answer.media:
+            print(describe_media(block))
         if answer.result is not None:
             # *** THE METADATA DECIDES, AND THE PROSE DOES NOT. *** C03's whole point: a body full of alarming
             # words with a `changed` line exits 0, and a reassuring body with a `refused` line exits 1.

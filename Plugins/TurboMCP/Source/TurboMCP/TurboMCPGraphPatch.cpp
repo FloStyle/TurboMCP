@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphPatch.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphTextLex.h"
 
 #include "TurboMCPRollback.h"
@@ -325,7 +326,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 {
 	OutReport.Empty();
 	OutError.Empty();
-    if (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     {
         OutError = TEXT("unchanged: graph write requires an idle editor outside an active transaction");
         return false;
@@ -409,7 +410,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
     }
 
 	// ---- 2. ONE TRANSACTION ---------------------------------------------------------------------------
-	FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "GraphPatch", "TurboMCP patch a graph"));
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphPatch", "TurboMCP patch a graph"), nullptr);
 	Blueprint->Modify();
 	Graph->Modify();
 

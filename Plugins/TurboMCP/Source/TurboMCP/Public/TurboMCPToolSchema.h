@@ -23,7 +23,7 @@ class FTurboMCPTraps;
  *
  * WHY THE OUTPUT IS CAPPED
  * ------------------------
- * `describe_toolset` returns about 70,000 characters for the Blueprint tools. An agent that
+ * `describe_toolset` (`describe_toolsets` on 5.9) returns about 70,000 characters for the Blueprint tools. An agent that
  * asks for help and receives that has been given a worse problem than the one it had, so the
  * budget is enforced rather than hoped for, and the result SAYS what was dropped and how to
  * see it (`P6`).
@@ -71,7 +71,7 @@ public:
 
 		/**
 		 * The whole identifier as the registry published it, for printing and for matching a
-		 * caller who copied it out of `describe_toolset`.
+		 * caller who copied it out of `describe_toolset` (`describe_toolsets` on 5.9).
 		 */
 		FString FullName;
 

@@ -54,6 +54,8 @@ def find_log():
 
 def main():
     session = Session()
+    # The 5.9.0 MCP server answers a tools/call without an initialized session with HTTP 400.
+    session.connect()
 
     # Make the calls this suite then reads. Five, as T02's verify step asks, and each one is a real tool call.
     for index in range(5):

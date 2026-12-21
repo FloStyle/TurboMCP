@@ -73,7 +73,7 @@ def graph_text(session):
     """The reader's own answer for the graph, which is the independent witness for every claim below."""
     return session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
                         {"asset": ASSET, "graphName": GRAPH, "detail": "full",
-                         "format": "", "tokenBudget": ""})
+                         "format": ""})
 
 
 def node_keys(session):
@@ -229,8 +229,12 @@ def main():
     check("the preview answers rather than erroring", not preview.startswith("error:"), preview[:200])
     check("the preview says how many nodes would change",
           re.search(r"(\d+) node\(s\) would change", preview) is not None, preview[:300])
+    # Since df659d8d the preview states the scope as counts: "N node(s) in the graph now, M named by the text".
+    # A patch changes only named nodes, so M below N is what says that every OTHER node is left alone.
+    scope = re.search(r"(\d+) node\(s\) in the graph now, (\d+) named by the text", preview)
     check("the preview says every OTHER node is left alone",
-          "every OTHER node is left alone" in preview, preview[:300])
+          scope is not None and int(scope.group(2)) < int(scope.group(1)),
+          scope.group(0) if scope else preview[:300])
     # THE COUNT IS PARSED RATHER THAN MATCHED AS A SENTENCE, which is this project's rule.
     would_change = re.search(r"(\d+) node\(s\) would change", preview)
     check("the preview's count is 1, because the text names one node",
@@ -308,10 +312,13 @@ def main():
 
     check("A SECOND IDENTICAL PATCH SAYS unchanged, which is what makes it a DIFF",
           second.startswith("unchanged:"), second[:200])
+    # Since 841f2c45 an identical patch stops before its transaction and states that no default differs, so
+    # its answer has no node count. "0 node(s) changed" is still accepted if the count comes back.
     second_changed = re.search(r"(\d+) node\(s\) changed", second)
     check("the second patch changed ZERO nodes",
-          second_changed is not None and int(second_changed.group(1)) == 0,
-          second_changed.group(1) if second_changed else "not found")
+          (second_changed is not None and int(second_changed.group(1)) == 0)
+          or ("all requested defaults already match" in second and "no transaction created" in second),
+          second_changed.group(0) if second_changed else second[:200])
     second_keys, _ = node_keys(session)
     check("the second patch left the node set identical", second_keys == after_keys,
           "%s vs %s" % (sorted(after_keys), sorted(second_keys)))
@@ -348,9 +355,11 @@ def main():
 
     # (c) A FORM THAT NAMES A NODE AND WRITES NO PIN VALUE CHANGES NOTHING, and must say so rather than report a
     # change of zero - the distinction this project cares about between "nothing found" and "a zero".
+    # The closing bracket goes on its own line. Since c3bdd7d4 the lexer treats everything after `;` as the
+    # comment, so `; <id>)` leaves the form open and the answer is a syntax error instead of this case.
     no_pins = session.call(EDIT_TOOLSET, "EditTurboMCPGraphPatch",
                            {"asset": ASSET, "graphName": GRAPH,
-                            "text": '(Development|PrintString ; %s.%s:%s:%s)'
+                            "text": '(Development|PrintString ; %s.%s:%s:%s\n)'
                             % (ASSET, ASSET, GRAPH, target_key)})
     print(no_pins[:600])
     print()

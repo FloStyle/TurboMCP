@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPComment.h"
+#include "TurboMCPTransactionGuard.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 
@@ -22,6 +23,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPBlueprintRead.h"
 #include "TurboMCPGraphTidy.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
@@ -29,16 +31,11 @@
 
 namespace
 {
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
-
-	/** The node key of a node, in the form the node id uses. */
+	/** The node key of a node, in the form the node id uses: unique in its graph. */
 	FString KeyOf(const UEdGraphNode* InNode)
 	{
-		return InNode != nullptr ? TurboMCPNodeId::MakeKey(InNode->NodeGuid) : FString();
+		return InNode != nullptr ? TurboMCPNodeId::MakeKey(InNode->NodeGuid,
+			TurboMCPNodeId::UniqueKeyDigits(InNode->GetGraph(), InNode->NodeGuid)) : FString();
 	}
 
 	/** Reads a graph out of a Blueprint by name, or the first graph when the name is empty. */
@@ -51,8 +48,24 @@ namespace
 		// two graphs in different arrays would make this tool EDIT ONE AND REPORT ON ANOTHER, and no
 		// caller could tell. That is the ARC06 family: identity that cannot be verified across calls.
 		// It now delegates, so this tool and the reader resolve a name identically.
-				OutError.Empty();
-		return TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName);
+		OutError.Empty();
+		UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName);
+		if (Graph == nullptr)
+		{
+			// The caller returns this text as the refusal, so it must not be empty. The real
+			// graph names let the caller correct the name in one step.
+			TArray<UEdGraph*> AllGraphs;
+			FTurboMCPBlueprintRead::CollectGraphs(InBlueprint, AllGraphs);
+			TArray<FString> Names;
+			Names.Reserve(AllGraphs.Num());
+			for (const UEdGraph* Candidate : AllGraphs)
+			{
+				if (Candidate) Names.Add(Candidate->GetName());
+			}
+			OutError = FString::Printf(TEXT("'%s' is not a graph of %s, or it names more than one. Its graphs are: %s"),
+				*InGraphName, *InBlueprint->GetPathName(), Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
+		}
+		return Graph;
 	}
 
 	/**
@@ -200,10 +213,21 @@ namespace
 
 		for (const FString& Key : InKeys)
 		{
+			// An ambiguous key is reported as missing, so a box never encloses a guessed node.
+			int32 KeyMatches = 0;
+			for (const UEdGraphNode* Node : InGraph->Nodes)
+			{
+				KeyMatches += TurboMCPNodeId::MatchesNode(Node, Key) ? 1 : 0;
+			}
+			if (KeyMatches != 1)
+			{
+				OutMissing.Add(KeyMatches > 1 ? Key + TEXT(" (ambiguous: use more key digits)") : Key);
+				continue;
+			}
 			bool bFound = false;
 			for (UEdGraphNode* Node : InGraph->Nodes)
 			{
-				if (Node != nullptr && (KeyOf(Node).Equals(Key, ESearchCase::IgnoreCase) || TurboMCPNodeId::MakeForNode(Node, true) == Key || TurboMCPNodeId::MakeForNode(Node, false) == Key))
+				if (TurboMCPNodeId::MatchesNode(Node, Key))
 				{
 					if (!bAny)
 					{
@@ -374,11 +398,20 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 	{
 		UEdGraphNode* Match = nullptr;
 		for (UEdGraphNode* Node : Graph->Nodes)
-			if (Cast<UEdGraphNode_Comment>(Node) && (KeyOf(Node).Equals(OutPlan.BoxKey, ESearchCase::IgnoreCase)
-				|| TurboMCPNodeId::MakeForNode(Node, true) == OutPlan.BoxKey || TurboMCPNodeId::MakeForNode(Node, false) == OutPlan.BoxKey))
-			{ if (Match) { OutError = TEXT("ambiguous comment ID"); return false; } Match = Node; }
-		if (!Match) { OutError = TEXT("comment ID not found in the requested graph"); return false; }
+			if (Cast<UEdGraphNode_Comment>(Node) && TurboMCPNodeId::MatchesNode(Node, OutPlan.BoxKey))
+			{ if (Match) { OutError = TEXT("ambiguous comment ID: use more key digits or the full ID from ReadTurboMCPCommentList"); return false; } Match = Node; }
+		if (!Match)
+		{
+			// Name the boxes that exist, as the other refusals name the real choices.
+			TArray<FString> BoxKeys;
+			for (const UEdGraphNode* Node : Graph->Nodes)
+				if (Cast<UEdGraphNode_Comment>(Node)) BoxKeys.Add(KeyOf(Node));
+			OutError = FString::Printf(TEXT("comment ID not found in the requested graph. Its boxes are: %s"),
+				BoxKeys.Num() > 0 ? *FString::Join(BoxKeys, TEXT(", ")) : TEXT("(none)"));
+			return false;
+		}
 		OutPlan.BoxKey = KeyOf(Match);
+		OutPlan.BoxGuid = Match->NodeGuid;
 	}
 
 	OutPlan.Text = InText;
@@ -679,8 +712,8 @@ FString FTurboMCPComment::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPComment::Apply(const FPlan& InPlan)
 {
-    if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive() || !GEditor->CanTransact())
-        return TEXT("unchanged: comment edit requires idle editor game thread with undo available");
+	if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
+		return TEXT("unchanged: comment edit requires idle editor game thread with undo available");
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty())
@@ -701,7 +734,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
     {
         if (!Transaction)
         {
-            Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP","CommentEdit","TurboMCP comment edit"));
+            Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CommentEdit","TurboMCP comment edit"), nullptr);
             if (!Transaction->IsOutstanding()) return false;
             Blueprint->Modify();
             Graph->Modify();
@@ -761,8 +794,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
 			UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-			if (Comment == nullptr
-				|| !KeyOf(Comment).Equals(InPlan.BoxKey, ESearchCase::IgnoreCase))
+			if (Comment == nullptr || Comment->NodeGuid != InPlan.BoxGuid)
 			{
 				continue;
 			}
@@ -812,8 +844,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
 			UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-			if (Comment == nullptr
-				|| !KeyOf(Comment).Equals(InPlan.BoxKey, ESearchCase::IgnoreCase))
+			if (Comment == nullptr || Comment->NodeGuid != InPlan.BoxGuid)
 			{
 				continue;
 			}
@@ -901,7 +932,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 	for (UEdGraphNode* Node : Graph->Nodes)
 	{
 		UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-		if (Comment == nullptr || (!InPlan.BoxKey.IsEmpty() && KeyOf(Comment) != InPlan.BoxKey))
+		if (Comment == nullptr || (InPlan.BoxGuid.IsValid() && Comment->NodeGuid != InPlan.BoxGuid))
 		{
 			continue;
 		}

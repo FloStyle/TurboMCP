@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "WidgetBlueprint.h"
@@ -34,7 +35,7 @@ UK2Node_ComponentBoundEvent* CreateEvent(UEdGraph* Graph,FObjectProperty* Proper
 FString WidgetEvent(bool Edit,const FString& Asset,const FString& GraphName,const FString& WidgetName,const FString& EventName)
 {
     auto Refuse=[](const FString& Why){return TEXT("unchanged\nrefused: ")+Why;};
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return Refuse(TEXT("Requires the idle editor game thread, no play session and no active transaction."));
     if (GraphName.IsEmpty() || WidgetName.IsEmpty() || EventName.IsEmpty()) return Refuse(TEXT("GraphName, WidgetName and EventName are required exact names."));
     FTurboMCPAssetResolver::FResolved Resolved;
@@ -83,7 +84,7 @@ FString WidgetEvent(bool Edit,const FString& Asset,const FString& GraphName,cons
     const FString Guidance=TEXT("\nDesigner delegate binding; this is not a runtime Bind Event node. Connect the event body separately. Compile explicitly to generate the binding, inspect diagnostics, then save. No compile or save was requested.");
     if (!Edit) return TEXT("unchanged\npreview: create widget event ")+WidgetName+TEXT(".")+EventName+TEXT("\npins:")+Pins(Probe)+Guidance;
     if (!GEditor->CanTransact()) return Refuse(TEXT("Undo is unavailable."));
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP bind widget event")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP bind widget event")), nullptr);
     BP->Modify();Graph->Modify();
     auto* Node=CreateEvent(Graph,Property,Delegate,int32(X),int32(Top));
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);Graph->NotifyGraphChanged();

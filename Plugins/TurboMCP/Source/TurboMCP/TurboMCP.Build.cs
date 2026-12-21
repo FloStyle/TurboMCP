@@ -61,6 +61,10 @@ public class TurboMCP : ModuleRules
 				"Projects",
 
 				"AnalyticsET",
+				// Usage telemetry (docs/design/v2-telemetry-and-friction.md section 8). StudioTelemetry is
+				// an engine runtime module, not a plugin, so TurboMCP.uplugin does not list it.
+				"Analytics",
+				"StudioTelemetry",
 
 				"SlateInspectorToolset",
 
@@ -70,5 +74,21 @@ public class TurboMCP : ModuleRules
 
 				"PythonScriptPlugin",
 			});
+
+		// Unreal 5.9 moves the registry subsystem and the toolset libraries to
+		// ToolsetRegistryEditor, adds the IToolsetProvider interface in ToolsetCore,
+		// and moves the async tool results to AsyncFunctionResult. The include paths
+		// do not change.
+		if (Target.Version.MajorVersion > 5
+			|| (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 9))
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ToolsetRegistryEditor",
+					"ToolsetCore",
+					"AsyncFunctionResult",
+				});
+		}
 	}
 }

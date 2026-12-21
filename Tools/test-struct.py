@@ -535,7 +535,7 @@ def main():
          "not a field option"),
         ("a type that does not exist", PREVIEW_TOOLSET, "PreviewTurboMCPStructNew",
          {"path": "/Game/Tests/ZZZ_Type_R" + _RUN, "fields": "Good: banana"},
-         "is not a type"),
+         "is not a recognized type"),
         ("an unbalanced container", PREVIEW_TOOLSET, "PreviewTurboMCPStructNew",
          {"path": "/Game/Tests/ZZZ_Bal_R" + _RUN, "fields": "Good: Array<int"},
          "is not balanced"),

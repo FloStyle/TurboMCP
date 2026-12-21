@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphFixBackward.h"
+#include "TurboMCPTransactionGuard.h"
 #include "K2Node_ExecutionSequence.h"
 #include "TurboMCPGraphTidy.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -103,12 +104,6 @@ namespace
 	/** How many keys a capped list NAMES. The count printed beside it is the total, and the report
 	 *  says when the two differ - a capped list printed as though it were complete is a wrong count. */
 	constexpr int32 MaxListedKeys = 12;
-
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
 
 	/** A node's key, which is how this pass names a node and how it resolves one again. */
 	FString KeyOf(const UEdGraphNode* InNode)
@@ -532,7 +527,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 	OutPlan.Asset = InAsset.TrimStartAndEnd();
 	OutPlan.GraphName = InGraphName.TrimStartAndEnd();
 	OutPlan.bForce = bInForce;
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
     {
         OutError = TEXT("An idle editor is required; no graph changes were made.");
         return false;
@@ -1568,7 +1563,7 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 	}
 	UEdGraph* Graph = Resolved.Graph;
 
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("error: an idle editor is required; unchanged");
     FNodeCache Preflight;
     Preflight.Build(Graph);
@@ -1587,8 +1582,8 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
     }
 	// ONE TRANSACTION, SO ONE UNDO PUTS THE GRAPH BACK (`P4`). A transaction is an undo entry rather
 	// than a rollback mechanism - the rollback here is that nothing was written before the decision.
-	const FScopedTransaction Transaction(
-		FText::FromString(TEXT("TurboMCP: repair backward layout")));
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,
+		FText::FromString(TEXT("TurboMCP: repair backward layout")), nullptr);
 	if (!Transaction.IsOutstanding()) return TEXT("error: no undo transaction is available; unchanged");
     Resolved.Blueprint->Modify();
     Graph->Modify();

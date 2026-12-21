@@ -36,14 +36,14 @@ def check(name, ok, detail=""):
 
 def graph_text(session):
     return session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad", {
-        "asset": ASSET, "graphName": GRAPH, "detail": "full", "format": "", "tokenBudget": ""
+        "asset": ASSET, "graphName": GRAPH, "detail": "full", "format": ""
     })
 
 
 def marker_key(text, marker):
     """The key on the PrintString form that owns this unique marker."""
     # Bind the literal to its own PrintString header; never scan across nodes.
-    headers = list(re.finditer(r"(?m)^\s*\(Development\|PrintString ; ([^ ;\r\n]+)", text))
+    headers = list(re.finditer(r"(?m)^\s*\((?:Development\|PrintString|Function\|/Script/Engine\.KismetSystemLibrary:PrintString) ; ([^ ;\r\n]+)", text))
     matches = []
     for index, header in enumerate(headers):
         end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
@@ -77,7 +77,9 @@ def main():
     preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy", args)
     print(preview[:1200])
     check("the scoped preview answers", not preview.startswith("error:"), preview[:200])
-    check("the preview names a fixed-anchor scope", "fixed anchors" in preview, preview[:400])
+    check("the preview names a fixed-anchor scope",
+          re.search(r"scope: 2 selected node\(s\); \d+ surrounding node\(s\) stay fixed\.", preview) is not None,
+          preview[:400])
     planned = score_pair(preview)
     check("the preview supplies a score pair", planned is not None, preview[:300])
 
@@ -104,14 +106,15 @@ def main():
     check("the edit states that surrounding nodes and comment boxes stayed anchored",
           "remained fixed anchors" in edited, edited[-500:])
 
-    achieved = re.search(r"score: preview predicted ([\d.]+); post-edit measured ([\d.]+) \(([^)]+)\)", edited)
+    achieved = re.search(r"wire length: current plan predicted ([\d.]+); post-edit measured ([\d.]+) \(([^)]+)\)", edited)
     check("the edit reports planned and achieved scores", achieved is not None, edited[:500])
     if planned and achieved:
         predicted = float(achieved.group(1))
         actual = float(achieved.group(2))
         check("the edit repeats the preview score", abs(predicted - planned[1]) <= 1.0,
               "%s vs %s" % (predicted, planned[1]))
-        check("the score verdict is honest", ("MATCHES" in achieved.group(3)) == (abs(predicted - actual) <= 1.0),
+        check("the score verdict is honest",
+              (achieved.group(3) == "matches the current plan") == (abs(predicted - actual) <= 1.0),
               achieved.group(0))
 
     after_edit = graph_text(session)

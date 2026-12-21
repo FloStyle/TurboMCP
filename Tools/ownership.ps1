@@ -26,9 +26,42 @@
 
 <#
 .SYNOPSIS
-    The MCP port every TurboMCP editor on this machine binds.
+    The MCP port that this repository's editor binds.
+
+.DESCRIPTION
+    `TURBOMCP_MCP_PORT` gives the port, else the engine default 8000. `Tools/execute-tests.py` sets the
+    variable to the runner port (`RUNNER_MCP_PORT` in `Tools/tmcp_paths.py`), because other MCP clients on
+    the machine poll port 8000.
 #>
 $script:TurboMCPMcpPort = 8000
+if (-not [string]::IsNullOrWhiteSpace($env:TURBOMCP_MCP_PORT)) {
+    $parsedPort = 0
+    if (-not [int]::TryParse($env:TURBOMCP_MCP_PORT.Trim(), [ref] $parsedPort) -or
+        $parsedPort -lt 1 -or $parsedPort -gt 65535) {
+        throw "TURBOMCP_MCP_PORT must be a port number from 1 to 65535, not '$($env:TURBOMCP_MCP_PORT)'"
+    }
+    $script:TurboMCPMcpPort = $parsedPort
+}
+
+function Write-TurboMCPUtf8File {
+    <#
+    .SYNOPSIS
+        Write text as UTF-8 without a byte order mark.
+
+    .DESCRIPTION
+        `Set-Content -Encoding utf8` writes a byte order mark in Windows PowerShell 5.1 and none in
+        PowerShell 7. Python reads the lease and the build provenance as plain UTF-8, so both shells must
+        write the same bytes.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter(Mandatory)][AllowEmptyString()][string] $Text
+    )
+    # .NET resolves a relative path against the process directory, not the PowerShell location.
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    [System.IO.File]::WriteAllText($full, $Text + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding $false))
+}
 
 function Get-TurboMCPLeasePath {
     <#
@@ -236,7 +269,7 @@ function New-TurboMCPLease {
     $path = Get-TurboMCPLeasePath -RepoRoot $RepoRoot
     $dir = Split-Path $path -Parent
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $lease | ConvertTo-Json -Depth 4 | Set-Content -Path $path -Encoding utf8
+    Write-TurboMCPUtf8File -Path $path -Text ($lease | ConvertTo-Json -Depth 4)
     return [pscustomobject]@{ Ok = $true; Reason = 'lease acquired'; State = 'acquired'; Path = $path; Lease = $lease }
 }
 
@@ -674,7 +707,7 @@ function New-TurboMCPBuildProvenance {
     if ($OutPath) {
         $dir = Split-Path $OutPath -Parent
         if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        $provenance | ConvertTo-Json -Depth 5 | Set-Content -Path $OutPath -Encoding utf8
+        Write-TurboMCPUtf8File -Path $OutPath -Text ($provenance | ConvertTo-Json -Depth 5)
     }
     return $provenance
 }

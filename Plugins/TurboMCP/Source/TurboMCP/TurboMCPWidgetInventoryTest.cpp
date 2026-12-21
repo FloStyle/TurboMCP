@@ -30,7 +30,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 
 namespace
 {
@@ -100,7 +100,7 @@ bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
     auto MakeWidget = [&](const FString& Parent, const TCHAR* Name)
     {
         UPackage* Package = MakePackage(Parent + TEXT("/") + Name);
-        UWidgetBlueprint* Widget = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, FName(Name),
+        UWidgetBlueprint* Widget = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, FName(Name),
             BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPInventory"), false);
         if (Widget)
         {
@@ -158,6 +158,9 @@ bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
         TEXT("IA_Select"), RF_Public | RF_Standalone);
     UDataTable* Table = NewObject<UDataTable>(MakePackage(Folder + TEXT("/Inputs/DT_Actions")),
         TEXT("DT_Actions"), RF_Public | RF_Standalone);
+    // A table without a row struct logs an engine error when garbage collection empties it, and that
+    // error then lands in whichever automation test runs at that moment.
+    Table->RowStruct = FTableRowBase::StaticStruct();
     ReferenceAssets.Add(Input);
     ReferenceAssets.Add(Table);
     Enhanced->SetObjectPropertyValue(Enhanced->ContainerPtrToValuePtr<void>(Action), Input);

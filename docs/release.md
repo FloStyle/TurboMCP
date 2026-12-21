@@ -1,6 +1,6 @@
 # Release process
 
-[1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
+[2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
 
 ## Daily source snapshots
 
@@ -12,19 +12,33 @@ The owner authorizes automatic daily source prereleases in FloStyle/TurboMCP.
 4. It creates or updates `daily-YYYY-MM-DD` using the Europe/Paris date. An unchanged commit is skipped.
 5. The GitHub Release is a prerelease, includes its exact commit and CI link, and offers source downloads. It is never marked as the latest stable release.
 
-Several successful pushes on one day update the same daily tag and page. A day without a validated change creates no release. These tags are mutable; immutable `v*` tags are never updated by this workflow. Native and installation acceptance are not implied. No binary package is produced.
+Several successful pushes on one day update the same daily tag and page. A day without a validated change creates no release. These tags are mutable; immutable `v*` tags are never updated by this workflow. Native and installation acceptance are not implied. No binary package is produced; a binary archive belongs to a tagged release only (see below).
 
 The repository and its published source releases are public. The workflow does not change repository visibility.
 
+## In preparation: 2.0.0
+
+TurboMCP 2.0.0 is a major version. Its only supported engine is the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0. `release/status.json` records the 2.0.0 candidate as not ready. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence that the release still needs.
+
 ## Released: 1.0.0
 
-`v1.0.0` is released at commit `ef1d1e1f`, built and tested against the pinned Unreal Engine 5.8.4 source build (`f45729c0`). The package is `TurboMCP-1.0.0-Win64-UE5.8.4-ef1d1e1fbd15-04d2c06d468a4e249f41cea3b567f5cf.zip`, SHA-256 `59b28032ae6d8f72fc079e601f937efb89ed8e9b5870452f99a42e59db6c02fe`. Both clean consumers passed on that exact archive (run `b8dd28b1`). The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch starts at that commit.
+`v1.0.0` is released at commit `ef1d1e1f`, built and tested against the Unreal Engine 5.8.4 source build (`f45729c0`) that was pinned at that time. The package is `TurboMCP-1.0.0-Win64-UE5.8.4-ef1d1e1fbd15-04d2c06d468a4e249f41cea3b567f5cf.zip`, SHA-256 `59b28032ae6d8f72fc079e601f937efb89ed8e9b5870452f99a42e59db6c02fe`. Both clean consumers passed on that exact archive (run `b8dd28b1`). The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch starts at that commit.
 
-Launcher builds and Unreal 5.9 are not certified yet. See the [1.0.0 checklist](release-1.0.0.md) for the accepted scope and the deferred work.
+Launcher builds are not certified. See the [1.0.0 checklist](release-1.0.0.md) for the accepted scope and the deferred work.
 
 ## Source and installation packages
 
 The source release contains the complete reviewed tracked tree. A plugin installation package is a separate artifact, tested for an exact engine distribution.
+
+## Binary archive of a tagged release (2026-12-19)
+
+The owner decided that 2.0.0 ships a precompiled Win64 archive as well as source. This rule applies to a tagged `v*` release only. Daily source snapshots stay source-only, and `daily_release.py` attaches no binary.
+
+1. Build the archive against the Epic Games Launcher 5.9.0 installation. A DLL from a source build loads only in the engine binaries that built it.
+2. Check it with `Tools/binary_package.py` and test the exact ZIP in both clean consumers.
+3. Attach `TurboMCP-<version>-UE5.9.0-Win64.zip` and its `.sha256` file to the release by hand. No workflow uploads it.
+
+The [binary package guide](binary-package.md) gives the load rules, the archive contents, the install steps, the checklist and a proposed Horde job.
 
 Preview the source export in a new output directory:
 

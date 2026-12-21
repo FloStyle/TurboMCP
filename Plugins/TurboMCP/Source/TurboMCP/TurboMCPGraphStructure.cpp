@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphStructure.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "TurboMCPRollback.h"
 #include "TurboMCPAssetResolver.h"
@@ -778,19 +779,19 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		}
 	}
 
-    // A selected box must travel with all of its current contents. Splitting
-    // an annotation silently would change the human meaning of the graph.
-    for (UEdGraphNode* Node : Selected)
-        if (UEdGraphNode_Comment* Box = Cast<UEdGraphNode_Comment>(Node))
-            for (UEdGraphNode* Other : Graph->Nodes)
-                if (Other && Other != Box && !SelectedSet.Contains(Other) &&
-                    Other->NodePosX >= Box->NodePosX && Other->NodePosY >= Box->NodePosY &&
-                    int64(Other->NodePosX) < int64(Box->NodePosX) + Box->NodeWidth &&
-                    int64(Other->NodePosY) < int64(Box->NodePosY) + Box->NodeHeight)
-                    OutPlan.Refusals.Add(TEXT("A selected comment contains an unselected node. Include all contents or leave the comment in the source graph."));
-    for (UEdGraphNode* Node : Selected)
-        if (FMath::Abs(int64(Node->NodePosX)) > 1000000 || FMath::Abs(int64(Node->NodePosY)) > 1000000)
-            OutPlan.Refusals.Add(TEXT("A selected node exceeds the supported coordinate range. Move the graph closer to its origin before collapse."));
+	// A selected box must travel with all of its current contents. Splitting
+	// an annotation silently would change the human meaning of the graph.
+	for (UEdGraphNode* Node : Selected)
+		if (UEdGraphNode_Comment* Box = Cast<UEdGraphNode_Comment>(Node))
+			for (UEdGraphNode* Other : Graph->Nodes)
+				if (Other && Other != Box && !SelectedSet.Contains(Other) &&
+					Other->NodePosX >= Box->NodePosX && Other->NodePosY >= Box->NodePosY &&
+					int64(Other->NodePosX) < int64(Box->NodePosX) + Box->NodeWidth &&
+					int64(Other->NodePosY) < int64(Box->NodePosY) + Box->NodeHeight)
+					OutPlan.Refusals.Add(TEXT("A selected comment contains an unselected node. Include all contents or leave the comment in the source graph."));
+	for (UEdGraphNode* Node : Selected)
+		if (FMath::Abs(int64(Node->NodePosX)) > 1000000 || FMath::Abs(int64(Node->NodePosY)) > 1000000)
+			OutPlan.Refusals.Add(TEXT("A selected node exceeds the supported coordinate range. Move the graph closer to its origin before collapse."));
 
 	OutPlan.TargetNodeCountBefore = Graph->Nodes.Num();
 
@@ -844,65 +845,65 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		}
 	}
 
-    // Data-only selections become pure functions. Execution selections need
-    // one incoming selected pin and at most one external continuation.
-    TSet<UEdGraphPin*> ExecutionInputs;
-    TSet<UEdGraphPin*> ExecutionContinuations;
-    bool HasExecution = false;
-    for (UEdGraphNode* Node : Selected)
-    {
-        if (UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node))
-            if (Variable->VariableReference.IsLocalScope())
-                OutPlan.Refusals.Add(TEXT("Local-variable captures require explicit parameters; select the value-producing nodes without local variable nodes."));
-        if (Cast<UK2Node_BaseAsyncTask>(Node) || Cast<UK2Node_Timeline>(Node))
-            OutPlan.Refusals.Add(TEXT("Async-task and timeline nodes require an event graph and cannot be extracted into a function."));
-        if (Cast<UK2Node_MacroInstance>(Node))
-            OutPlan.Refusals.Add(TEXT("Macro instances require expanded-body analysis and cannot be collapsed by this tool yet."));
-        if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
-        {
-            UFunction* Function = Call->GetTargetFunction();
-            if (!Function || Function->HasMetaData(TEXT("Latent")))
-                OutPlan.Refusals.Add(TEXT("The selection contains an unresolved or latent function call."));
-        }
-        for (UEdGraphPin* Pin : Node->Pins)
-        {
-            if (!Pin) continue;
-            if (Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec) continue;
-            HasExecution = true;
-            for (UEdGraphPin* Linked : Pin->LinkedTo)
-            {
-                if (!Linked || SelectedSet.Contains(Linked->GetOwningNode())) continue;
-                if (Pin->Direction == EGPD_Input) ExecutionInputs.Add(Pin);
-                else ExecutionContinuations.Add(Linked);
-            }
-        }
-    }
-    if (HasExecution && (ExecutionInputs.Num() != 1 || ExecutionContinuations.Num() > 1))
-        OutPlan.Refusals.Add(TEXT("Execution collapse requires exactly one incoming execution pin and at most one external continuation. Select a single connected flow."));
-    TMap<UEdGraphPin*, FName> SignatureNames;
-    int32 SignatureIndex = 0;
-    for (UEdGraphNode* Node : Selected) for (UEdGraphPin* Pin : Node->Pins) if (Pin)
-    {
-        for (UEdGraphPin* Other : Pin->LinkedTo)
-        {
-            if (!Other || SelectedSet.Contains(Other->GetOwningNode())) continue;
-            if (Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) continue;
-            if (Pin->ParentPin || !Pin->SubPins.IsEmpty() || Pin->PinType.bIsReference ||
-                Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard ||
-                Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate ||
-                Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate)
-                OutPlan.Refusals.Add(TEXT("Split, reference, wildcard and delegate boundary pins are not supported. Recombine or pass a concrete value explicitly before collapse."));
-            if (!SignatureNames.Contains(Pin))
-            {
-                const FName Name(*FString::Printf(TEXT("%s_%d"),Pin->Direction==EGPD_Input?TEXT("Input"):TEXT("Output"),++SignatureIndex));
-                SignatureNames.Add(Pin,Name);
-                OutPlan.Signature.Add(FString::Printf(TEXT("%s %s: %s | source %s:%s"),Pin->Direction==EGPD_Input?TEXT("input"):TEXT("output"),*Name.ToString(),*UEdGraphSchema_K2::TypeToText(Pin->PinType).ToString(),*KeyOf(Node),*Pin->PinName.ToString()));
-            }
-        }
-    }
-    OutPlan.Signature.Insert(HasExecution?TEXT("execution: one input and at most one continuation"):TEXT("pure: data evaluation remains consumer-driven"),0);
-    if (OutPlan.ReLinkable.IsEmpty())
-        OutPlan.Refusals.Add(TEXT("The selection has no external input or output connections. There is no connected behavior to replace."));
+	// Data-only selections become pure functions. Execution selections need
+	// one incoming selected pin and at most one external continuation.
+	TSet<UEdGraphPin*> ExecutionInputs;
+	TSet<UEdGraphPin*> ExecutionContinuations;
+	bool HasExecution = false;
+	for (UEdGraphNode* Node : Selected)
+	{
+		if (UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node))
+			if (Variable->VariableReference.IsLocalScope())
+				OutPlan.Refusals.Add(TEXT("Local-variable captures require explicit parameters; select the value-producing nodes without local variable nodes."));
+		if (Cast<UK2Node_BaseAsyncTask>(Node) || Cast<UK2Node_Timeline>(Node))
+			OutPlan.Refusals.Add(TEXT("Async-task and timeline nodes require an event graph and cannot be extracted into a function."));
+		if (Cast<UK2Node_MacroInstance>(Node))
+			OutPlan.Refusals.Add(TEXT("Macro instances require expanded-body analysis and cannot be collapsed by this tool yet."));
+		if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
+		{
+			UFunction* Function = Call->GetTargetFunction();
+			if (!Function || Function->HasMetaData(TEXT("Latent")))
+				OutPlan.Refusals.Add(TEXT("The selection contains an unresolved or latent function call."));
+		}
+		for (UEdGraphPin* Pin : Node->Pins)
+		{
+			if (!Pin) continue;
+			if (Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec) continue;
+			HasExecution = true;
+			for (UEdGraphPin* Linked : Pin->LinkedTo)
+			{
+				if (!Linked || SelectedSet.Contains(Linked->GetOwningNode())) continue;
+				if (Pin->Direction == EGPD_Input) ExecutionInputs.Add(Pin);
+				else ExecutionContinuations.Add(Linked);
+			}
+		}
+	}
+	if (HasExecution && (ExecutionInputs.Num() != 1 || ExecutionContinuations.Num() > 1))
+		OutPlan.Refusals.Add(TEXT("Execution collapse requires exactly one incoming execution pin and at most one external continuation. Select a single connected flow."));
+	TMap<UEdGraphPin*, FName> SignatureNames;
+	int32 SignatureIndex = 0;
+	for (UEdGraphNode* Node : Selected) for (UEdGraphPin* Pin : Node->Pins) if (Pin)
+	{
+		for (UEdGraphPin* Other : Pin->LinkedTo)
+		{
+			if (!Other || SelectedSet.Contains(Other->GetOwningNode())) continue;
+			if (Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) continue;
+			if (Pin->ParentPin || !Pin->SubPins.IsEmpty() || Pin->PinType.bIsReference ||
+				Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard ||
+				Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate ||
+				Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate)
+				OutPlan.Refusals.Add(TEXT("Split, reference, wildcard and delegate boundary pins are not supported. Recombine or pass a concrete value explicitly before collapse."));
+			if (!SignatureNames.Contains(Pin))
+			{
+				const FName Name(*FString::Printf(TEXT("%s_%d"),Pin->Direction==EGPD_Input?TEXT("Input"):TEXT("Output"),++SignatureIndex));
+				SignatureNames.Add(Pin,Name);
+				OutPlan.Signature.Add(FString::Printf(TEXT("%s %s: %s | source %s:%s"),Pin->Direction==EGPD_Input?TEXT("input"):TEXT("output"),*Name.ToString(),*UEdGraphSchema_K2::TypeToText(Pin->PinType).ToString(),*KeyOf(Node),*Pin->PinName.ToString()));
+			}
+		}
+	}
+	OutPlan.Signature.Insert(HasExecution?TEXT("execution: one input and at most one continuation"):TEXT("pure: data evaluation remains consumer-driven"),0);
+	if (OutPlan.ReLinkable.IsEmpty())
+		OutPlan.Refusals.Add(TEXT("The selection has no external input or output connections. There is no connected behavior to replace."));
 
 	return true;
 }
@@ -976,7 +977,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         for (UEdGraphPin* Other:Pin->LinkedTo) if (Other && Set.Contains(Other->GetOwningNode())) State.Internal.Add(Other);
         OriginalPins.Add(MoveTemp(State));
     }
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP","CollapseFunction","Collapse nodes to function"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CollapseFunction","Collapse nodes to function"), nullptr);
     Blueprint->Modify();Source->Modify();
     for (UEdGraphNode* Node:Source->Nodes) if(Node) Node->Modify();
     UEdGraph* Destination=FBlueprintEditorUtils::CreateNewGraph(Blueprint,FName(*Plan.MemberName),UEdGraph::StaticClass(),UEdGraphSchema_K2::StaticClass());
@@ -1089,7 +1090,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 	OutReport.Empty();
 	OutError.Empty();
 
-    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     { OutError = TEXT("unchanged: graph editing requires an idle editor with undo available, outside an active transaction"); return false; }
 
 	if (InPlan.Verb == EVerb::Copy && !InPlan.TargetAnchorNodeKey.IsEmpty())
@@ -1198,10 +1199,10 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 	}
 
 	// ---- ONE TRANSACTION, as the spec requires, so a refusal anywhere leaves the graph as it was --------
-	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "GraphCopy", "TurboMCP copy a graph block"));
+	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphCopy", "TurboMCP copy a graph block"), nullptr);
     UTransBuffer* CopyBuffer = Cast<UTransBuffer>(GEditor->Trans);
     const FGuid CopyUndoId = Transaction->IsOutstanding() && CopyBuffer
-        && CopyBuffer->ActiveCount == 1 && !CopyBuffer->UndoBuffer.IsEmpty()
+        && CopyBuffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !CopyBuffer->UndoBuffer.IsEmpty()
         ? CopyBuffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!CopyUndoId.IsValid())
     {
@@ -1216,7 +1217,9 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
         Transaction.Reset();
         const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
         const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-        return OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+        const bool bUndone = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
+        return bUndone;
     };
 	TargetBlueprint->Modify();
 	TargetGraph->Modify();

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPRollback.h"
@@ -70,7 +71,7 @@ bool Grow(UBlueprint* BP,UEdGraphNode* Node,int32 Desired,FString& Added)
 }
 FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FString& NodeId,const FString& Count)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("unchanged\nrefused: requires the editor game thread, no play session and no active transaction.");
     int32 Desired=0;
     if (Count.IsEmpty() || Count.Len()>2) return TEXT("unchanged\nrefused: Count must be an integer from 1 to 32.");
@@ -98,7 +99,7 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     const FString Report=FString::Printf(TEXT("pin count: %d -> %d\nadded pins: %s\nSequence counts output branches; arrays/operators count inputs. Existing pins, links and values are preserved. Compile separately before saving; no compile or save was requested."),Current,Desired,*Added);
     if (!Edit) return TEXT("unchanged\npreview (transient graph)\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo is unavailable.");
-    FScopedTransaction Transaction(FText::FromString(TEXT("TurboMCP grow node pins")));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP grow node pins")), nullptr);
     BP->Modify(); Graph->Modify(); Node->Modify();
     if (!Grow(BP,Node,Desired,Added))
     {

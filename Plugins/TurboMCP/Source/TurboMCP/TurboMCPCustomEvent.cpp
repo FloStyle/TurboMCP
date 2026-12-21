@@ -1,4 +1,5 @@
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPAssetResolver.h"
@@ -26,7 +27,7 @@ bool EventIdentifier(const FString& Name)
 }
 FString CustomEvent(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs, bool Apply)
 {
-    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || GEditor->IsTransactionActive())
+    if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
         return TEXT("unchanged: custom-event creation requires an idle editor outside PIE and active transactions.");
     if (!EventIdentifier(Name)) return TEXT("unchanged: event name must be an identifier of 1..128 characters.");
     if (Inputs.Len()>4096) return TEXT("unchanged: input signature exceeds 4096 characters.");
@@ -85,7 +86,7 @@ FString CustomEvent(const FString& Asset, const FString& GraphName, const FStrin
     if (Right>MAX_int32-1024) return TEXT("unchanged: no safe horizontal placement range remains.");
     if (!Apply) return FString::Printf(TEXT("preview: create local custom event %s in %s with %d input(s). Existing nodes stay fixed. No graph edits, compile or save."),*Name,*GraphName,Parameters.Num());
     const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
-    FScopedTransaction Transaction(NSLOCTEXT("TurboMCP","CustomEventAdd","Add custom event"));
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CustomEventAdd","Add custom event"), nullptr);
     Blueprint->Modify(); Graph->Modify();
     UK2Node_CustomEvent* Event=NewObject<UK2Node_CustomEvent>(Graph,NAME_None,RF_Transactional);
     Event->CustomFunctionName=FName(*Name);
@@ -95,7 +96,7 @@ FString CustomEvent(const FString& Asset, const FString& GraphName, const FStrin
         UEdGraphPin* Pin=Event->CreateUserDefinedPin(FName(*Parameter.Name),Parameter.Type,EGPD_Output,false);
         if (!Pin || Pin->Direction!=EGPD_Output || Pin->PinType!=Parameter.Type)
         {
-            Event->DestroyNode(); Transaction.Cancel(); Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
+            Event->DestroyNode(); TurboMCPTransactionGuard::CancelAfterRestore(Transaction); Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
             return TEXT("unchanged: event pin creation failed; the new node was removed.");
         }
     }

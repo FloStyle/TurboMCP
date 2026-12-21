@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPDataAssetValues.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
@@ -11,6 +12,7 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #include "Serialization/JsonSerializer.h"
 #include "SourceControlOperations.h"
@@ -33,7 +35,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
 {
     auto Refuse = [](const FString& Why) { return TEXT("unchanged\nrefused: ") + Why; };
     if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() ||
-        GEditor->IsTransactionActive() || !GEditor->CanTransact())
+        TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
         return Refuse(TEXT("An idle editor game thread outside PIE and active transactions is required."));
     if (AddToSourceControl && !Save)
         return Refuse(TEXT("AddToSourceControl requires Save=true. No asset was created."));
@@ -101,11 +103,11 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     UPackage* Package = nullptr;
     UDataAsset* Asset = nullptr;
     {
-        FScopedTransaction Transaction(NSLOCTEXT("TurboMCP", "DataAssetCreate", "Create Data Asset"));
+        FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataAssetCreate", "Create Data Asset"), nullptr);
         Package = CreatePackage(*PackagePath);
         if (!Package)
         {
-            Transaction.Cancel();
+            TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
             return Refuse(TEXT("The destination package could not be allocated."));
         }
         Package->SetFlags(RF_Transactional);
@@ -138,10 +140,22 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     FSavePackageArgs Args;
     Args.TopLevelFlags = RF_Public | RF_Standalone;
     Args.bSlowTask = false;
+    // The default error device is GError on Unreal 5.8, and on Windows any message to GError stops
+    // the editor (issue #60). This device keeps the engine reasons for the result instead.
+    FStringOutputDevice SaveErrors;
+    SaveErrors.SetAutoEmitLineTerminator(true);
+    Args.Error = &SaveErrors;
     const bool Saved = UPackage::SavePackage(Package, Asset, *Filename, Args);
     const int64 FileBytes = IFileManager::Get().FileSize(*Filename);
     if (!Saved || Package->IsDirty() || FileBytes <= 0)
-        return Result() + TEXT("\nsave: failed or unverified\nsource_control_add: not attempted\nThe created asset remains in memory; a partial file may exist. Inspect the destination before retrying.");
+    {
+        FString SaveReason = SaveErrors.TrimEnd().Replace(LINE_TERMINATOR, TEXT("; "));
+        // A bound keeps a long reference chain from filling the result.
+        if (SaveReason.Len() > 600) { SaveReason.LeftInline(600); SaveReason += TEXT("..."); }
+        return Result() + TEXT("\nsave: failed or unverified") +
+            (SaveReason.IsEmpty() ? FString() : TEXT("\nengine save message: ") + SaveReason) +
+            TEXT("\nsource_control_add: not attempted\nThe created asset remains in memory; a partial file may exist. Inspect the destination before retrying.");
+    }
     FString Output = Result() + FString::Printf(TEXT("\nsave: written (%lld bytes)\nfile: %s\nSaved contents have not been reloaded; undo does not remove the file."), FileBytes, *Filename);
     if (!AddToSourceControl) return Output + TEXT("\nsource_control_add: not requested");
     ISourceControlModule& SourceControl = ISourceControlModule::Get();

@@ -174,7 +174,8 @@ def node_key(session, words):
     found = session.call("TurboMCP.TurboMCPReadToolset", "ReadTurboMCPNodeFind",
                          {"asset": "BP_NodeTest", "words": words, "graphName": GRAPH})
     for line in found.splitlines():
-        match = re.match(r"^BP_NodeTest:%s:([0-9a-f]+)\s*$" % GRAPH, line.strip())
+        # The reader gives the long form /Game/...:<graph>:<key>; the short form is also accepted.
+        match = re.match(r"^(?:/\S+|BP_NodeTest):%s:([0-9a-f]+)\s*$" % GRAPH, line.strip())
         if match:
             return match.group(1), line.strip()
     return None, None
@@ -184,7 +185,7 @@ def graph_node_count(session):
     """The node count from an INDEPENDENT tool, so a count can be cross-checked."""
     layout = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport",
                           {"asset": BLUEPRINT, "graphName": GRAPH})
-    match = re.search(r"counts: (\d+) node\(s\)", layout)
+    match = re.search(r"whole-graph context: (\d+) nodes?,", layout)
     return int(match.group(1)) if match else None
 
 
@@ -246,10 +247,11 @@ def main():
         # it was found by the break test rather than by review. The whole sentence is
         # asserted now, because a prefix match cannot tell an uncropped window from a
         # frame cut out of it.
+        # Screen mode now captures the active top-level Slate window and says so.
         check("says the WHOLE window was framed, uncropped, not a graph",
-              "framed: the whole editor window, uncropped, at its current size" in shot)
+              "framed: the active Slate window, including its window controls" in shot)
         check("says it is not the level viewport",
-              "NOT the level viewport frame" in shot)
+              "not a dedicated level or game viewport" in shot)
 
         window_match = re.search(r"window: (\d+)x(\d+), rendered at (\d+)x(\d+)", shot)
         check("reports the window size and the rendered size", window_match is not None)
@@ -363,7 +365,7 @@ def main():
     print()
     check("a non-numeric hop count is refused", refused(bad_size))
     check("the refusal says what Size means here",
-          "whole number of hops" in bad_size)
+          "whole-number hop count" in bad_size)
 
     no_target = capture(session, "neighbours", target="", size="1")
     check("a missing target is refused", refused(no_target))
@@ -393,8 +395,9 @@ def main():
           "framed:" not in no_box)
 
     bad_box = capture(session, "box-neighbours", target="banana", size="1")
+    print(bad_box)
     check("a non-numeric box index is refused", refused(bad_box))
-    check("the refusal says an index is wanted", "not a comment box index" in bad_box)
+    check("the refusal says an index is wanted", "comment box index" in bad_box)
 
     empty_box = capture(session, "box-neighbours", target="", size="1")
     check("a missing box index is refused", refused(empty_box))
@@ -438,10 +441,12 @@ def main():
     check("the engine accepted at least one node",
           accepted is not None and int(accepted.group(2)) >= 1,
           accepted.group(0) if accepted else "")
+    # The probe now restores the selection it found instead of clearing it. Nothing was
+    # selected before, so the restored selection holds no object.
     check("the probe CLEARED the selection and says so",
-          "selected after the probe cleared it: 0 node(s)" in probe)
+          "selected BEFORE: none" in probe and "original selection restored: 0 object(s)" in probe)
     check("the probe says it is not the contract",
-          "the PROBE, not the contract" in probe)
+          "It does not capture an image or verify visual framing" in probe)
     check("the probe worked", not refused(probe))
 
     # A key that resolves to nothing changes NOTHING, which is the write-tool rule the

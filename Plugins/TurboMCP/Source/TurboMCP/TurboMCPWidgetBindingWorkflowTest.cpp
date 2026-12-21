@@ -8,6 +8,7 @@
 #include "Components/TextBlock.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
+#include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "K2Node_Event.h"
 #include "K2Node_CustomEvent.h"
@@ -33,7 +34,7 @@
 #include "Slate/WidgetRenderer.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Components/Button.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 #include "TurboMCPNodeId.h"
 
 // Designer widgets and getter function bodies are fixture prerequisites.
@@ -45,7 +46,7 @@ bool FTurboMCPWidgetBindingWorkflowTest::RunTest(const FString& Parameters)
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetBinding_")+Suffix));FString Transcript;
     ON_SCOPE_EXIT {const FString Folder=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow"),Suffix);IFileManager::Get().MakeDirectory(*Folder,true);FFileHelper::SaveStringToFile(Transcript,*FPaths::Combine(Folder,TEXT("widget-binding-review.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);Package->SetDirtyFlag(false);};
     auto Record=[&](const TCHAR* Name,const FString& Value){Transcript+=FString::Printf(TEXT("\n=== %s ===\n%s\n"),Name,*Value);return Value;};
-    UWidgetBlueprint* BP=FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package,TEXT("WBP_Binding"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetBindingReview"),false);if(!BP)return false;
+    UWidgetBlueprint* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Binding"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetBindingReview"),false);if(!BP)return false;
     UTextBlock* Label=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("PurchaseLabel"));Label->bIsVariable=true;BP->WidgetVariableNameToGuidMap.Add(Label->GetFName(),FGuid::NewGuid());Label->SetText(FText::FromString(TEXT("Original")));
     UCanvasPanelSlot* Slot=Cast<UCanvasPanel>(BP->WidgetTree->RootWidget)->AddChildToCanvas(Label);Slot->SetPosition(FVector2D(40,40));Slot->SetSize(FVector2D(300,80));
     UButton* Button=BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(),TEXT("PurchaseButton"));
@@ -116,7 +117,14 @@ bool FTurboMCPWidgetBindingWorkflowTest::RunTest(const FString& Parameters)
     Display(TEXT("Purchase ready"));
     const FString Replaced=Bind(TEXT("PurchaseLabel"),TEXT("TextDelegate"),TEXT("GetSoldText"));
     TestTrue(TEXT("Replacement reports prior function"),Replaced.StartsWith(TEXT("changed:"))&&Replaced.Contains(TEXT("GetPurchaseText")));
-    TestEqual(TEXT("Replacement is not duplicate"),BP->Bindings.Num(),1);Display(TEXT("Sold out"));
+    TestEqual(TEXT("Replacement is not duplicate"),BP->Bindings.Num(),1);
+    TestTrue(TEXT("Replacement claims one undo step only with a record"),Replaced.Contains(TEXT("as one undo step")));
+    // WT-25: the replaced binding comes back with one editor undo.
+    TestTrue(TEXT("Replacement is one editor undo step"),GEditor && GEditor->UndoTransaction());
+    TestTrue(TEXT("Undo restores the replaced binding"),BP->Bindings.Num()==1 && BP->Bindings[0].FunctionName==FName(TEXT("GetPurchaseText")));
+    TestTrue(TEXT("Redo applies the replacement again"),GEditor && GEditor->RedoTransaction());
+    TestTrue(TEXT("Redo restores the new binding"),BP->Bindings.Num()==1 && BP->Bindings[0].FunctionName==FName(TEXT("GetSoldText")));
+    Display(TEXT("Sold out"));
     TestEqual(TEXT("Designer text preserved"),Label->GetText().ToString(),FString(TEXT("Original")));
     TestTrue(TEXT("Designer widget retained"),BP->WidgetTree->FindWidget(TEXT("PurchaseLabel"))==Label);
     TestTrue(TEXT("Slot preserved"),Slot->GetPosition()==FVector2D(40,40)&&Slot->GetSize()==FVector2D(300,80));

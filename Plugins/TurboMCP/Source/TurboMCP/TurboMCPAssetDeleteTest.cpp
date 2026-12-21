@@ -13,6 +13,10 @@
 #include "HAL/PlatformFileManager.h"
 #include "UObject/LinkerLoad.h"
 #include "InputAction.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPAssetDeleteFixture.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
@@ -66,6 +70,7 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         const FString ReadOnlyResult = UTurboMCPPreviewToolset::PreviewTurboMCPAssetDelete(AssetPath);
         FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*Filename, false);
         TestTrue(TEXT("read-only asset refuses"), ReadOnlyResult.Contains(TEXT("read-only")));
+        TestTrue(TEXT("read-only refusal names the checkout step"), ReadOnlyResult.Contains(TEXT("EditTurboMCPVcsCheckout")));
     }
     else AddError(TEXT("Could not establish read-only fixture control."));
     {
@@ -141,6 +146,40 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         const FString Toolset = Tool.StartsWith(TEXT("Preview")) ? TEXT("TurboMCP.TurboMCPPreviewToolset") : TEXT("TurboMCP.TurboMCPEditToolset");
         const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset, Tool);
         TestTrue(TEXT("delete help identifies exact target"), Help.Contains(TEXT("AssetPath")) && Help.Contains(TEXT("/Game/Tests/Unused.Unused")));
+    }
+    // AD-05: a Blueprint package also holds the generated and skeleton classes of the Blueprint.
+    // These classes belong to the target, so they must not refuse the delete as another asset.
+    {
+        const FString BPName = TEXT("DeleteBP_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+        const FString BPPackageName = TEXT("/Game/Tests/") + BPName;
+        const FString BPFile = FPackageName::LongPackageNameToFilename(BPPackageName, FPackageName::GetAssetPackageExtension());
+        if (FPaths::FileExists(BPFile) || FindPackage(nullptr, *BPPackageName)) { AddError(TEXT("Owned Blueprint fixture collision.")); return false; }
+        UPackage* BPPackage = CreatePackage(*BPPackageName);
+        UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), BPPackage, *BPName,
+            BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+        if (!BP) { AddError(TEXT("Cannot create owned Blueprint fixture.")); return false; }
+        FKismetEditorUtilities::CompileBlueprint(BP);
+        FAssetRegistryModule::AssetCreated(BP);
+        if (!UPackage::SavePackage(BPPackage, BP, *BPFile, SaveArgs)) { AddError(TEXT("Cannot save owned Blueprint fixture.")); return false; }
+        BPPackage->SetDirtyFlag(false);
+        const FString BPPath = BP->GetPathName();
+        const UClass* GeneratedClass = BP->GeneratedClass.Get();
+        TestTrue(TEXT("Blueprint package holds its generated class as an asset"),
+            GeneratedClass && GeneratedClass->GetOutermost() == BPPackage && GeneratedClass->IsAsset());
+        const FString BPPreview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetDelete(BPPath);
+        AddInfo(BPPreview);
+        TestFalse(TEXT("generated classes do not count as another asset"), BPPreview.Contains(TEXT("Another loaded asset")));
+        FString BPBefore, BPTail, BPToken;
+        if (BPPreview.Split(TEXT("confirmation: "), &BPBefore, &BPTail))
+        {
+            BPTail.Split(TEXT("\n"), &BPToken, &BPBefore);
+            BP = nullptr; // The delete collects garbage; never dereference the fixture after it.
+            const FString BPResult = UTurboMCPEditToolset::EditTurboMCPAssetDelete(BPPath, BPToken);
+            AddInfo(BPResult);
+            TestTrue(TEXT("Blueprint deletion verified"), BPResult.Contains(TEXT("Verified: registry entry and package file are absent")));
+            TestFalse(TEXT("Blueprint file independently absent"), FPaths::FileExists(BPFile));
+        }
+        else AddError(TEXT("No Blueprint delete confirmation: ") + BPPreview);
     }
     // Saving clears dirty state but must not authorize deletion of an object
     // still retained by undo. Leave cleanup to the owned supervisor.

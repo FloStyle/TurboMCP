@@ -22,7 +22,7 @@
 // TStrongObjectPtr<UToolCallAsyncResultString>. The defining UCLASS header must
 // be complete before the panel header is instantiated; the forward declaration
 // in TurboMCPPanelToolRunner.h is intentionally not enough for TStrongObjectPtr.
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "TurboMCPEngineCompat.h"
 #include "Panel/STurboMCPPanel.h"
 #include "Templates/UniquePtr.h"
 #include "TurboMCPCallLog.h"

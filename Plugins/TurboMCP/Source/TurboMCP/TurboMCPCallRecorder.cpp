@@ -7,6 +7,8 @@
 
 #include "TurboMCPCallRecorder.h"
 #include "TurboMCPToolPolicy.h"
+#include "TurboMCPEngineCompat.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Algo/LevenshteinDistance.h"
 #include "Async/Future.h"
@@ -167,6 +169,19 @@ namespace
 	 */
 	TArray<TSharedPtr<FToolset>> GInstalledWrappers;
 
+#if TURBOMCP_UE59_OR_LATER
+	/**
+	 * After a Live Coding reload, Unreal 5.9 replaces
+	 * a registered toolset that is no longer valid (`FToolsetRegistry::ReplaceReinstancedToolsets`). The
+	 * replacement is a plain engine handler without the recording wrapper. `RegisterToolset` broadcasts
+	 * the registry change event after the replacement, and `HandleRegistryChanged` then wraps it again.
+	 */
+	FDelegateHandle GRegistryChangedHandle;
+
+	/** True while this file changes the registry itself, so that the change handler ignores those events. */
+	bool GChangingRegistry = false;
+#endif
+
 	bool IsAlreadyWrapped(const TSharedPtr<FToolset>& InHandler)
 	{
 		for (const TSharedPtr<FToolset>& Existing : GInstalledWrappers)
@@ -271,24 +286,58 @@ namespace
 	class FRecordingToolset final : public FToolset
 	{
 	public:
-		explicit FRecordingToolset(TSharedPtr<FToolset> InInner)
+		FRecordingToolset(TSharedPtr<FToolset> InInner, const UClass* InToolsetClass)
 			: Inner(MoveTemp(InInner))
+			, ToolsetClass(InToolsetClass)
 		{
 		}
 
 		// THE IDENTITY IS THE INNER HANDLER'S, so everything that asks a toolset what it is -
-		// `ForEachToolset`, the schema listing, `GetToolsetClass` - receives the engine's own answer
-		// rather than a copy that could drift from it.
+		// `ForEachToolset`, the schema listing - receives the engine's own answer rather than a copy
+		// that could drift from it.
 		virtual FString GetToolsetName() const override { return Inner->GetToolsetName(); }
 		virtual FString GetToolsetVersion() const override { return Inner->GetToolsetVersion(); }
 		virtual FString GetToolsetDescription() const override { return Inner->GetToolsetDescription(); }
-		virtual UClass* GetToolsetClass() const override { return Inner->GetToolsetClass(); }
+#if TURBOMCP_UE59_OR_LATER
+		// 5.9 asks a handler if it is still live and if it answers calls that no host owns.
+		// The wrapper gives the answers of the inner handler, so the MCP server lists and
+		// replaces the wrapped toolset as it does the original one.
+		virtual bool IsValid() const override { return Inner.IsValid() && Inner->IsValid(); }
+		virtual bool AnswersUnattributedCalls() const override { return Inner->AnswersUnattributedCalls(); }
 
 	protected:
-		virtual FString GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
+		// 5.9 finds a toolset by name in UE::ToolsetRegistry::IsBakedParamNullable and asserts
+		// that it has a manifest entry. That lookup finds this wrapper, so the wrapper must give
+		// the entry of the inner handler. Without it, the editor stops on the first tool call
+		// that converts an object reference.
+		virtual const FToolsetManifestEntry* GetManifestEntry() const override
+		{
+			return Inner.IsValid() ? GetManifestEntryOf(*Inner) : nullptr;
+		}
 
+	public:
+#endif
+
+		// THE CLASS IS KEPT BY THE WRAPPER. Unreal 5.9 removes `FToolset::GetToolsetClass()`, so the
+		// class that `InstallTurboMCPCallRecording` matched by name is stored here once and used for
+		// function lookup and the save check. No override, so this compiles on 5.8.4 and 5.9.
+
+	protected:
+#if TURBOMCP_UE59_OR_LATER
+		virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
+#else
+		virtual FString GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
+#endif
+
+		// 5.9 adds a per-call context. It is passed to the inner toolset unchanged, so that
+		// cancellation and call attribution keep working through the wrapper.
+#if TURBOMCP_UE59_OR_LATER
+		virtual TFuture<FToolResult> ExecuteToolInternal(
+			const FString& ToolName, const FString& JsonInput, UE::ToolsetRegistry::FToolCallContext Context) override
+#else
 		virtual TFuture<FToolResult> ExecuteToolInternal(
 			const FString& ToolName, const FString& JsonInput) override
+#endif
 		{
 			const FString RecordedToolset = BareName(Inner->GetToolsetName());
 
@@ -301,14 +350,13 @@ namespace
 			TSharedPtr<FTurboMCPCallLog::FScopedCall> Call =
 				MakeShared<FTurboMCPCallLog::FScopedCall>(RecordedToolset, ToolName, JsonInput);
 
-            const UClass* ToolsetClass = Inner->GetToolsetClass();
             const UFunction* Function = ToolsetClass != nullptr && ToolName.Len() < NAME_SIZE
                 ? ToolsetClass->FindFunctionByName(FName(*ToolName, FNAME_Find)) : nullptr;
             if (Function == nullptr || !Function->HasMetaData(TEXT("AICallable"))
                 || !Function->GetName().Equals(ToolName, ESearchCase::IgnoreCase))
             {
                 const FString Error = UnknownToolError(*this, *Inner, ToolName);
-                Call->Finish(Error, true);
+                Call->Finish(Error, true, ETurboMCPRefusal::UnknownTool);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
 
@@ -316,13 +364,32 @@ namespace
             if (!TurboMCPToolPolicy::IsAllowed(ToolName, PolicyReason))
             {
                 const FString Error = TEXT("unchanged: ") + PolicyReason + TEXT(" This call did not execute.");
-                Call->Finish(Error, true);
+                Call->Finish(Error, true, ETurboMCPRefusal::Policy);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+            }
+            // One play-session rule for every read, decided here before a tool body runs.
+            if (ToolName.StartsWith(TEXT("ReadTurboMCP")) && !TurboMCPToolPolicy::IsReadAllowedDuringPlay(ToolName, PolicyReason))
+            {
+                // The play state can be read only on the game thread, so a gated read off it is refused,
+                // as the edit gate below refuses an edit off it.
+                if (!IsInGameThread())
+                {
+                    const FString Error = TEXT("error: ") + ToolName
+                        + TEXT(" runs only on the editor game thread, where TurboMCP can check for a play session. This call did not execute.");
+                    Call->Finish(Error, true, ETurboMCPRefusal::UnsafeScope);
+                    return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+                }
+                if (GEditor && GEditor->IsPlaySessionInProgress())
+                {
+                    const FString Error = TEXT("error: ") + PolicyReason + TEXT(" This call did not execute.");
+                    Call->Finish(Error, true, ETurboMCPRefusal::PlaySession);
+                    return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
+                }
             }
             FString NormalizedInput, AliasError;
             if (!NormalizeParameterAliases(Function, JsonInput, NormalizedInput, AliasError))
             {
-                Call->Finish(AliasError, true);
+                Call->Finish(AliasError, true, ETurboMCPRefusal::UnknownField);
                 return MakeFulfilledPromise<FToolResult>(MakeError(AliasError)).GetFuture();
             }
 
@@ -336,11 +403,17 @@ namespace
                 && (!IsInGameThread() || !GEditor || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress()))
             {
                 FString Error = TEXT("unchanged: edit refused; requires the editor game thread, no play session and no active transaction. Run individual edits outside script transactions.");
-                if (IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress())
+                const bool bPlaySession = IsInGameThread() && GEditor && GEditor->IsPlaySessionInProgress();
+                const ETurboMCPRefusal Refusal = bPlaySession ? ETurboMCPRefusal::PlaySession
+                    : (IsInGameThread() && GEditor && GEditor->IsTransactionActive()) ? ETurboMCPRefusal::ForeignTransaction
+                    : ETurboMCPRefusal::UnsafeScope;
+                if (bPlaySession)
                 {
                     Error += TEXT("\nThis call made no changes and was not queued. Earlier edits made by other tools may still be unsaved; this refusal does not undo them. TurboMCP does not control the engine property writer. Stop play, call ReadTurboMCPDirtyList and inspect the changed assets, then compile and explicitly save the assets you want to keep.");
+                    // The stock stop tool can return a script error in place of its stop state.
+                    Error += TEXT("\nA stop request that returned an error does not prove that play ended. Call ReadTurboMCPEditQueue: retry this edit only when it reports play session: not running.");
                 }
-                Call->Finish(Error, true);
+                Call->Finish(Error, true, Refusal);
                 return MakeFulfilledPromise<FToolResult>(MakeError(Error)).GetFuture();
             }
 
@@ -351,20 +424,40 @@ namespace
             const bool bDirtyBeforeAvailable = bObserveDirty && IsInGameThread();
             const TSet<FString> BeforeDirty = bDirtyBeforeAvailable ? DirtyPackages() : TSet<FString>();
             FString SaveOutcome;
-            const bool bSave = Inner->GetToolsetClass() == UTurboMCPEditToolset::StaticClass()
+            const bool bSave = ToolsetClass == UTurboMCPEditToolset::StaticClass()
                 && (ToolName == TEXT("EditTurboMCPSave") || ToolName == TEXT("EditTurboMCPSaveWithoutThumbnail"));
             // These FString-returning save functions are invoked synchronously by
             // FObjectFunctionToolCall before its future is returned. Keep the sink
             // scoped to that invocation, never across asynchronous completion.
+            bool bHostUndo = false;
             auto InnerFuture = [&]()
             {
                 TGuardValue<FString*> CaptureScope(ActiveSaveOutcome, bSave ? &SaveOutcome : nullptr);
+#if TURBOMCP_UE59_OR_LATER
+                // A host (the Epic AI Assistant) can run this call inside its undo capture.
+                // The mark lets the edit guards accept that one capture transaction. The engine
+                // installs and removes the capture inside this synchronous call.
+                TurboMCPTransactionGuard::FScopedHostCapture HostCapture(Context.CaptureBuffer.Get());
+                TFuture<FToolResult> Future = Inner->ExecuteTool(ToolName, NormalizedInput, MoveTemp(Context));
+                // The tool body ran in this frame, so its note exists before the mark ends.
+                bHostUndo = HostCapture.IsHostUndoNoted();
+                return Future;
+#else
                 return Inner->ExecuteTool(ToolName, NormalizedInput);
+#endif
             }();
             return InnerFuture.Then(
-                [Call, bAssetEdit, bObserveDirty, bDirtyBeforeAvailable, BeforeDirty, SaveOutcome](TFuture<FToolResult> Future) -> FToolResult
+                [Call, bAssetEdit, bObserveDirty, bDirtyBeforeAvailable, BeforeDirty, SaveOutcome, bHostUndo](TFuture<FToolResult> Future) -> FToolResult
 				{
 					FToolResult Result = Future.Get();
+                    if (bHostUndo)
+                    {
+                        // One sentence for every tool: the own undo of a failed edit cannot run in a capture,
+                        // and the host undo reverts the full call.
+                        const FString Note = FString(TEXT("\n")) + TurboMCPTransactionGuard::HostUndoNote;
+                        if (Result.HasError()) Result = MakeError(InsertDirtyReport(Result.GetError(), Note));
+                        else Result = MakeValue(AppendDirtyReport(Result.GetValue(), Note));
+                    }
                     if (Result.HasError() && !SaveOutcome.IsEmpty())
                     {
                         // Keep the error carrier and its diagnostics. A completed
@@ -397,7 +490,130 @@ namespace
 
 	private:
 		TSharedPtr<FToolset> Inner;
+		// A native UCLASS from this module. It lives as long as the module, which outlives the wrapper.
+		const UClass* ToolsetClass = nullptr;
 	};
+
+	/**
+	 * Wraps each TurboMCP toolset that the registry holds without a wrapper, and returns how many it
+	 * wrapped. A toolset that is already wrapped is left alone.
+	 */
+	/** The registered name and the class path of one TurboMCP toolset. Both stay the same across a reload. */
+	struct FToolsetIdentity
+	{
+		FString Name;
+		FString ClassPath;
+	};
+
+	/**
+	 * Read once from the classes at the first wrap, before any reload.
+	 * A Live Coding reload renames the old class and gives its name to the new class, so a cached class
+	 * pointer names the renamed old class after a reload. The stable path finds the current class.
+	 */
+	const TArray<FToolsetIdentity>& GetToolsetIdentities()
+	{
+		static const TArray<FToolsetIdentity> Identities = []
+		{
+			TArray<FToolsetIdentity> Result;
+			for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
+			{
+				Result.Add({ TurboMCPToolsets::GetToolsetName(Class.Get()), Class->GetPathName() });
+			}
+			return Result;
+		}();
+		return Identities;
+	}
+
+	int32 WrapRegisteredToolsets(UE::ToolsetRegistry::FToolsetRegistry& Registry)
+	{
+#if TURBOMCP_UE59_OR_LATER
+		// The swap below makes the registry broadcast its change event. The change handler ignores
+		// the events that this function causes.
+		TGuardValue<bool> ChangingRegistry(GChangingRegistry, true);
+
+		// A wrapper whose inner toolset was reinstanced is not valid. The registry replaces it,
+		// so this file drops its reference too.
+		GInstalledWrappers.RemoveAll([](const TSharedPtr<FToolset>& Wrapper)
+		{
+			return !Wrapper.IsValid() || !Wrapper->IsValid();
+		});
+#endif
+
+		int32 WrappedCount = 0;
+		for (const FToolsetIdentity& Identity : GetToolsetIdentities())
+		{
+			// *** THE HANDLER IS FOUND BY ITS NAME. *** Unreal 5.9 removes `FToolset::GetToolsetClass()`,
+			// so the class pointer is no longer available from a registered handler. In 5.8.4 and in
+			// 5.9.0 the engine names a function-library toolset with the same
+			// `FFunctionLibraryToolset::GetToolsetClassName` body, and `TurboMCPToolsets::GetToolsetName`
+			// gives the same result.
+			// A name that does not resolve leaves the toolset unwrapped and is counted in the log line.
+			UClass* Class = FindObject<UClass>(nullptr, *Identity.ClassPath);
+			TSharedPtr<FToolset> Inner = (Class == nullptr || Identity.Name.IsEmpty()) ? nullptr : Registry.Find(Identity.Name);
+
+			// A toolset the registry does not hold is either not registered yet or blocked by the
+			// engine's own name filters, and neither is a call this plugin could record.
+			if (!Inner.IsValid() || IsAlreadyWrapped(Inner))
+			{
+				continue;
+			}
+
+#if TURBOMCP_UE59_OR_LATER
+			// A handler that is not valid waits for the engine to replace it. `RegisterToolset` refuses
+			// a wrapper around it, and the swap would then leave no toolset under that name.
+			if (!Inner->IsValid())
+			{
+				continue;
+			}
+#endif
+
+			// THE SWAP IS THE PUBLIC PAIR. `RegisterToolset` refuses a name that is already taken
+			// (`ToolsetRegistry.cpp:129-135`), so the engine's handler has to come out before the wrapper
+			// goes in - and it is held by `Inner` throughout, so nothing the engine built is lost.
+			if (!Registry.UnregisterToolset(Inner))
+			{
+				continue;
+			}
+
+			TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class);
+			if (!Registry.RegisterToolset(Wrapper))
+			{
+				// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
+				// that cannot be reached is worse than one whose calls are not recorded.
+				Registry.RegisterToolset(Inner);
+				continue;
+			}
+
+			GInstalledWrappers.Emplace(Wrapper);
+			++WrappedCount;
+		}
+		return WrappedCount;
+	}
+
+#if TURBOMCP_UE59_OR_LATER
+	/** Wraps a TurboMCP toolset again after the registry replaced its wrapper. */
+	void HandleRegistryChanged()
+	{
+		if (GChangingRegistry || !IsInGameThread() || !UToolsetRegistry::IsAvailable())
+		{
+			return;
+		}
+
+		auto Subsystem = UToolsetRegistrySubsystem::Get();
+		if (Subsystem.HasError())
+		{
+			return;
+		}
+
+		const int32 WrappedCount = WrapRegisteredToolsets(Subsystem.GetValue()->ToolsetRegistry);
+		if (WrappedCount > 0)
+		{
+			UE_LOG(LogTurboMCP, Log,
+				TEXT("TurboMCP call recording installed again on %d toolset(s) that the registry replaced."),
+				WrappedCount);
+		}
+	}
+#endif
 }
 
 void CaptureTurboMCPSaveOutcome(const FString& Report)
@@ -426,51 +642,16 @@ void InstallTurboMCPCallRecording()
 
 	UE::ToolsetRegistry::FToolsetRegistry& Registry = Subsystem.GetValue()->ToolsetRegistry;
 
-	int32 WrappedCount = 0;
-	for (const TSubclassOf<UToolsetDefinition>& Class : TurboMCPToolsets::GetToolsetClasses())
+	const int32 WrappedCount = WrapRegisteredToolsets(Registry);
+
+#if TURBOMCP_UE59_OR_LATER
+	// Bind once, so that a toolset the registry replaces after a Live Coding reload gets its
+	// wrapper again.
+	if (!GRegistryChangedHandle.IsValid())
 	{
-		// *** THE HANDLER IS FOUND BY ITS CLASS AND NOT BY ITS NAME, WHICH IS A MEASURED CHOICE: the
-		// name an agent sees (`TurboMCP.TurboMCPReadToolset`) is built by the engine from the class's
-		// `ScriptName` metadata while `TurboMCPToolsets::GetToolsetName` reproduces that rule by hand.
-		// Matching on the class pointer is the one identification that cannot disagree with the
-		// registry, because it is the same value the registry was given. ***
-		TSharedPtr<FToolset> Inner;
-		Registry.ForEachToolset(
-			[&Registry, &Class, &Inner](const FString& Name, const FToolset& Toolset)
-			{
-				if (Toolset.GetToolsetClass() == Class.Get())
-				{
-					Inner = Registry.Find(Name);
-				}
-			});
-
-		// A toolset the registry does not hold is either not registered yet or blocked by the
-		// engine's own name filters, and neither is a call this plugin could record.
-		if (!Inner.IsValid() || IsAlreadyWrapped(Inner))
-		{
-			continue;
-		}
-
-		// THE SWAP IS THE PUBLIC PAIR. `RegisterToolset` refuses a name that is already taken
-		// (`ToolsetRegistry.cpp:129-135`), so the engine's handler has to come out before the wrapper
-		// goes in - and it is held by `Inner` throughout, so nothing the engine built is lost.
-		if (!Registry.UnregisterToolset(Inner))
-		{
-			continue;
-		}
-
-		TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner);
-		if (!Registry.RegisterToolset(Wrapper))
-		{
-			// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
-			// that cannot be reached is worse than one whose calls are not recorded.
-			Registry.RegisterToolset(Inner);
-			continue;
-		}
-
-		GInstalledWrappers.Emplace(Wrapper);
-		++WrappedCount;
+		GRegistryChangedHandle = Registry.OnToolsetRegistered().AddStatic(&HandleRegistryChanged);
 	}
+#endif
 
 	UE_LOG(LogTurboMCP, Log,
 		TEXT("TurboMCP call recording installed on %d of %d toolset(s): a start record is now written ")
@@ -483,5 +664,19 @@ void RemoveTurboMCPCallRecording()
 	// The registry is unregistered first by the caller (`UnregisterTurboMCPToolsets`), so this only
 	// drops the plugin's own references. It is called anyway, because a static array holding engine
 	// handlers across a module unload is a reference to something that is being torn down.
+#if TURBOMCP_UE59_OR_LATER
+	if (GRegistryChangedHandle.IsValid())
+	{
+		if (UToolsetRegistry::IsAvailable())
+		{
+			auto Subsystem = UToolsetRegistrySubsystem::Get();
+			if (!Subsystem.HasError())
+			{
+				Subsystem.GetValue()->ToolsetRegistry.OnToolsetRegistered().Remove(GRegistryChangedHandle);
+			}
+		}
+		GRegistryChangedHandle.Reset();
+	}
+#endif
 	GInstalledWrappers.Reset();
 }

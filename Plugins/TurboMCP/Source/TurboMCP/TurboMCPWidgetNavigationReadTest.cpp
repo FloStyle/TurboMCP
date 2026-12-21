@@ -15,7 +15,7 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "TurboMCPWidgetOps.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetNavigationReadTest, "TurboMCP.Widget.NavigationRead",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -25,7 +25,7 @@ bool FTurboMCPWidgetNavigationReadTest::RunTest(const FString& Parameters)
     const FString Name = TEXT("WBP_NavRead_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString PackageName = TEXT("/Game/Tests/") + Name;
     UPackage* Package = CreatePackage(*PackageName);
-    UWidgetBlueprint* Blueprint = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, FName(*Name),
+    UWidgetBlueprint* Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, FName(*Name),
         BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPNavigationRead"), false);
     if (!Blueprint || !Blueprint->WidgetTree || !Blueprint->WidgetTree->RootWidget)
     {

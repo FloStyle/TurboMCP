@@ -52,11 +52,11 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 	const FString& Size,
     const FString& Execution)
 {
-    const FString ExecutionMode = Execution.TrimStartAndEnd().ToLower();
-    if (ExecutionMode.IsEmpty() || ExecutionMode == TEXT("deny"))
-        return TEXT("error: widget rendering constructs project widgets and can execute project code. Pass Execution=allow explicitly for this call to permit construction and callbacks. External effects are not sandboxed or reversible. No widget was loaded or constructed.");
-    if (ExecutionMode != TEXT("allow"))
-        return TEXT("error: Execution accepts only empty/deny or allow; no widget was loaded or constructed.");
+	const FString ExecutionMode = Execution.TrimStartAndEnd().ToLower();
+	if (ExecutionMode.IsEmpty() || ExecutionMode == TEXT("deny"))
+		return TEXT("error: widget rendering constructs project widgets and can execute project code. Pass Execution=allow explicitly for this call to permit construction and callbacks. External effects are not sandboxed or reversible. No widget was loaded or constructed.");
+	if (ExecutionMode != TEXT("allow"))
+		return TEXT("error: Execution accepts only empty/deny or allow; no widget was loaded or constructed.");
 	if (Widget.IsEmpty())
 	{
 		return TEXT("error: no widget given. Pass a Widget Blueprint in any path ")
@@ -169,7 +169,7 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 	// rather than silently ignored.
 	if (SampleValues.IsValid() && SampleValues->Values.Num() > 0)
 	{
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : SampleValues->Values)
+		for (const auto& Pair : SampleValues->Values)
 		{
 			const FName PropertyName(*Pair.Key);
 			FProperty* Property = WidgetClass->FindPropertyByName(PropertyName);

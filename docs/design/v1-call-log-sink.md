@@ -1,6 +1,7 @@
 # V1 call-log disk sink
 
 Readiness: ready. Integration owner approved 2026-11-17.
+2026-12-19: the owner lifts the "no telemetry" rule for the 2.0.0 telemetry feature only; see [v2-telemetry-and-friction.md](v2-telemetry-and-friction.md). The other rules stay.
 Assignment: v1-call-log-sink under R04. Contract: ARC14; cases L01/L02.
 
 ## Confirmed behavior

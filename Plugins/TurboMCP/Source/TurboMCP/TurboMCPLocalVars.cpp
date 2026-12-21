@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPTransactionGuard.h"
 
 #include "Containers/Set.h"
 #include "Dom/JsonObject.h"
@@ -839,7 +840,7 @@ namespace
             return TEXT("unchanged: ") + Why + TEXT("; no graph changes were made; compile=not_run; save=not_requested");
         };
         if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
-            || GEditor->IsTransactionActive() || GEditor->IsPlaySessionInProgress() || IsEngineExitRequested())
+            || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress() || IsEngineExitRequested())
             return Refuse(TEXT("local promotion requires an idle editor outside PIE, shutdown and active transactions"));
         FTurboMCPLocalVars::FPlan Plan;
         FString Error;
@@ -908,8 +909,9 @@ namespace
         Captures.Sort([](const FLocalCapture& A, const FLocalCapture& B) { return A.Depth < B.Depth; });
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         if (!Buffer) return Refuse(TEXT("editor undo is unavailable"));
-        TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"));
-        const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == 1 && !Buffer->UndoBuffer.IsEmpty()
+        TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
+        // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
+        const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
             ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(TEXT("could not acquire an owned undo record")); }
         auto Fail = [&](const FString& Why)
@@ -918,6 +920,7 @@ namespace
             const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
             const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
             const bool bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+            if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
             return TEXT("error: local promotion failed: ") + Why
                 + (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo could not be applied"))
                 + TEXT("; changes may remain; inspect the Blueprint before retrying; compilation may have run; save=not_requested");
@@ -1269,7 +1272,7 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     const FString Failure = ApplyLocalPlan(Plan, true);
     AddInfo(Failure);
     TestTrue(TEXT("Post-rewire failure reports unverified restoration"), Failure.Contains(TEXT("owned undo applied; restoration is unverified")));
-    TestFalse(TEXT("Owned transaction ended"), GEditor->IsTransactionActive());
+    TestFalse(TEXT("Owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Failure restores node count"), Graph->Nodes.Num(), OriginalCount);
     TArray<UK2Node_FunctionEntry*> RestoredEntries;
     Graph->GetNodesOfClass(RestoredEntries);
@@ -1282,7 +1285,7 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     const FString Applied = FTurboMCPLocalVars::Apply(Plan);
     AddInfo(Applied);
     TestTrue(TEXT("Promotion succeeds"), Applied.StartsWith(TEXT("changed:")) && Applied.Contains(TEXT("compile=passed")));
-    TestFalse(TEXT("Success transaction ended"), GEditor->IsTransactionActive());
+    TestFalse(TEXT("Success transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Only two setters and two getters added"), Graph->Nodes.Num(), OriginalCount + 4);
     UEdGraphNode* KeptAdd = ExactNode(Graph, AddId);
     if (!TestNotNull(TEXT("Original calculation retained"), KeptAdd)) return false;
