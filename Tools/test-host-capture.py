@@ -3,7 +3,10 @@
 `TurboMCP.HostCapture.UndoCapture` calls the TurboMCP edit tools through the toolset registry, with
 a capture buffer in the call context, as the 5.9 AI Assistant does. It checks a successful edit, a
 graph replace, a refused edit and a failure after a change inside the capture, the host undo of each,
-and the same edit from an MCP client. See docs/audit/ue59-safety-and-overlap-review.md (S1).
+and the same edit from an MCP client. Each edit path that owns its transaction (graph connect and
+remove, repoint, batch edit, call swap, graph copy, Create Event retarget, local value promotion and
+DataTable rows) has a capture case and an MCP client case. See
+docs/audit/ue59-safety-and-overlap-review.md (S1).
 The test exists only in a 5.9 build of the plugin.
 """
 import runpy
