@@ -32,8 +32,11 @@ checks that the repository tree did not change. This tool deletes the probe proj
 keeps the evidence in the log folder of the run.
 
 The engine is shared. `-NoEngineChanges` protects the engine binaries only. The tool also fails when
-the build or the Live Coding compile changed the UnrealHeaderTool output of an engine module: the
-next build of the test project would compile that module again and give the engine a new BuildId.
+the probe build changed the UnrealHeaderTool output of an engine module: the next build of the test
+project would compile that module again and give the engine a new BuildId. The Live Coding compile
+of the 5.9.0 editor rewrites the NetCore output with no source change (S7, 2026-12-21). The tool
+names each output that the editor and the Live Coding compile changed, as a notice, not a failure.
+Run this profile before the build of a candidate, so that the package build has the new BuildId.
 """
 import json
 import os
@@ -446,12 +449,20 @@ class Probe:
                    rewrapped is not None and int(rewrapped.group(1)) >= 1, rewrapped.group(0) if rewrapped else 'no line')
         return True
 
-    def check_generated(self, label, start, end):
-        """Fail when a step changed engine generated code. The next build would recompile those modules."""
+    def check_generated(self, label, start, end, fail=True):
+        """Name the engine generated code that a step changed. The next build recompiles those modules.
+
+        With fail=False a change is a notice. The Live Coding compile of the 5.9.0 editor rewrites the
+        NetCore output, and this tool cannot prevent it.
+        """
         names = changed_files(self.generated[start], self.generated[end])
         self.evidence.setdefault('engine_generated_changes', {})[label] = names
         detail = ', '.join(names[:8]) + (' and %d more' % (len(names) - 8) if len(names) > 8 else '')
-        self.check(label + ' left the engine generated code unchanged', not names, detail)
+        if fail or not names:
+            self.check(label + ' left the engine generated code unchanged', not names, detail)
+            return
+        print('  note %s changed engine generated code  %s; the next build compiles these modules again '
+              'and gives the engine a new BuildId' % (label, detail), flush=True)
 
     def run(self):
         original = self.generate()
@@ -504,7 +515,7 @@ def main():
             shutil.copyfile(probe.call_log, evidence_root / 'TurboMCPCalls.jsonl')
         if 'build' in probe.generated:
             probe.generated['end'] = engine_generated_state(engine)
-            probe.check_generated('the probe editor and Live Coding', 'build', 'end')
+            probe.check_generated('the probe editor and Live Coding', 'build', 'end', fail=False)
         probe.evidence['engine_build_id_after'] = build_id(engine)
         probe.check('the engine BuildId did not change',
                     probe.evidence['engine_build_id_before'] == probe.evidence['engine_build_id_after'])

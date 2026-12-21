@@ -137,6 +137,21 @@ class EngineGeneratedStateTests(unittest.TestCase):
             self.assertEqual(harness.changed_files(before, after), sorted(files[:2]))
             self.assertEqual(harness.changed_files(after, after), [])
 
+    def test_build_change_fails_and_live_coding_change_is_a_notice(self):
+        import contextlib
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            probe = harness.Probe(Path(folder), Path(folder), 18000, {})
+            name = 'Engine/Intermediate/Build/Win64/UnrealEditor/Inc/NetCore/UHT/NetCore.init.gen.cpp'
+            probe.generated = {'start': {name: (1, 1)}, 'build': {name: (2, 1)}, 'end': {name: (3, 1)}}
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                probe.check_generated('the probe build', 'start', 'build')
+                probe.check_generated('the probe editor and Live Coding', 'build', 'end', fail=False)
+            self.assertEqual(probe.check.failures, ['the probe build left the engine generated code unchanged'])
+            self.assertIn('note the probe editor and Live Coding changed engine generated code', output.getvalue())
+            self.assertEqual(probe.evidence['engine_generated_changes']['the probe editor and Live Coding'], [name])
+
 
 class SourceAgreementTests(unittest.TestCase):
     """The log lines that the harness waits for must still exist in the plugin source."""
