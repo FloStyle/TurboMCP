@@ -72,7 +72,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPPreviewToolset
 
-71 declared tools.
+72 declared tools.
 
 | Function | Description |
 | --- | --- |
@@ -96,6 +96,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPCommonButtonStyle` | Inspect or change explicit shared CommonButtonStyle Blueprint defaults |
 | `PreviewTurboMCPWidgetAdd` | Preview adding a designer widget; loads classes but constructs no widget and makes no explicit edit |
 | `PreviewTurboMCPWidgetRemove` | Preview removal; no mutation is performed |
+| `PreviewTurboMCPWidgetClassReplace` | Preview a new class for one placed designer widget; nothing changes |
 | `PreviewTurboMCPWidgetSubtreeCopy` | Copy one widget and its descendants into another Widget Blueprint |
 | `PreviewTurboMCPInterfaceAdd` | Add a Blueprint interface contract and its required function declarations |
 | `PreviewTurboMCPLocalVariableAdd` | Declare a typed local variable in one function; do not create getter/setter nodes |
@@ -150,7 +151,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPEditToolset
 
-84 declared tools.
+85 declared tools.
 
 | Function | Description |
 | --- | --- |
@@ -189,6 +190,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPCommonButtonStyle` | Inspect or change explicit shared CommonButtonStyle Blueprint defaults |
 | `EditTurboMCPWidgetAdd` | Add one designer widget at the end of a named panel using Unreal's palette operation |
 | `EditTurboMCPWidgetRemove` | Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh |
+| `EditTurboMCPWidgetClassReplace` | Replace the class of one placed designer widget and keep its identity, in one undo transaction |
 | `EditTurboMCPWidgetRename` | Rename an existing designer widget using Unreal's undoable editor operation |
 | `EditTurboMCPWidgetsAsVars` | Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction |
 | `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
@@ -404,6 +406,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `PreviewTurboMCPCommonButtonStyle` | `asset`, `property`, `value` | - |
 | `PreviewTurboMCPWidgetAdd` | `asset`, `parent`, `widgetClass`, `name` | `slotFieldsJSON` |
 | `PreviewTurboMCPWidgetRemove` | `asset`, `widget` | - |
+| `PreviewTurboMCPWidgetClassReplace` | `asset`, `widget`, `newClass` | - |
 | `PreviewTurboMCPWidgetSubtreeCopy` | `sourceAsset`, `sourceWidget`, `targetAsset`, `parent` | `autoRename` |
 | `PreviewTurboMCPInterfaceAdd` | `asset`, `interface` | - |
 | `PreviewTurboMCPLocalVariableAdd` | `asset`, `function`, `name`, `type`, `default` | - |
@@ -490,6 +493,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPCommonButtonStyle` | `asset`, `property`, `value` | - |
 | `EditTurboMCPWidgetAdd` | `asset`, `parent`, `widgetClass`, `name` | `slotFieldsJSON` |
 | `EditTurboMCPWidgetRemove` | `asset`, `widget` | - |
+| `EditTurboMCPWidgetClassReplace` | `asset`, `widget`, `newClass`, `confirm` | - |
 | `EditTurboMCPWidgetRename` | `asset`, `widget`, `newName` | - |
 | `EditTurboMCPWidgetsAsVars` | `asset`, `widgets`, `bIsVariable` | - |
 | `EditTurboMCPOverrideAdd` | `asset`, `functionOrEvent` | - |

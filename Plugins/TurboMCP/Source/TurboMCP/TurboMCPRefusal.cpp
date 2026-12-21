@@ -42,6 +42,8 @@ namespace
 		{ TEXT("source_connections_remaining"),   ETurboMCPRefusal::VerifyFailed },
 		{ TEXT("connection_refused"),             ETurboMCPRefusal::EngineError },
 		{ TEXT("inventory_registry_failed"),      ETurboMCPRefusal::EngineError },
+		{ TEXT("widget_replace_unsafe"),          ETurboMCPRefusal::UnsafeScope },
+		{ TEXT("widget_class_incompatible"),      ETurboMCPRefusal::UnsupportedKind },
 	};
 
 	/** A rule on the start or the end of a result code. */
