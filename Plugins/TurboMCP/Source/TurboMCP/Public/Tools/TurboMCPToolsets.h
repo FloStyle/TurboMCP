@@ -785,7 +785,7 @@ public:
     static FString PreviewTurboMCPCustomEventAdd(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs);
 
 
-    /** Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
+    /** Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
      * @param Target Exact editor or pie:<instance number>. Missing or ambiguous worlds refuse.
      * @param Command One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, or an existing CVar name with an optional single value. No chaining or newlines. Preview reads current state without changing it.
      */
@@ -1713,7 +1713,7 @@ public:
     static FString EditTurboMCPCustomEventAdd(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs);
 
 
-    /** Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
+    /** Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
      * @param Target Exact editor or pie:<instance number>. Missing or ambiguous worlds refuse.
      * @param Command One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, or an existing CVar name with an optional single value. No chaining or newlines. Preview reads current state without changing it.
      * @param Confirmation Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Session changes are not saved; restore the previous value when finished.

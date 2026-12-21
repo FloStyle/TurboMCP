@@ -117,12 +117,27 @@ FString Prepare(const FString& Target, const FString& Command, FRequest& Out)
     }
     return FString();
 }
+// Every allowlisted effect is process-wide. A named PIE client selects only the
+// exec world, so the answer names each other live world that gets the same effect.
+FString ScopeText(const FString& Target, const UWorld* Selected)
+{
+    FString Others;
+    for (const FWorldContext& Context : GEditor->GetWorldContexts())
+    {
+        const UWorld* World = Context.World();
+        if (!World || World == Selected) continue;
+        if (Context.WorldType == EWorldType::Editor) Others += Others.IsEmpty() ? TEXT("editor") : TEXT(", editor");
+        else if (Context.WorldType == EWorldType::PIE) Others += FString::Printf(TEXT("%spie:%d"), Others.IsEmpty() ? TEXT("") : TEXT(", "), Context.PIEInstance);
+    }
+    return FString::Printf(TEXT("Target: %s\nScope: process-wide diagnostics; target selection does not isolate log, Slate or CVar effects.\nOther live worlds in this process: %s\n"),
+        *Target, Others.IsEmpty() ? TEXT("none") : *Others);
+}
 FString Run(const FString& Target, const FString& Command, const FString& Confirmation, bool Preview)
 {
     FRequest Request;
     const FString Error = Prepare(Target, Command, Request);
     if (!Error.IsEmpty()) return TEXT("REFUSED: ") + Error;
-    const FString Scope = FString::Printf(TEXT("Target: %s\nScope: process-wide diagnostics; target selection does not isolate log, Slate or CVar effects.\n"), *Target);
+    const FString Scope = ScopeText(Target, Request.World);
     if (Preview)
     {
         Pending = FPending();

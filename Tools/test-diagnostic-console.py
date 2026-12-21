@@ -25,6 +25,8 @@ query = session.call(EDIT_TOOLSET, "EditTurboMCPDiagnosticConsole", {"Target": "
 print(query)
 if "LogTurboMCPConsoleFixture" not in query or "process-wide" not in query:
     raise RuntimeError("Public query omitted category or effect scope")
+if "Other live worlds in this process: none" not in query:
+    raise RuntimeError("Editor query without play named another world")
 # Exercise the actual MCP dispatch guard while an owned timed PIE session exists.
 start = session.call(READ_TOOLSET, "ReadTurboMCPPlayCheck", {"Seconds": "12", "Map": ""})
 print(start)
@@ -43,6 +45,9 @@ try:
     print(result)
     if "Target: pie:0" not in result or "Command handled: yes" not in result or "LogTurboMCPConsoleFixture" not in result:
         raise RuntimeError("PIE public diagnostic dispatch failed")
+    # NOV05-15: a named client selects only the exec world; the answer names the other live worlds.
+    if "Other live worlds in this process: editor" not in result:
+        raise RuntimeError("PIE target answer did not name the editor world that shares the effect")
 finally:
     deadline = time.monotonic() + 35
     while True:
