@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 #include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
@@ -17,14 +18,21 @@
 #include "Editor/Transactor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_Self.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "ScopedTransaction.h"
+#include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -34,6 +42,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphAppend.h"
+#include "TurboMCPKitRow.h"
+#include "TurboMCPNodeId.h"
 #include "TurboMCPTransactionGuard.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPHostCaptureTest,
@@ -44,9 +54,23 @@ namespace TurboMCPHostCaptureTest
 {
 	struct FArgument
 	{
+		FArgument(const TCHAR* InName, FString InValue)
+			: Name(InName), Value(MoveTemp(InValue))
+		{
+		}
+
 		const TCHAR* Name;
 		FString Value;
+		/** Set for a parameter of type TArray<FString>. Value is then not used. */
+		TOptional<TArray<FString>> Items;
 	};
+
+	FArgument ArrayArgument(const TCHAR* Name, TArray<FString> Items)
+	{
+		FArgument Argument(Name, FString());
+		Argument.Items.Emplace(MoveTemp(Items));
+		return Argument;
+	}
 
 	struct FCallOutcome
 	{
@@ -64,7 +88,18 @@ namespace TurboMCPHostCaptureTest
 		const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 		for (const FArgument& Argument : Arguments)
 		{
-			Object->SetStringField(Argument.Name, Argument.Value);
+			if (!Argument.Items.IsSet())
+			{
+				Object->SetStringField(Argument.Name, Argument.Value);
+				continue;
+			}
+			TArray<TSharedPtr<FJsonValue>> Values;
+			Values.Reserve(Argument.Items->Num());
+			for (const FString& Item : *Argument.Items)
+			{
+				Values.Add(MakeShared<FJsonValueString>(Item));
+			}
+			Object->SetArrayField(Argument.Name, Values);
 		}
 		FString Json;
 		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
@@ -125,6 +160,99 @@ namespace TurboMCPHostCaptureTest
 	{
 		TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Buffer);
 		return Buffer->Undo(false);
+	}
+
+	/** A disposable, unsaved Blueprint fixture. DisposeAsset removes it. */
+	UBlueprint* MakeBlueprint(const TCHAR* Name)
+	{
+		UPackage* Package = CreatePackage(*(FString(TEXT("/Game/Tests/")) + Name + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, Name,
+			BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPHostCaptureTest"));
+		if (Blueprint != nullptr)
+		{
+			FAssetRegistryModule::AssetCreated(Blueprint);
+		}
+		return Blueprint;
+	}
+
+	void DisposeAsset(UObject* Asset)
+	{
+		if (Asset == nullptr)
+		{
+			return;
+		}
+		FAssetRegistryModule::AssetDeleted(Asset);
+		Asset->ClearFlags(RF_Public | RF_Standalone);
+		Asset->MarkAsGarbage();
+		UPackage* Package = Asset->GetOutermost();
+		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+		Package->MarkAsGarbage();
+	}
+
+	UK2Node_CallFunction* AddCall(UEdGraph* Graph, UClass* Library, const TCHAR* Function, int32 X, int32 Y)
+	{
+		UK2Node_CallFunction* Node = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+		Node->SetFromFunction(Library->FindFunctionByName(Function));
+		Graph->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->AllocateDefaultPins();
+		// Stock placement sets DevelopmentOnly; undo would otherwise normalize the state.
+		Node->PostPlacedNewNode();
+		Node->NodePosX = X;
+		Node->NodePosY = Y;
+		return Node;
+	}
+
+	/**
+	 * The edit state of every graph of a Blueprint: nodes, positions, pins, defaults, links, delegate
+	 * functions and local variables. A host undo or an editor undo of an edit MUST give the same text.
+	 */
+	FString BlueprintState(UBlueprint* Blueprint)
+	{
+		TArray<UEdGraph*> Graphs;
+		Blueprint->GetAllGraphs(Graphs);
+		TArray<FString> Rows;
+		for (const UEdGraph* Graph : Graphs)
+		{
+			for (const UEdGraphNode* Node : Graph->Nodes)
+			{
+				if (Node == nullptr)
+				{
+					continue;
+				}
+				const FString Key = Graph->GetName() + TEXT("/") + Node->NodeGuid.ToString();
+				Rows.Add(Key + FString::Printf(TEXT(" %s %d %d"), *Node->GetClass()->GetName(), Node->NodePosX, Node->NodePosY));
+				if (const UK2Node_CreateDelegate* Delegate = Cast<UK2Node_CreateDelegate>(Node))
+				{
+					Rows.Add(Key + TEXT(" function ") + Delegate->GetFunctionName().ToString());
+				}
+				if (const UK2Node_FunctionEntry* Entry = Cast<UK2Node_FunctionEntry>(Node))
+				{
+					for (const FBPVariableDescription& Local : Entry->LocalVariables)
+					{
+						Rows.Add(Key + TEXT(" local ") + Local.VarName.ToString());
+					}
+				}
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					if (Pin == nullptr)
+					{
+						continue;
+					}
+					const FString PinKey = Key + TEXT(".") + Pin->PinName.ToString();
+					Rows.Add(PinKey + TEXT(" = ") + Pin->DefaultValue + TEXT("|") + Pin->DefaultTextValue.ToString() + TEXT("|") + GetPathNameSafe(Pin->DefaultObject));
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						if (Linked != nullptr && Linked->GetOwningNodeUnchecked() != nullptr)
+						{
+							Rows.Add(PinKey + TEXT(" -> ") + Linked->GetOwningNode()->NodeGuid.ToString() + TEXT(".") + Linked->PinName.ToString());
+						}
+					}
+				}
+			}
+		}
+		Rows.Sort();
+		return FString::Join(Rows, TEXT("\n"));
 	}
 
 	/** Undoes every step of a capture buffer, as a host undo of the full tool call does. */
@@ -297,7 +425,6 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			BadPin.Value = TEXT("42");
 			BadPin.Line = 2;
 			Plan.Nodes[0].Pins.Add(BadPin);
-			AddExpectedErrorPlain(TEXT("Rollback refused: no single owned transaction"), EAutomationExpectedErrorFlags::Contains, 1);
 			const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
 			{
 				// The order of the recorder and of ObjectFunctionToolCall.cpp: the mark, then the capture step.
@@ -313,6 +440,8 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 				TestFalse(TEXT("b2: the failure does not claim an unchanged graph"), Error.StartsWith(TEXT("unchanged")));
 				TestTrue(TEXT("b2: the host capture is still installed"), GEditor->Trans == Capture.Get());
 				TestEqual(TEXT("b2: only the host capture transaction is open"), Capture->ActiveCount, 1);
+				// The recorder adds the host undo note to the answer when a rollback leaves this mark.
+				TestTrue(TEXT("b2: the rollback notes the host undo"), Mark.IsHostUndoNoted());
 			}
 			TestFalse(TEXT("b2: the capture step is closed"), Capture->IsActive());
 			TestEqual(TEXT("b2: the capture holds one step"), Capture->GetQueueLength(), 1);
@@ -361,6 +490,192 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("c2: the refusals add no node"), Graph->Nodes.Num(), BaseNodes);
 		Foreign.Cancel();
 	}
+
+	// (d) Every edit path that owns its transaction, inside a host capture and from an MCP client. Each
+	// edit succeeds in one capture step, and one host undo reverts it. The same edit from an MCP client
+	// adds one TurboMCP editor transaction, and one editor undo reverts it.
+	auto CheckPath = [&](const FString& Label, UObject* Owner, const FString& Tool, const TArray<FArgument>& Arguments,
+		const TCHAR* Success, TFunctionRef<void()> Prepare, TFunctionRef<FString()> State)
+	{
+		{
+			Prepare();
+			const FString Before = State();
+			const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+			const FCallOutcome Out = CallEditTool(Tool, Arguments, Capture.Get());
+			AddInfo(Label + TEXT(" in a capture: ") + Out.Text.Left(400));
+			TestTrue(Label + TEXT(": the edit succeeds inside the host capture"), Out.bReady && !Out.bError && Out.Text.Contains(Success));
+			TestFalse(Label + TEXT(": a successful edit has no host undo note"), Out.Text.Contains(TEXT("host_undo:")));
+			TestNotEqual(Label + TEXT(": the edit changes the state"), State(), Before);
+			CheckEditorUntouched(Label);
+			TestEqual(Label + TEXT(": the capture holds one step"), Capture->GetQueueLength(), 1);
+			TestFalse(Label + TEXT(": the capture step is closed"), Capture->IsActive());
+			TestTrue(Label + TEXT(": one host undo runs"), HostUndo(Capture.Get()));
+			TestEqual(Label + TEXT(": the host undo restores the state"), State(), Before);
+			CheckEditorUntouched(Label + TEXT(" after the host undo"));
+		}
+		Prepare();
+		const FString Before = State();
+		const int32 Queue = EditorBuffer->GetQueueLength();
+		const FCallOutcome Out = CallEditTool(Tool, Arguments, nullptr);
+		AddInfo(Label + TEXT(" from an MCP client: ") + Out.Text.Left(400));
+		TestTrue(Label + TEXT(": the edit succeeds without a capture"), Out.bReady && !Out.bError && Out.Text.Contains(Success));
+		TestNotEqual(Label + TEXT(": the client edit changes the state"), State(), Before);
+		TestEqual(Label + TEXT(": the client edit adds one editor transaction"), EditorBuffer->GetQueueLength(), Queue + 1);
+		const int32 Latest = EditorBuffer->GetQueueLength() - EditorBuffer->GetUndoCount() - 1;
+		const FTransaction* Own = Latest >= 0 ? EditorBuffer->GetTransaction(Latest) : nullptr;
+		if (TestTrue(Label + TEXT(": the editor transaction is a TurboMCP transaction"), Own != nullptr && TurboMCPTransactionGuard::IsTurboMCPTransaction(*Own)))
+		{
+			TestTrue(Label + TEXT(": the editor undo runs"), GEditor->UndoTransaction(false));
+		}
+		TestEqual(Label + TEXT(": the editor undo restores the state"), State(), Before);
+		CheckEditorUntouched(Label + TEXT(" after the editor undo"));
+		Owner->GetOutermost()->SetDirtyFlag(false);
+	};
+	auto NoPreparation = []() {};
+
+	UBlueprint* Paths = MakeBlueprint(TEXT("HostCapturePaths"));
+	UBlueprint* Delegates = MakeBlueprint(TEXT("HostCaptureDelegate"));
+	UBlueprint* Locals = MakeBlueprint(TEXT("HostCaptureLocals"));
+	UDataTable* Table = nullptr;
+	ON_SCOPE_EXIT
+	{
+		DisposeAsset(Paths);
+		DisposeAsset(Delegates);
+		DisposeAsset(Locals);
+		DisposeAsset(Table);
+	};
+
+	// (d1) The graph refactor tools, the reader repoint, the batch edit, the call swap and the graph copy.
+	if (TestNotNull(TEXT("d1: the path fixture exists"), Paths))
+	{
+		UEdGraph* PathGraph = FBlueprintEditorUtils::CreateNewGraph(Paths, TEXT("HostCaptureSource"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddUbergraphPage(Paths, PathGraph);
+		UEdGraph* CopyTarget = FBlueprintEditorUtils::CreateNewGraph(Paths, TEXT("HostCaptureTarget"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddUbergraphPage(Paths, CopyTarget);
+		UK2Node_CallFunction* PathSource = AddCall(PathGraph, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"), 0, 0);
+		UK2Node_CallFunction* PathConsumer = AddCall(PathGraph, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"), 320, 0);
+		UK2Node_CallFunction* Spare = AddCall(PathGraph, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"), 640, 240);
+		PathSource->FindPinChecked(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(PathConsumer->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+		FKismetEditorUtilities::CompileBlueprint(Paths);
+		Paths->GetOutermost()->SetDirtyFlag(false);
+		const FString PathAsset = Paths->GetPathName();
+		const FString PathGraphName = PathGraph->GetName();
+		const FString SourceId = TurboMCPNodeId::MakeForNode(PathSource, true);
+		const FString ConsumerId = TurboMCPNodeId::MakeForNode(PathConsumer, true);
+		const FString SpareId = TurboMCPNodeId::MakeForNode(Spare, true);
+		auto PathState = [&]() { return BlueprintState(Paths); };
+
+		CheckPath(TEXT("d1 GraphConnect"), Paths, TEXT("EditTurboMCPGraphConnect"), TArray<FArgument>{
+			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName}, {TEXT("sourceNodeId"), ConsumerId}, {TEXT("sourcePin"), TEXT("then")},
+			{TEXT("targetNodeId"), SpareId}, {TEXT("targetPin"), TEXT("execute")}}, TEXT("undo=one"), NoPreparation, PathState);
+		CheckPath(TEXT("d1 GraphRemove"), Paths, TEXT("EditTurboMCPGraphRemove"), TArray<FArgument>{
+			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName}, {TEXT("nodes"), TEXT("[]")},
+			{TEXT("links"), FString::Printf(TEXT("[{\"sourceNodeId\":\"%s\",\"sourcePin\":\"then\",\"targetNodeId\":\"%s\",\"targetPin\":\"execute\"}]"), *SourceId, *ConsumerId)}},
+			TEXT("undo=one"), NoPreparation, PathState);
+		CheckPath(TEXT("d1 GraphRepoint"), Paths, TEXT("EditTurboMCPGraphRepoint"), TArray<FArgument>{
+			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName}, {TEXT("sourceNodeId"), SourceId}, {TEXT("sourcePin"), TEXT("then")},
+			{TEXT("targetNodeId"), SpareId}, {TEXT("targetTypeId"), TEXT("")}, {TEXT("targetPin"), TEXT("then")}, {TEXT("keepSource"), TEXT("true")}},
+			TEXT("changed: repointed 1 reader(s)"), NoPreparation, PathState);
+		CheckPath(TEXT("d1 BatchEdit"), Paths, TEXT("EditTurboMCPBatchEdit"), TArray<FArgument>{
+			{TEXT("operations"), FString::Printf(TEXT("[{\"id\":\"hostcapture\",\"asset\":\"%s\",\"graphName\":\"%s\",\"sourceNodeId\":\"%s\",\"sourcePin\":\"then\",\"targetNodeId\":\"%s\",\"targetPin\":\"then\",\"keepSource\":true}]"),
+				*PathAsset, *PathGraphName, *SourceId, *SpareId)}},
+			TEXT("applied=hostcapture"), NoPreparation, PathState);
+		CheckPath(TEXT("d1 GraphSwapCall"), Paths, TEXT("EditTurboMCPGraphSwapCall"), TArray<FArgument>{
+			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName}, {TEXT("nodeId"), ConsumerId},
+			{TEXT("replacementTypeId"), TurboMCPNodeId::GetNodeTypeId(PathConsumer)}, {TEXT("keepOld"), TEXT("false")}, {TEXT("options"), TEXT("")}},
+			TEXT("changed: swapped"), NoPreparation, PathState);
+		CheckPath(TEXT("d1 GraphCopy"), Paths, TEXT("EditTurboMCPGraphCopy"), TArray<FArgument>{
+			{TEXT("sourceAsset"), PathAsset}, {TEXT("sourceGraph"), PathGraphName}, ArrayArgument(TEXT("nodeIds"), {SpareId}),
+			{TEXT("targetAsset"), PathAsset}, {TEXT("targetGraph"), CopyTarget->GetName()}, {TEXT("anchorNodeId"), TEXT("")}},
+			TEXT("copied 1 node(s)"), NoPreparation, PathState);
+	}
+
+	// (d2) The Create Event retarget.
+	if (TestNotNull(TEXT("d2: the delegate fixture exists"), Delegates))
+	{
+		for (const TCHAR* Name : {TEXT("FirstHandler"), TEXT("SecondHandler")})
+		{
+			UEdGraph* Handler = FBlueprintEditorUtils::CreateNewGraph(Delegates, FName(Name), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+			FBlueprintEditorUtils::AddFunctionGraph<UFunction>(Delegates, Handler, true, nullptr);
+		}
+		FKismetEditorUtilities::CompileBlueprint(Delegates);
+		UEdGraph* EventGraph = Delegates->UbergraphPages[0];
+		UK2Node_CreateDelegate* Delegate = NewObject<UK2Node_CreateDelegate>(EventGraph, NAME_None, RF_Transactional);
+		EventGraph->AddNode(Delegate, false, false);
+		Delegate->CreateNewGuid();
+		Delegate->AllocateDefaultPins();
+		Delegate->NodePosY = 400;
+		UK2Node_Self* Self = NewObject<UK2Node_Self>(EventGraph, NAME_None, RF_Transactional);
+		EventGraph->AddNode(Self, false, false);
+		Self->CreateNewGuid();
+		Self->AllocateDefaultPins();
+		UK2Node_CallFunction* Timer = AddCall(EventGraph, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimerDelegate"), 400, 400);
+		TestTrue(TEXT("d2: the fixture object input is linked"),
+			EventGraph->GetSchema()->TryCreateConnection(Self->FindPinChecked(UEdGraphSchema_K2::PN_Self), Delegate->GetObjectInPin()));
+		TestTrue(TEXT("d2: the fixture consumer is linked"),
+			EventGraph->GetSchema()->TryCreateConnection(Delegate->GetDelegateOutPin(), Timer->FindPinChecked(TEXT("Delegate"))));
+		Delegate->SetFunction(TEXT("FirstHandler"));
+		Delegate->HandleAnyChangeWithoutNotifying();
+		Delegates->GetOutermost()->SetDirtyFlag(false);
+		CheckPath(TEXT("d2 DelegateRetarget"), Delegates, TEXT("EditTurboMCPDelegateRetarget"), TArray<FArgument>{
+			{TEXT("asset"), Delegates->GetPathName()}, {TEXT("graphName"), EventGraph->GetName()},
+			{TEXT("nodeId"), TurboMCPNodeId::MakeForNode(Delegate, true)}, {TEXT("functionName"), TEXT("SecondHandler")}},
+			TEXT("new function: SecondHandler"), NoPreparation, [&]() { return BlueprintState(Delegates); });
+	}
+
+	// (d3) The local value promotion. It compiles the Blueprint, so each run starts from a clean compile.
+	if (TestNotNull(TEXT("d3: the local value fixture exists"), Locals))
+	{
+		UEdGraph* Function = FBlueprintEditorUtils::CreateNewGraph(Locals, TEXT("ComputeTwice"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddFunctionGraph<UFunction>(Locals, Function, true, nullptr);
+		TArray<UK2Node_FunctionEntry*> Entries;
+		Function->GetNodesOfClass(Entries);
+		UK2Node_FunctionResult* Result = Entries.Num() == 1 ? FBlueprintEditorUtils::FindOrCreateFunctionResultNode(Entries[0]) : nullptr;
+		if (TestNotNull(TEXT("d3: the function has one entry and a result"), Result))
+		{
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			UEdGraphPin* Number = Entries[0]->CreateUserDefinedPin(TEXT("Number"), IntType, EGPD_Output, false);
+			UEdGraphPin* Third = Result->CreateUserDefinedPin(TEXT("Third"), IntType, EGPD_Input, false);
+			UEdGraphPin* Left = Result->CreateUserDefinedPin(TEXT("Left"), IntType, EGPD_Input, false);
+			UEdGraphPin* Right = Result->CreateUserDefinedPin(TEXT("Right"), IntType, EGPD_Input, false);
+			UK2Node_CallFunction* Add = AddCall(Function, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 100, 400);
+			UK2Node_CallFunction* Dependent = AddCall(Function, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 400, 400);
+			Number->MakeLinkTo(Add->FindPinChecked(TEXT("A")));
+			Add->FindPinChecked(TEXT("B"))->DefaultValue = TEXT("3");
+			Add->FindPinChecked(TEXT("ReturnValue"))->MakeLinkTo(Left);
+			Dependent->FindPinChecked(TEXT("B"))->DefaultValue = TEXT("4");
+			Add->FindPinChecked(TEXT("ReturnValue"))->MakeLinkTo(Dependent->FindPinChecked(TEXT("A")));
+			Dependent->FindPinChecked(TEXT("ReturnValue"))->MakeLinkTo(Right);
+			Dependent->FindPinChecked(TEXT("ReturnValue"))->MakeLinkTo(Third);
+			Entries[0]->FindPinChecked(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Result->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+			auto Compile = [&]()
+			{
+				FKismetEditorUtilities::CompileBlueprint(Locals);
+				Locals->GetOutermost()->SetDirtyFlag(false);
+			};
+			CheckPath(TEXT("d3 LocalVars"), Locals, TEXT("EditTurboMCPLocalVars"), TArray<FArgument>{
+				{TEXT("asset"), Locals->GetPathName()}, {TEXT("graphName"), Function->GetName()}, {TEXT("names"), TEXT("{}")}},
+				TEXT("compile=passed"), Compile, [&]() { return BlueprintState(Locals); });
+		}
+	}
+
+	// (d4) The DataTable row edit.
+	{
+		UPackage* TablePackage = CreatePackage(*(TEXT("/Game/Tests/HostCaptureRows_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		Table = NewObject<UDataTable>(TablePackage, TEXT("HostCaptureRows"), RF_Public | RF_Standalone | RF_Transactional);
+		Table->RowStruct = FTurboMCPKitRow::StaticStruct();
+		FTurboMCPKitRow Seed;
+		Seed.Count = 3;
+		Seed.Label = TEXT("Preserve");
+		Table->AddRow(TEXT("Existing"), Seed);
+		FAssetRegistryModule::AssetCreated(Table);
+		TablePackage->SetDirtyFlag(false);
+		CheckPath(TEXT("d4 DataTableRows"), Table, TEXT("EditTurboMCPDataTableRows"), TArray<FArgument>{
+			{TEXT("asset"), Table->GetPathName()}, ArrayArgument(TEXT("rows"), {TEXT("Existing = Count=7")})},
+			TEXT("written: 1 row(s) set"), NoPreparation, [&]() { return Table->GetTableAsString(); });
+	}
+
 	CheckEditorUntouched(TEXT("end"));
 	return !HasAnyErrors();
 }
