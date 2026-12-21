@@ -849,6 +849,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-optional-parameters",
+      "path": "Tools/test-optional-parameters.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-override-add",
       "path": "Tools/test-override-add.py",
       "tier": "engine",
