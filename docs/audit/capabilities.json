@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "e164a554a6a1ac751ce6fae47b07322f7b1d6b4b",
+  "plugin_tree": "36647c21c7b397f087f311cdc1cddfd08a1bc4a0",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 202,
@@ -1760,7 +1760,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 843
+          "line": 898
         }
       ],
       "test_references": [],
@@ -2053,6 +2053,7 @@
         "Tools/test-capture.py",
         "Tools/test-layout-output.py",
         "Tools/test-mcp-media-runtime.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-tool-text-inventory.py",
         "Tools/test-vision-workflow.py"
       ],
@@ -2860,7 +2861,8 @@
       "test_references": [
         "Tools/test-bp-lint.py",
         "Tools/test-graph-dead.py",
-        "Tools/test-graph-roundtrip.py"
+        "Tools/test-graph-roundtrip.py",
+        "Tools/test-optional-parameters.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
@@ -3502,6 +3504,7 @@
         "Tools/test-batch-tools.py",
         "Tools/test-graph-append.py",
         "Tools/test-node-pins-owner.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-tool-text-inventory.py"
       ],
       "static_call_evidence": "parsed_call",
@@ -3704,7 +3707,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 841
+          "line": 896
         }
       ],
       "test_references": [],
@@ -4112,6 +4115,7 @@
       "test_references": [
         "Tools/test-call-cost.py",
         "Tools/test-call-log.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-tool-text-inventory.py"
       ],
       "static_call_evidence": "parsed_call",
@@ -4244,6 +4248,7 @@
         "Tools/test-asset-tools.py",
         "Tools/test-capture-framing.py",
         "Tools/test-field-open-diagnostic.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-refs-batch.py",
         "Tools/test-save-thumbnail-option.py",
         "Tools/test-save-undo-workflow.py",
@@ -4295,7 +4300,8 @@
       ],
       "test_references": [
         "Tools/test-diagnostic-console.py",
-        "Tools/test-editor-log.py"
+        "Tools/test-editor-log.py",
+        "Tools/test-optional-parameters.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
@@ -4915,6 +4921,7 @@
         "Tools/test-agent-help.py",
         "Tools/test-batch-tools.py",
         "Tools/test-graph-check.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-panel-reach.py",
         "Tools/test-save-thumbnail-option.py",
         "Tools/test-tool-text-inventory.py"
@@ -4965,6 +4972,7 @@
       ],
       "test_references": [
         "Tools/test-asset-tools.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-struct.py",
         "Tools/test-tool-text-inventory.py",
         "Tools/test-type-discovery.py"
