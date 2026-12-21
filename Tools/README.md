@@ -11,6 +11,7 @@ workspace.local.json. Start with the [execution and recovery guide](../docs/audi
 | `python Tools/execute-tests.py --profile build --execute` | Owned incremental build and artifact verification |
 | `python Tools/execute-tests.py --profile engine --suites <name> --execute` | Build and run explicit catalogued engine suites |
 | `python Tools/execute-tests.py --profile fixture --suites <name> --execute` | Regenerate the acceptance fixture and retain first/second trials |
+| `python Tools/execute-tests.py --profile live-coding --max-seconds 7200 --execute` | S7: build a probe project, reload a TurboMCP toolset class with Live Coding, and check the call recorder ([S7 Live Coding reload](../docs/audit/ue59-candidate.md#s7-live-coding-reload)) |
 | `python Tools/recover-tests.py <run-id> --execute` | Recover one interrupted run after ownership checks |
 | `python Tools/doctor.py` | Verify engine revision and project discovery |
 | `python Tools/update-todo.py` | Regenerate the task index |

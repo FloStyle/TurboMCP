@@ -603,6 +603,8 @@ A sound harness needs one of these changes:
 
 With one of them, the harness of the attempt is small: one test project Python tool, one suite, a suite-scoped header backup in `Tools/execution_recovery.py`, a request-scoped `UE-CmdLineArgs` entry in `Tools/execute-tests.py` and a 1200 s suite deadline (about 220 added lines with the unit tests).
 
+The [seventh pass](#s7-live-coding-probe-2026-12-21-seventh-pass) uses the first change with a separate probe project, and verifies S7.
+
 ## Compiler gate and sweep on the final plugin tree (2026-12-21, fifth pass)
 
 Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`, engine BuildId `8fb3a0ed-7fac-435b-ba5b-1bd1b3c037a9` before and after the pass. Toolsets: MSVC 14.50.35739 (family 14.50.35717), MSVC 14.44.35207 (cl 19.44.35229) and clang-cl 22.1.3, all in `C:\Program Files\Microsoft Visual Studio\18\Community`. The environment of each run is the environment of the fourth pass.
@@ -724,6 +726,45 @@ test-mcp-media-runtime reads the raw `tools/call` answers of the runner editor o
 - Open: other edit tools require their own transaction at depth 1, so they refuse every call inside a host capture. They refuse before any change. These tools are `EditTurboMCPDelegateRetarget` (`TurboMCPDelegateRetarget.cpp`), the edit tools of `Run` in `TurboMCPGraphRefactorTools.cpp` (for example `EditTurboMCPGraphConnect`, `EditTurboMCPGraphSequence` and `EditTurboMCPGraphRemove`), `EditTurboMCPBatchEdit` (`TurboMCPBatchEditTools.cpp`) and `EditTurboMCPGraphSwapCall` (`FTurboMCPGraphSwapCall::ApplyCore`). The change of `962ee3cc` applies to each of them, but each needs its own check. This list comes from a reading of the source.
 - Open: inside a capture, a failed edit whose rollback uses `FTurboMCPRollback::EndAndUndoActiveTransaction` logs `Rollback refused` and tells the caller to inspect the graph. The host can undo the full call. Only the replace answer names the undo of the host.
 
+## S7 Live Coding probe (2026-12-21, seventh pass)
+
+Engine: `C:\Dev\UE_5.9`, commit `3eff67728f3a`. Command: `python Tools/execute-tests.py --profile live-coding --max-seconds 7200 --execute`, with the environment of the fourth pass. S7 passes at run time (run `985351f6`). No product file changed.
+
+### Harness
+
+The test project cannot show S7 (see [S7 Live Coding reload](#s7-live-coding-reload)). The `live-coding` runner profile runs `Tools/doctor.py`, then `Tools/live-coding-recorder.py`. The runner holds the engine lock and the MCP port lock, stops every process of the run at the end, restores the fixtures and checks that the candidate tree did not change. The tool does these steps:
+
+1. It makes the probe project `.local/s7/TurboMCPS7Probe/TurboMCPS7Probe.uproject` (git-ignored). The folder name and the project name are the same, so the Live Coding root and the UnrealBuildTool root are both `Z:\UEVFS\TurboMCPS7Probe` (`LiveCodingModule.cpp` uses the `.uproject` name, `CppRootPaths.cs` the folder name). The probe has an empty C++ module, a copy of the 371 tracked plugin files, and enables `TurboMCP`, `ModelContextProtocol`, `ToolsetRegistry` and the stock `LiveCodingToolset`.
+2. It builds `TurboMCPS7ProbeEditor` with `Build.bat ... -WaitMutex -NoEngineChanges`: UnrealBuildTool with its virtual file system, and no engine binary may change.
+3. It starts the probe editor on the MCP port of the run, with `-ini:Engine:[LiveCodingConsole]:bDisableActionLimit=True` added to `UE-CmdLineArgs` of the editor only.
+4. It calls `ReadTurboMCPToolHelp` with a unique search word. The call log must hold one `plugin` start record and one `plugin` end record with that word. Only the recorder wrapper writes these records.
+5. It adds `int32 TurboMCPLiveCodingProbe = 0;` to `UTurboMCPReadToolset` in the probe copy of `TurboMCPToolsets.h`, calls `EnableLiveCoding`, waits for `IsLiveCodingReady`, and calls `CompileLiveCoding` of `LiveCodingToolset.LiveCodingToolset`.
+6. It puts the header bytes back. The editor log must hold `Re-registered Toolset TurboMCP.TurboMCPReadToolset after its class was reinstanced` and `TurboMCP call recording installed again on N toolset(s)`.
+7. It calls the read tool three more times. Each call must write one start record and one end record. Two wrappers would write two of each.
+8. It stops the editor, copies the call log, compares the engine BuildId and the engine UnrealHeaderTool outputs with their state before the build, and deletes `.local/s7`.
+
+`Tools/test-live-coding-harness.py` (offline tier) checks the header patch against the real header, the probe names, the environment, the log parsers, the scan of the engine outputs and the runner profile.
+
+### Results
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| `985351f6` | `8d1b1953` | Pass. Build: 274 actions in 31 s. Live Coding: `Result: Success` 28 s after the start, "1 class changed, 17 classes unchanged, 162 functions remapped". The registry replaced the read toolset, and the recorder wrapped it again (1 toolset). The call before the reload and the three calls after it each wrote one start and one end record. Engine BuildId `8fb3a0ed` at the start and at the end. The candidate tree did not change. |
+| `e0edb1e8` | `8d1b1953` | Build refused (`FailedDueToEngineChange`): the build would compile the engine module NetCore again. No editor started. |
+| `d719d480` | `c59e6cc7` | Build refused, as in `e0edb1e8`. The new check names the cause: the build changed `Engine/Intermediate/Build/Win64/UnrealEditor/Inc/NetCore/UHT/NetCore.init.gen.cpp`. |
+
+### Engine BuildId change
+
+The probe changes engine generated code, and that changes the engine BuildId at the next build of another target. `-NoEngineChanges` protects the engine binaries only.
+
+- The first UnrealHeaderTool pass of a new target reads every engine module. It rewrites an engine output when its text differs. Two such passes of the probe target gave two different NetCore package hashes (`0xFC36040C` at 05:34 UTC, `0x7A7616C1` at 05:48 UTC) with no NetCore source change. The per-header outputs of NetCore did not change. The cause in UnrealHeaderTool is not known.
+- The rewritten file is newer than the NetCore object. The next build of any target compiles NetCore again and gives every engine manifest a new BuildId.
+- Timeline: BuildId `8fb3a0ed` until 05:33 UTC. A build of `TurboMCPTestEditor` in the `integ` worktree at 05:33 UTC, after run `985351f6`, compiled NetCore again: BuildId `e97ba58d`. Run `e0edb1e8` rewrote the file, and the runner build of the `integ` run `55344972` compiled NetCore again: BuildId `324998ad`. Run `d719d480` rewrote the file again, and the next build of the `integ` test project at 05:49 UTC compiled NetCore again: BuildId `5d949ab0`.
+- Run `985351f6` passed `-NoEngineChanges`, so its build did not rewrite the file. Its Live Coding compile is the probable source of the change of 05:33 UTC. That run had no check of the engine outputs yet.
+- The package of run `16cd476f` has BuildId `8fb3a0ed`. It does not load in the engine as it is now.
+
+The tool now fails when the build or the Live Coding compile changes an engine UnrealHeaderTool output, and it names the files. It does not restore engine files. Run the `live-coding` profile before the package build of a candidate, or accept a NetCore compile and a new BuildId at the next build.
+
 ## Open items
 
 - Closed on 2026-12-19: the port 8000 interference. The runner editor serves MCP on port 18000 (`5fc9d1ff`); test-graph-append and test-node-search-json pass with no `socket_send_failure`.
@@ -735,7 +776,8 @@ test-mcp-media-runtime reads the raw `tools/call` answers of the runner editor o
 - Closed on 2026-12-19: the failures of the second pass. The final sweep on `0bc18010` gives 142 pass, 1 fail and 1 blocked of 144 engine suites. All 12 suites of the second pass that had test or runner drift pass, and test-graph-swap-call passes on the committed acceptance asset. See [the third pass](#final-verification-on-590-release-2026-12-19-third-pass).
 - Partly closed on 2026-12-20: test-tidy-loop-cascade passes after `442b8f73` (run `9d334167`). Issues #6 and #7 are partly resolved: a visual acceptance of the full cascade is still open. test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - Closed on 2026-12-19: the committed `TestProject/Content/Tests/TurboMCPAcceptance.uasset` was older than `Tools/make-acceptance-asset.ps1`. `3eb882ec` rebuilt it on 5.9.0. It still compiles with 7 errors by design (value cycles for the cycle guard of the reader).
-- Open: S7. `TurboMCPCallRecorder.cpp` resolves the toolset class by its path on each wrap (`f19a08fd`). On 2026-12-21 a test harness reached the Live Coding compile in the runner editor (runs `02b85ffe`, `219fb0ed`), but 5.9.0 Live Coding cannot patch the modules of this test project: it maps the build virtual file system root by the `.uproject` name, and UnrealBuildTool uses the folder name. No harness is committed, and S7 stays unverified at run time. See [S7 Live Coding reload](#s7-live-coding-reload) for the cause and the three possible changes.
+- Closed on 2026-12-21: S7. The `live-coding` runner profile builds a probe project whose folder name is its project name. In run `985351f6` a Live Coding reload replaced `UTurboMCPReadToolset`, the recorder wrapped the replacement again, and each call after the reload wrote one start record and one end record. See [the seventh pass](#s7-live-coding-probe-2026-12-21-seventh-pass).
+- Open: the probe runs changed the engine generated code of NetCore, and builds after them gave the engine new BuildIds (`8fb3a0ed`, then `e97ba58d`, `324998ad` and `5d949ab0`). The package of run `16cd476f` does not load in the engine as it is now. See [Engine BuildId change](#engine-buildid-change).
 - Partly closed on 2026-12-21: S1, B2 and B3 pass at run time (run `dde7e2d8`). Open: four edit paths still refuse every call inside a host undo capture, and the record store rollback of the AI Assistant is not covered. See [S1, B2 and B3 runtime checks](#s1-b2-and-b3-runtime-checks-2026-12-21).
 - Closed on 2026-12-20: `Tools/package-plugin.ps1` runs on Windows PowerShell 5.1. `python Tools/validate.py` passes 51 of 51 with 5.1 as `pwsh`, the package profile and both consumer phases pass. See [the package section](#package-and-clean-consumers-2026-12-20). A run with PowerShell 7 itself did not happen on this machine; GitHub Actions runs the offline gate with PowerShell 7.
 - Closed on 2026-12-21: the compiler gate (E3). Matrix `c58841ab` passes three legs with zero errors and zero warnings, after the clang-cl warning fixes. See [the fifth pass](#compiler-gate-and-sweep-on-the-final-plugin-tree-2026-12-21-fifth-pass).
