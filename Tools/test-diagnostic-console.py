@@ -37,6 +37,8 @@ def fixture_level(text):
 original_level = fixture_level(query)
 if original_level == "Verbose":
     raise RuntimeError("Fixture category already Verbose; the restore check needs another level")
+if "Other live worlds in this process: none" not in query:
+    raise RuntimeError("Editor query without play named another world")
 # Exercise the actual MCP dispatch guard while an owned timed PIE session exists.
 start = session.call(READ_TOOLSET, "ReadTurboMCPPlayCheck", {"Seconds": "12", "Map": ""})
 print(start)
@@ -66,6 +68,9 @@ try:
     print(changed)
     if "Actual category verbosity: Verbose" not in changed or "Restore: TurboMCP restores the original value" not in changed:
         raise RuntimeError("PIE verbosity change failed or omitted the restore rule")
+    # NOV05-15: a named client selects only the exec world; the answer names the other live worlds.
+    if "Other live worlds in this process: editor" not in result:
+        raise RuntimeError("PIE target answer did not name the editor world that shares the effect")
 finally:
     deadline = time.monotonic() + 35
     while True:

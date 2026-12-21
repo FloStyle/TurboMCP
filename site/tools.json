@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "6e1f8ef9e53da15b5d1e740fcc11e6c78092e7b8a4cb59a64670017df425d29a",
+  "sourceTextSha256": "f9c6a9d95e3480fc1680bc3a53b2fecac1c0a0d1dace945cbd372502e13ebaca",
   "count": 202,
   "counts": {
     "Read": 42,
@@ -640,7 +640,7 @@
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects",
-      "description": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
+      "description": "Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
       "parameters": [
         {
           "name": "Target",
@@ -3627,7 +3627,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes",
-      "description": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
+      "description": "Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.",
       "parameters": [
         {
           "name": "Target",
