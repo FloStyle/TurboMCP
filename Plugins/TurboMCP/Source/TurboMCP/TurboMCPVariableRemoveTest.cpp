@@ -393,7 +393,7 @@ bool FTurboMCPVariableDispatcherRefusalTest::RunTest(const FString& Parameters)
     for (const TCHAR* Toolset : {TEXT("TurboMCPPreviewToolset"), TEXT("TurboMCPEditToolset")})
     {
         const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset,
-            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("EditTurboMCPVariableRename") : TEXT("PreviewTurboMCPVariableRename"));
+            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRename") : TEXT("schema:PreviewTurboMCPVariableRename"));
         TestTrue(FString(TEXT("Rename help documents the dispatcher scope: ")) + Toolset, Help.Contains(TEXT("dispatcher")));
     }
     TestEqual(TEXT("Refusals keep every declaration"), Owner->NewVariables.Num(), Declarations);
@@ -483,8 +483,7 @@ bool FTurboMCPVariableRemoveScanBoundsTest::RunTest(const FString& Parameters)
     for (const TCHAR* Toolset : {TEXT("TurboMCPPreviewToolset"), TEXT("TurboMCPEditToolset")})
     {
         const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset,
-            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("EditTurboMCPVariableRemove") : TEXT("PreviewTurboMCPVariableRemove"));
-        AddInfo(Help);
+            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRemove") : TEXT("schema:PreviewTurboMCPVariableRemove"));
         TestTrue(FString(TEXT("Remove help states the scan limits: ")) + Toolset, Help.Contains(TEXT("4096")) && Help.Contains(TEXT("2048")));
     }
     return !HasAnyErrors();
