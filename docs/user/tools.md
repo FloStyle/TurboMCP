@@ -297,6 +297,24 @@ Unreal gives no read of the Slate event debugger state. TurboMCP assumes that th
 
 Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview` and the play viewport capture) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders.
 
+### Node IDs and member names
+
+All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::SelectNode`.
+
+| Form | Example | Accepted where |
+| --- | --- | --- |
+| Long ID | `/Game/UI/WBP_Card.WBP_Card:EventGraph:3fa91c` | Every tool that takes a node ID |
+| Short ID | `WBP_Card:EventGraph:3fa91c` | Every tool that takes a node ID |
+| Bare key: six or more hexadecimal digits | `3fa91c` | Every tool that also takes an asset and a graph |
+
+- A long or short ID must name the asset and the graph of the call. Letter case of the asset and graph names is ignored.
+- A key is a prefix of the node GUID. A key with more digits than the reader printed also matches.
+- A node in a collapsed graph has an ID that names its Blueprint and the collapsed graph.
+- A bare key or a short key that fits two or more nodes is refused. The refusal lists the full ID of each node that fits.
+- `ReadTurboMCPNodeResolve`, `ReadTurboMCPTrace` and `EditTurboMCPTrace` take no graph, so they refuse a bare key.
+
+The variable rename, remove and flags tools ignore the letter case of a member or local variable name, as variable add does. When two declarations differ only in letter case, these tools refuse and name both declarations.
+
 ### Find a tool without the full toolset schema
 
 The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:

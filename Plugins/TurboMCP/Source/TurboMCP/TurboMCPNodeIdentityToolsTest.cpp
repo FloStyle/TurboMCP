@@ -1,0 +1,170 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "Tools/TurboMCPToolsets.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "TurboMCPGraphAppend.h"
+#include "TurboMCPNodeId.h"
+#include "TurboMCPTrace.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "K2Node_CallFunction.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/Package.h"
+
+// Issue #64, item 2: a bare key works in every tool when it names one node in the graph of the call.
+// An ambiguous bare key is refused by every tool with the one shared text.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeIdBareKeyEveryToolTest, "TurboMCP.NodeId.BareKeyEveryTool",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPNodeIdBareKeyEveryToolTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/NodeIdBareKey_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
+    UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_NodeIdBareKey"),
+        BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;
+    auto MakeGraph = [&](const TCHAR* Name)
+    {
+        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(BP, Name, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        BP->UbergraphPages.Add(Graph);
+        return Graph;
+    };
+    UEdGraph* Graph = MakeGraph(TEXT("BareKeySource"));
+    UEdGraph* Target = MakeGraph(TEXT("BareKeyTarget"));
+    auto MakePrint = [&](const FGuid& Guid, int32 X)
+    {
+        UK2Node_CallFunction* Node = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+        Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, PrintString)));
+        Graph->AddNode(Node, false, false);
+        Node->NodeGuid = Guid;
+        Node->AllocateDefaultPins();
+        Node->NodePosX = X;
+        return Node;
+    };
+    // A and B share the six-digit key abcdef. Their unique keys have seven digits.
+    UEdGraphNode* A = MakePrint(FGuid(0xabcdef11, 1, 2, 3), 0);
+    UEdGraphNode* B = MakePrint(FGuid(0xabcdef22, 4, 5, 6), 400);
+    FKismetEditorUtilities::CompileBlueprint(BP);
+    const FString Asset = BP->GetPathName();
+    const FString GraphName = Graph->GetName();
+    const FString Shared = TEXT("abcdef");
+    const FString UniqueKey = TurboMCPNodeId::Parse(TurboMCPNodeId::MakeForNode(A, true)).NodeKey;
+    TestEqual(TEXT("The unique key of A has seven digits"), UniqueKey, FString(TEXT("abcdef1")));
+    const TArray<UEdGraphNode*> Pair{A, B};
+    const FString Ambiguous = TurboMCPNodeId::AmbiguousIdMessage(Shared, Pair);
+    AddInfo(Ambiguous);
+    TestTrue(TEXT("The shared text lists both full IDs"),
+        Ambiguous.Contains(TurboMCPNodeId::MakeForNode(A, true)) && Ambiguous.Contains(TurboMCPNodeId::MakeForNode(B, true)));
+    const FString PrintType = TEXT("Development|PrintString");
+
+    // Each tool is called with the ambiguous key and must answer with the shared text.
+    auto ExpectShared = [&](const TCHAR* Tool, const FString& Result)
+    {
+        AddInfo(FString::Printf(TEXT("%s: %s"), Tool, *Result.Left(600)));
+        TestTrue(FString::Printf(TEXT("%s refuses an ambiguous bare key with the shared text"), Tool), Result.Contains(Ambiguous));
+    };
+    // A unique bare key must not meet an identity refusal.
+    auto ExpectResolved = [&](const TCHAR* Tool, const FString& Result)
+    {
+        AddInfo(FString::Printf(TEXT("%s: %s"), Tool, *Result.Left(600)));
+        TestFalse(FString::Printf(TEXT("%s accepts a unique bare key"), Tool),
+            Result.Contains(TEXT("names no node")) || Result.Contains(TEXT(" is ambiguous: ")) || Result.Contains(TEXT("is not a node ID")));
+    };
+
+    ExpectShared(TEXT("ReadTurboMCPNodeContext"), UTurboMCPReadToolset::ReadTurboMCPNodeContext(Asset, GraphName, Shared, 0));
+    const FString Context = UTurboMCPReadToolset::ReadTurboMCPNodeContext(Asset, GraphName, UniqueKey, 0);
+    TestTrue(TEXT("Node context resolves a unique bare key"), Context.StartsWith(TEXT("read:")));
+
+    ExpectShared(TEXT("EditTurboMCPPinDefault"), UTurboMCPEditToolset::EditTurboMCPPinDefault(Asset, GraphName, Shared, TEXT("InString"), TEXT("x")));
+    TestTrue(TEXT("Pin default resolves a unique bare key"),
+        UTurboMCPEditToolset::EditTurboMCPPinDefault(Asset, GraphName, UniqueKey, TEXT("InString"), TEXT("BareKeyValue")).StartsWith(TEXT("changed:")));
+
+    // The long form also accepts the package path alone, as the asset resolver does.
+    const FString PackageId = FString::Printf(TEXT("%s:%s:%s"), *Package->GetName(), *GraphName, *UniqueKey);
+    TestTrue(TEXT("Pin default resolves a package path ID"),
+        UTurboMCPEditToolset::EditTurboMCPPinDefault(Asset, GraphName, PackageId, TEXT("InString"), TEXT("PackageValue")).StartsWith(TEXT("changed:")));
+
+    ExpectShared(TEXT("PreviewTurboMCPGraphCopy"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphCopy(Asset, GraphName, {Shared}, Asset, Target->GetName(), TEXT("")));
+    TestTrue(TEXT("Graph copy resolves a unique bare key"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPGraphCopy(Asset, GraphName, {UniqueKey}, Asset, Target->GetName(), TEXT("")).StartsWith(TEXT("would change")));
+
+    ExpectShared(TEXT("PreviewTurboMCPGraphRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphRemove(Asset, GraphName, TEXT("[\"abcdef\"]"), TEXT("[]")));
+    TestTrue(TEXT("Graph remove resolves a unique bare key"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPGraphRemove(Asset, GraphName, TEXT("[\"abcdef1\"]"), TEXT("[]")).Contains(TEXT("preview (transient graph)")));
+    ExpectShared(TEXT("PreviewTurboMCPGraphConnect"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPGraphConnect(Asset, GraphName, Shared, TEXT("then"), UniqueKey, TEXT("execute")));
+
+    ExpectShared(TEXT("PreviewTurboMCPGraphRepoint"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPGraphRepoint(Asset, GraphName, Shared, TEXT("ReturnValue"), TEXT(""), PrintType, TEXT("ReturnValue"), TEXT("true")));
+    ExpectResolved(TEXT("PreviewTurboMCPGraphRepoint"),
+        UTurboMCPPreviewToolset::PreviewTurboMCPGraphRepoint(Asset, GraphName, UniqueKey, TEXT("ReturnValue"), TEXT(""), PrintType, TEXT("ReturnValue"), TEXT("true")));
+
+    ExpectShared(TEXT("PreviewTurboMCPGraphSwapCall"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphSwapCall(Asset, GraphName, Shared, PrintType, TEXT("true")));
+    ExpectResolved(TEXT("PreviewTurboMCPGraphSwapCall"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphSwapCall(Asset, GraphName, UniqueKey, PrintType, TEXT("true")));
+
+    ExpectShared(TEXT("PreviewTurboMCPGraphGroupMove"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphGroupMove(Asset, GraphName, {Shared}, 16, 0));
+    ExpectResolved(TEXT("PreviewTurboMCPGraphGroupMove"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphGroupMove(Asset, GraphName, {UniqueKey}, 16, 0));
+
+    ExpectShared(TEXT("LookTurboMCPGraphPositions"), UTurboMCPLookToolset::LookTurboMCPGraphPositions(Asset, GraphName, Shared));
+    ExpectShared(TEXT("EditTurboMCPGraphPositions"),
+        UTurboMCPEditToolset::EditTurboMCPGraphPositions(Asset, GraphName, TEXT("[{\"node\":\"abcdef\",\"x\":64,\"y\":32}]")));
+    TestTrue(TEXT("Graph positions resolve a unique bare key"),
+        UTurboMCPEditToolset::EditTurboMCPGraphPositions(Asset, GraphName, TEXT("[{\"node\":\"abcdef1\",\"x\":64,\"y\":32}]")).StartsWith(TEXT("changed")));
+    ExpectShared(TEXT("LookTurboMCPLayoutReport"), UTurboMCPLookToolset::LookTurboMCPLayoutReport(Asset, GraphName, 64.0, TEXT("node:abcdef")));
+
+    ExpectShared(TEXT("PreviewTurboMCPNodePinGrowth"), UTurboMCPPreviewToolset::PreviewTurboMCPNodePinGrowth(Asset, GraphName, Shared, TEXT("3")));
+    ExpectResolved(TEXT("PreviewTurboMCPNodePinGrowth"), UTurboMCPPreviewToolset::PreviewTurboMCPNodePinGrowth(Asset, GraphName, UniqueKey, TEXT("3")));
+    ExpectShared(TEXT("PreviewTurboMCPDelegateRetarget"), UTurboMCPPreviewToolset::PreviewTurboMCPDelegateRetarget(Asset, GraphName, Shared, TEXT("NoFunction")));
+
+    ExpectShared(TEXT("PreviewTurboMCPComment"), UTurboMCPPreviewToolset::PreviewTurboMCPComment(Asset, GraphName, TEXT("create"), Shared, TEXT(""), TEXT("Box")));
+    ExpectResolved(TEXT("PreviewTurboMCPComment"), UTurboMCPPreviewToolset::PreviewTurboMCPComment(Asset, GraphName, TEXT("create"), UniqueKey, TEXT(""), TEXT("Box")));
+
+    // Graph append: a form that carries a bare key, and a link end that names one.
+    auto AppendRefusals = [&](const FString& Text, FTurboMCPGraphAppend::FPlan& Plan)
+    {
+        FString Error;
+        if (!FTurboMCPGraphAppend::Plan(Asset, GraphName, Text, Plan, Error)) return Error;
+        return FString::Join(Plan.Refusals, TEXT("\n"));
+    };
+    {
+        FTurboMCPGraphAppend::FPlan Plan;
+        ExpectShared(TEXT("Graph append form"), AppendRefusals(FString::Printf(TEXT("(%s ; %s\n)"), *PrintType, *Shared), Plan));
+    }
+    {
+        FTurboMCPGraphAppend::FPlan Plan;
+        const FString Refusals = AppendRefusals(FString::Printf(TEXT("(%s ; %s\n)"), *PrintType, *UniqueKey), Plan);
+        ExpectResolved(TEXT("Graph append form"), Refusals);
+        TestTrue(TEXT("Graph append links a form to a unique bare key"), Plan.Nodes.Num() == 1 && Plan.Nodes[0].bLinksToExisting);
+    }
+    {
+        FTurboMCPGraphAppend::FPlan Plan;
+        ExpectShared(TEXT("Graph append link"),
+            AppendRefusals(FString::Printf(TEXT("(%s\n    execute (-> %s:then))"), *PrintType, *Shared), Plan));
+    }
+    {
+        // A seven-digit bare key is not a label of this text, so it names the existing node.
+        FTurboMCPGraphAppend::FPlan Plan;
+        ExpectResolved(TEXT("Graph append link"),
+            AppendRefusals(FString::Printf(TEXT("(%s\n    execute (-> %s:then))"), *PrintType, *UniqueKey), Plan));
+        TestEqual(TEXT("Graph append plans a link from a seven-digit bare key"), Plan.Links.Num(), 1);
+    }
+
+    // Tools that take no graph refuse every bare key with the shared text.
+    const FString NoScope = TurboMCPNodeId::BareKeyWithoutScopeMessage(UniqueKey);
+    TestTrue(TEXT("Node resolve refuses a bare key with the shared text"), UTurboMCPReadToolset::ReadTurboMCPNodeResolve(UniqueKey).Contains(NoScope));
+    TurboMCPTrace::FPlan TracePlan;
+    FString TraceError;
+    TestFalse(TEXT("Trace refuses a bare key"), TurboMCPTrace::Plan(TEXT("arm"), UniqueKey, TracePlan, TraceError));
+    TestTrue(TEXT("Trace refuses a bare key with the shared text"), TraceError.Contains(NoScope));
+    TestTrue(TEXT("Node resolve still accepts the full ID"),
+        UTurboMCPReadToolset::ReadTurboMCPNodeResolve(TurboMCPNodeId::MakeForNode(A, true)).Contains(TEXT("1 resolved, 0 refused")));
+    return !HasAnyErrors();
+}
+
+#endif

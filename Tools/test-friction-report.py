@@ -205,9 +205,9 @@ UNCLASSIFIED_REFUSAL_TEXTS = {
     " query refused",
     " the plan has refusals, so nothing was written.",
     " Row edit refused; nothing was written.",
-    " node ID '%s' is %s in the named graph. Use an exact reader ID or a longer unique hexadecimal key.",
     " %d thing(s) this pass will not do",
     " Play check was refused. %s",
+    " destination box: ",
 }
 TEXT_LITERALS = re.compile(r'TEXT\("(?:[^"\\]|\\.)*"\)(?:\s*TEXT\("(?:[^"\\]|\\.)*"\))*')
 TEXT_PART = re.compile(r'TEXT\("((?:[^"\\]|\\.)*)"\)')

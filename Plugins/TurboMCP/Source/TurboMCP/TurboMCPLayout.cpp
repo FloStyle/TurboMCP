@@ -202,15 +202,10 @@ FString UTurboMCPLookToolset::LookTurboMCPGraphPositions(const FString& Asset, c
         {
             Id.TrimStartAndEndInline();
             if (Id.IsEmpty()) return TEXT("error: NodeIds contains a blank entry; use one node ID per line");
-            TArray<UEdGraphNode*> Matches;
-            const FString Key = TurboMCPNodeId::NormaliseKey(Id);
-            if (!Key.IsEmpty()) TurboMCPNodeId::FindNodesByKey(Graph, Key, Matches);
-            else for (UEdGraphNode* Node : Graph->Nodes)
-                if (Node && (TurboMCPNodeId::MakeForNode(Node, true) == Id || TurboMCPNodeId::MakeForNode(Node) == Id)) Matches.Add(Node);
-            if (Matches.Num() != 1)
-                return FString::Printf(TEXT("error: node ID '%s' is %s in the named graph. Use an exact reader ID or a longer unique hexadecimal key."),
-                    *Id, Matches.IsEmpty() ? TEXT("missing") : TEXT("ambiguous"));
-            Selected.AddUnique(Matches[0]);
+            FString IdError;
+            UEdGraphNode* Match = TurboMCPNodeId::SelectNode(Graph, Id, IdError);
+            if (!Match) return TEXT("error: ") + IdError;
+            Selected.AddUnique(Match);
         }
     }
     // Validate every requested identity before rendering. Selection never silently expands to the graph.

@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPNodeId.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "EdGraphSchema_K2.h"
@@ -37,14 +38,10 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
     if (!Error.IsEmpty()) return TEXT("unchanged\nrefused: ")+Error;
     UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*Resolved.ObjectPath);
     if (!BP || BP->bBeingCompiled || BP->bQueuedForCompilation) return TEXT("unchanged\nrefused: Blueprint unavailable or compiling.");
-    int32 Index=INDEX_NONE;
-    for (int32 I=0;I<BP->NewVariables.Num();++I)
-        if (BP->NewVariables[I].VarName.ToString().Equals(Name,ESearchCase::CaseSensitive))
-        {
-            if (Index!=INDEX_NONE) return TEXT("unchanged\nrefused: variable declaration is ambiguous.");
-            Index=I;
-        }
-    if (Index==INDEX_NONE) return TEXT("unchanged\nrefused: Name must exactly match an owned member variable. Inherited, native, component and widget-generated variables are unsupported.");
+    FString NameError;
+    const int32 Index=TurboMCPNodeId::FindVariableByName(BP->NewVariables,Name,NameError);
+    if (!NameError.IsEmpty()) return TEXT("unchanged\nrefused: ")+NameError;
+    if (Index==INDEX_NONE) return TEXT("unchanged\nrefused: Name must match an owned member variable. Inherited, native, component and widget-generated variables are unsupported.");
     const FBPVariableDescription Before=BP->NewVariables[Index];
     if (!Before.VarGuid.IsValid()) return TEXT("unchanged\nrefused: variable has no stable declaration GUID.");
     FBPVariableDescription Planned=Before;

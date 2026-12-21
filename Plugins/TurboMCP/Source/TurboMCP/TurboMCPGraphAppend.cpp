@@ -474,43 +474,20 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	{
 		if (!Form.ExistingNodeId.IsEmpty())
 		{
-			TArray<UEdGraphNode*> Matches;
-			const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(Form.ExistingNodeId);
-			FString Key = Form.ExistingNodeId;
-			if (Parsed.IsComplete())
+			// A FORM THAT NAMES AN ID THE GRAPH DOES NOT HAVE is refused rather than created, because the caller
+			// meant to link to something and a new node would silently be a different graph than they asked for.
+			FString IdError;
+			if (const UEdGraphNode* Existing = TurboMCPNodeId::SelectNode(Graph, Form.ExistingNodeId, IdError))
 			{
-				FTurboMCPAssetResolver::FResolved IdAsset;
-				const FString IdError = FTurboMCPAssetResolver::Resolve(Parsed.AssetName, IdAsset);
-				if (!IdError.IsEmpty() || IdAsset.ObjectPath != Blueprint->GetPathName()
-					|| Parsed.GraphName != Graph->GetName())
-				{
-					OutPlan.Refusals.Add(FString::Printf(TEXT("node ID '%s' does not identify the selected asset/graph: %s"), *Form.ExistingNodeId, *IdError));
-					continue;
-				}
-				Key = Parsed.NodeKey;
-			}
-			const int32 Count = TurboMCPNodeId::FindNodesByKey(Graph, Key, Matches);
-			if (Count == 1)
-			{
-				Form.ExistingNodeId = TurboMCPNodeId::MakeForNode(Matches[0], true);
+				Form.ExistingNodeId = TurboMCPNodeId::MakeForNode(Existing, true);
 				Form.bLinksToExisting = true;
-				continue;
 			}
-			if (Count > 1)
+			else
 			{
-				OutPlan.Refusals.Add(FString::Printf(TEXT("node key '%s' is ambiguous (%d matches); use a full node ID"), *Form.ExistingNodeId, Count));
-				continue;
+				OutPlan.Refusals.Add(FString::Printf(
+					TEXT("line %d, column %d: %s A form that carries an id is read as a LINK; remove the comment ")
+					TEXT("to create a new node instead."), Form.Line, Form.Column, *IdError));
 			}
-		}
-
-		// A FORM THAT NAMES AN ID THE GRAPH DOES NOT HAVE is refused rather than created, because the caller
-		// meant to link to something and a new node would silently be a different graph than they asked for.
-		if (!Form.ExistingNodeId.IsEmpty())
-		{
-			OutPlan.Refusals.Add(FString::Printf(
-				TEXT("line %d, column %d: the form names the node '%s', which is not in '%s'. A form that "
-					"carries an id is read as a LINK; remove the comment to create a new node instead."),
-				Form.Line, Form.Column, *Form.ExistingNodeId, *OutPlan.GraphName));
 			continue;
 		}
 
@@ -586,40 +563,6 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	// AN END MAY BE A NODE ALREADY IN THE GRAPH OR A FORM THIS SAME TEXT CREATES, and both cases matter: the
 	// second is what makes an appended BLOCK useful rather than a set of disconnected nodes.
 	{
-		// The nodes already in the graph, by every key form a caller may have written, so a link resolves the
-		// same way `R-GRAPH-LOAD` prints it.
-		TMap<FString, UEdGraphNode*> ExistingByKey;
-
-		// Qualified keys are unique because `MakeForNode` grows its prefix, but the six-character alias is
-		// not: two GUIDs can share it. Keep the alias in its own map and record a shared one instead of
-		// letting `TMap::Add` keep the last node. Only a reference to a shared alias refuses.
-		TMap<FString, UEdGraphNode*> ExistingByBareKey;
-		TSet<FString> AmbiguousBareKeys;
-		for (UEdGraphNode* Node : Graph->Nodes)
-		{
-			if (Node == nullptr)
-			{
-				continue;
-			}
-			ExistingByKey.Add(TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true), Node);
-			ExistingByKey.Add(TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/false), Node);
-
-			// `MakeKey` is the project's own lower-case spelling, and `NormaliseKey` lower-cases the caller's
-			// token below, so the alias match does not depend on container case rules.
-			const FString BareKey = TurboMCPNodeId::MakeKey(Node->NodeGuid);
-			if (UEdGraphNode* const* Existing = ExistingByBareKey.Find(BareKey))
-			{
-				if (*Existing != Node)
-				{
-					AmbiguousBareKeys.Add(BareKey);
-				}
-			}
-			else
-			{
-				ExistingByBareKey.Add(BareKey, Node);
-			}
-		}
-
 		// The forms this text creates, by the key a link may name. A created form has no id yet, so it is
 		// addressed by ITS TYPE ID - which is what a caller writing a block by hand can actually know.
 		TMap<FString, int32> FormByTypeId;
@@ -674,39 +617,29 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 				return true;
 			};
 
-			if (UEdGraphNode* const* Found = ExistingByKey.Find(InName))
-			{
-				return AcceptExisting(*Found);
-			}
-
-			// Only a token that normalises to exactly six hex characters is an alias. `NormaliseKey` also
-			// accepts longer strings, and those are labels or type ids in this dialect.
+			// A qualified id or a six-digit bare key names an existing node first, by the shared rule. An
+			// ambiguous one refuses at once, so it never binds to a label of the same spelling. A longer hex
+			// token is tried as a node only after the labels and type ids, which can use that spelling too.
+			const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(InName);
+			const bool bQualified = Parsed.IsComplete() && !TurboMCPNodeId::NormaliseKey(Parsed.NodeKey).IsEmpty();
 			const FString LookupKey = TurboMCPNodeId::NormaliseKey(InName);
-			if (LookupKey.Len() == TurboMCPNodeId::StandardKeyDigits)
+			auto RefuseId = [&](const FString& InIdError)
 			{
-				if (AmbiguousBareKeys.Contains(LookupKey))
+				OutReason = FString::Printf(TEXT("line %d, column %d: the link's %s: %s"),
+					InLine, InColumn, InSide, *InIdError);
+				return false;
+			};
+			FString IdError;
+			int32 IdMatches = 0;
+			if (bQualified || LookupKey.Len() == TurboMCPNodeId::StandardKeyDigits)
+			{
+				if (UEdGraphNode* Found = TurboMCPNodeId::SelectNode(Graph, InName, IdError, &IdMatches))
 				{
-					// The token cannot select one of the sharing nodes. Refuse and name the qualified ids.
-					TArray<FString> Candidates;
-					for (const UEdGraphNode* Node : Graph->Nodes)
-					{
-						if (Node != nullptr
-							&& TurboMCPNodeId::MakeKey(Node->NodeGuid).Equals(LookupKey, ESearchCase::IgnoreCase))
-						{
-							Candidates.Add(TurboMCPNodeId::MakeForNode(Node));
-						}
-					}
-					OutReason = FString::Printf(
-						TEXT("line %d, column %d: the link's %s names the short node id '%s', which fits %d ")
-						TEXT("nodes in '%s', so it is ambiguous. Use a qualified id: %s."),
-						InLine, InColumn, InSide, *InName, Candidates.Num(), *OutPlan.GraphName,
-						*FString::Join(Candidates, TEXT(", ")));
-					return false;
+					return AcceptExisting(Found);
 				}
-
-				if (UEdGraphNode* const* Found = ExistingByBareKey.Find(LookupKey))
+				if (IdMatches > 1)
 				{
-					return AcceptExisting(*Found);
+					return RefuseId(IdError);
 				}
 			}
 
@@ -726,6 +659,22 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 				OutFormIndex = *Found;
 				OutKnownPins = OutPlan.Nodes[*Found].ProbePinNames;
 				return true;
+			}
+
+			if (bQualified)
+			{
+				return RefuseId(IdError);
+			}
+			if (!LookupKey.IsEmpty() && LookupKey.Len() != TurboMCPNodeId::StandardKeyDigits)
+			{
+				if (UEdGraphNode* Found = TurboMCPNodeId::SelectNode(Graph, InName, IdError, &IdMatches))
+				{
+					return AcceptExisting(Found);
+				}
+				if (IdMatches > 1)
+				{
+					return RefuseId(IdError);
+				}
 			}
 
 			OutReason = FString::Printf(
