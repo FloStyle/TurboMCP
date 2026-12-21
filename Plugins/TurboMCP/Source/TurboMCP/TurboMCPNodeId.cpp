@@ -637,26 +637,153 @@ namespace TurboMCPNodeId
 
 		return FString::Printf(TEXT("%s|%s"), *Category, *Title);
 	}
+    namespace
+    {
+        /** One ID, parsed once, then compared with many nodes. */
+        struct FIdMatcher
+        {
+            explicit FIdMatcher(const FString& InId)
+            {
+                const FString Requested = InId.TrimStartAndEnd();
+                Key = NormaliseKey(Requested);
+                if (!Key.IsEmpty())
+                {
+                    return;
+                }
+                Parsed = Parse(Requested);
+                if (Parsed.IsComplete())
+                {
+                    Key = NormaliseKey(Parsed.NodeKey);
+                    bQualified = !Key.IsEmpty();
+                }
+            }
+
+            bool IsValid() const { return !Key.IsEmpty(); }
+
+            /**
+             * A qualified ID MUST name the asset and the graph, so it can never
+             * select a node of another asset or graph. A bare key names any graph.
+             */
+            bool NamesGraph(const UEdGraph* InGraph) const
+            {
+                if (!bQualified)
+                {
+                    return InGraph != nullptr;
+                }
+                const UObject* Asset = GetGraphAsset(InGraph);
+                if (Asset == nullptr || !InGraph->GetName().Equals(Parsed.GraphName, ESearchCase::IgnoreCase))
+                {
+                    return false;
+                }
+                if (!Parsed.bIsLongForm)
+                {
+                    return Asset->GetName().Equals(Parsed.AssetName, ESearchCase::IgnoreCase);
+                }
+                // The asset resolver accepts the package path alone, so the ID rule accepts it too.
+                const UPackage* Package = Asset->GetOutermost();
+                return Parsed.AssetName.Equals(Asset->GetPathName(), ESearchCase::IgnoreCase)
+                    || (Package && (Parsed.AssetName.Equals(Package->GetName(), ESearchCase::IgnoreCase)
+                        || Parsed.AssetName.Equals(Package->GetName() + TEXT(".") + Asset->GetName(),
+                            ESearchCase::IgnoreCase)));
+            }
+
+            /** The key is a prefix of the lower-case hexadecimal GUID. No string is built for each node. */
+            bool MatchesKey(const FGuid& InGuid) const
+            {
+                static constexpr int32 GuidDigits = 32;
+                if (Key.Len() > GuidDigits)
+                {
+                    return false;
+                }
+                for (int32 Index = 0; Index < Key.Len(); ++Index)
+                {
+                    const uint32 Nibble = (InGuid[Index / 8] >> ((7 - Index % 8) * 4)) & 0xFu;
+                    if (Key[Index] != TEXT("0123456789abcdef")[Nibble])
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            FString Key;
+            FParsed Parsed;
+            bool bQualified = false;
+        };
+    }
+
     bool MatchesNode(const UEdGraphNode* Node, const FString& Id)
     {
-        if (!Node) return false;
-        const FString Requested = Id.TrimStartAndEnd();
-        const FString NodeKey = Node->NodeGuid.ToString(EGuidFormats::DigitsLower);
-        const FString Key = NormaliseKey(Requested);
-        if (!Key.IsEmpty()) return NodeKey.StartsWith(Key);
+        const FIdMatcher Matcher(Id);
+        return Node && Matcher.IsValid() && Matcher.NamesGraph(Node->GetGraph())
+            && Matcher.MatchesKey(Node->NodeGuid);
+    }
 
-        // The asset and graph parts are checked before the key is used, so a
-        // qualified ID can never select a node of another asset or graph.
-        const FParsed Parsed = Parse(Requested);
-        const FString ParsedKey = Parsed.IsComplete() ? NormaliseKey(Parsed.NodeKey) : FString();
-        if (ParsedKey.IsEmpty() || !NodeKey.StartsWith(ParsedKey)) return false;
-        const UEdGraph* Graph = Node->GetGraph();
-        const UObject* Asset = GetGraphAsset(Graph);
-        if (!Asset || !Graph->GetName().Equals(Parsed.GraphName, ESearchCase::IgnoreCase)) return false;
-        if (!Parsed.bIsLongForm) return Asset->GetName().Equals(Parsed.AssetName, ESearchCase::IgnoreCase);
-        const UPackage* Package = Asset->GetOutermost();
-        return Parsed.AssetName.Equals(Asset->GetPathName(), ESearchCase::IgnoreCase)
-            || (Package && Parsed.AssetName.Equals(Package->GetName() + TEXT(".") + Asset->GetName(), ESearchCase::IgnoreCase));
+    UEdGraphNode* SelectNode(const UEdGraph* InGraph, const FString& InId, FString& OutError,
+        int32* OutMatchCount)
+    {
+        OutError.Reset();
+        if (OutMatchCount != nullptr)
+        {
+            *OutMatchCount = 0;
+        }
+        const FIdMatcher Matcher(InId);
+        if (!Matcher.IsValid())
+        {
+            OutError = FString::Printf(TEXT("'%s' is not a node ID. Use the full ID <AssetName>:<GraphName>:<NodeKey>, ")
+                TEXT("its long form with the asset path, or a bare key of six or more hexadecimal digits. Get a current ID ")
+                TEXT("from ReadTurboMCPNodeFind or ReadTurboMCPGraphLoad."),
+                *InId.TrimStartAndEnd());
+            return nullptr;
+        }
+        TArray<UEdGraphNode*, TInlineAllocator<2>> Matches;
+        // The asset and graph parts are checked once for the graph, not once for each node.
+        if (InGraph != nullptr && Matcher.NamesGraph(InGraph))
+        {
+            for (UEdGraphNode* Node : InGraph->Nodes)
+            {
+                if (Node != nullptr && Matcher.MatchesKey(Node->NodeGuid))
+                {
+                    Matches.Add(Node);
+                }
+            }
+        }
+        if (OutMatchCount != nullptr)
+        {
+            *OutMatchCount = Matches.Num();
+        }
+        if (Matches.Num() == 1)
+        {
+            return Matches[0];
+        }
+        OutError = Matches.IsEmpty()
+            ? FString::Printf(TEXT("node ID '%s' names no node in graph '%s'. Get a current ID from ")
+                TEXT("ReadTurboMCPNodeFind or ReadTurboMCPGraphLoad."),
+                *InId.TrimStartAndEnd(), InGraph ? *InGraph->GetName() : TEXT("(none)"))
+            : AmbiguousIdMessage(InId, Matches);
+        return nullptr;
+    }
+
+    FString AmbiguousIdMessage(const FString& InId, TConstArrayView<UEdGraphNode*> InMatches)
+    {
+        TArray<FString> Ids;
+        Ids.Reserve(InMatches.Num());
+        for (const UEdGraphNode* Node : InMatches)
+        {
+            Ids.Add(MakeForNode(Node, /*bLongForm=*/true));
+        }
+        const UEdGraph* Graph = InMatches.Num() > 0 && InMatches[0] ? InMatches[0]->GetGraph() : nullptr;
+        return FString::Printf(TEXT("node ID '%s' is ambiguous: it fits %d nodes in graph '%s'. ")
+            TEXT("Use one of these full IDs: %s."),
+            *InId.TrimStartAndEnd(), InMatches.Num(), Graph ? *Graph->GetName() : TEXT("(none)"),
+            *FString::Join(Ids, TEXT(", ")));
+    }
+
+    FString BareKeyWithoutScopeMessage(const FString& InId)
+    {
+        return FString::Printf(TEXT("'%s' is not a complete node ID. A bare key names a node only inside a graph, ")
+            TEXT("and this tool takes no graph. Use the full ID <AssetName>:<GraphName>:<NodeKey> or its long form ")
+            TEXT("with the asset path."), *InId.TrimStartAndEnd());
     }
 
     FString DeclaringClassPath(const UClass* InClass)

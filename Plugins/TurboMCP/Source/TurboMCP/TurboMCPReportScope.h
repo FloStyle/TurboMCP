@@ -45,14 +45,8 @@ namespace TurboMCPReportScope
         }
         else if (Mode == TEXT("node") || Mode == TEXT("box"))
         {
-            TArray<UEdGraphNode*> Matches;
-            const FString Key = TurboMCPNodeId::NormaliseKey(Target);
-            if (!Key.IsEmpty()) TurboMCPNodeId::FindNodesByKey(Graph, Key, Matches);
-            else for (UEdGraphNode* Node : Graph->Nodes)
-                if (Node && (TurboMCPNodeId::MakeForNode(Node, true) == Target || TurboMCPNodeId::MakeForNode(Node) == Target)) Matches.Add(Node);
-            if (Matches.Num() != 1)
-            { Error = TEXT("Scope node ID is missing or ambiguous in the named graph; use an exact reader ID or unique hexadecimal key."); return false; }
-            UEdGraphNode* Node = Matches[0];
+            UEdGraphNode* Node = TurboMCPNodeId::SelectNode(Graph, Target, Error);
+            if (!Node) return false;
             if (Mode == TEXT("node"))
             {
                 Out.Nodes.Add(Node);

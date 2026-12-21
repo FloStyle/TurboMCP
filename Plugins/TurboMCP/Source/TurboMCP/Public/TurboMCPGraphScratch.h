@@ -16,12 +16,14 @@ inline UEdGraphNode* ByGuid(UEdGraph* Graph,const FGuid& Guid)
     if(Graph) for(UEdGraphNode* Node:Graph->Nodes) if(Node && Node->NodeGuid==Guid) return Node;
     return nullptr;
 }
+inline UEdGraphNode* Find(UEdGraph* Graph,const FString& Id,FString& OutError)
+{
+    return TurboMCPNodeId::SelectNode(Graph,Id,OutError);
+}
 inline UEdGraphNode* Find(UEdGraph* Graph,const FString& Id)
 {
-    UEdGraphNode* Found=nullptr;
-    if(Graph) for(UEdGraphNode* Node:Graph->Nodes) if(Node && TurboMCPNodeId::MatchesNode(Node,Id))
-    { if(Found) return nullptr; Found=Node; }
-    return Found;
+    FString Unused;
+    return Find(Graph,Id,Unused);
 }
 struct FCopy
 {

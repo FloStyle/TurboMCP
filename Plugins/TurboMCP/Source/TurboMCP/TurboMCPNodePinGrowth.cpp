@@ -85,8 +85,9 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     int32 Matches=0;
     UEdGraph* Graph=TurboMCPNodeId::FindGraphByName(BP,GraphName,Matches);
     if (!Graph || Matches!=1) return TEXT("unchanged\nrefused: GraphName must identify one graph.");
-    UEdGraphNode* Node=TurboMCPGraphScratch::Find(Graph,NodeId);
-    if (!Node) return TEXT("unchanged\nrefused: NodeId must be an exact reader node ID in this graph.");
+    FString NodeError;
+    UEdGraphNode* Node=TurboMCPGraphScratch::Find(Graph,NodeId,NodeError);
+    if (!Node) return TEXT("unchanged\nrefused: ")+NodeError;
     const int32 Current=OperandCount(Node);
     if (Current==INDEX_NONE) return TEXT("unchanged\nrefused: only Make Array, Sequence and associative operator nodes support this tool.");
     if (Desired<Current) return TEXT("unchanged\nrefused: shrinking pins is not supported; existing links and values are preserved.");
