@@ -4390,6 +4390,57 @@ namespace
  }
 }
 
+/** Adds at most 8 lines, one for each data output whose wire to another block stays a long unrouted diagonal, then one summary line. */
+// Tidy has no routing model for data wires. A local variable removes such a wire.
+// The preview only names the output and changes no graph.
+static void AddLongDataHandoffLines(const FTurboMCPGraphTidy::FPlan& InPlan, TArray<FString>& OutLines)
+{
+    // Data wire length in graph units above which the preview proposes a local variable.
+    constexpr double LongWire = 800.0;
+    constexpr int32 MaxShown = 8;
+    struct FHandoff { const UEdGraphPin* Output = nullptr; int32 Source = INDEX_NONE; double Longest = 0.0; TArray<FString> Consumers; };
+    TArray<FHandoff, TInlineAllocator<MaxShown>> Handoffs;
+    for (int32 WireIndex = 0; WireIndex < InPlan.Wires.Num(); ++WireIndex)
+    {
+        const FTurboMCPGraphTidy::FWire& Wire = InPlan.Wires[WireIndex];
+        if (Wire.bControlFeedback || !Wire.OutputPin || !Wire.InputPin || Wire.OutputPin->PinType.PinCategory == TEXT("exec")
+            || !InPlan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !InPlan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
+        const FTurboMCPGraphTidy::FNode& Source = InPlan.Nodes[Wire.SourceNodeIndex];
+        const FTurboMCPGraphTidy::FNode& Target = InPlan.Nodes[Wire.TargetNodeIndex];
+        // Tidy already copies a getter beside each consumer, and a reroute is part of a route.
+        if (Source.bIsGetter || Source.bIsKnot || Target.bIsKnot || Source.BlockIndex == INDEX_NONE
+            || Target.BlockIndex == INDEX_NONE || Source.BlockIndex == Target.BlockIndex) continue;
+        if (InPlan.WireRoutes.ContainsByPredicate([WireIndex](const FTurboMCPGraphTidy::FWireRoute& Route)
+            { return Route.WireIndex == WireIndex && !Route.bSkipped; })) continue;
+        const FVector2D From = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.OutputPin)
+            + FVector2D(Source.PlannedX - Source.X, Source.PlannedY - Source.Y);
+        const FVector2D To = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.InputPin)
+            + FVector2D(Target.PlannedX - Target.X, Target.PlannedY - Target.Y);
+        const double Length = FVector2D::Distance(From, To);
+        if (Length <= LongWire || FMath::Abs(To.X - From.X) <= 1.0 || FMath::Abs(To.Y - From.Y) <= 1.0) continue;
+        FHandoff* Entry = Handoffs.FindByPredicate([&Wire](const FHandoff& Existing) { return Existing.Output == Wire.OutputPin; });
+        if (!Entry)
+        {
+            Entry = &Handoffs.AddDefaulted_GetRef();
+            Entry->Output = Wire.OutputPin;
+            Entry->Source = Wire.SourceNodeIndex;
+        }
+        Entry->Longest = FMath::Max(Entry->Longest, Length);
+        Entry->Consumers.AddUnique(Target.Key);
+    }
+    if (Handoffs.IsEmpty()) return;
+    for (int32 Index = 0; Index < FMath::Min(Handoffs.Num(), MaxShown); ++Index)
+    {
+        const FHandoff& Entry = Handoffs[Index];
+        OutLines.Add(FString::Printf(TEXT("long data handoff rule=R7 output=%s pin=\"%s\" consumers=%s longest=%.0f"),
+            *InPlan.Nodes[Entry.Source].Key, *Entry.Output->PinName.ToString(), *FString::Join(Entry.Consumers, TEXT(",")), Entry.Longest));
+    }
+    OutLines.Add(FString::Printf(TEXT("long data handoff: %d output(s) leave their block on a diagonal wire longer than %.0f units; %d shown. ")
+        TEXT("Proposal: keep each value in a local variable, with one setter after the producer and one getter beside each consumer. ")
+        TEXT("Tidy adds no local variable. PreviewTurboMCPLocalVars lists an output that has two or more consumers, and EditTurboMCPLocalVars promotes it."),
+        Handoffs.Num(), LongWire, FMath::Min(Handoffs.Num(), MaxShown)));
+}
+
 // Suggest a new preview only after a rejected plan or a complete rollback.
 // These are alternatives to inspect, not permission to move unselected nodes.
 static FString TidyRecoveryGuidance(bool bSelectedScope)
@@ -4515,6 +4566,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
             && Wire.OutputPin && Wire.OutputPin->PinType.PinCategory==TEXT("exec"))
             Lines.Add(FString::Printf(TEXT("handoff class=intended rule=R6 source=%s target=%s; fallback returns to the primary merge row; crossings remain defects."),
                 *InPlan.Nodes[Wire.SourceNodeIndex].Key,*InPlan.Nodes[Wire.TargetNodeIndex].Key));
+    if (InPlan.bCompactBlocks) AddLongDataHandoffLines(InPlan, Lines);
     const int32 ShownBlocks = FMath::Min(InPlan.Blocks.Num(), 32);
     for (int32 Block=0;Block<ShownBlocks;++Block)
     {
