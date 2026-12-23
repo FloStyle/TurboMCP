@@ -275,7 +275,7 @@ A scan can load many packages in one call. Each load runs next to the play world
 | A referencer Blueprint is not loaded, and loading it would also load a map, a redirector or more than 2048 packages that are not loaded | Open that referencer in the editor, so that it is loaded, then preview again. A loaded Blueprint is inspected in memory. |
 | The variable is an event dispatcher or a delegate | Remove the dispatcher in the Blueprint editor after `ReadTurboMCPNodeFind` shows no user. |
 
-`EditTurboMCPVariableRename` inspects at most 256 packages that refer to the Blueprint directly or through other packages. Above that number, rename the variable in the Blueprint editor and compile its users.
+`EditTurboMCPVariableRename` inspects the same packages: the packages that refer directly to the Blueprint or to its child Blueprints. It updates each reader in them. Above 4096 such packages, rename the variable in the Blueprint editor and compile its users. A referencer that is not a Blueprint, for example a map or a data asset, refuses the rename, because it can store a value of the variable by its name.
 
 Event dispatchers and delegate variables are out of scope for `EditTurboMCPVariableRename` in TurboMCP 2.1.0. The rename path of Unreal updates only the call and bind nodes of the owner Blueprint. Bound events in other Blueprints keep the old name. The safe alternative:
 
@@ -297,7 +297,7 @@ Unreal gives no read of the Slate event debugger state. TurboMCP assumes that th
 
 ### Capture files
 
-Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview` and the play viewport capture) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders.
+Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. A limit below 50 can delete the first images of that call before it returns.
 
 ### Node IDs and member names
 
@@ -329,7 +329,7 @@ The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) retu
 
 ### Parameters on Unreal 5.9
 
-Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a call with an unknown parameter name. A parameter is required when its C++ declaration has no default value.
+Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a call with an unknown parameter name. A parameter is optional when its C++ declaration or the metadata of its tool gives it a default value. All other parameters are required. If the help of an optional parameter states the effect of an empty value, an omitted value has the same effect.
 
 - Send each required parameter. When the tool accepts an empty value, send an empty string.
 - Omit an optional parameter to use its default.
@@ -341,41 +341,41 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | --- | --- | --- |
 | `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth` |
 | `ReadTurboMCPPlayFunction` | `worldPath`, `objectPath`, `functionName` | - |
-| `ReadTurboMCPEditorLog` | `category`, `contains`, `since`, `cursor` | `limit` |
+| `ReadTurboMCPEditorLog` | - | `category`, `contains`, `since`, `cursor`, `limit` |
 | `ReadTurboMCPDataAssetProperty` | `asset`, `property` | `mode`, `source`, `offset`, `pageSize` |
 | `ReadTurboMCPPlayInputState` | `target` | `buttonFilter`, `buttonLimit` |
 | `ReadTurboMCPStatus` | - | - |
 | `ReadTurboMCPToolIndex` | - | - |
 | `ReadTurboMCPToolHelp` | - | `toolsetName`, `toolName` |
-| `ReadTurboMCPAssetSearch` | `query` | `path`, `recursive` |
+| `ReadTurboMCPAssetSearch` | - | `query`, `path`, `recursive` |
 | `ReadTurboMCPBulkExport` | `reader`, `queryJSON` | `maxPages`, `maxSeconds`, `maxMegabytes` |
 | `ReadTurboMCPAssetDescribe` | `assets` | - |
-| `ReadTurboMCPTypeFind` | `words`, `kind` | - |
-| `ReadTurboMCPDirtyList` | `limit` | - |
+| `ReadTurboMCPTypeFind` | `words` | `kind` |
+| `ReadTurboMCPDirtyList` | - | `limit` |
 | `ReadTurboMCPNodeResolve` | `nodeIds` | - |
 | `ReadTurboMCPNodeContext` | `asset`, `graphName`, `nodeId` | `nextHops` |
 | `ReadTurboMCPNodeFind` | `asset`, `words`, `graphName` | `matchMode`, `includeLiterals`, `nodeClass`, `scope`, `recursive`, `pageSize`, `cursor`, `countOnly`, `format` |
 | `ReadTurboMCPGraphLoad` | `asset`, `graphName` | `format`, `detail`, `offset`, `maxChars`, `revision`, `entryFilter` |
 | `ReadTurboMCPBlueprintLoad` | `assets` | `detail`, `graphFilter`, `format`, `tokenBudget` |
-| `ReadTurboMCPRefs` | `asset`, `direction` | `kinds`, `pageSize`, `cursor` |
+| `ReadTurboMCPRefs` | `asset` | `direction`, `kinds`, `pageSize`, `cursor` |
 | `ReadTurboMCPRefsBatch` | - | `assets`, `folder`, `recursive`, `classFilter`, `direction`, `kinds`, `depth`, `compact`, `stopAtRoot`, `pageSize`, `cursor`, `includeSeeds` |
-| `ReadTurboMCPOverrides` | `asset`, `include` | - |
-| `ReadTurboMCPCommentList` | `asset`, `graphName` | `scope`, `offset`, `limit` |
-| `ReadTurboMCPDataTable` | `asset`, `include` | `columns`, `textMode`, `offset`, `limit`, `rowFilter`, `revision` |
-| `ReadTurboMCPCallLog` | `filter`, `limit`, `since` | - |
-| `ReadTurboMCPCallCost` | `since`, `filter`, `cap` | - |
-| `ReadTurboMCPToolSchema` | `toolset`, `tool` | - |
+| `ReadTurboMCPOverrides` | `asset` | `include` |
+| `ReadTurboMCPCommentList` | `asset` | `graphName`, `scope`, `offset`, `limit` |
+| `ReadTurboMCPDataTable` | `asset` | `include`, `columns`, `textMode`, `offset`, `limit`, `rowFilter`, `revision` |
+| `ReadTurboMCPCallLog` | - | `filter`, `limit`, `since` |
+| `ReadTurboMCPCallCost` | - | `since`, `filter`, `cap` |
+| `ReadTurboMCPToolSchema` | - | `toolset`, `tool` |
 | `ReadTurboMCPMaterialLabels` | `asset` | - |
 | `ReadTurboMCPMaterialLoad` | `asset`, `bIncludeInstanceOverrides`, `tokenBudget` | - |
 | `ReadTurboMCPMaterialTrace` | `asset`, `outputProperty`, `tokenBudget` | - |
 | `ReadTurboMCPMaterialBlocks` | `asset`, `tokenBudget` | - |
 | `ReadTurboMCPMaterialInstance` | `asset` | - |
-| `ReadTurboMCPPlayCheck` | `seconds`, `map` | - |
+| `ReadTurboMCPPlayCheck` | - | `seconds`, `map` |
 | `ReadTurboMCPTrace` | `action`, `nodeId` | - |
-| `ReadTurboMCPBPLint` | `assets`, `checks`, `tokenBudget` | - |
+| `ReadTurboMCPBPLint` | `assets`, `checks` | `tokenBudget` |
 | `ReadTurboMCPAssetCost` | `asset`, `cap` | - |
-| `ReadTurboMCPWidgetProperty` | `asset`, `widget`, `target`, `property` | - |
-| `ReadTurboMCPCommonButtonStyle` | `asset`, `property` | - |
+| `ReadTurboMCPWidgetProperty` | `asset`, `widget`, `target` | `property` |
+| `ReadTurboMCPCommonButtonStyle` | `asset` | `property` |
 | `ReadTurboMCPWidgetTree` | `asset` | - |
 | `ReadTurboMCPWidgetInventory` | `rules` | `folder`, `recursive`, `matchMode`, `pageSize`, `cursor`, `loadUnloaded` |
 | `ReadTurboMCPPureChecks` | `toolsets`, `arguments` | - |
@@ -384,18 +384,18 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `LookTurboMCPLayoutReport` | `asset`, `graphName` | `alignmentTolerance`, `scope`, `offset`, `limit` |
 | `LookTurboMCPLayoutDoneCheck` | `asset`, `graphName` | `alignmentTolerance`, `scope` |
 | `LookTurboMCPGraphPositions` | `asset`, `graphName` | `nodeIds`, `maxNodes`, `offset` |
-| `LookTurboMCPWidgetPreview` | `widget`, `sampleValuesJson`, `functionName`, `size` | `execution` |
-| `LookTurboMCPCapture` | `asset`, `graphName`, `mode`, `target`, `size` | - |
+| `LookTurboMCPWidgetPreview` | `widget` | `sampleValuesJson`, `functionName`, `size`, `execution` |
+| `LookTurboMCPCapture` | `mode` | `asset`, `graphName`, `target`, `size` |
 | `PreviewTurboMCPAssetDelete` | `assetPath` | - |
 | `PreviewTurboMCPFunctionLibraryCreate` | `packagePath` | - |
 | `PreviewTurboMCPDataAssetCreate` | `classPath`, `packagePath` | `initialFieldsJSON`, `save`, `addToSourceControl` |
 | `PreviewTurboMCPBlueprintCreate` | `parentClass`, `packagePath` | - |
 | `PreviewTurboMCPAssetDuplicate` | `sourceAsset`, `packagePath` | - |
 | `PreviewTurboMCPPlayInvoke` | `worldPath`, `objectPath`, `functionName`, `arguments` | - |
-| `PreviewTurboMCPCustomEventAdd` | `asset`, `graphName`, `name`, `inputs` | - |
+| `PreviewTurboMCPCustomEventAdd` | `asset`, `graphName`, `name` | `inputs` |
 | `PreviewTurboMCPDiagnosticConsole` | `target`, `command` | - |
 | `PreviewTurboMCPDataAssetProperty` | `asset`, `property`, `operation`, `key`, `value`, `revision` | - |
-| `PreviewTurboMCPPropertyValues` | `asset`, `widget`, `values` | - |
+| `PreviewTurboMCPPropertyValues` | `asset`, `values` | `widget` |
 | `PreviewTurboMCPInterfaceRemove` | `asset`, `interface` | - |
 | `PreviewTurboMCPDispatcherAdd` | `asset`, `name`, `inputs` | - |
 | `PreviewTurboMCPFunctionRename` | `asset`, `function`, `newName` | - |
@@ -403,7 +403,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `PreviewTurboMCPMergeMembers` | `sourceAsset`, `targetAsset` | `exclude` |
 | `PreviewTurboMCPGraphTransfer` | `sourceAsset`, `sourceGraph`, `targetAsset`, `targetGraph` | - |
 | `PreviewTurboMCPWidgetProperty` | `asset`, `widget`, `target`, `property`, `value` | - |
-| `PreviewTurboMCPCommonButtonStyle` | `asset`, `property`, `value` | - |
+| `PreviewTurboMCPCommonButtonStyle` | `asset`, `value` | `property` |
 | `PreviewTurboMCPWidgetAdd` | `asset`, `parent`, `widgetClass`, `name` | `slotFieldsJSON` |
 | `PreviewTurboMCPWidgetRemove` | `asset`, `widget` | - |
 | `PreviewTurboMCPWidgetClassReplace` | `asset`, `widget`, `newClass` | - |
@@ -420,12 +420,12 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `PreviewTurboMCPOverrideAdd` | `asset`, `functionOrEvent` | - |
 | `PreviewTurboMCPWidgetRetarget` | `asset` | - |
 | `PreviewTurboMCPComment` | `asset`, `graphName`, `action`, `nodes`, `box` | `text`, `color`, `size` |
-| `PreviewTurboMCPGraphDead` | `asset`, `graphName` | - |
+| `PreviewTurboMCPGraphDead` | `asset` | `graphName` |
 | `PreviewTurboMCPLocalVars` | `asset`, `graphName` | `names` |
-| `PreviewTurboMCPNodeType` | `asset`, `graphName`, `words`, `limit` | - |
-| `PreviewTurboMCPNodePins` | `asset`, `graphName`, `typeId` | - |
+| `PreviewTurboMCPNodeType` | `asset`, `words` | `graphName`, `limit` |
+| `PreviewTurboMCPNodePins` | `asset`, `typeId` | `graphName` |
 | `PreviewTurboMCPGraphKnots` | `asset`, `graphName` | - |
-| `PreviewTurboMCPGraphTidy` | `asset`, `graphName`, `bForce`, `nodeIds` | `mainPath`, `horizontalGap`, `verticalGap`, `lanePitch`, `wrapAfter`, `layoutMode`, `routeWires`, `channelWidth`, `bCreateBoxes`, `geometryOffset`, `geometryLimit`, `planOffset`, `planLimit` |
+| `PreviewTurboMCPGraphTidy` | `asset`, `bForce`, `nodeIds` | `graphName`, `mainPath`, `horizontalGap`, `verticalGap`, `lanePitch`, `wrapAfter`, `layoutMode`, `routeWires`, `channelWidth`, `bCreateBoxes`, `geometryOffset`, `geometryLimit`, `planOffset`, `planLimit` |
 | `PreviewTurboMCPGraphFixBackward` | `asset`, `graphName`, `bForce` | - |
 | `PreviewTurboMCPGraphCheck` | `asset`, `graphName`, `text` | - |
 | `PreviewTurboMCPGraphAppend` | `asset`, `graphName`, `text` | `continuation`, `placement`, `movableNodeIdsJson`, `containingCommentId` |
@@ -435,13 +435,13 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `PreviewTurboMCPGraphGroupPlacement` | `asset`, `graphName`, `nodeIds` | - |
 | `PreviewTurboMCPAssetRevert` | `asset` | - |
 | `PreviewTurboMCPGraphSwapCall` | `asset`, `graphName`, `nodeId`, `replacementTypeId`, `keepOld` | `options` |
-| `PreviewTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetTypeId`, `targetPin`, `keepSource` | - |
+| `PreviewTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetPin` | `targetNodeId`, `targetTypeId`, `keepSource` |
 | `PreviewTurboMCPBatchEdit` | `operations` | - |
 | `PreviewTurboMCPGraphConnect` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetPin` | - |
 | `PreviewTurboMCPGraphRemove` | `asset`, `graphName`, `nodes`, `links` | - |
 | `PreviewTurboMCPBindFunction` | `asset`, `graphName`, `targetNodeId`, `targetPin`, `functionName` | `objectNodeId`, `objectPin` |
 | `PreviewTurboMCPNodePinGrowth` | `asset`, `graphName`, `nodeId`, `count` | - |
-| `PreviewTurboMCPVariableFlags` | `asset`, `name`, `instanceEditable`, `exposeOnSpawn`, `private` | - |
+| `PreviewTurboMCPVariableFlags` | `asset`, `name` | `instanceEditable`, `exposeOnSpawn`, `private` |
 | `PreviewTurboMCPWidgetEvent` | `asset`, `graphName`, `widgetName`, `eventName` | - |
 | `PreviewTurboMCPBlueprintReparent` | `asset`, `newParent` | - |
 | `PreviewTurboMCPDelegateRetarget` | `asset`, `graphName`, `nodeId`, `functionName` | - |
@@ -449,7 +449,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `PreviewTurboMCPGraphSplitValue` | `asset`, `graphName`, `nodeId` | - |
 | `PreviewTurboMCPGraphSequence` | `asset`, `graphName`, `groups` | `bSplitValues` |
 | `PreviewTurboMCPGraphPatch` | `asset`, `graphName`, `text` | - |
-| `PreviewTurboMCPMaterialTidy` | `asset`, `force` | - |
+| `PreviewTurboMCPMaterialTidy` | `asset` | `force` |
 | `PreviewTurboMCPMaterialLabelPromote` | `asset` | - |
 | `PreviewTurboMCPMaterialBlocks` | `asset` | - |
 | `PreviewTurboMCPDataTableRows` | `asset`, `rows` | - |
@@ -464,10 +464,10 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPBlueprintCreate` | `parentClass`, `packagePath` | - |
 | `EditTurboMCPAssetDuplicate` | `sourceAsset`, `packagePath` | - |
 | `EditTurboMCPPlayInvoke` | `worldPath`, `objectPath`, `functionName`, `arguments`, `confirmation` | - |
-| `EditTurboMCPCustomEventAdd` | `asset`, `graphName`, `name`, `inputs` | - |
-| `EditTurboMCPDiagnosticConsole` | `target`, `command`, `confirmation` | - |
+| `EditTurboMCPCustomEventAdd` | `asset`, `graphName`, `name` | `inputs` |
+| `EditTurboMCPDiagnosticConsole` | `target`, `command` | `confirmation` |
 | `EditTurboMCPDataAssetProperty` | `asset`, `property`, `operation`, `key`, `value`, `revision` | - |
-| `EditTurboMCPPropertyValues` | `asset`, `widget`, `values` | - |
+| `EditTurboMCPPropertyValues` | `asset`, `values` | `widget` |
 | `EditTurboMCPInterfaceRemove` | `asset`, `interface`, `confirm` | - |
 | `EditTurboMCPMenuActivate` | `target`, `widget` | - |
 | `EditTurboMCPDispatcherAdd` | `asset`, `name`, `inputs` | - |
@@ -490,7 +490,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPLocalVariableRemove` | `asset`, `function`, `name`, `confirm` | - |
 | `EditTurboMCPLocalVariableRename` | `asset`, `function`, `name`, `newName`, `confirm` | - |
 | `EditTurboMCPWidgetProperty` | `asset`, `widget`, `target`, `property`, `value` | - |
-| `EditTurboMCPCommonButtonStyle` | `asset`, `property`, `value` | - |
+| `EditTurboMCPCommonButtonStyle` | `asset`, `value` | `property` |
 | `EditTurboMCPWidgetAdd` | `asset`, `parent`, `widgetClass`, `name` | `slotFieldsJSON` |
 | `EditTurboMCPWidgetRemove` | `asset`, `widget` | - |
 | `EditTurboMCPWidgetClassReplace` | `asset`, `widget`, `newClass`, `confirm` | - |
@@ -501,11 +501,11 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPFunctionAdd` | `asset`, `name` | `inputs`, `outputs` |
 | `EditTurboMCPFunctionRemove` | `asset`, `name` | - |
 | `EditTurboMCPWidgetRetarget` | `asset` | - |
-| `EditTurboMCPWidgetBindAdd` | `asset`, `widget`, `property`, `function` | - |
+| `EditTurboMCPWidgetBindAdd` | `asset`, `widget`, `property` | `function` |
 | `EditTurboMCPComment` | `asset`, `graphName`, `action`, `nodes`, `box` | `text`, `color`, `size` |
-| `EditTurboMCPGraphDead` | `asset`, `graphName` | - |
+| `EditTurboMCPGraphDead` | `asset` | `graphName` |
 | `EditTurboMCPGraphKnots` | `asset`, `graphName` | - |
-| `EditTurboMCPGraphTidy` | `asset`, `graphName`, `bForce`, `nodeIds` | `mainPath`, `horizontalGap`, `verticalGap`, `lanePitch`, `wrapAfter`, `layoutMode`, `routeWires`, `channelWidth`, `bCreateBoxes` |
+| `EditTurboMCPGraphTidy` | `asset`, `bForce`, `nodeIds` | `graphName`, `mainPath`, `horizontalGap`, `verticalGap`, `lanePitch`, `wrapAfter`, `layoutMode`, `routeWires`, `channelWidth`, `bCreateBoxes` |
 | `EditTurboMCPGraphFixBackward` | `asset`, `graphName`, `bForce` | - |
 | `EditTurboMCPLocalVars` | `asset`, `graphName` | `names` |
 | `EditTurboMCPCallLog` | `enabled` | - |
@@ -518,13 +518,13 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPAssetRevert` | `asset`, `confirm` | - |
 | `EditTurboMCPGraphPositions` | `asset`, `graphName`, `positions` | - |
 | `EditTurboMCPGraphSwapCall` | `asset`, `graphName`, `nodeId`, `replacementTypeId`, `keepOld` | `options` |
-| `EditTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetTypeId`, `targetPin`, `keepSource` | - |
+| `EditTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetPin` | `targetNodeId`, `targetTypeId`, `keepSource` |
 | `EditTurboMCPBatchEdit` | `operations` | - |
 | `EditTurboMCPGraphConnect` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetPin` | - |
 | `EditTurboMCPGraphRemove` | `asset`, `graphName`, `nodes`, `links` | - |
 | `EditTurboMCPBindFunction` | `asset`, `graphName`, `targetNodeId`, `targetPin`, `functionName` | `objectNodeId`, `objectPin` |
 | `EditTurboMCPNodePinGrowth` | `asset`, `graphName`, `nodeId`, `count` | - |
-| `EditTurboMCPVariableFlags` | `asset`, `name`, `instanceEditable`, `exposeOnSpawn`, `private` | - |
+| `EditTurboMCPVariableFlags` | `asset`, `name` | `instanceEditable`, `exposeOnSpawn`, `private` |
 | `EditTurboMCPWidgetEvent` | `asset`, `graphName`, `widgetName`, `eventName` | - |
 | `EditTurboMCPBlueprintReparent` | `asset`, `newParent`, `expectedParent`, `confirmation` | - |
 | `EditTurboMCPDelegateRetarget` | `asset`, `graphName`, `nodeId`, `functionName` | - |
@@ -533,7 +533,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPGraphSequence` | `asset`, `graphName`, `groups` | `bSplitValues` |
 | `EditTurboMCPPinDefault` | `asset`, `graphName`, `nodeId`, `pinName`, `value` | - |
 | `EditTurboMCPGraphPatch` | `asset`, `graphName`, `text` | - |
-| `EditTurboMCPMaterialTidy` | `asset`, `force` | - |
+| `EditTurboMCPMaterialTidy` | `asset` | `force` |
 | `EditTurboMCPMaterialLabelPromote` | `asset` | - |
 | `EditTurboMCPMaterialBlocks` | `asset` | - |
 | `EditTurboMCPMaterialInstanceSet` | `asset`, `overrides` | - |

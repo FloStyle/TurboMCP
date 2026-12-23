@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "TurboMCPCapture.h"
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTrace.h"
@@ -121,6 +122,28 @@ bool FTurboMCPNodeIdBareKeyEveryToolTest::RunTest(const FString& Parameters)
     ExpectShared(TEXT("PreviewTurboMCPNodePinGrowth"), UTurboMCPPreviewToolset::PreviewTurboMCPNodePinGrowth(Asset, GraphName, Shared, TEXT("3")));
     ExpectResolved(TEXT("PreviewTurboMCPNodePinGrowth"), UTurboMCPPreviewToolset::PreviewTurboMCPNodePinGrowth(Asset, GraphName, UniqueKey, TEXT("3")));
     ExpectShared(TEXT("PreviewTurboMCPDelegateRetarget"), UTurboMCPPreviewToolset::PreviewTurboMCPDelegateRetarget(Asset, GraphName, Shared, TEXT("NoFunction")));
+
+    // The capture node mode resolves the ID before it opens an editor, so the refusal needs no window.
+    ExpectShared(TEXT("LookTurboMCPCapture node"), UTurboMCPLookToolset::LookTurboMCPCapture(Asset, GraphName, TEXT("node"), Shared, TEXT("")));
+    {
+        // The neighbours selector reads no editor panel, so it is called directly.
+        TurboMCPCaptureSelector::FSelection Selection;
+        FString Why;
+        TestFalse(TEXT("Capture neighbours refuses an ambiguous bare key"),
+            TurboMCPCaptureSelector::Resolve(TEXT("neighbours"), Shared, 1, Asset, Graph, nullptr, Selection, Why));
+        ExpectShared(TEXT("LookTurboMCPCapture neighbours"), Why);
+        Why.Reset();
+        TestTrue(TEXT("Capture neighbours resolves a unique bare key"),
+            TurboMCPCaptureSelector::Resolve(TEXT("neighbours"), UniqueKey, 0, Asset, Graph, nullptr, Selection, Why)
+            && Selection.Targets.Contains(A));
+        ExpectResolved(TEXT("LookTurboMCPCapture neighbours"), Why);
+        // A full ID MUST name the graph of the call.
+        const FString OtherGraphId = FString::Printf(TEXT("%s:%s:%s"), *BP->GetName(), *Target->GetName(), *UniqueKey);
+        Why.Reset();
+        TestFalse(TEXT("Capture neighbours refuses a full ID of another graph"),
+            TurboMCPCaptureSelector::Resolve(TEXT("neighbours"), OtherGraphId, 0, Asset, Graph, nullptr, Selection, Why));
+        TestTrue(TEXT("The other-graph refusal is the shared text: ") + Why, Why.Contains(TEXT("names no node in graph")));
+    }
 
     ExpectShared(TEXT("PreviewTurboMCPComment"), UTurboMCPPreviewToolset::PreviewTurboMCPComment(Asset, GraphName, TEXT("create"), Shared, TEXT(""), TEXT("Box")));
     ExpectResolved(TEXT("PreviewTurboMCPComment"), UTurboMCPPreviewToolset::PreviewTurboMCPComment(Asset, GraphName, TEXT("create"), UniqueKey, TEXT(""), TEXT("Box")));
