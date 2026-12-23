@@ -13,7 +13,9 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
+#include "GameFramework/Pawn.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_SpawnActorFromClass.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -72,6 +74,9 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
+
+    // The queue also holds undone records, so only this difference counts the steps that an undo can revert.
+    auto UndoCount = [&]() { return Buffer->GetQueueLength() - Buffer->GetUndoCount(); };
 
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PatchLinks_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("PatchLinkFixture"),
@@ -155,13 +160,13 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
     const FString LiteralAndLink = Form(AId, TEXT(" InString \"w03\"")) + Form(BId, FString::Printf(TEXT(" InString (-> %s:ReturnValue)"), *TextId));
     {
         const FString Before = GraphState(Graph);
-        const int32 Queue = Buffer->GetQueueLength();
+        const int32 Queue = UndoCount();
         const FString Planned = Preview(LiteralAndLink);
         TestTrue(TEXT("W03: the preview counts three changed nodes"), Planned.Contains(TEXT("\n3 node(s) would change")));
         TestTrue(TEXT("W03: the preview counts the link"), Planned.Contains(TEXT("1 link(s) would be made, 0 link(s) would be broken")));
         TestTrue(TEXT("W03: the preview names the link"), Planned.Contains(TEXT("would LINK    ") + TextId + TEXT(":ReturnValue -> ") + BId + TEXT(":InString")));
         TestEqual(TEXT("W03: the preview writes nothing"), GraphState(Graph), Before);
-        TestEqual(TEXT("W03: the preview adds no undo entry"), Buffer->GetQueueLength(), Queue);
+        TestEqual(TEXT("W03: the preview adds no undo entry"), UndoCount(), Queue);
         TestFalse(TEXT("W03: the preview keeps the clean package"), Package->IsDirty());
 
         const FString Done = Edit(LiteralAndLink);
@@ -171,9 +176,9 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("W03: the entry edge is untouched"), Linked(Start, TEXT("then"), PrintA, TEXT("execute")));
         TestTrue(TEXT("W03: the chain edge is untouched"), Linked(PrintA, TEXT("then"), PrintB, TEXT("execute")));
         TestEqual(TEXT("W03: no node added or removed"), Graph->Nodes.Num(), 5);
-        if (TestEqual(TEXT("W03: the edit adds one undo transaction"), Buffer->GetQueueLength(), Queue + 1))
+        if (TestEqual(TEXT("W03: the edit adds one undo transaction"), UndoCount(), Queue + 1))
         {
-            const int32 Latest = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
+            const int32 Latest = UndoCount() - 1;
             const FTransaction* Own = Latest >= 0 ? Buffer->GetTransaction(Latest) : nullptr;
             if (TestTrue(TEXT("W03: the transaction is a TurboMCP transaction"), Own != nullptr && TurboMCPTransactionGuard::IsTurboMCPTransaction(*Own)))
             {
@@ -187,7 +192,7 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
     // W04: a failure after the literal and before the link restores both, and the dirty state.
     {
         const FString Before = GraphState(Graph);
-        const int32 Queue = Buffer->GetQueueLength();
+        const int32 Queue = UndoCount();
         FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = true;
         const FString Failed = Edit(LiteralAndLink);
         TestFalse(TEXT("W04: the failpoint resets itself"), FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest);
@@ -197,7 +202,7 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("W04: the literal is the initial value"), PrintA->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("a-initial")));
         TestFalse(TEXT("W04: the link is absent"), Linked(Text, TEXT("ReturnValue"), PrintB, TEXT("InString")));
         TestFalse(TEXT("W04: the dirty state is restored"), Package->IsDirty());
-        TestEqual(TEXT("W04: the undo history has no new entry"), Buffer->GetQueueLength(), Queue);
+        TestEqual(TEXT("W04: the undo history has no new entry"), UndoCount(), Queue);
     }
 
     // The same patch applied, then a break and a literal on the freed pin in one patch.
@@ -214,14 +219,15 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
 
     // A text with only a break directive, and a repeated break that changes nothing.
     {
-        const FString Break = Unlink(AId, TEXT("then"), BId, TEXT("execute"));
+        // The space after the colon is optional: a directive must never turn into a silent comment.
+        const FString Break = Unlink(AId, TEXT("then"), BId, TEXT("execute")).Replace(TEXT("-v1: {"), TEXT("-v1:{"));
         const FString Done = Edit(Break);
         TestTrue(TEXT("Break: the edit changes"), Done.StartsWith(TEXT("changed:")) && Done.Contains(TEXT("0 link(s) made, 1 link(s) broken")));
         TestFalse(TEXT("Break: the link is gone"), Linked(PrintA, TEXT("then"), PrintB, TEXT("execute")));
-        const int32 Queue = Buffer->GetQueueLength();
+        const int32 Queue = UndoCount();
         const FString Again = Edit(Break);
         TestTrue(TEXT("Break: a repeated break is unchanged"), Again.StartsWith(TEXT("unchanged: all requested defaults already match")) && Again.Contains(TEXT("all requested links already match")));
-        TestEqual(TEXT("Break: a repeated break adds no undo entry"), Buffer->GetQueueLength(), Queue);
+        TestEqual(TEXT("Break: a repeated break adds no undo entry"), UndoCount(), Queue);
     }
 
     // The schema displaces the link of a single-link exec output, and the preview names the displaced link.
@@ -233,9 +239,41 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Displace: the edit changes"), Done.Contains(TEXT("1 link(s) made, 1 link(s) broken")));
         TestTrue(TEXT("Displace: the new link exists"), Linked(Start, TEXT("then"), PrintB, TEXT("execute")));
         TestFalse(TEXT("Displace: the displaced link is gone"), Linked(Start, TEXT("then"), PrintA, TEXT("execute")));
-        const int32 Queue = Buffer->GetQueueLength();
+        const int32 Queue = UndoCount();
         TestTrue(TEXT("Displace: a repeated link is unchanged"), Edit(Move).StartsWith(TEXT("unchanged:")));
-        TestEqual(TEXT("Displace: a repeated link adds no undo entry"), Buffer->GetQueueLength(), Queue);
+        TestEqual(TEXT("Displace: a repeated link adds no undo entry"), UndoCount(), Queue);
+    }
+
+    // A class literal changes the type of the return pin, so a link that needs the new type is valid only after it.
+    {
+        UK2Node_SpawnActorFromClass* Spawn = NewObject<UK2Node_SpawnActorFromClass>(Graph, NAME_None, RF_Transactional);
+        Graph->AddNode(Spawn, false, false);
+        Spawn->CreateNewGuid();
+        Spawn->AllocateDefaultPins();
+        Spawn->PostPlacedNewNode();
+        Graph->GetSchema()->TrySetDefaultObject(*Spawn->GetClassPin(), AActor::StaticClass());
+        UK2Node_CallFunction* Controller = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+        Controller->SetFromFunction(APawn::StaticClass()->FindFunctionByName(TEXT("GetController")));
+        Graph->AddNode(Controller, false, false);
+        Controller->CreateNewGuid();
+        Controller->AllocateDefaultPins();
+        Controller->PostPlacedNewNode();
+        const UClass* SkeletonBefore = Blueprint->SkeletonGeneratedClass;
+        const FString SpawnId = TurboMCPNodeId::MakeForNode(Spawn, true);
+        const FString LinkOnly = FString::Printf(TEXT("(%s ; %s\n self (-> %s:ReturnValue)\n)\n"),
+            *TurboMCPNodeId::GetNodeTypeId(Controller), *TurboMCPNodeId::MakeForNode(Controller, true), *SpawnId);
+        TestTrue(TEXT("Class literal: the link alone is refused"), Preview(LinkOnly).Contains(TEXT("Nothing would be written")));
+        const FString Both = FString::Printf(TEXT("(%s ; %s\n %s \"/Script/Engine.Pawn\"\n)\n"),
+            *TurboMCPNodeId::GetNodeTypeId(Spawn), *SpawnId, *Spawn->GetClassPin()->PinName.ToString()) + LinkOnly;
+        const FString Before = GraphState(Graph);
+        TestTrue(TEXT("Class literal: the preview accepts the link"), Preview(Both).Contains(TEXT("1 link(s) would be made, 0 link(s) would be broken")));
+        TestEqual(TEXT("Class literal: the preview writes nothing"), GraphState(Graph), Before);
+        TestTrue(TEXT("Class literal: the preview keeps the skeleton class"), Blueprint->SkeletonGeneratedClass == SkeletonBefore);
+        TestTrue(TEXT("Class literal: the edit changes"), Edit(Both).StartsWith(TEXT("changed:")));
+        TestTrue(TEXT("Class literal: the class is set"), Spawn->GetClassPin()->DefaultObject == APawn::StaticClass());
+        TestTrue(TEXT("Class literal: the link exists"), Linked(Spawn, TEXT("ReturnValue"), Controller, TEXT("self")));
+        TestTrue(TEXT("Class literal: the editor undo runs"), GEditor->UndoTransaction(false));
+        TestEqual(TEXT("Class literal: one undo restores the graph"), GraphState(Graph), Before);
     }
 
     // Every refusal changes nothing and adds no undo entry. Preview and edit refuse the same text.
@@ -251,7 +289,8 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
             {TEXT("make and break one link"), Unlink(TextId, TEXT("ReturnValue"), AId, TEXT("InString")) + Form(AId, FString::Printf(TEXT(" InString (-> %s:ReturnValue)"), *TextId)), TEXT("both makes and breaks")},
             {TEXT("invalid directive"), FString(TEXT("; tmcp-unlink-v1: {\"fromNode\":\"x\"}\n")), TEXT("invalid tmcp-unlink-v1 directive")},
             {TEXT("directive after a form"), Form(AId, TEXT(" InString \"late\"")) + Unlink(AId, TEXT("then"), BId, TEXT("execute")), TEXT("before the first form")},
-            {TEXT("delete directive"), FString(TEXT("; tmcp-delete-v1: {\"nodeId\":\"0\"}\n")) + Form(AId, TEXT(" InString \"x\"")), TEXT("tmcp-delete-v1 is not supported")},
+            {TEXT("delete directive"), FString(TEXT("; tmcp-delete-v1: {\"nodeId\":\"0\"}\n")) + Form(AId, TEXT(" InString \"x\"")), TEXT("does not support the directive tmcp-delete-v1")},
+            {TEXT("misspelled directive"), FString(TEXT("; tmcp-unlnk-v1: {}\n")) + Form(AId, TEXT(" InString \"x\"")), TEXT("does not support the directive tmcp-unlnk-v1")},
             {TEXT("unknown node"), Unlink(TEXT("ffffff"), TEXT("then"), BId, TEXT("execute")), TEXT("the link source")},
             {TEXT("output pin as destination"), Unlink(AId, TEXT("then"), BId, TEXT("then")), TEXT("no unique non-orphaned input pin named 'then'")},
         };
@@ -259,14 +298,14 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
         {
             const FString Before = GraphState(Graph);
             const bool bDirty = Package->IsDirty();
-            const int32 Queue = Buffer->GetQueueLength();
+            const int32 Queue = UndoCount();
             const FString Planned = Preview(Case.Text);
             const FString Refused = Edit(Case.Text);
             TestTrue(FString(Case.Label) + TEXT(": the preview refuses for its reason"), Planned.Contains(TEXT("Nothing would be written")) && Planned.Contains(Case.Reason));
             TestTrue(FString(Case.Label) + TEXT(": the edit refuses for the same reason"), !Refused.StartsWith(TEXT("changed:")) && Refused.Contains(Case.Reason));
             TestEqual(FString(Case.Label) + TEXT(": the graph is unchanged"), GraphState(Graph), Before);
             TestEqual(FString(Case.Label) + TEXT(": the dirty state is unchanged"), Package->IsDirty(), bDirty);
-            TestEqual(FString(Case.Label) + TEXT(": no undo entry"), Buffer->GetQueueLength(), Queue);
+            TestEqual(FString(Case.Label) + TEXT(": no undo entry"), UndoCount(), Queue);
         }
     }
     return !HasAnyErrors();
