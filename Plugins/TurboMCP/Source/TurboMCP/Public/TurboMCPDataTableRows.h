@@ -141,14 +141,14 @@ namespace FTurboMCPDataTableRows
 	/**
 	 * Work out what would change, WITHOUT writing. Everything a writer must refuse is refused here.
 	 *
-	 * The operations apply in the given order (ARC08). A set on an absent row adds the row from the
+	 * The operations apply in the given order. A set on an absent row adds the row from the
 	 * struct defaults. A removal of a row that is absent at that point of the sequence is refused.
 	 */
 	FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out);
 
 	/**
 	 * Apply the final planned state of each row in one transaction, then RE-READ the rows back and compare.
-	 * The sequence runs again against the table as it is now, so a table that changed after planning is refused.
+	 * The operations run again on the table as it is now. A result that differs from the plan is refused.
 	 */
 	FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport);
 }

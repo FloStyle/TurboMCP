@@ -13,7 +13,7 @@
 #include "TurboMCPKitRow.h"
 #include "TurboMCPTransactionGuard.h"
 
-// ARC08 and acceptance cases F01 and F02: mixed DataTable operations on one row apply in the given order.
+// Acceptance cases F01 and F02: mixed DataTable operations on one row apply in the given order.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableOrderTest,
     "TurboMCP.DataTable.OrderedOps",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -24,6 +24,9 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
+
+    // The queue also holds undone records, so only this difference counts the steps that an undo can revert.
+    auto UndoCount = [&]() { return Buffer->GetQueueLength() - Buffer->GetUndoCount(); };
 
     // A saved-path package, so that the editor undo records the table. It is never saved.
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DataTableOrder_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -82,14 +85,14 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("F01: the preview lists the final state"), Preview.Contains(TEXT("\n  R: removed")));
         TestTrue(TEXT("F01: the preview writes nothing"), Find(TEXT("R")) != nullptr && Find(TEXT("R"))->Count == 3);
         TestFalse(TEXT("F01: the preview keeps the clean package"), Package->IsDirty());
-        const int32 Queue = Buffer->GetQueueLength();
+        const int32 Queue = UndoCount();
         const FString Edited = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, Request);
         AddInfo(Edited);
         TestTrue(TEXT("F01: the edit writes"), Edited.StartsWith(TEXT("written: 0 row(s) set, 1 removed")));
         TestNull(TEXT("F01: R is absent"), Find(TEXT("R")));
         if (const FTurboMCPKitRow* Other = Find(TEXT("Other"))) TestEqual(TEXT("F01: an unnamed row keeps its value"), Other->Count, 3);
         TestEqual(TEXT("F01: one table row remains"), Table->GetRowMap().Num(), 1);
-        TestEqual(TEXT("F01: the edit adds one undo transaction"), Buffer->GetQueueLength(), Queue + 1);
+        TestEqual(TEXT("F01: the edit adds one undo transaction"), UndoCount(), Queue + 1);
     }
 
     // F01 with a new row: the request adds and removes N, so the table keeps no N and no other change.
@@ -123,7 +126,7 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
         AddInfo(Preview);
         TestTrue(TEXT("F02: the preview names the replaced row"), Preview.Contains(TEXT("\n  R: replaced;")));
         const FString TableBefore = Table->GetTableAsString();
-        const int32 Queue = Buffer->GetQueueLength();
+        const int32 Queue = UndoCount();
         const FString Edited = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, Request);
         AddInfo(Edited);
         TestTrue(TEXT("F02: the edit writes one row"), Edited.StartsWith(TEXT("written: 1 row(s) set, 0 removed")));
@@ -138,9 +141,9 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
         }
         if (const FTurboMCPKitRow* Other = Find(TEXT("Other"))) TestEqual(TEXT("F02: an unnamed row keeps its value"), Other->Count, 3);
         // One undo restores the full request, because the final state is applied in one owned transaction.
-        if (TestEqual(TEXT("F02: the edit adds one undo transaction"), Buffer->GetQueueLength(), Queue + 1))
+        if (TestEqual(TEXT("F02: the edit adds one undo transaction"), UndoCount(), Queue + 1))
         {
-            const int32 Latest = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
+            const int32 Latest = UndoCount() - 1;
             const FTransaction* Own = Latest >= 0 ? Buffer->GetTransaction(Latest) : nullptr;
             if (TestTrue(TEXT("F02: the transaction is a TurboMCP transaction"), Own != nullptr && TurboMCPTransactionGuard::IsTurboMCPTransaction(*Own)))
             {
@@ -201,6 +204,25 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
         AddInfo(Error);
         TestTrue(TEXT("Stale: the apply refuses"), Error.StartsWith(TEXT("unchanged: the table changed after planning")));
         TestEqual(TEXT("Stale: the table is unchanged"), Table->GetTableAsString(), Before);
+
+        // The plan lists no removal for a row that it adds and removes, so an edit must not remove a row of that name.
+        FPlan Transient;
+        if (!TestTrue(TEXT("Stale: the second plan is accepted"), PlanOf({TEXT("N = Count=1"), TEXT("- N")}, Transient) && Transient.bAcceptable())) return false;
+        FTurboMCPKitRow Late;
+        Late.Count = 42;
+        Table->AddRow(TEXT("N"), Late);
+        const FString LateError = Apply(Table, Transient, Report);
+        AddInfo(LateError);
+        TestTrue(TEXT("Stale: the apply refuses an unlisted removal"), LateError.StartsWith(TEXT("unchanged: the table changed after planning")));
+        TestTrue(TEXT("Stale: the late row is kept"), Find(TEXT("N")) != nullptr && Find(TEXT("N"))->Count == 42);
+    }
+
+    // One bad operation gives one refusal: the later removal of its row is not reported as absent.
+    {
+        Seed();
+        FPlan Planned;
+        PlanOf({TEXT("N = Bogus=1"), TEXT("- N")}, Planned);
+        TestEqual(TEXT("One cause: one refusal"), Planned.Refusals.Num(), 1);
     }
     return !HasAnyErrors();
 }

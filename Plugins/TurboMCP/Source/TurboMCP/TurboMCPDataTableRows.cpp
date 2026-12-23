@@ -180,19 +180,6 @@ namespace
 		return Matches == 1;
 	}
 
-	/** The struct's own spelling of a field the caller may have spelled any way. */
-	FString CanonicalField(const UScriptStruct* Struct, const FString& Name)
-	{
-		for (TFieldIterator<FProperty> It(Struct); It; ++It)
-		{
-			if (SameField(It->GetName(), Name))
-			{
-				return It->GetName();
-			}
-		}
-		return Name;
-	}
-
 	/** The engine's text for one field of a row, so the preview can print what is there now. */
 	FString OneFieldText(const UScriptStruct* Struct, const uint8* Row, const FString& FieldName)
 	{
@@ -440,10 +427,17 @@ namespace
 		TMap<FName, FString> Expected;
 	};
 
+	/** How the row ends. A kept row without a removal gives `Changed`, even when its text is the same. */
+	ERowFinal EndOf(const FSequenceRow& Row)
+	{
+		if (!Row.bExists) return Row.bExistedBefore ? ERowFinal::Removed : ERowFinal::Absent;
+		if (!Row.bExistedBefore) return ERowFinal::Added;
+		return Row.bRemoved ? ERowFinal::Replaced : ERowFinal::Changed;
+	}
+
 	/**
-	 * Runs the operations in the given order on row names and row texts only, and writes nothing.
-	 * Plan and Apply both call it, so the preview and the edit cannot disagree about the sequence.
-	 * `Skip` marks the operations that an earlier check refused. `OutChanges` is optional.
+	 * Runs the operations in order on row names and row texts. Writes nothing. The field names must be internal
+	 * names. `Skip` marks refused operations and can be null. `OutChanges` can be null.
 	 */
 	void Simulate(UDataTable* Table, const UScriptStruct* Struct, const TArray<FRowOp>& Ops, const TBitArray<>* Skip,
 		TArray<FSequenceRow>& OutRows, TArray<FString>& OutRefusals, TArray<FFieldChange>* OutChanges)
@@ -455,15 +449,19 @@ namespace
 		// The struct defaults are exported at most once per call, and only when a set adds a row.
 		FString DefaultText;
 		bool bHasDefaultText = false;
+		// After one refused operation the state of its row is unknown, so a later refusal can be false.
+		TSet<FName> UnknownRows;
 
 		for (int32 OpIndex = 0; OpIndex < Ops.Num(); ++OpIndex)
 		{
-			if (Skip != nullptr && (*Skip)[OpIndex])
-			{
-				continue;
-			}
 			const FRowOp& Op = Ops[OpIndex];
 			const FName Name(*Op.RowName);
+			if (Skip != nullptr && (*Skip)[OpIndex])
+			{
+				UnknownRows.Add(Name);
+				continue;
+			}
+			if (UnknownRows.Contains(Name)) continue;
 			const int32* KnownSlot = SlotByName.Find(Name);
 			int32 Slot = KnownSlot != nullptr ? *KnownSlot : INDEX_NONE;
 			if (Slot == INDEX_NONE)
@@ -523,7 +521,7 @@ namespace
 				{
 					FFieldChange Change;
 					Change.RowName = Op.RowName;
-					Change.Field = CanonicalField(Struct, Edit.Name);
+					Change.Field = Edit.Name;
 					Change.NewText = Edit.Text;
 					if (const FString* Earlier = Row.Expected.Find(FName(*Change.Field)))
 					{
@@ -543,7 +541,7 @@ namespace
 					}
 					else
 					{
-						Change.OldText = TEXT("(set earlier in this call)");
+						Change.OldText = TEXT("(struct default)");
 					}
 					OutChanges->Add(MoveTemp(Change));
 				}
@@ -555,7 +553,7 @@ namespace
 			Row.bExists = true;
 			for (const FFieldEdit& Edit : Op.Fields)
 			{
-				Row.Expected.Add(FName(*CanonicalField(Struct, Edit.Name)), Edit.Text);
+				Row.Expected.Add(FName(*Edit.Name), Edit.Text);
 			}
 		}
 	}
@@ -740,8 +738,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 		Out.Ops.Add(MoveTemp(Op));
 	}
 
-	// ARC08: the operations apply in the given order. A set after a removal adds the row again from the
-	// struct defaults; a removal of a row that is absent at that point is refused.
+	// A set after a removal adds the row again from the struct defaults.
 	TArray<FSequenceRow> Sequence;
 	Simulate(Table, Struct, Out.Ops, &Skip, Sequence, Out.Refusals, &Out.Changes);
 
@@ -754,14 +751,11 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 		{
 			FRowFinal Final;
 			Final.RowName = Row.Spelling;
+			Final.State = EndOf(Row);
 			if (!Row.bExists)
 			{
-				Final.State = Row.bExistedBefore ? ERowFinal::Removed : ERowFinal::Absent;
-				if (Row.bExistedBefore)
-				{
-					// BY NAME, NEVER A COUNT. `D-45`: a count says how much is gone and a list says what.
-					Out.Removals.Add(Row.Spelling);
-				}
+				// BY NAME, NEVER A COUNT. `D-45`: a count says how much is gone and a list says what.
+				if (Row.bExistedBefore) Out.Removals.Add(Row.Spelling);
 				Out.Finals.Add(MoveTemp(Final));
 				continue;
 			}
@@ -773,19 +767,14 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 				continue;
 			}
 			Final.Text = WholeRowText(Struct, Scratch.GetStructMemory(), Table);
-			if (!Row.bExistedBefore)
+			if (Final.State == ERowFinal::Added)
 			{
-				Final.State = ERowFinal::Added;
 				Out.Additions.Add(Row.Spelling);
 			}
-			else if (Row.bRemoved)
+			else if (Final.State == ERowFinal::Changed
+				&& Final.Text.Equals(WholeRowText(Struct, Rows.FindChecked(Row.Name), Table), ESearchCase::CaseSensitive))
 			{
-				Final.State = ERowFinal::Replaced;
-			}
-			else
-			{
-				Final.State = Final.Text.Equals(WholeRowText(Struct, Rows.FindChecked(Row.Name), Table), ESearchCase::CaseSensitive)
-					? ERowFinal::Unchanged : ERowFinal::Changed;
+				Final.State = ERowFinal::Unchanged;
 			}
 			Out.Finals.Add(MoveTemp(Final));
 		}
@@ -807,10 +796,6 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 {
 	OutReport.Reset();
 	if (!NamesFit(Plan.Ops)) return TEXT("error: oversized row or field name; nothing was written.");
-	for (const FString& Name : Plan.Removals)
-	{
-		if (Name.Len() >= NAME_SIZE) return TEXT("error: oversized removal name; nothing was written.");
-	}
 
     if (!IsInGameThread()) return TEXT("unchanged: DataTable edits require the game thread");
 	if (Table == nullptr)
@@ -870,6 +855,16 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         ++KeptRows;
         OnlyKeptRow = Row.Name;
     }
+    // The write must do what the plan listed. A row that appeared, disappeared or changed gives another result.
+    bool bAsPlanned = Sequence.Num() == Plan.Finals.Num();
+    for (int32 Index = 0; bAsPlanned && Index < Sequence.Num(); ++Index)
+    {
+        const FRowFinal& Final = Plan.Finals[Index];
+        const ERowFinal Planned = Final.State == ERowFinal::Unchanged ? ERowFinal::Changed : Final.State;
+        bAsPlanned = EndOf(Sequence[Index]) == Planned
+            && (!Sequence[Index].bExists || Sequence[Index].Text.Equals(Final.Text, ESearchCase::CaseSensitive));
+    }
+    if (!bAsPlanned) return TEXT("unchanged: the table changed after planning. Preview again; nothing was written.");
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TEXT("unchanged: DataTable edit requires an idle editor outside an active transaction");
     // Retain value evidence, never live row pointers, for failure restoration checks.
@@ -910,8 +905,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
     };
 	Table->Modify();
 
-	// Only the final state is applied (ARC08): a row that the request keeps is written once, in place when it
-	// exists, and a row that existed and ends absent is removed once.
+	// Each kept row is written once, in place when it exists. Each row that existed and ends absent is removed once.
 	TArray<FString> Failures;
 	int32 Removed = 0;
 	for (const FSequenceRow& Row : Sequence)
@@ -1014,7 +1008,6 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		ReadBack += FString::Printf(TEXT("\n  %s = %s"), *Final.Spelling,
 			Row != nullptr ? *Actual : TEXT("MISSING AFTER WRITE"));
 
-		const int32 FailuresBeforeRow = VerificationFailures.Num();
 		for (const TPair<FName, FString>& Expected : Final.Expected)
 		{
 			if (Row == nullptr)
@@ -1032,13 +1025,6 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 					TEXT("row '%s', field '%s' differs after the write (requested %s, read back %s)"),
 					*Final.Spelling, *Expected.Key.ToString(), *Expected.Value, *ActualField));
 			}
-		}
-		// The whole row also catches a field that no set named, for example a default after a removal.
-		if (Row != nullptr && VerificationFailures.Num() == FailuresBeforeRow
-			&& !Actual.Equals(Final.Text, ESearchCase::CaseSensitive))
-		{
-			VerificationFailures.Add(FString::Printf(
-				TEXT("row '%s' differs after the write (requested %s, read back %s)"), *Final.Spelling, *Final.Text, *Actual));
 		}
 	}
 
