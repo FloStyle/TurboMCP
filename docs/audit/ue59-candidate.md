@@ -411,7 +411,7 @@ The last four runs are the final sweep: all 144 catalogued engine suites on `0bc
 | test-graph-copy-review | Pass | `00bf8302` |  |
 | test-graph-dead | Pass | `00bf8302` |  |
 | test-graph-edit-workflow | Pass | `00bf8302` |  |
-| test-graph-fix-backward | Pass | `00bf8302` | Fixed since the second pass (`7f91df87`, `8a7c59b8`, `9cf11a44`, `3f36e613`). Needs test-kit-ta17-ta19 in the same request; 4 checks skipped with a measured reason. |
+| test-graph-fix-backward | Pass | `00bf8302` | Fixed since the second pass (`7f91df87`, `8a7c59b8`, `9cf11a44`, `3f36e613`). 4 checks skipped with a measured reason. Needed test-kit-ta17-ta19 in the same request until `5476c992` rebuilt the kit asset; it now passes alone. |
 | test-graph-knots | Pass | `00bf8302` | Fixed since the second pass (`f5b6f18d`): only the deliberate cycle errors of the acceptance asset are accepted. |
 | test-graph-patch | Pass | `00bf8302` | Fixed since the second pass: test drift (`8d3e3a0d`, `9d2502f9`, `dc55a46a`). |
 | test-graph-reader-child-fixture | Pass | `00bf8302` |  |
@@ -503,7 +503,7 @@ The last four runs are the final sweep: all 144 catalogued engine suites on `0bc
 
 ### Order dependencies and intermittent results
 
-- test-graph-fix-backward needs test-kit-ta17-ta19 in the same request: the commandlet suite builds the kit fixtures first.
+- Closed on 2026-12-21: test-graph-fix-backward no longer needs test-kit-ta17-ta19 in the same request. Commit `5476c992` rebuilt the committed kit asset `TA01_HandLaid` on 5.9.0 with its `BackwardProbe` graph, so the suite passes alone.
 - test-fixture-privacy-inventory must not share a request with test-kit-ta17-ta19: the commandlet leaves new kit packages on disk for the rest of the request (`disk_package_set_mismatch`).
 - test-graph-repoint after test-graph-append-chain: fixed by `0bc18010`, see above.
 - test-tool-controls failed once in run `1e11c29c`. `TurboMCP.Workflow.ToolControls` takes a screen capture, and `LookTurboMCPCapture` answered "no active top-level Slate window is available". The runner editor had no active window at that moment. The suite passed in runs `fe2c9c1b` and `c5588cca`. This is desktop focus, not a product defect.
