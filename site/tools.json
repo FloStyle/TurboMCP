@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "0aab721f209a35b72d867a0151d5db799ac8805dfb64def0a8cfa2333127eca7",
-  "count": 202,
+  "sourceTextSha256": "0c5f0eb048b3d4713cf04d56175b2da23919935f24d574a0c4c6f3f203981e92",
+  "count": 204,
   "counts": {
     "Read": 42,
     "Look": 6,
-    "Preview": 71,
-    "Edit": 83
+    "Preview": 72,
+    "Edit": 84
   },
   "boundary": "Source declarations, including Preview/Edit pairs. Not a live registration or release-acceptance result.",
   "tools": [
@@ -33,7 +33,7 @@
           "description": "Copy the separate preview token within 60 seconds. Target identity and file contents must remain unchanged. The token is consumed before deletion."
         }
       ],
-      "sourceLine": 1658
+      "sourceLine": 1669
     },
     {
       "name": "EditTurboMCPAssetDuplicate",
@@ -57,7 +57,7 @@
           "description": "New package path in the project content mount, for example /Game/UI/WBP_MenuCopy. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part."
         }
       ],
-      "sourceLine": 1690
+      "sourceLine": 1701
     },
     {
       "name": "EditTurboMCPAssetRevert",
@@ -81,7 +81,7 @@
           "description": "Required exact DISCARD confirmation string from the latest PreviewTurboMCPAssetRevert for this asset. Expires after 60 seconds and is consumed before reload. Empty, expired, replaced or stale tokens are refused; preview again. Do not construct a token yourself."
         }
       ],
-      "sourceLine": 2370
+      "sourceLine": 2392
     },
     {
       "name": "EditTurboMCPAssetUndo",
@@ -105,7 +105,7 @@
           "description": "Required exact transaction GUID returned by PreviewTurboMCPAssetUndo for this asset. Empty or stale confirmation is refused; preview again if the undo stack changes."
         }
       ],
-      "sourceLine": 2349
+      "sourceLine": 2371
     },
     {
       "name": "EditTurboMCPBatchEdit",
@@ -122,7 +122,7 @@
           "description": "Required nonempty JSON array of operation objects, or an object containing only a lowercase operations array. Each entry requires string asset, graphName (or graph, not both), sourceNodeId, sourcePin, targetNodeId and targetPin. Both pins are outputs. targetNodeId may be empty with targetTypeId for creation. Optional id defaults to operation-N and must be unique; kind defaults to exact graphRepoint, the only supported kind. Optional keepSource accepts boolean or true/false/1/0 text; empty or omitted retains the source. Other fields are strings. Operation field names are case-insensitive; unknown or case-duplicate fields refuse. Empty input/array and malformed JSON refuse. Example with actual reader IDs substituted: [{\"asset\":\"/Game/Tests/BP_NodeTest\",\"graphName\":\"EventGraph\",\"sourceNodeId\":\"source reader ID\",\"sourcePin\":\"ReturnValue\",\"targetNodeId\":\"target reader ID\",\"targetPin\":\"ReturnValue\",\"keepSource\":true}]. Both nodes must expose the named outputs."
         }
       ],
-      "sourceLine": 2437
+      "sourceLine": 2459
     },
     {
       "name": "EditTurboMCPBindFunction",
@@ -181,7 +181,7 @@
           "description": "Exact object-reference output pin name, case-sensitive and not trimmed. Supply together with ObjectNodeId; both empty selects self. Example: ReturnValue when the named node actually exposes that object output."
         }
       ],
-      "sourceLine": 2475
+      "sourceLine": 2497
     },
     {
       "name": "EditTurboMCPBindNewEvent",
@@ -226,7 +226,7 @@
           "description": "Required unused identifier containing letters, digits or underscores, not starting with a digit; no whitespace. Example: OnSelectionChanged. Existing function/event names are refused. Event graphs only; parameters come from the target delegate. Return/output-value signatures are refused. The new event has no execution body. Connect its body separately and ensure the target Bind node executes at runtime. Replaced source nodes are retained; inspect remaining uses before cleanup."
         }
       ],
-      "sourceLine": 2537
+      "sourceLine": 2559
     },
     {
       "name": "EditTurboMCPBlueprintCreate",
@@ -250,7 +250,7 @@
           "description": "New package path in the project content mount, for example /Game/UI/WBP_Menu. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part."
         }
       ],
-      "sourceLine": 1683
+      "sourceLine": 1694
     },
     {
       "name": "EditTurboMCPBlueprintReparent",
@@ -288,7 +288,7 @@
           "description": "Exact confirmation text returned by preview, authorizing this asset/parent change and compilation. Compilation may execute project code and reinstance objects. Failure after mutation is reported as changed; no rollback or save is implied."
         }
       ],
-      "sourceLine": 2514
+      "sourceLine": 2536
     },
     {
       "name": "EditTurboMCPCallLog",
@@ -305,7 +305,7 @@
           "description": "Required boolean text: true/on/yes/1 enables recording; false/off/no/0 disables it. Case-insensitive with surrounding whitespace ignored. Empty and other values are refused. Example: true."
         }
       ],
-      "sourceLine": 2256
+      "sourceLine": 2278
     },
     {
       "name": "EditTurboMCPCallLogClear",
@@ -322,7 +322,7 @@
           "description": "Required confirmation text: yes or true, case-insensitive with surrounding whitespace ignored. Empty and other values are refused. Example: yes."
         }
       ],
-      "sourceLine": 2263
+      "sourceLine": 2285
     },
     {
       "name": "EditTurboMCPComment",
@@ -388,7 +388,7 @@
           "description": "Optional width x height in graph units, e.g. 400x200. Each side must be finite numeric text in 1..2147483647; fractional parts truncate. Empty create encloses selected nodes; empty set keeps size. Explicit create size overrides automatic enclosure. Automatic height includes wrapped-title clearance; new boxes have no floating comment bubble. Used by create/set; otherwise pass empty."
         }
       ],
-      "sourceLine": 2162
+      "sourceLine": 2184
     },
     {
       "name": "EditTurboMCPCommonButtonStyle",
@@ -419,7 +419,7 @@
           "description": "Required Unreal property text, not JSON; up to 65536 characters. Example padding: (Left=8,Top=4,Right=8,Bottom=4). Example color: (R=0.2,G=0.5,B=0.8,A=1). Partial structs retain other fields. Preview first; edit reparses current state. Invalid/non-finite values refuse. Requires an idle editor outside PIE."
         }
       ],
-      "sourceLine": 2032
+      "sourceLine": 2043
     },
     {
       "name": "EditTurboMCPCompile",
@@ -436,7 +436,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest|/Game/Tests/WBP_NodeTest. Empty lists and lists over 25 entries are refused. Unsupported asset types are reported individually."
         }
       ],
-      "sourceLine": 1942
+      "sourceLine": 1953
     },
     {
       "name": "EditTurboMCPCustomEventAdd",
@@ -474,7 +474,7 @@
           "description": "Empty for no inputs, otherwise comma-separated Name:type pairs, for example Amount:float, Label:string. Container type commas stay inside angle brackets. At most 32 unique data parameters; no execution, delegate or wildcard types. Event parameters become output pins for subsequent append links."
         }
       ],
-      "sourceLine": 1713
+      "sourceLine": 1724
     },
     {
       "name": "EditTurboMCPDataAssetCreate",
@@ -519,7 +519,7 @@
           "description": "Add the saved file through the current provider; requires Save=true. Default false. Failure preserves the asset and reports partial completion. Never checks out or submits."
         }
       ],
-      "sourceLine": 1676
+      "sourceLine": 1687
     },
     {
       "name": "EditTurboMCPDataAssetProperty",
@@ -571,7 +571,7 @@
           "description": "Exact revision returned by the reader or preview; stale revisions refuse without writing. Read again after any change."
         }
       ],
-      "sourceLine": 1734
+      "sourceLine": 1745
     },
     {
       "name": "EditTurboMCPDataTableRows",
@@ -595,7 +595,7 @@
           "description": "Required array of operation strings, for example [\"Potion = Health=100,Label=\\\"Small potion\\\"\", \"- Obsolete\"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied."
         }
       ],
-      "sourceLine": 2651
+      "sourceLine": 2673
     },
     {
       "name": "EditTurboMCPDelegateRetarget",
@@ -633,7 +633,7 @@
           "description": "Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers."
         }
       ],
-      "sourceLine": 2523
+      "sourceLine": 2545
     },
     {
       "name": "EditTurboMCPDiagnosticConsole",
@@ -664,7 +664,7 @@
           "description": "Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Changes are not saved to config; play end or Command restore puts back the original values."
         }
       ],
-      "sourceLine": 1722
+      "sourceLine": 1733
     },
     {
       "name": "EditTurboMCPDispatcherAdd",
@@ -695,7 +695,7 @@
           "description": "Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1802
+      "sourceLine": 1813
     },
     {
       "name": "EditTurboMCPEnumAdd",
@@ -719,7 +719,7 @@
           "description": "Required comma- or pipe-separated entries in Name or Name=Display Name format, for example Red,Green=Dark Green,Blue. Names start with a letter or underscore and contain only letters, digits or underscores; duplicates ignoring case and _MAX are refused. Values receive consecutive integers starting at zero. Empty input is refused; empty separators are skipped. Empty display text uses the engine-generated display name. Commas and pipes cannot be escaped inside display text."
         }
       ],
-      "sourceLine": 1968
+      "sourceLine": 1979
     },
     {
       "name": "EditTurboMCPFunctionAdd",
@@ -757,7 +757,7 @@
           "description": "Optional comma-separated Name: Type declarations, for example Result: float. Empty/default creates no outputs. Uses the same type syntax and name rules as Inputs; no parameter default-value syntax is supported here."
         }
       ],
-      "sourceLine": 2114
+      "sourceLine": 2136
     },
     {
       "name": "EditTurboMCPFunctionFlags",
@@ -795,7 +795,7 @@
           "description": "Required keep, true or false. Const constrains this receiver, not all external objects. Unsupported macro-body analysis refuses."
         }
       ],
-      "sourceLine": 1822
+      "sourceLine": 1833
     },
     {
       "name": "EditTurboMCPFunctionLibraryCreate",
@@ -812,7 +812,7 @@
           "description": "Exact new /Game package path, for example /Game/Utilities/BFL_Purchase. Do not pass an object suffix, filename, short name or existing package. Created assets remain unsaved; save separately after inspection."
         }
       ],
-      "sourceLine": 1666
+      "sourceLine": 1677
     },
     {
       "name": "EditTurboMCPFunctionRemove",
@@ -836,7 +836,7 @@
           "description": "Required function graph name, for example ComputeScore; case-insensitive with surrounding whitespace trimmed. Empty or ambiguous names are refused; no default. A missing name returns unchanged and lists available functions."
         }
       ],
-      "sourceLine": 2124
+      "sourceLine": 2146
     },
     {
       "name": "EditTurboMCPFunctionRename",
@@ -867,7 +867,7 @@
           "description": "Required valid new member name, 1 to 100 characters. Same name is a no-op. Edit repeats discovery with the same arguments. No save; compile affected assets before saving. Dynamic/native references are not verified."
         }
       ],
-      "sourceLine": 1813
+      "sourceLine": 1824
     },
     {
       "name": "EditTurboMCPGraphAppend",
@@ -933,7 +933,7 @@
           "description": "Single-use token returned by insertion preview, valid for ten minutes. Repeat identical request arguments. Changed graph state refuses before mutation. Empty for other placement modes."
         }
       ],
-      "sourceLine": 2320
+      "sourceLine": 2342
     },
     {
       "name": "EditTurboMCPGraphCollapse",
@@ -978,7 +978,7 @@
           "description": "Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation."
         }
       ],
-      "sourceLine": 2685
+      "sourceLine": 2707
     },
     {
       "name": "EditTurboMCPGraphConnect",
@@ -1030,7 +1030,7 @@
           "description": "Exact input pin name from the reader, e.g. execute. Data replaces this input source; execution replaces only the named source output destination, preserving other incoming paths."
         }
       ],
-      "sourceLine": 2448
+      "sourceLine": 2470
     },
     {
       "name": "EditTurboMCPGraphCopy",
@@ -1082,7 +1082,7 @@
           "description": "Required string; pass empty. Anchor wiring is not implemented and any nonempty value is refused. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused."
         }
       ],
-      "sourceLine": 2668
+      "sourceLine": 2690
     },
     {
       "name": "EditTurboMCPGraphDead",
@@ -1106,7 +1106,7 @@
           "description": "Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
         }
       ],
-      "sourceLine": 2179
+      "sourceLine": 2201
     },
     {
       "name": "EditTurboMCPGraphFixBackward",
@@ -1137,7 +1137,7 @@
           "description": "Required boolean. false writes only when estimated straight-segment wire length decreases; true permits an equal or longer result and reports it. Force never bypasses identity, collision, comment or coordinate guards, and a no-op stays unchanged. Preview first; edit replans current state. No automatic compilation or saving."
         }
       ],
-      "sourceLine": 2237
+      "sourceLine": 2259
     },
     {
       "name": "EditTurboMCPGraphGroupMove",
@@ -1189,7 +1189,7 @@
           "description": "Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement."
         }
       ],
-      "sourceLine": 2362
+      "sourceLine": 2384
     },
     {
       "name": "EditTurboMCPGraphKnots",
@@ -1213,7 +1213,7 @@
           "description": "Exact existing Blueprint graph name, case-insensitive with surrounding whitespace ignored; empty, missing or ambiguous names are refused. Example: EventGraph."
         }
       ],
-      "sourceLine": 2190
+      "sourceLine": 2212
     },
     {
       "name": "EditTurboMCPGraphPatch",
@@ -1244,7 +1244,7 @@
           "description": "Nonempty graph text containing existing reader node IDs and only changed literal pin defaults. No node creation, removal or link rewiring. Example: a reader-derived PrintString form with its original ID and changed InString value."
         }
       ],
-      "sourceLine": 2600
+      "sourceLine": 2622
     },
     {
       "name": "EditTurboMCPGraphPositions",
@@ -1275,7 +1275,7 @@
           "description": "JSON array encoded as a string, with 1..4096 unique node IDs and integer x/y values in signed 32-bit range; booleans and numeric strings are refused; validate all entries before writing and omit unlisted nodes from movement; matching coordinates are a no-op. Example: [{\"node\":\"exact reader node ID\",\"x\":100,\"y\":200}]"
         }
       ],
-      "sourceLine": 2394
+      "sourceLine": 2416
     },
     {
       "name": "EditTurboMCPGraphRemove",
@@ -1313,7 +1313,7 @@
           "description": "JSON array encoded as a string. Each object requires sourceNodeId, sourcePin, targetNodeId and targetPin for an existing link. Use [] when removing only nodes. Do not repeat links already removed by a selected node deletion. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused."
         }
       ],
-      "sourceLine": 2459
+      "sourceLine": 2481
     },
     {
       "name": "EditTurboMCPGraphReplace",
@@ -1344,7 +1344,7 @@
           "description": "Required complete ReadTurboMCPGraphLoad Format=edit document with its current tmcp-edit-v1 header. Retain unmodified forms, full lowercase node GUIDs and explicit incoming links. To delete an eligible node remove its form and add one ; tmcp-delete-v1: {\"nodeId\":\"32 lowercase hex digits\"} directive. Omission, unsupported state and stale or incomplete exports are refused. Use unique local labels on new forms when referring to their outputs."
         }
       ],
-      "sourceLine": 2338
+      "sourceLine": 2360
     },
     {
       "name": "EditTurboMCPGraphRepoint",
@@ -1410,7 +1410,7 @@
           "description": "Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
         }
       ],
-      "sourceLine": 2426
+      "sourceLine": 2448
     },
     {
       "name": "EditTurboMCPGraphSequence",
@@ -1448,7 +1448,7 @@
           "description": "Optional boolean, default true. Copy supported pure self, variable-get and literal sources per selected consumer when true; unrelated values are untouched. false preserves shared sources. Splitting may create nodes; use the edit result IDs, not provisional preview IDs."
         }
       ],
-      "sourceLine": 2560
+      "sourceLine": 2582
     },
     {
       "name": "EditTurboMCPGraphSplitValue",
@@ -1479,7 +1479,7 @@
           "description": "Required exact reader ID or unique hexadecimal node key of at least six digits in the named graph. Missing or ambiguous IDs are refused. The source must have one unsplit data output and at most 4096 connected consumer inputs. Preview IDs for new copies are provisional; use edit-result IDs for subsequent calls. No compile or save is performed."
         }
       ],
-      "sourceLine": 2550
+      "sourceLine": 2572
     },
     {
       "name": "EditTurboMCPGraphSwapCall",
@@ -1531,7 +1531,7 @@
           "description": "JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {\"pin_map\":{\"Old\":\"New\"}}. Unknown fields are refused."
         }
       ],
-      "sourceLine": 2405
+      "sourceLine": 2427
     },
     {
       "name": "EditTurboMCPGraphTidy",
@@ -1632,7 +1632,7 @@
           "description": "Optional false (default) or true. Requires whole-graph blocks mode and at most 512 nodes; plans nested comments for control-flow blocks, preserving existing titles and refusing partial overlaps. Added comments share the layout undo."
         }
       ],
-      "sourceLine": 2222
+      "sourceLine": 2244
     },
     {
       "name": "EditTurboMCPGraphTransfer",
@@ -1670,7 +1670,7 @@
           "description": "Pass an empty string to keep SourceGraph, or a valid destination identifier. Existing event pages receive the whole source group below existing nodes, preserving internal links and relative positions; unmeasured nodes use a conservative 512-unit height. This does not splice execution chains or tidy. Nested source graphs refuse append. Existing macro graphs refuse. An existing function must contain only entry/result nodes, no locals, and have a compiled compatible signature. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1858
+      "sourceLine": 1869
     },
     {
       "name": "EditTurboMCPInterfaceAdd",
@@ -1694,7 +1694,7 @@
           "description": "Required compiled Blueprint interface asset path/name, such as /Game/Interfaces/BPI_Menu.BPI_Menu, or a Blueprint-implementable native /Script/Module.Interface class path. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1894
+      "sourceLine": 1905
     },
     {
       "name": "EditTurboMCPInterfaceRemove",
@@ -1725,7 +1725,7 @@
           "description": "Required exact confirmation value returned by PreviewTurboMCPInterfaceRemove for this asset/interface. Empty or different values refuse. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1762
+      "sourceLine": 1773
     },
     {
       "name": "EditTurboMCPLocalVariableAdd",
@@ -1770,7 +1770,7 @@
           "description": "Pass an empty string for the Unreal type default. Otherwise provide a schema-valid scalar/struct literal, for example 7 for int. Explicit object/class/container defaults refuse; assign them in graph logic. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1914
+      "sourceLine": 1925
     },
     {
       "name": "EditTurboMCPLocalVariableRemove",
@@ -1808,7 +1808,7 @@
           "description": "Copy the confirm token from a successful preview. Stale tokens refuse without edits."
         }
       ],
-      "sourceLine": 2002
+      "sourceLine": 2013
     },
     {
       "name": "EditTurboMCPLocalVariableRename",
@@ -1853,7 +1853,7 @@
           "description": "Copy the confirm token from the latest preview. Stale tokens refuse without edits."
         }
       ],
-      "sourceLine": 2012
+      "sourceLine": 2023
     },
     {
       "name": "EditTurboMCPLocalVars",
@@ -1884,7 +1884,7 @@
           "description": "JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {\"<exact output ID>\":\"Subtotal\"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit."
         }
       ],
-      "sourceLine": 2249
+      "sourceLine": 2271
     },
     {
       "name": "EditTurboMCPMaterialBlocks",
@@ -1901,7 +1901,7 @@
           "description": "Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances and material functions are refused. For an instance, explicitly name its parent material. Blocks are existing comment boxes; this tool does not create boxes or perform a full graph layout."
         }
       ],
-      "sourceLine": 2631
+      "sourceLine": 2653
     },
     {
       "name": "EditTurboMCPMaterialInstanceSet",
@@ -1925,7 +1925,7 @@
           "description": "Required array of Parameter = TextureAsset entries, for example [\"BaseColor = /Game/Textures/T_Item\"]. Names match without case sensitivity and surrounding whitespace is trimmed. Each name must identify one declared texture parameter and may appear once per call; ambiguous layer/blend names are refused. Empty arrays, empty entries and unresolved textures are refused. Empty texture values do not clear overrides; scalar, vector and static-switch edits are not supported."
         }
       ],
-      "sourceLine": 2640
+      "sourceLine": 2662
     },
     {
       "name": "EditTurboMCPMaterialLabelPromote",
@@ -1942,7 +1942,7 @@
           "description": "Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; explicitly name the parent to edit its graph."
         }
       ],
-      "sourceLine": 2622
+      "sourceLine": 2644
     },
     {
       "name": "EditTurboMCPMaterialTidy",
@@ -1966,7 +1966,7 @@
           "description": "Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty."
         }
       ],
-      "sourceLine": 2612
+      "sourceLine": 2634
     },
     {
       "name": "EditTurboMCPMenuActivate",
@@ -1990,7 +1990,7 @@
           "description": "Required exact runtime object path or unique object name from ReadTurboMCPPlayInputState. Not a designer name, display label, asset path or Slate ref. Prefer the complete runtime path when names repeat. Workflow: read current state, select its runtime button path, call once, allow normal frames for press/release, then read state and capture the viewport. A disabled/hidden/ambiguous button refuses. If focus moves but input fails, the error says so. Never retry blindly after an uncertain client outcome. @return Input delivery details and a pending-activation message, not a claim that the expected screen opened. Verify the resulting screen independently."
         }
       ],
-      "sourceLine": 1784
+      "sourceLine": 1795
     },
     {
       "name": "EditTurboMCPMergeMembers",
@@ -2021,7 +2021,7 @@
           "description": "Optional comma- or pipe-separated exact source member names to skip, case-insensitive. Empty includes all. Unknown names refuse before changes. Skipped dependencies may need separate preparation before transferring bodies. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1840
+      "sourceLine": 1851
     },
     {
       "name": "EditTurboMCPNodePinGrowth",
@@ -2059,7 +2059,7 @@
           "description": "Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse."
         }
       ],
-      "sourceLine": 2486
+      "sourceLine": 2508
     },
     {
       "name": "EditTurboMCPOverrideAdd",
@@ -2083,7 +2083,7 @@
           "description": "Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default."
         }
       ],
-      "sourceLine": 2089
+      "sourceLine": 2111
     },
     {
       "name": "EditTurboMCPOverrideRemove",
@@ -2107,7 +2107,7 @@
           "description": "Required reflected override name from ReadTurboMCPOverrides with include=overridden, for example ReceiveActorOnClicked; case-insensitive, surrounding whitespace trimmed, no default. Empty is refused."
         }
       ],
-      "sourceLine": 2101
+      "sourceLine": 2123
     },
     {
       "name": "EditTurboMCPPinDefault",
@@ -2152,7 +2152,7 @@
           "description": "Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. No value is supplied automatically."
         }
       ],
-      "sourceLine": 2572
+      "sourceLine": 2594
     },
     {
       "name": "EditTurboMCPPlayInput",
@@ -2197,7 +2197,7 @@
           "description": "Hold: finite 0.05..5; empty otherwise. Sequence at >=0 and duration 0.05..5, ending by 5 seconds. Normal ticks required; expired undispatched events abort, not replay. Focus loss, PIE end or deactivation release owned inputs. Holds may repeat, not exactly one row."
         }
       ],
-      "sourceLine": 1925
+      "sourceLine": 1936
     },
     {
       "name": "EditTurboMCPPlayInvoke",
@@ -2242,7 +2242,7 @@
           "description": "Copy the preview confirmation with identical arguments within 120 seconds. It is consumed before invocation; never automatically retry."
         }
       ],
-      "sourceLine": 1703
+      "sourceLine": 1714
     },
     {
       "name": "EditTurboMCPPropertyValues",
@@ -2273,7 +2273,7 @@
           "description": "Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset."
         }
       ],
-      "sourceLine": 1744
+      "sourceLine": 1755
     },
     {
       "name": "EditTurboMCPSave",
@@ -2290,7 +2290,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. This is an explicit save list, not a dirty-asset filter."
         }
       ],
-      "sourceLine": 1951
+      "sourceLine": 1962
     },
     {
       "name": "EditTurboMCPSaveWithoutThumbnail",
@@ -2307,7 +2307,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. Explicitly saves even packages whose dirty flag is clear."
         }
       ],
-      "sourceLine": 1960
+      "sourceLine": 1971
     },
     {
       "name": "EditTurboMCPStructFields",
@@ -2331,7 +2331,7 @@
           "description": "Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice."
         }
       ],
-      "sourceLine": 2706
+      "sourceLine": 2728
     },
     {
       "name": "EditTurboMCPStructNew",
@@ -2355,7 +2355,7 @@
           "description": "Required comma-separated Name: Type declarations, such as Count: int, default=1, Label: text, tooltip=Item label. Options default=, tooltip= and category= attach to the preceding field and may appear once each. Empty input is refused; empty option values are skipped during creation. Names must be unique ignoring case. Types include bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable struct/enum paths; array<T>, set<T>, map<K,V>; a full class path denotes an object reference, for example Array</Script/Engine.SoundBase>. Nested containers are refused and set elements/map keys must be hashable. Use Unreal literal syntax for defaults; plain top-level commas delimit fields or options."
         }
       ],
-      "sourceLine": 2698
+      "sourceLine": 2720
     },
     {
       "name": "EditTurboMCPTrace",
@@ -2379,7 +2379,7 @@
           "description": "Comma-separated node IDs from ReadTurboMCPNodeFind, in the long form (/Game/Path/Asset.Asset:EventGraph:NodeKey) or the short form (Asset:EventGraph:NodeKey). Arm requires at least one; clear with empty removes ALL points and hits. Status ignores this argument. Supply an empty string when unused."
         }
       ],
-      "sourceLine": 2274
+      "sourceLine": 2296
     },
     {
       "name": "EditTurboMCPVariableFlags",
@@ -2424,7 +2424,7 @@
           "description": "Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag."
         }
       ],
-      "sourceLine": 2496
+      "sourceLine": 2518
     },
     {
       "name": "EditTurboMCPVariableRemove",
@@ -2455,7 +2455,7 @@
           "description": "Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again."
         }
       ],
-      "sourceLine": 1984
+      "sourceLine": 1995
     },
     {
       "name": "EditTurboMCPVariableRename",
@@ -2493,7 +2493,7 @@
           "description": "Exact token from a fresh PreviewTurboMCPVariableRename result. Changed declarations, defaults, references or dependency coverage invalidate it."
         }
       ],
-      "sourceLine": 1993
+      "sourceLine": 2004
     },
     {
       "name": "EditTurboMCPVarsAdd",
@@ -2517,7 +2517,7 @@
           "description": "Required comma-separated Name: Type declarations, e.g. Health: float default=100 category=Stats. Optional space-separated key=value fields: default (alias value), category, tooltip, private, readonly, instanceEditable, exposeOnSpawn. Flags default false and accept true/false, 1/0, yes/no, on/off. Other fields default empty; empty list is refused. Values cannot contain ungrouped spaces or commas. Types include basic scalars, named engine structs, enum/struct assets, object/class/softobject/softclass<ClassPath>, Array<T>, Set<T>, Map<K,V>; map values must be basic scalar types. Duplicate names/options are refused. Defaults are validated as Unreal property text before adding any variables; compile separately before saving."
         }
       ],
-      "sourceLine": 1977
+      "sourceLine": 1988
     },
     {
       "name": "EditTurboMCPVcsCheckout",
@@ -2534,7 +2534,7 @@
           "description": "Comma- or pipe-separated asset paths or unique names, e.g. /Game/Tests/BP_NodeTest. Assets must have files on disk. Empty reports provider status without checking out files. Invalid entries are reported individually; other entries may proceed."
         }
       ],
-      "sourceLine": 2714
+      "sourceLine": 2736
     },
     {
       "name": "EditTurboMCPWidgetAdd",
@@ -2579,7 +2579,7 @@
           "description": "Optional, default empty for class defaults. JSON object of parent-slot field paths to Unreal property text, at most 32 fields. Example for an overlay: {\"HorizontalAlignment\":\"HAlign_Fill\",\"VerticalAlignment\":\"VAlign_Fill\",\"Padding\":\"(Left=0,Top=0,Right=0,Bottom=0)\"}. Box slots also take Size, for example \"(Value=1,SizeRule=Fill)\". Canvas slots take LayoutData, LayoutData.Offsets, LayoutData.Anchors, LayoutData.Alignment, bAutoSize and ZOrder. Grid slots take Row, Column, RowSpan, ColumnSpan, Layer and Nudge. Names are case-sensitive; an unknown field refuses and lists the fields of the slot class. Value fields only; set references with EditTurboMCPWidgetProperty."
         }
       ],
-      "sourceLine": 2044
+      "sourceLine": 2055
     },
     {
       "name": "EditTurboMCPWidgetBindAdd",
@@ -2617,7 +2617,45 @@
           "description": "Existing reflected function, for example GetPurchaseText. Property getters must be pure or const and signature-compatible. Empty selects WidgetName_OnPropertyName but does not create that function. Compile first if reflection is stale."
         }
       ],
-      "sourceLine": 2143
+      "sourceLine": 2165
+    },
+    {
+      "name": "EditTurboMCPWidgetClassReplace",
+      "group": "Edit",
+      "toolset": "TurboMCP.TurboMCPEditToolset",
+      "summary": "Replace the class of one placed designer widget and keep its identity, in one undo transaction",
+      "description": "Replace the class of one placed designer widget and keep its identity, in one undo transaction. Needs the confirm token of PreviewTurboMCPWidgetClassReplace. Plans again from the current state and refuses a stale token or any blocked item before a change. Stages the new widget off the tree and checks the copied values first. Then it keeps the name, the variable guid, the parent slot object and the index, moves the children in order, converts the listed graph references and runs one structural refresh. It checks the result. On a failed check the owned undo restores the old widget and the dirty flag; inside a host undo capture, the undo of the host restores it. No full compile, no save, no checkout. One undo restores the old widget; compile after an undo too. Compile with EditTurboMCPCompile before a save.",
+      "parameters": [
+        {
+          "name": "Asset",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu."
+        },
+        {
+          "name": "Widget",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required exact designer object name from ReadTurboMCPWidgetTree, for example TitleText."
+        },
+        {
+          "name": "NewClass",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required: the same class value as in the preview, for example /Script/UMG.RichTextBlock."
+        },
+        {
+          "name": "Confirm",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required confirm token from the latest preview with the same arguments. A change to the tree, a listed value or a listed reference makes it stale."
+        }
+      ],
+      "sourceLine": 2075
     },
     {
       "name": "EditTurboMCPWidgetEvent",
@@ -2655,7 +2693,7 @@
           "description": "Exact BlueprintAssignable multicast delegate name on the widget class, e.g. OnClicked for UButton; not a display label. Return/writable-output signatures refuse. Connect the new event body separately, then compile and save explicitly. This differs from BindNewEvent on an existing runtime delegate input."
         }
       ],
-      "sourceLine": 2505
+      "sourceLine": 2527
     },
     {
       "name": "EditTurboMCPWidgetProperty",
@@ -2700,7 +2738,7 @@
           "description": "Required Unreal property text for values, or None/exact Unreal object or generated-class path for a hard reference. Asset type and field metadata are checked before mutation. Other struct fields are preserved. Maximum 65536 characters. Requires an idle editor outside PIE."
         }
       ],
-      "sourceLine": 2024
+      "sourceLine": 2035
     },
     {
       "name": "EditTurboMCPWidgetRemove",
@@ -2724,7 +2762,7 @@
           "description": "Required exact designer object name from ReadTurboMCPWidgetTree. Includes its descendants in this tree, not the internals of embedded UserWidgets. Missing names refuse. Example: ObsoleteCard. Preview lists every affected name."
         }
       ],
-      "sourceLine": 2053
+      "sourceLine": 2064
     },
     {
       "name": "EditTurboMCPWidgetRename",
@@ -2755,7 +2793,7 @@
           "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton."
         }
       ],
-      "sourceLine": 2063
+      "sourceLine": 2085
     },
     {
       "name": "EditTurboMCPWidgetRetarget",
@@ -2772,7 +2810,7 @@
           "description": "Required Widget Blueprint path or unique name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved and non-Widget Blueprint assets are refused."
         }
       ],
-      "sourceLine": 2132
+      "sourceLine": 2154
     },
     {
       "name": "EditTurboMCPWidgetSubtreeCopy",
@@ -2817,7 +2855,7 @@
           "description": "Optional, default false. Rename colliding copied widgets with _Copy, _Copy2, etc.; preview/edit list every mapping. The source and existing target widgets are untouched. Explicit navigation inside the subtree is remapped; outside navigation refuses. Graphs, animations and custom string references are not migrated. Edit recalculates names, so inspect its returned mapping. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1877
+      "sourceLine": 1888
     },
     {
       "name": "EditTurboMCPWidgetsAsVars",
@@ -2848,7 +2886,7 @@
           "description": "Required boolean: true exposes the named widgets as variables; false removes that flag. No default is assumed."
         }
       ],
-      "sourceLine": 2076
+      "sourceLine": 2098
     },
     {
       "name": "LookTurboMCPCapture",
@@ -3140,7 +3178,7 @@
           "description": "Required saved Blueprint or data-asset path, or unique short name. Prefer an exact path such as /Game/Tests/BP_NodeTest. Empty, ambiguous, unsupported or unsaved assets are refused."
         }
       ],
-      "sourceLine": 1348
+      "sourceLine": 1359
     },
     {
       "name": "PreviewTurboMCPAssetUndo",
@@ -3157,7 +3195,7 @@
           "description": "Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous values are refused; prefer the full path."
         }
       ],
-      "sourceLine": 1316
+      "sourceLine": 1327
     },
     {
       "name": "PreviewTurboMCPBatchEdit",
@@ -3174,7 +3212,7 @@
           "description": "Required nonempty JSON array of operation objects, or an object containing only a lowercase operations array. Each entry requires string asset, graphName (or graph, not both), sourceNodeId, sourcePin, targetNodeId and targetPin. Both pins are outputs. targetNodeId may be empty with targetTypeId for creation. Optional id defaults to operation-N and must be unique; kind defaults to exact graphRepoint, the only supported kind. Optional keepSource accepts boolean or true/false/1/0 text; empty or omitted retains the source. Other fields are strings. Operation field names are case-insensitive; unknown or case-duplicate fields refuse. Empty input/array and malformed JSON refuse. Example with actual reader IDs substituted: [{\"asset\":\"/Game/Tests/BP_NodeTest\",\"graphName\":\"EventGraph\",\"sourceNodeId\":\"source reader ID\",\"sourcePin\":\"ReturnValue\",\"targetNodeId\":\"target reader ID\",\"targetPin\":\"ReturnValue\",\"keepSource\":true}]. Both nodes must expose the named outputs."
         }
       ],
-      "sourceLine": 1391
+      "sourceLine": 1402
     },
     {
       "name": "PreviewTurboMCPBindFunction",
@@ -3233,7 +3271,7 @@
           "description": "Exact object-reference output pin name, case-sensitive and not trimmed. Supply together with ObjectNodeId; both empty selects self. Example: ReturnValue when the named node actually exposes that object output."
         }
       ],
-      "sourceLine": 1429
+      "sourceLine": 1440
     },
     {
       "name": "PreviewTurboMCPBindNewEvent",
@@ -3278,7 +3316,7 @@
           "description": "Required unused identifier containing letters, digits or underscores, not starting with a digit; no whitespace. Example: OnSelectionChanged. Existing function/event names are refused. Event graphs only; parameters come from the target delegate. Return/output-value signatures are refused. The new event has no execution body. Connect its body separately and ensure the target Bind node executes at runtime. Replaced source nodes are retained; inspect remaining uses before cleanup."
         }
       ],
-      "sourceLine": 1489
+      "sourceLine": 1500
     },
     {
       "name": "PreviewTurboMCPBlueprintCreate",
@@ -3326,7 +3364,7 @@
           "description": "Exact class object path, including _C for Blueprint-generated classes. Incompatible families, cycles and declaration conflicts refuse."
         }
       ],
-      "sourceLine": 1466
+      "sourceLine": 1477
     },
     {
       "name": "PreviewTurboMCPComment",
@@ -3392,7 +3430,7 @@
           "description": "Optional width x height in graph units, e.g. 400x200. Each side must be finite numeric text in 1..2147483647; fractional parts truncate. Empty create encloses selected nodes; empty set keeps size. Explicit create size overrides automatic enclosure. Automatic height includes wrapped-title clearance; new boxes have no floating comment bubble. Used by create/set; otherwise pass empty."
         }
       ],
-      "sourceLine": 1096
+      "sourceLine": 1107
     },
     {
       "name": "PreviewTurboMCPCommonButtonStyle",
@@ -3582,7 +3620,7 @@
           "description": "Required array of operation strings, for example [\"Potion = Health=100,Label=\\\"Small potion\\\"\", \"- Obsolete\"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied."
         }
       ],
-      "sourceLine": 1577
+      "sourceLine": 1588
     },
     {
       "name": "PreviewTurboMCPDelegateRetarget",
@@ -3620,7 +3658,7 @@
           "description": "Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers."
         }
       ],
-      "sourceLine": 1475
+      "sourceLine": 1486
     },
     {
       "name": "PreviewTurboMCPDiagnosticConsole",
@@ -3699,7 +3737,7 @@
           "description": "Required comma- or pipe-separated entries in Name or Name=Display Name format, for example Red,Green=Dark Green,Blue. Names start with a letter or underscore and contain only letters, digits or underscores; duplicates ignoring case and _MAX are refused. Values receive consecutive integers starting at zero. Empty input is refused; empty separators are skipped. Empty display text uses the engine-generated display name. Commas and pipes cannot be escaped inside display text."
         }
       ],
-      "sourceLine": 1020
+      "sourceLine": 1031
     },
     {
       "name": "PreviewTurboMCPFunctionFlags",
@@ -3844,7 +3882,7 @@
           "description": "Optional existing comment ID for insert. Only that box may grow rightward; other boxes and existing membership remain constraints. Empty for other modes."
         }
       ],
-      "sourceLine": 1289
+      "sourceLine": 1300
     },
     {
       "name": "PreviewTurboMCPGraphCheck",
@@ -3875,7 +3913,7 @@
           "description": "Required graph text in the reader's dialect, using exact node type IDs and pin names. Pass complete forms, not truncated output; empty text, unbalanced parentheses, unclosed quotes, reader-error markers and partial-view markers are refused. Semicolon comments run to the end of the line, so closing parentheses inside comments do not close forms. No default text is supplied."
         }
       ],
-      "sourceLine": 1232
+      "sourceLine": 1243
     },
     {
       "name": "PreviewTurboMCPGraphCollapse",
@@ -3920,7 +3958,7 @@
           "description": "Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation."
         }
       ],
-      "sourceLine": 1611
+      "sourceLine": 1622
     },
     {
       "name": "PreviewTurboMCPGraphConnect",
@@ -3972,7 +4010,7 @@
           "description": "Exact input pin name from the reader, e.g. execute. Data replaces this input source; execution replaces only the named source output destination, preserving other incoming paths."
         }
       ],
-      "sourceLine": 1402
+      "sourceLine": 1413
     },
     {
       "name": "PreviewTurboMCPGraphCopy",
@@ -4024,7 +4062,7 @@
           "description": "Required string; pass empty. Anchor wiring is not implemented and any nonempty value is refused. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused."
         }
       ],
-      "sourceLine": 1594
+      "sourceLine": 1605
     },
     {
       "name": "PreviewTurboMCPGraphDead",
@@ -4048,7 +4086,7 @@
           "description": "Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
         }
       ],
-      "sourceLine": 1113
+      "sourceLine": 1124
     },
     {
       "name": "PreviewTurboMCPGraphFixBackward",
@@ -4079,7 +4117,7 @@
           "description": "Required boolean. false writes only when estimated straight-segment wire length decreases; true permits an equal or longer result and reports it. Force never bypasses identity, collision, comment or coordinate guards, and a no-op stays unchanged. Preview first; edit replans current state. No automatic compilation or saving."
         }
       ],
-      "sourceLine": 1220
+      "sourceLine": 1231
     },
     {
       "name": "PreviewTurboMCPGraphGroupMove",
@@ -4131,7 +4169,7 @@
           "description": "Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement."
         }
       ],
-      "sourceLine": 1329
+      "sourceLine": 1340
     },
     {
       "name": "PreviewTurboMCPGraphGroupPlacement",
@@ -4162,7 +4200,7 @@
           "description": "Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: [\"/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef\"]. Searches candidate positions near linked outside nodes; not a global optimum. No outside links or no shorter feasible candidate produces no proposal. Apply returned offsets and DestinationBox with EditTurboMCPGraphGroupMove; it rechecks current geometry."
         }
       ],
-      "sourceLine": 1340
+      "sourceLine": 1351
     },
     {
       "name": "PreviewTurboMCPGraphKnots",
@@ -4186,7 +4224,7 @@
           "description": "Exact existing Blueprint graph name, case-insensitive with surrounding whitespace ignored; empty, missing or ambiguous names are refused. Example: EventGraph."
         }
       ],
-      "sourceLine": 1167
+      "sourceLine": 1178
     },
     {
       "name": "PreviewTurboMCPGraphPatch",
@@ -4217,7 +4255,7 @@
           "description": "Nonempty graph text containing existing reader node IDs and only changed literal pin defaults. No node creation, removal or link rewiring. Example: a reader-derived PrintString form with its original ID and changed InString value."
         }
       ],
-      "sourceLine": 1537
+      "sourceLine": 1548
     },
     {
       "name": "PreviewTurboMCPGraphRemove",
@@ -4255,7 +4293,7 @@
           "description": "JSON array encoded as a string. Each object requires sourceNodeId, sourcePin, targetNodeId and targetPin for an existing link. Use [] when removing only nodes. Do not repeat links already removed by a selected node deletion. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused."
         }
       ],
-      "sourceLine": 1413
+      "sourceLine": 1424
     },
     {
       "name": "PreviewTurboMCPGraphReplace",
@@ -4286,7 +4324,7 @@
           "description": "Required complete ReadTurboMCPGraphLoad Format=edit document with its current tmcp-edit-v1 header. Retain unmodified forms, full lowercase node GUIDs and explicit incoming links. To delete an eligible node remove its form and add one ; tmcp-delete-v1: {\"nodeId\":\"32 lowercase hex digits\"} directive. Omission, unsupported state and stale or incomplete exports are refused. Use unique local labels on new forms when referring to their outputs."
         }
       ],
-      "sourceLine": 1306
+      "sourceLine": 1317
     },
     {
       "name": "PreviewTurboMCPGraphRepoint",
@@ -4352,7 +4390,7 @@
           "description": "Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
         }
       ],
-      "sourceLine": 1380
+      "sourceLine": 1391
     },
     {
       "name": "PreviewTurboMCPGraphSequence",
@@ -4390,7 +4428,7 @@
           "description": "Optional boolean, default true. Copy supported pure self, variable-get and literal sources per selected consumer when true; unrelated values are untouched. false preserves shared sources. Splitting may create nodes; use the edit result IDs, not provisional preview IDs."
         }
       ],
-      "sourceLine": 1512
+      "sourceLine": 1523
     },
     {
       "name": "PreviewTurboMCPGraphSplitValue",
@@ -4421,7 +4459,7 @@
           "description": "Required exact reader ID or unique hexadecimal node key of at least six digits in the named graph. Missing or ambiguous IDs are refused. The source must have one unsplit data output and at most 4096 connected consumer inputs. Preview IDs for new copies are provisional; use edit-result IDs for subsequent calls. No compile or save is performed."
         }
       ],
-      "sourceLine": 1502
+      "sourceLine": 1513
     },
     {
       "name": "PreviewTurboMCPGraphSwapCall",
@@ -4473,7 +4511,7 @@
           "description": "JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {\"pin_map\":{\"Old\":\"New\"}}. Unknown fields are refused."
         }
       ],
-      "sourceLine": 1359
+      "sourceLine": 1370
     },
     {
       "name": "PreviewTurboMCPGraphTidy",
@@ -4602,7 +4640,7 @@
           "description": "0 (default) returns the usual preview. Use 1..20 to request a bounded coordinate page with total and next offset. Request plan and geometry pages separately; no edit, compile or save occurs. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused. Stock ForLoopWithBreak/ForEachLoopWithBreak Break and DoOnce Reset wires are preserved as feedback, not forward layout dependencies. Other cycles in the selected dependencies still refuse. Unselected nodes remain fixed; unrelated fixed cycles do not prevent scoped tidy."
         }
       ],
-      "sourceLine": 1205
+      "sourceLine": 1216
     },
     {
       "name": "PreviewTurboMCPGraphTransfer",
@@ -4664,7 +4702,7 @@
           "description": "Required compiled Blueprint interface asset path/name, such as /Game/Interfaces/BPI_Menu.BPI_Menu, or a Blueprint-implementable native /Script/Module.Interface class path. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 982
+      "sourceLine": 993
     },
     {
       "name": "PreviewTurboMCPInterfaceRemove",
@@ -4733,7 +4771,7 @@
           "description": "Pass an empty string for the Unreal type default. Otherwise provide a schema-valid scalar/struct literal, for example 7 for int. Explicit object/class/container defaults refuse; assign them in graph logic. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 1002
+      "sourceLine": 1013
     },
     {
       "name": "PreviewTurboMCPLocalVariableRemove",
@@ -4764,7 +4802,7 @@
           "description": "Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names."
         }
       ],
-      "sourceLine": 1051
+      "sourceLine": 1062
     },
     {
       "name": "PreviewTurboMCPLocalVariableRename",
@@ -4802,7 +4840,7 @@
           "description": "New identifier; collisions with function parameters or locals refuse."
         }
       ],
-      "sourceLine": 1060
+      "sourceLine": 1071
     },
     {
       "name": "PreviewTurboMCPLocalVars",
@@ -4833,7 +4871,7 @@
           "description": "JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {\"<exact output ID>\":\"Subtotal\"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit."
         }
       ],
-      "sourceLine": 1122
+      "sourceLine": 1133
     },
     {
       "name": "PreviewTurboMCPMaterialBlocks",
@@ -4850,7 +4888,7 @@
           "description": "Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances and material functions are refused. For an instance, explicitly name its parent material. Blocks are existing comment boxes; this tool does not create boxes or perform a full graph layout."
         }
       ],
-      "sourceLine": 1568
+      "sourceLine": 1579
     },
     {
       "name": "PreviewTurboMCPMaterialLabelPromote",
@@ -4867,7 +4905,7 @@
           "description": "Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; explicitly name the parent to edit its graph."
         }
       ],
-      "sourceLine": 1559
+      "sourceLine": 1570
     },
     {
       "name": "PreviewTurboMCPMaterialTidy",
@@ -4891,7 +4929,7 @@
           "description": "Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty."
         }
       ],
-      "sourceLine": 1549
+      "sourceLine": 1560
     },
     {
       "name": "PreviewTurboMCPMergeMembers",
@@ -4960,7 +4998,7 @@
           "description": "Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse."
         }
       ],
-      "sourceLine": 1440
+      "sourceLine": 1451
     },
     {
       "name": "PreviewTurboMCPNodePins",
@@ -4991,7 +5029,7 @@
           "description": "Required exact, case-sensitive ID returned by PreviewTurboMCPNodeType. Copy the complete ID; empty or approximate names are refused. For Function|Result, the temporary probe mirrors the function's existing Return output pins; it leaves the live graph unchanged."
         }
       ],
-      "sourceLine": 1153
+      "sourceLine": 1164
     },
     {
       "name": "PreviewTurboMCPNodeType",
@@ -5029,7 +5067,7 @@
           "description": "Maximum results as digits from 1 to 200, e.g. 10. Empty defaults to 10; signs, fractions, zero and larger values are refused."
         }
       ],
-      "sourceLine": 1138
+      "sourceLine": 1149
     },
     {
       "name": "PreviewTurboMCPOverrideAdd",
@@ -5053,7 +5091,7 @@
           "description": "Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default."
         }
       ],
-      "sourceLine": 1071
+      "sourceLine": 1082
     },
     {
       "name": "PreviewTurboMCPPlayInvoke",
@@ -5146,7 +5184,7 @@
           "description": "Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice."
         }
       ],
-      "sourceLine": 1632
+      "sourceLine": 1643
     },
     {
       "name": "PreviewTurboMCPStructNew",
@@ -5170,7 +5208,7 @@
           "description": "Required comma-separated Name: Type declarations, such as Count: int, default=1, Label: text, tooltip=Item label. Options default=, tooltip= and category= attach to the preceding field and may appear once each. Empty input is refused; empty option values are skipped during creation. Names must be unique ignoring case. Types include bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable struct/enum paths; array<T>, set<T>, map<K,V>; a full class path denotes an object reference, for example Array</Script/Engine.SoundBase>. Nested containers are refused and set elements/map keys must be hashable. Use Unreal literal syntax for defaults; plain top-level commas delimit fields or options."
         }
       ],
-      "sourceLine": 1624
+      "sourceLine": 1635
     },
     {
       "name": "PreviewTurboMCPToolset",
@@ -5179,7 +5217,7 @@
       "summary": "Report registered schema sizes without invoking tools or changing assets",
       "description": "Report registered schema sizes without invoking tools or changing assets. Returns the total schema characters across all registered toolsets, then the size of each registered TurboMCP toolset or its missing-registration notice. Whole-toolset sizes are not compared with the 2000-character compact-help budget. This is metadata inspection, not an edit preview or image capture.",
       "parameters": [],
-      "sourceLine": 1012
+      "sourceLine": 1023
     },
     {
       "name": "PreviewTurboMCPVariableFlags",
@@ -5224,7 +5262,7 @@
           "description": "Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag."
         }
       ],
-      "sourceLine": 1450
+      "sourceLine": 1461
     },
     {
       "name": "PreviewTurboMCPVariableRemove",
@@ -5248,7 +5286,7 @@
           "description": "Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable."
         }
       ],
-      "sourceLine": 1035
+      "sourceLine": 1046
     },
     {
       "name": "PreviewTurboMCPVariableRename",
@@ -5279,7 +5317,7 @@
           "description": "New valid member identifier. Case-only renames are refused. Copy the returned confirmation token to EditTurboMCPVariableRename."
         }
       ],
-      "sourceLine": 1043
+      "sourceLine": 1054
     },
     {
       "name": "PreviewTurboMCPVarsAdd",
@@ -5303,7 +5341,7 @@
           "description": "Required comma-separated Name: Type declarations, e.g. Health: float default=100 category=Stats. Optional space-separated key=value fields: default (alias value), category, tooltip, private, readonly, instanceEditable, exposeOnSpawn. Flags default false and accept true/false, 1/0, yes/no, on/off. Other fields default empty; empty list is refused. Values cannot contain ungrouped spaces or commas. Types include basic scalars, named engine structs, enum/struct assets, object/class/softobject/softclass<ClassPath>, Array<T>, Set<T>, Map<K,V>; map values must be basic scalar types. Duplicate names/options are refused. Defaults are validated as Unreal property text before adding any variables; compile separately before saving."
         }
       ],
-      "sourceLine": 1029
+      "sourceLine": 1040
     },
     {
       "name": "PreviewTurboMCPVcsCheckout",
@@ -5320,7 +5358,7 @@
           "description": "Comma- or pipe-separated asset paths or unique names, e.g. /Game/Tests/BP_NodeTest. Assets must have files on disk. Empty reports provider status only. Each unresolved asset is reported separately."
         }
       ],
-      "sourceLine": 1640
+      "sourceLine": 1651
     },
     {
       "name": "PreviewTurboMCPWidgetAdd",
@@ -5368,6 +5406,37 @@
       "sourceLine": 936
     },
     {
+      "name": "PreviewTurboMCPWidgetClassReplace",
+      "group": "Preview",
+      "toolset": "TurboMCP.TurboMCPPreviewToolset",
+      "summary": "Preview a new class for one placed designer widget; nothing changes",
+      "description": "Preview a new class for one placed designer widget; nothing changes. Lists what the edit keeps, converts and blocks, and returns a confirm token. Kept: the name, the variable flag and its guid, the parent slot object with its values and index, the children in order, desired focus and navigation by name. Copied: each authored value whose property has the same name and type on the new class; an owned subobject is duplicated. Converted: graph nodes that call or read a member of the old class, and bound events, when the new class has the same member and signature. Blocked items stop the edit. Blocked: an authored value with no match; a reference with no match; a setter of the widget variable; a cast whose result changes; an animation of the widget; named slot content; a panel with children into a non-panel; several children into a one-child panel; a child slot value with no match in the new slot class. A designer ListView replacement never migrates runtime entries. Requires an idle editor outside PIE. Checks cover this Blueprint only, not external assets or child Blueprints.",
+      "parameters": [
+        {
+          "name": "Asset",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu."
+        },
+        {
+          "name": "Widget",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required exact designer object name from ReadTurboMCPWidgetTree, for example TitleText. The root widget is allowed; named slot content is refused."
+        },
+        {
+          "name": "NewClass",
+          "type": "const FString&",
+          "required": true,
+          "default": null,
+          "description": "Required concrete widget class: a native path such as /Script/UMG.RichTextBlock, or a compiled Widget Blueprint path or name such as /Game/UI/WBP_Card. Abstract, deprecated, non-widget and circular classes refuse."
+        }
+      ],
+      "sourceLine": 956
+    },
+    {
       "name": "PreviewTurboMCPWidgetEvent",
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
@@ -5403,7 +5472,7 @@
           "description": "Exact BlueprintAssignable multicast delegate name on the widget class, e.g. OnClicked for UButton; not a display label. Return/writable-output signatures refuse. Connect the new event body separately, then compile and save explicitly. This differs from BindNewEvent on an existing runtime delegate input."
         }
       ],
-      "sourceLine": 1459
+      "sourceLine": 1470
     },
     {
       "name": "PreviewTurboMCPWidgetProperty",
@@ -5489,7 +5558,7 @@
           "description": "Required Widget Blueprint path or unique name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved and non-Widget Blueprint assets are refused."
         }
       ],
-      "sourceLine": 1081
+      "sourceLine": 1092
     },
     {
       "name": "PreviewTurboMCPWidgetSubtreeCopy",
@@ -5534,7 +5603,7 @@
           "description": "Optional, default false. Rename colliding copied widgets with _Copy, _Copy2, etc.; preview/edit list every mapping. The source and existing target widgets are untouched. Explicit navigation inside the subtree is remapped; outside navigation refuses. Graphs, animations and custom string references are not migrated. Edit recalculates names, so inspect its returned mapping. @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving."
         }
       ],
-      "sourceLine": 965
+      "sourceLine": 976
     },
     {
       "name": "ReadTurboMCPAssetCost",
@@ -6002,7 +6071,7 @@
       "summary": "Inspect editor readiness for ordinary transactional asset edits; does not edit, compile or save",
       "description": "Inspect editor readiness for ordinary transactional asset edits; does not edit, compile or save. Reports play/simulation, active transactions, transaction availability and recovery blocks. This is a snapshot, not a queue, permission grant or reservation. Each edit still checks its preferences, asset and safety requirements. Play-control tools have separate rules.",
       "parameters": [],
-      "sourceLine": 1934
+      "sourceLine": 1945
     },
     {
       "name": "ReadTurboMCPEditorLog",
