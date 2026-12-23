@@ -84,11 +84,41 @@ namespace FTurboMCPDataTableRows
 		bool bUnchanged = false;
 	};
 
+	/** The state of one named row after every operation of the request, in the given order. */
+	enum class ERowFinal : uint8
+	{
+		/** The row existed and every set gave its current values. */
+		Unchanged,
+		/** The row existed and keeps the fields that no set named. */
+		Changed,
+		/** The row did not exist and the request adds it. */
+		Added,
+		/** A removal ran before a later set, so the row starts again from the struct defaults. */
+		Replaced,
+		/** The row existed and the request removes it. */
+		Removed,
+		/** The request adds the row and removes it again, so the table keeps no such row. */
+		Absent,
+	};
+
+	/** One row named by the request, as it is after the last operation. */
+	struct FRowFinal
+	{
+		FString RowName;
+		ERowFinal State = ERowFinal::Unchanged;
+
+		/** The engine export text of the final row. Empty for `Removed` and `Absent`. */
+		FString Text;
+	};
+
 	/** What a plan found, whether or not it is acceptable. */
 	struct FPlan
 	{
 		/** In the order given, so the preview reads like the request. */
 		TArray<FRowOp> Ops;
+
+		/** One entry per named row, in the order of first use. Empty when the plan has refusals. */
+		TArray<FRowFinal> Finals;
 
 		/** Every field a Set would change, INCLUDING the ones already at the requested value, flagged. */
 		TArray<FFieldChange> Changes;
@@ -108,9 +138,17 @@ namespace FTurboMCPDataTableRows
 	/** Parse the caller's operation text into operations, or return an error naming the accepted spelling. */
 	FString Parse(const TArray<FString>& Lines, TArray<FRowOp>& Out);
 
-	/** Work out what would change, WITHOUT writing. Everything a writer must refuse is refused here. */
+	/**
+	 * Work out what would change, WITHOUT writing. Everything a writer must refuse is refused here.
+	 *
+	 * The operations apply in the given order (ARC08). A set on an absent row adds the row from the
+	 * struct defaults. A removal of a row that is absent at that point of the sequence is refused.
+	 */
 	FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out);
 
-	/** Carry the plan out in one transaction, then RE-READ the rows back and compare. */
+	/**
+	 * Apply the final planned state of each row in one transaction, then RE-READ the rows back and compare.
+	 * The sequence runs again against the table as it is now, so a table that changed after planning is refused.
+	 */
 	FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport);
 }
