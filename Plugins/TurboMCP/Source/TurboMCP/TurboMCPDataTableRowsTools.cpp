@@ -83,6 +83,36 @@ namespace
 			Out += FString::Printf(TEXT("\n  + %s"), *Name);
 		}
 
+		// The operations apply in the given order, so a field list alone cannot show the result for a row
+		// that is set, removed and set again. This section is the result.
+		using FTurboMCPDataTableRows::ERowFinal;
+		Out += FString::Printf(TEXT("\nfinal state of each named row, after every operation in order: %d"), Plan.Finals.Num());
+		for (const FTurboMCPDataTableRows::FRowFinal& Final : Plan.Finals)
+		{
+			switch (Final.State)
+			{
+			case ERowFinal::Removed:
+				Out += FString::Printf(TEXT("\n  %s: removed"), *Final.RowName);
+				break;
+			case ERowFinal::Absent:
+				Out += FString::Printf(TEXT("\n  %s: absent; the request adds and removes it, so the table keeps no such row"), *Final.RowName);
+				break;
+			case ERowFinal::Added:
+				Out += FString::Printf(TEXT("\n  %s: added = %s"), *Final.RowName, *Final.Text);
+				break;
+			case ERowFinal::Replaced:
+				Out += FString::Printf(TEXT("\n  %s: replaced; a removal comes first, so a field that no later set names has its struct default = %s"),
+					*Final.RowName, *Final.Text);
+				break;
+			case ERowFinal::Changed:
+				Out += FString::Printf(TEXT("\n  %s: changed = %s"), *Final.RowName, *Final.Text);
+				break;
+			case ERowFinal::Unchanged:
+				Out += FString::Printf(TEXT("\n  %s: unchanged = %s"), *Final.RowName, *Final.Text);
+				break;
+			}
+		}
+
 		// REFUSALS LAST, SO A PREVIEW WITH ANY IS UNMISTAKABLE, and spelled `error:` so both the preview and the
 		// edit surface the same wording - the spec requires that a Preview and its Edit twin REFUSE THE SAME INPUT.
 		for (const FString& Refusal : Plan.Refusals)

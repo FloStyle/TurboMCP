@@ -969,12 +969,25 @@
       "level": "L3",
       "action": "Create private variable and access it from an external Blueprint",
       "expected": "Engine private metadata present, prohibited access fails compilation",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.DataTable.OrderedOps and Tools/test-datatable-rows.py (run_ordered_checks)",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-datatable-quality,test-datatable-rows",
+        "--execute"
+      ],
+      "selector": "TurboMCP.DataTable.OrderedOps (F01 sections); test-datatable-rows run_ordered_checks",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableRows.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableRowsTools.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableOrderTest.cpp",
+        "Tools/test-datatable-rows.py"
+      ],
+      "fixture": "Owned transient DataTable of FTurboMCPKitRow (native) and a scratch row of /DatasmithContent/Datasmith/AreaLightsTable (suite)",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -985,12 +998,25 @@
       "level": "L3",
       "action": "Set valid then invalid struct defaults",
       "expected": "Valid value reads back exactly, invalid value cannot report success",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.DataTable.OrderedOps and Tools/test-datatable-rows.py (run_ordered_checks)",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-datatable-quality,test-datatable-rows",
+        "--execute"
+      ],
+      "selector": "TurboMCP.DataTable.OrderedOps (F02 section); test-datatable-rows run_ordered_checks",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableRows.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableRowsTools.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableOrderTest.cpp",
+        "Tools/test-datatable-rows.py"
+      ],
+      "fixture": "Owned transient DataTable of FTurboMCPKitRow (native) and a scratch row of /DatasmithContent/Datasmith/AreaLightsTable (suite)",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
