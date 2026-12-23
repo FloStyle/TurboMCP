@@ -164,13 +164,17 @@ def node_count(session, graph):
 
 
 def without_image_names(preview):
-    """The preview with the file name stem of its preview images replaced by a constant.
+    """The preview with the GUID of each preview image name replaced by a constant.
 
-    Each preview writes its two images under a new GUID stem, so that a later preview never replaces a
-    file that a client still reads. The stem is the only part of the text that is not computed from the
-    graph.
+    Each preview image gets a new GUID in its name, so that a later preview never replaces a file that a
+    client still reads. The GUID is the only part of the text that is not computed from the graph.
     """
-    return re.sub(r"(TurboMCP/Previews/)[0-9A-Fa-f]{32}(-(?:before|after)\.png)", r"\1<stem>\2", preview)
+    return re.sub(r"_[0-9A-F]{32}\.png", "_<guid>.png", preview)
+
+
+def image_paths(preview):
+    """Every PNG path that a preview names."""
+    return re.findall(r"\S+\.png", preview)
 
 
 def without_dirty_report(answer):
@@ -302,6 +306,12 @@ def main():
     check("the second preview is identical to the first",
           without_image_names(preview) == without_image_names(preview_again),
           "a preview that differs from itself is not a preview")
+    # Issue #65 CP-23: the preview images go through the capture writer, which keeps at most
+    # MaxCaptureFiles of them, so each one is in the capture folder with the capture name form.
+    images = image_paths(preview_again)
+    check("the preview images are in the capture folder with the capture name form",
+          bool(images) and all(re.search(r"/TurboMCP/Captures/[^/]+_[0-9A-F]{32}\.png$", path.replace("\\", "/"))
+                               for path in images), str(images))
 
     # -----------------------------------------------------------------------------------------
     print()

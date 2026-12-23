@@ -268,6 +268,7 @@ bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
     const FString First = Preview(); AddInfo(First);
     TestTrue(TEXT("Member preview succeeds"), First.StartsWith(TEXT("preview:")));
     TestTrue(TEXT("Preview lists owner, child and external caller"), First.Contains(Owner->GetPathName()) && First.Contains(Child->GetPathName()) && First.Contains(Caller->GetPathName()));
+    TestTrue(TEXT("Preview reports the size of its direct scan"), First.Contains(TEXT("registered packages inspected:")));
     TestFalse(TEXT("Preview leaves package clean"), Package->IsDirty());
     TestEqual(TEXT("Preview leaves declaration unchanged"), Owner->NewVariables[0].VarName, FName(TEXT("Value")));
     SetDefault(Owner, TEXT("Value"), 43); SetDefault(Child, TEXT("Value"), 43);
@@ -486,6 +487,83 @@ bool FTurboMCPVariableRemoveScanBoundsTest::RunTest(const FString& Parameters)
             FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRemove") : TEXT("schema:PreviewTurboMCPVariableRemove"));
         TestTrue(FString(TEXT("Remove help states the scan limits: ")) + Toolset, Help.Contains(TEXT("4096")) && Help.Contains(TEXT("2048")));
     }
+    return !HasAnyErrors();
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPFunctionDependencyScan.h"
+namespace TurboMCPVariableRemoval::MemberRename
+{
+FString ScanPackages(const TArray<FName>& ClassPackages, TFunctionRef<bool(FName, TArray<FName>&)> GetReferencers,
+    TFunctionRef<bool(FName)> IsUnsaved, TFunctionRef<bool(FName, FString&)> InspectCandidate, TArray<FName>& OutPackages);
+}
+// Issue #69: the member rename uses the scan of the member remove. A long chain of transitive referencers
+// is not inspected, and a reader in a referencer of a child Blueprint is. A synthetic registry stands
+// in for the 300 disk packages that the old 256-package limit refused.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameScanBoundsTest,
+    "TurboMCP.Variables.RenameScanBounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberRenameScanBoundsTest::RunTest(const FString& Parameters)
+{
+    using TurboMCPVariableRemoval::MemberRename::ScanPackages;
+    const FName Owner(TEXT("/Game/Tests/RenameOwner"));
+    const FName Direct(TEXT("/Game/Tests/RenameReader"));
+    const FName Child(TEXT("/Game/Tests/RenameChild"));
+    const FName ChildReader(TEXT("/Game/Tests/RenameChildReader"));
+    TMap<FName, TArray<FName>> Referencers;
+    Referencers.FindOrAdd(Owner) = {Direct, Child};
+    Referencers.FindOrAdd(Child) = {ChildReader};
+    FName Previous = Direct;
+    for (int32 Index = 0; Index < 300; ++Index)
+    {
+        const FName Next(*FString::Printf(TEXT("/Game/Tests/RenameConsumer_%03d"), Index));
+        Referencers.FindOrAdd(Previous).Add(Next);
+        Previous = Next;
+    }
+    auto GetReferencers = [&Referencers](FName Package, TArray<FName>& Out)
+    {
+        if (const TArray<FName>* Found = Referencers.Find(Package)) Out.Append(*Found);
+        return true;
+    };
+    TArray<FName> Inspected;
+    auto Inspect = [&Inspected, &Child](FName Package, FString&) { Inspected.Add(Package); return Package == Child; };
+    TArray<FName> Packages;
+    const FString Error = ScanPackages({Owner}, GetReferencers, [](FName) { return false; }, Inspect, Packages);
+    TestTrue(TEXT("A chain of 300 transitive referencers does not refuse: ") + Error, Error.IsEmpty());
+    TestEqual(TEXT("Only direct referencers of the owner and of its child are candidates"), Packages.Num(), 4);
+    TestTrue(TEXT("A referencer of the child Blueprint is inspected"), Inspected.Contains(ChildReader));
+    TestFalse(TEXT("A consumer of a reader is not inspected"), Inspected.Contains(FName(TEXT("/Game/Tests/RenameConsumer_000"))));
+
+    const FString Over = ScanPackages({Owner},
+        [](FName, TArray<FName>& Out)
+        {
+            for (int32 Index = 0; Index <= FTurboMCPFunctionPackageScan::MaxCandidates; ++Index)
+                Out.Add(FName(*FString::Printf(TEXT("/Game/Tests/RenameUser_%05d"), Index)));
+            return true;
+        },
+        [](FName) { return false; }, [](FName, FString&) { return false; }, Packages);
+    TestTrue(TEXT("The candidate limit refuses with the rename next step: ") + Over,
+        Over.Contains(TEXT("More than 4096 packages refer directly")) && Over.Contains(TEXT("My Blueprint panel")));
+
+    auto NoMetadata = [](FName, TArray<FName>&) { return false; };
+    TestTrue(TEXT("Missing referencer metadata of a saved package refuses"),
+        ScanPackages({Owner}, NoMetadata, [](FName) { return false; }, Inspect, Packages).Contains(TEXT("Referencer metadata is unavailable")));
+    TestTrue(TEXT("An unsaved package has no referencer metadata, and the resident scan covers it"),
+        ScanPackages({Owner}, NoMetadata, [](FName) { return true; }, Inspect, Packages).IsEmpty());
+
+    const FString Refused = ScanPackages({Owner}, GetReferencers, [](FName) { return false; },
+        [](FName, FString& Why) { Why = TEXT("A map needs manual inspection: /Game/Tests/Map."); return false; }, Packages);
+    TestTrue(TEXT("An inspection refusal reaches the caller: ") + Refused, Refused.StartsWith(TEXT("A map needs manual inspection")));
+
+    for (const TCHAR* Toolset : {TEXT("TurboMCPPreviewToolset"), TEXT("TurboMCPEditToolset")})
+    {
+        const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset,
+            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRename") : TEXT("schema:PreviewTurboMCPVariableRename"));
+        AddInfo(Help.Left(600));
+        TestFalse(FString(TEXT("Rename help no longer states the 256-package limit: ")) + Toolset, Help.Contains(TEXT("256")));
+    }
+    const FString PreviewHelp = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCPPreviewToolset"), TEXT("schema:PreviewTurboMCPVariableRename"));
+    TestTrue(TEXT("Rename help states the direct scan and its limit"), PreviewHelp.Contains(TEXT("direct referencers")) && PreviewHelp.Contains(TEXT("4096")));
     return !HasAnyErrors();
 }
 #endif
