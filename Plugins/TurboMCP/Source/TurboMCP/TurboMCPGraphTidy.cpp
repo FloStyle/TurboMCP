@@ -820,10 +820,20 @@ namespace
             && FMath::IsFinite(Offset.X) && FMath::IsFinite(Offset.Y);
     }
 
-	/** Accept both node-id forms emitted by the graph readers. */
-	bool NodeAnswersToId(const UEdGraphNode* InNode, const FString& InId)
+	/**
+	 * The plan index of the one node that an ID names, by the shared node selection rule.
+	 *
+	 * Returns INDEX_NONE when the ID is not a node ID, names no node, or names more than one node.
+	 * OutError then holds the shared refusal text after the name of the tidy parameter.
+	 */
+	int32 FindPlannedNodeIndex(const UEdGraph* InGraph, const TMap<const UEdGraphNode*, int32>& InIndexByNode,
+		const TCHAR* InParameter, const FString& InId, FString& OutError)
 	{
-        return TurboMCPNodeId::MatchesNode(InNode, InId);
+		FString IdError;
+		// Every node of the graph has a plan entry.
+		if (const UEdGraphNode* Node = TurboMCPNodeId::SelectNode(InGraph, InId, IdError)) return InIndexByNode.FindChecked(Node);
+		OutError = FString::Printf(TEXT("%s: %s Tidy did not move anything."), InParameter, *IdError);
+		return INDEX_NONE;
 	}
 
 	/**
@@ -1181,19 +1191,9 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 			const FString Id = RequestedId.TrimStartAndEnd();
             if (Id == TEXT("@unboxed")) continue;
             bExplicitNodes = true;
-            const FNode* Found = nullptr;
-            int32 MatchCount = 0;
-            for (const FNode& Candidate : OutPlan.Nodes)
-                if (NodeAnswersToId(Candidate.Node, Id)) { Found = &Candidate; ++MatchCount; }
-            if (MatchCount > 1)
-            { OutError = TEXT("Ambiguous node ID; use a longer unique key or an exact reader ID: ") + Id; return false; }
-
-			if (Found == nullptr)
-			{
-				OutError = FString::Printf(TEXT("no node with id '%s' in graph '%s'; tidy did not move anything."),
-					*RequestedId, *OutPlan.GraphName);
-				return false;
-			}
+            const int32 FoundIndex = FindPlannedNodeIndex(Graph, IndexByNode, TEXT("NodeIds"), Id, OutError);
+            if (FoundIndex == INDEX_NONE) return false;
+            const FNode* Found = &OutPlan.Nodes[FoundIndex];
 			if (Found->bIsComment)
 			{
 				TArray<FString> Members;
@@ -1404,12 +1404,11 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     for(FString Id:WrapIds)
     {
         Id=Id.TrimStartAndEnd();
-        int32 Found=INDEX_NONE,Matches=0;
-        for(int32 I=0;I<OutPlan.Nodes.Num();++I)
-            if(NodeAnswersToId(OutPlan.Nodes[I].Node,Id)) {Found=I;++Matches;}
-        if(Matches!=1 || OutPlan.Nodes[Found].bIsPure || OutPlan.Nodes[Found].bIsComment
+        const int32 Found=FindPlannedNodeIndex(Graph,IndexByNode,TEXT("WrapAfter"),Id,OutError);
+        if(Found==INDEX_NONE) return false;
+        if(OutPlan.Nodes[Found].bIsPure || OutPlan.Nodes[Found].bIsComment
             || (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[Found].Key)))
-        {OutError=TEXT("WrapAfter requires unique execution node IDs within the selected scope");return false;}
+        {OutError=TEXT("WrapAfter requires execution node IDs within the selected scope");return false;}
         bool HasContinuation=false;
         for(const FWire& W:OutPlan.Wires)
             if(W.SourceNodeIndex==Found && W.OutputPin && !W.bControlFeedback && W.OutputPin->PinType.PinCategory==TEXT("exec")) HasContinuation=true;
@@ -1513,13 +1512,12 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     int32 Previous=INDEX_NONE; TSet<int32> MainSeen;
     for(const FString& Id:MainIds)
     {
-        int32 Current=INDEX_NONE;
-        for(int32 I=0;I<OutPlan.Nodes.Num();++I) if(NodeAnswersToId(OutPlan.Nodes[I].Node,Id))
-        { if(Current!=INDEX_NONE) { OutError=TEXT("Ambiguous MainPath node ID: ")+Id; return false; } Current=I; }
+        const int32 Current=FindPlannedNodeIndex(Graph,IndexByNode,TEXT("MainPath"),Id,OutError);
+        if(Current==INDEX_NONE) return false;
         // An explicit path may start at an immovable predecessor. It supplies direction,
         // not selection ownership; every subsequent node must belong to the selection.
         const bool bFixedFirstAnchor = !bAutoMainPath && Previous == INDEX_NONE && MainIds.Num() > 1;
-        if(Current==INDEX_NONE || MainSeen.Contains(Current) || OutPlan.Nodes[Current].bIsPure || OutPlan.Nodes[Current].bIsComment
+        if(MainSeen.Contains(Current) || OutPlan.Nodes[Current].bIsPure || OutPlan.Nodes[Current].bIsComment
             || (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[Current].Key) && !bFixedFirstAnchor))
         { OutError=TEXT("MainPath requires distinct execution nodes in the selected scope. Only the first explicit node may be a fixed predecessor connected to the next selected node."); return false; }
         if(Previous!=INDEX_NONE)
