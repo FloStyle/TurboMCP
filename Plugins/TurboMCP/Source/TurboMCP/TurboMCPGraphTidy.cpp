@@ -1757,7 +1757,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	// Each box level adds a title bar and padding above its members, and padding below them.
 	// A row reserves that space from the number of boxes around its members.
 	const bool bFlowComments = OutPlan.bCompactBlocks && OutPlan.SelectedNodeKeys.IsEmpty();
-	auto ArrangeRows = [&OutPlan, &MainPredecessor, &OwnerOfNode, bFlowComments, SpacingX, SpacingY, BlockBandGap, InLanePitch](const TArray<int32>& Free, double FreeStartX, double FreeStartY)
+	auto ArrangeRows = [&OutPlan, &MainPredecessor, &OwnerOfNode, bFlowComments, bCreateBoxes, SpacingX, SpacingY, BlockBandGap, InLanePitch](const TArray<int32>& Free, double FreeStartX, double FreeStartY)
 	{
 			// Execution components form separate rows; data sharing must not merge event chains.
 			TMap<int32, int32> RowOf;
@@ -2343,6 +2343,12 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                         if(EarlierCalls.Contains(W.SourceNodeIndex) && Members.Contains(W.TargetNodeIndex) && W.OutputPin->PinType.PinCategory!=TEXT("exec")) Summary=true;
                     const double Extra=Summary?FMath::Max(0.0,PreviousRight+SpacingX-Left):0.0;
                     double Bottom=LaneY;
+                    // The generated box of the first lane also holds the Sequence and the nodes before it.
+                    // A Sequence with many outputs is taller than its calls. Without its height, that box
+                    // overlaps the box of the second lane, and packing moves the source of every lane wire.
+                    if(bCreateBoxes && LaneIndex==0)
+                        for(int32 I:Free) if(OutPlan.Nodes[I].BlockIndex==SeqNode.BlockIndex && !Members.Contains(I))
+                            Bottom=FMath::Max(Bottom,OutPlan.Nodes[I].PlannedY+OutPlan.Nodes[I].Height);
                     for(int32 Stage=0;Stage<Lane.Num();++Stage)
                     {
                         FNode& N=OutPlan.Nodes[Lane[Stage]]; N.PlannedX=Columns[Stage]+Extra; N.PlannedY=LaneY;
@@ -3625,176 +3631,190 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         }
         // Fit smaller sets first so parent bounds include every child title.
         Groups.StableSort([](const FGroup& A,const FGroup& B){return A.Members.Num()<B.Members.Num();});
-        for (const FGroup& Group:Groups)
+        // A box that tidy packs later moves its members right. A wire that passes an earlier box
+        // can end at one of those members, so its curve moves after the pack of that box.
+        // Pack again from the moved positions. Each pass only moves boxes right.
+        // Stop when no box moves. The pass cap bounds the cost of a dense plan. A crossing that
+        // stays after the last pass is counted by the "unrelated box crossings" measure.
+        const int32 FirstGenerated=OutPlan.Boxes.Num();
+        const int32 MaxPasses=FMath::Min(Groups.Num(),16)+1;
+        for (int32 Pass=0;Pass<MaxPasses;++Pass)
         {
-            FBox Box; Box.bGenerated=true; Box.Text=Group.Title;
-            Box.Key=FString::Printf(TEXT("generated-box-%d"),OutPlan.Boxes.Num());
-            double L=TNumericLimits<double>::Max(),T=L,R=-L,B=-L;
-            auto Include=[&](double X,double Y,double W,double H){L=FMath::Min(L,X);T=FMath::Min(T,Y);R=FMath::Max(R,X+W);B=FMath::Max(B,Y+H);};
-            for (int32 I:Group.Members)
-            { const FNode& N=OutPlan.Nodes[I]; Box.MemberKeys.Add(N.Key); Include(N.PlannedX,N.PlannedY,N.Width,N.Height); }
-            for (const FGetterCopy& Copy:OutPlan.GetterCopies)
-                for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node)
-                { Include(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height); break; }
-            bool bAlreadyCovered=false;
-            for (const FBox& Existing:OutPlan.Boxes)
+            OutPlan.Boxes.SetNum(FirstGenerated);
+            bool bShifted=false;
+            for (const FGroup& Group:Groups)
             {
-                bool bContains=true;
-                for (const FString& Key:Box.MemberKeys)
+                FBox Box; Box.bGenerated=true; Box.Text=Group.Title;
+                Box.Key=FString::Printf(TEXT("generated-box-%d"),OutPlan.Boxes.Num());
+                double L=TNumericLimits<double>::Max(),T=L,R=-L,B=-L;
+                auto Include=[&](double X,double Y,double W,double H){L=FMath::Min(L,X);T=FMath::Min(T,Y);R=FMath::Max(R,X+W);B=FMath::Max(B,Y+H);};
+                for (int32 I:Group.Members)
+                { const FNode& N=OutPlan.Nodes[I]; Box.MemberKeys.Add(N.Key); Include(N.PlannedX,N.PlannedY,N.Width,N.Height); }
+                for (const FGetterCopy& Copy:OutPlan.GetterCopies)
+                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node)
+                    { Include(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height); break; }
+                bool bAlreadyCovered=false;
+                for (const FBox& Existing:OutPlan.Boxes)
                 {
-                    const FNode& N=OutPlan.Nodes[NodeIndexByKey[Key]];
-                    bContains &= Existing.MemberKeys.Contains(Key) || (N.Node && Existing.MemberKeys.Contains(N.Node->GetName()));
-                }
-                if (!Existing.bGenerated && bContains) { bAlreadyCovered=true; break; }
-                bool bChild=true;
-                for (const FString& Key:Existing.MemberKeys)
-                {
-                    const int32* I=NodeIndexByKey.Find(Key);
-                    bChild &= I && Group.Members.Contains(*I);
-                }
-                if (bChild && !Existing.MemberKeys.IsEmpty()) Include(Existing.PlannedX,Existing.PlannedY,Existing.PlannedWidth,Existing.PlannedHeight);
-            }
-            if (bAlreadyCovered) continue;
-            Box.PlannedX=FMath::FloorToDouble(L-FitPadding); Box.PlannedY=FMath::FloorToDouble(T-TitleBarHeight-FitPadding);
-            Box.PlannedWidth=FMath::CeilToDouble(R+FitPadding-Box.PlannedX); Box.PlannedHeight=FMath::CeilToDouble(B+FitPadding-Box.PlannedY);
-            if (Box.PlannedX<MIN_int32 || Box.PlannedY<MIN_int32 || Box.PlannedX+Box.PlannedWidth>MAX_int32 || Box.PlannedY+Box.PlannedHeight>MAX_int32)
-            { OutError=TEXT("Generated comment exceeds graph coordinate limits; unchanged."); return false; }
-            auto IsChild=[&](const FBox& Other)
-            {
-                if (Other.MemberKeys.IsEmpty()) return false;
-                for (const FString& Key:Other.MemberKeys)
-                { const int32* Index=NodeIndexByKey.Find(Key); if (!Index || !Group.Members.Contains(*Index)) return false; }
-                return true;
-            };
-            // A nested title may extend above the controller row into an earlier
-            // sibling's box. Pack the entire body to the right, retaining row
-            // alignment and all child offsets, rather than stretching every row.
-            // Each entry is a node whose wire passes the box left edge, and the left edge that the
-            // box needs. The required entries come first; the optional entries follow.
-            TArray<TPair<int32,double>,TInlineAllocator<4>> Drops;
-            // PlanOrthogonalRoutes drops a wire at the pin plus Clearance, or 1 unit past its
-            // 8-unit node margin. The box edge goes right of the drop and its bulge; 2 units absorb rounding.
-            auto AddDrop=[&](int32 SourceIndex,const UEdGraphPin* Pin)
-            {
-                const FNode& C=OutPlan.Nodes[SourceIndex];
-                const double MarginKnotX=C.PlannedX+C.Width+8.0+1.0;
-                const double PinX=AlignmentPinPosition(Pin).X+C.PlannedX-C.X;
-                const double DropX=FMath::Max(PinX+ChannelWidth-KnotInputOffset.X,MarginKnotX)+KnotOutputOffset.X;
-                Drops.Emplace(SourceIndex,FMath::Max(DropX+HandoffBulge,DropX-KnotOutputOffset.X+KnotSize.X)+2.0);
-            };
-            if (HandoffBulge>=0.0 && Group.CompletedPin) AddDrop(Group.Controller,Group.CompletedPin);
-            const int32 RequiredDrops=Drops.Num();
-            const double BoxBottom=Box.PlannedY+Box.PlannedHeight;
-            for (const FWire& Wire:OutPlan.Wires)
-            {
-                if (Wire.bControlFeedback || !Wire.OutputPin || !Wire.InputPin || Wire.OutputPin->PinType.PinCategory!=TEXT("exec")
-                    || Group.Members.Contains(Wire.SourceNodeIndex)
-                    || Group.Members.Contains(Wire.TargetNodeIndex)!=(HandoffBulge>=0.0)
-                    || !OutPlan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !OutPlan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
-                const FNode& SourceNode=OutPlan.Nodes[Wire.SourceNodeIndex]; const FNode& TargetNode=OutPlan.Nodes[Wire.TargetNodeIndex];
-                const FVector2D From=AlignmentPinPosition(Wire.OutputPin)+FVector2D(SourceNode.PlannedX-SourceNode.X,SourceNode.PlannedY-SourceNode.Y);
-                const FVector2D To=AlignmentPinPosition(Wire.InputPin)+FVector2D(TargetNode.PlannedX-TargetNode.X,TargetNode.PlannedY-TargetNode.Y);
-                if (HandoffBulge>=0.0)
-                {
-                    // An exec wire that enters this box from a higher row drops right of its source.
-                    // Readers sit 16 units left of the first node. A box that starts under the source
-                    // then leaves no room for the drop, and the router keeps the direct wire.
-                    if (To.Y-From.Y>16.0 && From.X<Box.PlannedX+Box.PlannedWidth) AddDrop(Wire.SourceNodeIndex,Wire.OutputPin);
-                    continue;
-                }
-                // Without routing, an exec wire that passes this box from above-left is one direct
-                // curve. The box moves right of that curve and its chord inside the box rows.
-                if (From.Y>=Box.PlannedY || To.Y<=BoxBottom || From.X>=Box.PlannedX || To.X<=From.X) continue;
-                const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(From,To));
-                // The compact score measures the straight chord, so the box also clears the chord.
-                double CurveRight=From.X+(To.X-From.X)*(BoxBottom-From.Y)/(To.Y-From.Y);
-                FVector2D Sample=From;
-                for (int32 Step=1;Step<=32;++Step)
-                {
-                    const double U=Step/32.0,U2=U*U,U3=U2*U;
-                    const FVector2D Next=From*(2*U3-3*U2+1)+Tangent*(U3-2*U2+U)+To*(-2*U3+3*U2)+Tangent*(U3-U2);
-                    // A horizontal tangent keeps Y monotonic, so each sample pair is clipped to the box rows.
-                    if (Next.Y>Box.PlannedY && Sample.Y<BoxBottom)
-                        for (const double Y:{FMath::Max(Sample.Y,Box.PlannedY),FMath::Min(Next.Y,BoxBottom)})
-                            CurveRight=FMath::Max(CurveRight,Sample.X+(Next.X-Sample.X)*(Y-Sample.Y)/FMath::Max(Next.Y-Sample.Y,0.000001));
-                    Sample=Next;
-                }
-                Drops.Emplace(Wire.SourceNodeIndex,CurveRight+BoxGap);
-            }
-            auto Pack=[&](bool bOptional,double& OffsetX)
-            {
-                OffsetX=0;
-                for (int32 Attempt=0;Attempt<OutPlan.Nodes.Num()+OutPlan.Boxes.Num()+OutPlan.GetterCopies.Num()+4;++Attempt)
-                {
-                    double Required=OffsetX;
-                    auto Avoid=[&](double X,double Y,double W,double H)
+                    bool bContains=true;
+                    for (const FString& Key:Box.MemberKeys)
                     {
-                        if (Box.PlannedX+OffsetX<X+W && Box.PlannedX+OffsetX+Box.PlannedWidth>X
-                            && Box.PlannedY<Y+H && Box.PlannedY+Box.PlannedHeight>Y)
-                            Required=FMath::Max(Required,X+W+BoxGap-Box.PlannedX);
-                    };
-                    for (const FBox& Other:OutPlan.Boxes) if (!IsChild(Other)) Avoid(Other.PlannedX,Other.PlannedY,Other.PlannedWidth,Other.PlannedHeight);
-                    for (int32 DropIndex=0;DropIndex<(bOptional?Drops.Num():RequiredDrops);++DropIndex)
-                    {
-                        // The wire runs from its source node down past the box bottom.
-                        // Avoid adds BoxGap, so the box edge lands on the drop left edge.
-                        const FNode& C=OutPlan.Nodes[Drops[DropIndex].Key];
-                        Avoid(C.PlannedX,C.PlannedY,Drops[DropIndex].Value-BoxGap-C.PlannedX,BoxBottom-C.PlannedY);
+                        const FNode& N=OutPlan.Nodes[NodeIndexByKey[Key]];
+                        bContains &= Existing.MemberKeys.Contains(Key) || (N.Node && Existing.MemberKeys.Contains(N.Node->GetName()));
                     }
-                    for (int32 I=0;I<OutPlan.Nodes.Num();++I)
-                    { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
-                    for (const FGetterCopy& Copy:OutPlan.GetterCopies)
+                    if (!Existing.bGenerated && bContains) { bAlreadyCovered=true; break; }
+                    bool bChild=true;
+                    for (const FString& Key:Existing.MemberKeys)
                     {
-                        bool Inside=false;
-                        for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Inside=true; break; }
-                        if (!Inside) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
+                        const int32* I=NodeIndexByKey.Find(Key);
+                        bChild &= I && Group.Members.Contains(*I);
                     }
-                    if (Required<=OffsetX) return true;
-                    OffsetX=FMath::CeilToDouble(Required);
+                    if (bChild && !Existing.MemberKeys.IsEmpty()) Include(Existing.PlannedX,Existing.PlannedY,Existing.PlannedWidth,Existing.PlannedHeight);
                 }
-                return false;
-            };
-            double OffsetX=0;
-            const bool Packed=Pack(false,OffsetX);
-            // Optional entries apply only when packing with them shifts the box no more than they
-            // need. A larger shift means a collision with the next block, which cascades along the row.
-            if (Packed && Drops.Num()>RequiredDrops)
-            {
-                double Needed=OffsetX;
-                for (int32 DropIndex=RequiredDrops;DropIndex<Drops.Num();++DropIndex) Needed=FMath::Max(Needed,Drops[DropIndex].Value-Box.PlannedX);
-                double ChannelOffsetX=0;
-                if (Pack(true,ChannelOffsetX) && ChannelOffsetX<=FMath::CeilToDouble(Needed)+1.0) OffsetX=ChannelOffsetX;
-            }
-            if (!Packed || Box.PlannedX+OffsetX+Box.PlannedWidth>MAX_int32)
-            { OutError=TEXT("Nested block packing exceeds its bounded search or coordinate limits; unchanged."); return false; }
-            if (OffsetX>0)
-            {
-                for (const FBox& Other:OutPlan.Boxes) if (!Other.bGenerated)
+                if (bAlreadyCovered) continue;
+                Box.PlannedX=FMath::FloorToDouble(L-FitPadding); Box.PlannedY=FMath::FloorToDouble(T-TitleBarHeight-FitPadding);
+                Box.PlannedWidth=FMath::CeilToDouble(R+FitPadding-Box.PlannedX); Box.PlannedHeight=FMath::CeilToDouble(B+FitPadding-Box.PlannedY);
+                if (Box.PlannedX<MIN_int32 || Box.PlannedY<MIN_int32 || Box.PlannedX+Box.PlannedWidth>MAX_int32 || Box.PlannedY+Box.PlannedHeight>MAX_int32)
+                { OutError=TEXT("Generated comment exceeds graph coordinate limits; unchanged."); return false; }
+                auto IsChild=[&](const FBox& Other)
+                {
+                    if (Other.MemberKeys.IsEmpty()) return false;
                     for (const FString& Key:Other.MemberKeys)
-                        if (const int32* Index=NodeIndexByKey.Find(Key)) if (Group.Members.Contains(*Index))
-                        { OutError=TEXT("Nested block packing would split an existing titled comment; increase VerticalGap or reuse the existing boxes; unchanged."); return false; }
-                for (int32 I:Group.Members) OutPlan.Nodes[I].PlannedX+=OffsetX;
-                for (FGetterCopy& Copy:OutPlan.GetterCopies)
-                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Copy.PlannedX+=OffsetX; break; }
-                for (FBox& Child:OutPlan.Boxes) if (IsChild(Child)) Child.PlannedX+=OffsetX;
-                Box.PlannedX+=OffsetX;
+                    { const int32* Index=NodeIndexByKey.Find(Key); if (!Index || !Group.Members.Contains(*Index)) return false; }
+                    return true;
+                };
+                // A nested title may extend above the controller row into an earlier
+                // sibling's box. Pack the entire body to the right, retaining row
+                // alignment and all child offsets, rather than stretching every row.
+                // Each entry is a node whose wire passes the box left edge, and the left edge that the
+                // box needs. The required entries come first; the optional entries follow.
+                TArray<TPair<int32,double>,TInlineAllocator<4>> Drops;
+                // PlanOrthogonalRoutes drops a wire at the pin plus Clearance, or 1 unit past its
+                // 8-unit node margin. The box edge goes right of the drop and its bulge; 2 units absorb rounding.
+                auto AddDrop=[&](int32 SourceIndex,const UEdGraphPin* Pin)
+                {
+                    const FNode& C=OutPlan.Nodes[SourceIndex];
+                    const double MarginKnotX=C.PlannedX+C.Width+8.0+1.0;
+                    const double PinX=AlignmentPinPosition(Pin).X+C.PlannedX-C.X;
+                    const double DropX=FMath::Max(PinX+ChannelWidth-KnotInputOffset.X,MarginKnotX)+KnotOutputOffset.X;
+                    Drops.Emplace(SourceIndex,FMath::Max(DropX+HandoffBulge,DropX-KnotOutputOffset.X+KnotSize.X)+2.0);
+                };
+                if (HandoffBulge>=0.0 && Group.CompletedPin) AddDrop(Group.Controller,Group.CompletedPin);
+                const int32 RequiredDrops=Drops.Num();
+                const double BoxBottom=Box.PlannedY+Box.PlannedHeight;
+                for (const FWire& Wire:OutPlan.Wires)
+                {
+                    if (Wire.bControlFeedback || !Wire.OutputPin || !Wire.InputPin || Wire.OutputPin->PinType.PinCategory!=TEXT("exec")
+                        || Group.Members.Contains(Wire.SourceNodeIndex)
+                        || Group.Members.Contains(Wire.TargetNodeIndex)!=(HandoffBulge>=0.0)
+                        || !OutPlan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !OutPlan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
+                    const FNode& SourceNode=OutPlan.Nodes[Wire.SourceNodeIndex]; const FNode& TargetNode=OutPlan.Nodes[Wire.TargetNodeIndex];
+                    const FVector2D From=AlignmentPinPosition(Wire.OutputPin)+FVector2D(SourceNode.PlannedX-SourceNode.X,SourceNode.PlannedY-SourceNode.Y);
+                    const FVector2D To=AlignmentPinPosition(Wire.InputPin)+FVector2D(TargetNode.PlannedX-TargetNode.X,TargetNode.PlannedY-TargetNode.Y);
+                    if (HandoffBulge>=0.0)
+                    {
+                        // An exec wire that enters this box from a higher row drops right of its source.
+                        // Readers sit 16 units left of the first node. A box that starts under the source
+                        // then leaves no room for the drop, and the router keeps the direct wire.
+                        if (To.Y-From.Y>16.0 && From.X<Box.PlannedX+Box.PlannedWidth) AddDrop(Wire.SourceNodeIndex,Wire.OutputPin);
+                        continue;
+                    }
+                    // Without routing, an exec wire that passes this box from above-left is one direct
+                    // curve. The box moves right of that curve and its chord inside the box rows.
+                    if (From.Y>=Box.PlannedY || To.Y<=BoxBottom || From.X>=Box.PlannedX || To.X<=From.X) continue;
+                    const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(From,To));
+                    // The compact score measures the straight chord, so the box also clears the chord.
+                    double CurveRight=From.X+(To.X-From.X)*(BoxBottom-From.Y)/(To.Y-From.Y);
+                    FVector2D Sample=From;
+                    for (int32 Step=1;Step<=32;++Step)
+                    {
+                        const double U=Step/32.0,U2=U*U,U3=U2*U;
+                        const FVector2D Next=From*(2*U3-3*U2+1)+Tangent*(U3-2*U2+U)+To*(-2*U3+3*U2)+Tangent*(U3-U2);
+                        // A horizontal tangent keeps Y monotonic, so each sample pair is clipped to the box rows.
+                        if (Next.Y>Box.PlannedY && Sample.Y<BoxBottom)
+                            for (const double Y:{FMath::Max(Sample.Y,Box.PlannedY),FMath::Min(Next.Y,BoxBottom)})
+                                CurveRight=FMath::Max(CurveRight,Sample.X+(Next.X-Sample.X)*(Y-Sample.Y)/FMath::Max(Next.Y-Sample.Y,0.000001));
+                        Sample=Next;
+                    }
+                    Drops.Emplace(Wire.SourceNodeIndex,CurveRight+BoxGap);
+                }
+                auto Pack=[&](bool bOptional,double& OffsetX)
+                {
+                    OffsetX=0;
+                    for (int32 Attempt=0;Attempt<OutPlan.Nodes.Num()+OutPlan.Boxes.Num()+OutPlan.GetterCopies.Num()+4;++Attempt)
+                    {
+                        double Required=OffsetX;
+                        auto Avoid=[&](double X,double Y,double W,double H)
+                        {
+                            if (Box.PlannedX+OffsetX<X+W && Box.PlannedX+OffsetX+Box.PlannedWidth>X
+                                && Box.PlannedY<Y+H && Box.PlannedY+Box.PlannedHeight>Y)
+                                Required=FMath::Max(Required,X+W+BoxGap-Box.PlannedX);
+                        };
+                        for (const FBox& Other:OutPlan.Boxes) if (!IsChild(Other)) Avoid(Other.PlannedX,Other.PlannedY,Other.PlannedWidth,Other.PlannedHeight);
+                        for (int32 DropIndex=0;DropIndex<(bOptional?Drops.Num():RequiredDrops);++DropIndex)
+                        {
+                            // The wire runs from its source node down past the box bottom.
+                            // Avoid adds BoxGap, so the box edge lands on the drop left edge.
+                            const FNode& C=OutPlan.Nodes[Drops[DropIndex].Key];
+                            Avoid(C.PlannedX,C.PlannedY,Drops[DropIndex].Value-BoxGap-C.PlannedX,BoxBottom-C.PlannedY);
+                        }
+                        for (int32 I=0;I<OutPlan.Nodes.Num();++I)
+                        { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
+                        for (const FGetterCopy& Copy:OutPlan.GetterCopies)
+                        {
+                            bool Inside=false;
+                            for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Inside=true; break; }
+                            if (!Inside) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
+                        }
+                        if (Required<=OffsetX) return true;
+                        OffsetX=FMath::CeilToDouble(Required);
+                    }
+                    return false;
+                };
+                double OffsetX=0;
+                const bool Packed=Pack(false,OffsetX);
+                // Optional entries apply only when packing with them shifts the box no more than they
+                // need. A larger shift means a collision with the next block, which cascades along the row.
+                if (Packed && Drops.Num()>RequiredDrops)
+                {
+                    double Needed=OffsetX;
+                    for (int32 DropIndex=RequiredDrops;DropIndex<Drops.Num();++DropIndex) Needed=FMath::Max(Needed,Drops[DropIndex].Value-Box.PlannedX);
+                    double ChannelOffsetX=0;
+                    if (Pack(true,ChannelOffsetX) && ChannelOffsetX<=FMath::CeilToDouble(Needed)+1.0) OffsetX=ChannelOffsetX;
+                }
+                if (!Packed || Box.PlannedX+OffsetX+Box.PlannedWidth>MAX_int32)
+                { OutError=TEXT("Nested block packing exceeds its bounded search or coordinate limits; unchanged."); return false; }
+                if (OffsetX>0)
+                {
+                    bShifted=true;
+                    for (const FBox& Other:OutPlan.Boxes) if (!Other.bGenerated)
+                        for (const FString& Key:Other.MemberKeys)
+                            if (const int32* Index=NodeIndexByKey.Find(Key)) if (Group.Members.Contains(*Index))
+                            { OutError=TEXT("Nested block packing would split an existing titled comment; increase VerticalGap or reuse the existing boxes; unchanged."); return false; }
+                    for (int32 I:Group.Members) OutPlan.Nodes[I].PlannedX+=OffsetX;
+                    for (FGetterCopy& Copy:OutPlan.GetterCopies)
+                        for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Copy.PlannedX+=OffsetX; break; }
+                    for (FBox& Child:OutPlan.Boxes) if (IsChild(Child)) Child.PlannedX+=OffsetX;
+                    Box.PlannedX+=OffsetX;
+                }
+                for (int32 I=0;I<OutPlan.Nodes.Num();++I)
+                {
+                    const FNode& N=OutPlan.Nodes[I]; if (N.bIsComment || Group.Members.Contains(I)) continue;
+                    if (N.PlannedX<Box.PlannedX+Box.PlannedWidth && N.PlannedX+N.Width>Box.PlannedX
+                        && N.PlannedY<Box.PlannedY+Box.PlannedHeight && N.PlannedY+N.Height>Box.PlannedY)
+                    { OutError=TEXT("Generated comment would contain or overlap an unrelated node; unchanged. Use fewer boxes or a less dense block layout."); return false; }
+                }
+                for (const FBox& Existing:OutPlan.Boxes)
+                {
+                    const bool bOverlap=Box.PlannedX<Existing.PlannedX+Existing.PlannedWidth && Box.PlannedX+Box.PlannedWidth>Existing.PlannedX
+                        && Box.PlannedY<Existing.PlannedY+Existing.PlannedHeight && Box.PlannedY+Box.PlannedHeight>Existing.PlannedY;
+                    const bool bContains=Box.PlannedX<=Existing.PlannedX && Box.PlannedY<=Existing.PlannedY
+                        && Box.PlannedX+Box.PlannedWidth>=Existing.PlannedX+Existing.PlannedWidth && Box.PlannedY+Box.PlannedHeight>=Existing.PlannedY+Existing.PlannedHeight;
+                    if (bOverlap && (!bContains || Existing.MemberKeys.IsEmpty())) { OutError=TEXT("Generated comment would partially overlap another comment or acquire a fixed empty note; unchanged."); return false; }
+                }
+                Box.bWouldFit=true; OutPlan.Boxes.Add(MoveTemp(Box));
             }
-            for (int32 I=0;I<OutPlan.Nodes.Num();++I)
-            {
-                const FNode& N=OutPlan.Nodes[I]; if (N.bIsComment || Group.Members.Contains(I)) continue;
-                if (N.PlannedX<Box.PlannedX+Box.PlannedWidth && N.PlannedX+N.Width>Box.PlannedX
-                    && N.PlannedY<Box.PlannedY+Box.PlannedHeight && N.PlannedY+N.Height>Box.PlannedY)
-                { OutError=TEXT("Generated comment would contain or overlap an unrelated node; unchanged. Use fewer boxes or a less dense block layout."); return false; }
-            }
-            for (const FBox& Existing:OutPlan.Boxes)
-            {
-                const bool bOverlap=Box.PlannedX<Existing.PlannedX+Existing.PlannedWidth && Box.PlannedX+Box.PlannedWidth>Existing.PlannedX
-                    && Box.PlannedY<Existing.PlannedY+Existing.PlannedHeight && Box.PlannedY+Box.PlannedHeight>Existing.PlannedY;
-                const bool bContains=Box.PlannedX<=Existing.PlannedX && Box.PlannedY<=Existing.PlannedY
-                    && Box.PlannedX+Box.PlannedWidth>=Existing.PlannedX+Existing.PlannedWidth && Box.PlannedY+Box.PlannedHeight>=Existing.PlannedY+Existing.PlannedHeight;
-                if (bOverlap && (!bContains || Existing.MemberKeys.IsEmpty())) { OutError=TEXT("Generated comment would partially overlap another comment or acquire a fixed empty note; unchanged."); return false; }
-            }
-            Box.bWouldFit=true; OutPlan.Boxes.Add(MoveTemp(Box));
+            if (!bShifted) break;
         }
         for (FBox& Box:OutPlan.Boxes) { Box.ParentIndex=INDEX_NONE; Box.ChildBoxIndices.Reset(); Box.Depth=0; }
         for (int32 I=0;I<OutPlan.Boxes.Num();++I)

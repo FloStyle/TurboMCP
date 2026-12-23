@@ -413,10 +413,13 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
             }
         TestTrue(TEXT("Else drop edit generates boxes"), Generated > 0);
     }
-    // Without routing, a Sequence fan-out wire to the third lane is one direct curve. The curve
-    // must pass left of the second lane's generated box.
+    // Without routing, each Sequence fan-out wire to a lower lane is one direct curve. The curve and
+    // its chord must pass left of every generated box of a sibling lane. From five lanes, a box that
+    // tidy packs later moves the target of a wire that passes an earlier box, and the Sequence is
+    // taller than its first call, so the box of its row also needs room above the second lane.
+    for (int32 LaneCount : {3, 5, 6, 12})
     {
-        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("FanOutChord"),
+        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(BP, *FString::Printf(TEXT("FanOutChord%d"), LaneCount),
             UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
         BP->UbergraphPages.Add(Graph);
         auto Init = [Graph](UEdGraphNode* Node, int32 X, int32 Y)
@@ -426,15 +429,15 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
             Node->NodePosX = X; Node->NodePosY = Y;
         };
         auto* Event = NewObject<UK2Node_CustomEvent>(Graph);
-        Event->CustomFunctionName = TEXT("FanOutChordEntry");
+        Event->CustomFunctionName = *FString::Printf(TEXT("FanOutChordEntry%d"), LaneCount);
         Init(Event, 0, 0);
         auto* Fan = NewObject<UK2Node_ExecutionSequence>(Graph);
         Init(Fan, 300, 0);
-        Fan->AddInputPin();
+        for (int32 Extra = 2; Extra < LaneCount; ++Extra) Fan->AddInputPin();
         Event->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Fan->GetExecPin());
         TArray<UEdGraphPin*> Outputs;
         for (UEdGraphPin* Pin : Fan->Pins) if (Pin && Pin->Direction == EGPD_Output) Outputs.Add(Pin);
-        if (!TestEqual(TEXT("Fan-out fixture has three outputs"), Outputs.Num(), 3)) return false;
+        if (!TestEqual(TEXT("Fan-out fixture output count"), Outputs.Num(), LaneCount)) return false;
         for (int32 Lane = 0; Lane < Outputs.Num(); ++Lane)
         {
             UEdGraphPin* Previous = Outputs[Lane];
@@ -451,29 +454,47 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
         const bool bChordPlanned = FTurboMCPGraphTidy::Plan(BP->GetPathName(), Graph->GetName(),
             true, false, {}, ChordPlan, ChordError, FString(), 120.0, 100.0, 280.0, FString(), TEXT("blocks"),
             TEXT("off"), 60.0, true);
-        if (!TestTrue(TEXT("Fan-out chord plan: ") + ChordError, bChordPlanned)) return false;
-        const FTurboMCPGraphTidy::FWire* Last = ChordPlan.Wires.FindByPredicate(
-            [&Outputs](const FTurboMCPGraphTidy::FWire& Wire) { return Wire.OutputPin == Outputs[2]; });
-        if (!TestNotNull(TEXT("Third fan-out wire is planned"), Last)) return false;
-        const FTurboMCPGraphTidy::FNode& Source = ChordPlan.Nodes[Last->SourceNodeIndex];
-        const FTurboMCPGraphTidy::FNode& Target = ChordPlan.Nodes[Last->TargetNodeIndex];
-        const FVector2D A = FTurboMCPGraphTidy::AlignmentPinPosition(Last->OutputPin) + FVector2D(Source.PlannedX - Source.X, Source.PlannedY - Source.Y);
-        const FVector2D B = FTurboMCPGraphTidy::AlignmentPinPosition(Last->InputPin) + FVector2D(Target.PlannedX - Target.X, Target.PlannedY - Target.Y);
-        // Sample the curve that Unreal draws, not only its chord.
-        const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(A, B));
+        if (!TestTrue(FString::Printf(TEXT("Fan-out chord plan with %d lanes: %s"), LaneCount, *ChordError), bChordPlanned)) return false;
         int32 Crossed = 0;
-        for (const FTurboMCPGraphTidy::FBox& Box : ChordPlan.Boxes)
+        FString Crossings;
+        for (const FTurboMCPGraphTidy::FWire& Wire : ChordPlan.Wires)
         {
-            if (!Box.bGenerated || Box.MemberKeys.Contains(Source.Key) || Box.MemberKeys.Contains(Target.Key)) continue;
-            for (int32 Step = 0; Step <= 128; ++Step)
+            if (!Outputs.Contains(Wire.OutputPin)) continue;
+            const FTurboMCPGraphTidy::FNode& Source = ChordPlan.Nodes[Wire.SourceNodeIndex];
+            const FTurboMCPGraphTidy::FNode& Target = ChordPlan.Nodes[Wire.TargetNodeIndex];
+            const FVector2D A = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.OutputPin) + FVector2D(Source.PlannedX - Source.X, Source.PlannedY - Source.Y);
+            const FVector2D B = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.InputPin) + FVector2D(Target.PlannedX - Target.X, Target.PlannedY - Target.Y);
+            // Sample the curve that Unreal draws and the chord that the compact score measures.
+            const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(A, B));
+            for (const FTurboMCPGraphTidy::FBox& Box : ChordPlan.Boxes)
             {
-                const double T = Step / 128.0, T2 = T * T, T3 = T2 * T;
-                const FVector2D P = A * (2 * T3 - 3 * T2 + 1) + Tangent * (T3 - 2 * T2 + T) + B * (-2 * T3 + 3 * T2) + Tangent * (T3 - T2);
-                if (P.X > Box.PlannedX && P.X < Box.PlannedX + Box.PlannedWidth
-                    && P.Y > Box.PlannedY && P.Y < Box.PlannedY + Box.PlannedHeight) { ++Crossed; break; }
+                if (!Box.bGenerated || Box.MemberKeys.Contains(Source.Key) || Box.MemberKeys.Contains(Target.Key)) continue;
+                for (int32 Step = 0; Step <= 128; ++Step)
+                {
+                    const double T = Step / 128.0, T2 = T * T, T3 = T2 * T;
+                    const FVector2D Curve = A * (2 * T3 - 3 * T2 + 1) + Tangent * (T3 - 2 * T2 + T) + B * (-2 * T3 + 3 * T2) + Tangent * (T3 - T2);
+                    const FVector2D Chord = A + (B - A) * T;
+                    auto Inside = [&Box](const FVector2D& P)
+                    {
+                        return P.X > Box.PlannedX && P.X < Box.PlannedX + Box.PlannedWidth
+                            && P.Y > Box.PlannedY && P.Y < Box.PlannedY + Box.PlannedHeight;
+                    };
+                    if (Inside(Curve) || Inside(Chord))
+                    {
+                        ++Crossed;
+                        // Name the box of the target too: its key gives the packing order.
+                        const FTurboMCPGraphTidy::FBox* TargetBox = ChordPlan.Boxes.FindByPredicate(
+                            [&Target](const FTurboMCPGraphTidy::FBox& Other) { return Other.bGenerated && Other.MemberKeys.Contains(Target.Key); });
+                        Crossings += FString::Printf(TEXT(" [%s %s passes %s x=%.0f..%.0f at %.0f,%.0f; target box %s]"),
+                            Inside(Curve) ? TEXT("curve") : TEXT("chord"), *Wire.OutputPin->PinName.ToString(), *Box.Key,
+                            Box.PlannedX, Box.PlannedX + Box.PlannedWidth, Inside(Curve) ? Curve.X : Chord.X, Inside(Curve) ? Curve.Y : Chord.Y,
+                            TargetBox ? *TargetBox->Key : TEXT("none"));
+                        break;
+                    }
+                }
             }
         }
-        TestEqual(TEXT("Third fan-out curve passes no sibling generated box"), Crossed, 0);
+        TestEqual(FString::Printf(TEXT("Fan-out wires of %d lanes pass no sibling generated box:%s"), LaneCount, *Crossings), Crossed, 0);
     }
     // Exercise both flat and nested sections through native planning and undo.
     for (int32 SectionCase = 0; SectionCase < 3; ++SectionCase)
