@@ -264,6 +264,7 @@ The initial edit format covers stock K2 call, branch and variable nodes and exis
 | Type compatibility | The engine schema decides. An incompatible link is refused. A link that needs a conversion node is refused; add the conversion node with `EditTurboMCPGraphAppend` first. |
 | Order | Breaks, then literals, then links. A literal can go on a pin that the same patch unlinks. |
 | Conflicts | A link named twice, a link that the text makes and breaks, a literal and a link on one pin, and two links on one single-link pin are refused. |
+| Directives | Only `tmcp-unlink-v1` is accepted. Another `tmcp-` line is refused, except the `tmcp-edit-v1` header of an edit export, which is ignored. |
 | Transaction | One owned transaction. The edit compares the link set with the plan and undoes the transaction on any difference. Inside a host undo capture, a failure names the undo of the host. |
 | No-op | A patch whose defaults and links already match creates no transaction. |
 
