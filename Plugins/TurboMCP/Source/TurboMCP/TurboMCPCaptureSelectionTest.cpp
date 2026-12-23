@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "TurboMCPCapture.h"
+#include "TurboMCPNodeId.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -68,6 +69,19 @@ bool FTurboMCPCaptureSelectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Both original selections restored"), Panel->GetSelectedNodes().Num(), 2);
     TestTrue(TEXT("Original membership restored"), Panel->GetSelectedNodes().Contains(Original));
     TestTrue(TEXT("Target membership restored"), Panel->GetSelectedNodes().Contains(Target));
+
+    // Issue #64: the probe uses the shared node rule, so an ambiguous key refuses with the shared text.
+    Original->NodeGuid = FGuid(0xabcdef11, 1, 2, 3);
+    Target->NodeGuid = FGuid(0xabcdef22, 4, 5, 6);
+    const TArray<UEdGraphNode*> Pair{Original, Target};
+    Description.Empty();
+    TestFalse(TEXT("Ambiguous key refuses"), TurboMCPCaptureSelector::ProbeSelection(
+        &Panel.Get(), Graph, TEXT("abcdef"), Blueprint->GetPathName(), Description, Why));
+    TestTrue(TEXT("Ambiguous key refusal is the shared text: ") + Why, Why.Contains(TurboMCPNodeId::AmbiguousIdMessage(TEXT("abcdef"), Pair)));
+    TestEqual(TEXT("Ambiguous refusal preserves the selection"), Panel->GetSelectedNodes().Num(), 2);
+    Description.Empty();
+    TestTrue(TEXT("Seven-digit key and full ID resolve"), TurboMCPCaptureSelector::ProbeSelection(
+        &Panel.Get(), Graph, TEXT("abcdef1,") + TurboMCPNodeId::MakeForNode(Target, true), Blueprint->GetPathName(), Description, Why));
     return true;
 }
 #endif

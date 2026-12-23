@@ -650,36 +650,17 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	}
 	else
 	{
-		const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(Target.TrimStartAndEnd());
-		if (!Parsed.IsComplete())
+		// The shared ID rule, so a capture accepts and refuses the same IDs as the graph tools.
+		FString IdError;
+		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(Graph, Target, IdError);
+		if (Match == nullptr)
 		{
-			return FString::Printf(
-				TEXT("error: '%s' is not a node ID. Pass one in the form ")
-				TEXT("AssetName:GraphName:NodeKey, or an ID printed by ")
-				TEXT("ReadTurboMCPNodeFind."), *Target);
+			return TEXT("error: ") + IdError + TEXT(" Nothing was captured.");
 		}
 
-		TArray<UEdGraphNode*> Matches;
-		const int32 MatchCount =
-			TurboMCPNodeId::FindNodesByKey(Graph, Parsed.NodeKey, Matches);
-		if (MatchCount == 0)
-		{
-			return FString::Printf(
-				TEXT("error: no node in %s has the key %s, so nothing was captured. ")
-				TEXT("Use ReadTurboMCPNodeFind to get a current ID."),
-				*Graph->GetName(), *Parsed.NodeKey);
-		}
-		if (MatchCount > 1)
-		{
-			return FString::Printf(
-				TEXT("error: the key %s fits %d nodes in %s, so the frame would be ")
-				TEXT("ambiguous. Use more digits."),
-				*Parsed.NodeKey, MatchCount, *Graph->GetName());
-		}
-
-		Targets.Add(Matches[0]);
+		Targets.Add(Match);
 		FrameLabel = FString::Printf(TEXT("node %s"),
-			*TurboMCPNodeId::GetNodeTitle(Matches[0]));
+			*TurboMCPNodeId::GetNodeTitle(Match));
 	}
 
 	if (Targets.Num() == 0)
@@ -893,18 +874,15 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			TEXT("to render."), WindowWidth, WindowHeight);
 	}
 
-	// The one place in the plugin that pumps Slate. It exists only so the newly opened
-	// tab measures itself and comes to the front.
-	//
-	// ONE TICK IS NOT ENOUGH. A tab that has just been requested needs the layout pass AND the
-	// activation pass: after a single tick the graph panel still reports a size of 0x0, with its tab
-	// drawn greyed out in the window rather than active. So several ticks are pumped with a real
-	// delta time, and the loop stops early as soon as the panel reports a size.
+	// A new tab needs a layout pass and an activation pass, so one tick is not enough.
+	// Time and widgets only: the platform pass dispatches queued user input inside the tool call.
+	// An idle Slate skips its draw in that tick, so the window is drawn explicitly.
 	if (FSlateApplication::IsInitialized())
 	{
 		for (int32 Attempt = 0; Attempt < 8; ++Attempt)
 		{
-			FSlateApplication::Get().Tick(ESlateTickType::All);
+			FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
+			FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
 			Window->SlatePrepass(1.0f);
 
 			const FVector2D GraphSize = GraphEditor->GetTickSpaceGeometry().GetAbsoluteSize();
