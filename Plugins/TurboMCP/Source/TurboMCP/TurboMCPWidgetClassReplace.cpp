@@ -192,15 +192,6 @@ void CopyValue(const FCopy& Copy, const UObject* From, UObject* To)
 	Copy.To->CopyCompleteValue(Copy.To->ContainerPtrToValuePtr<void>(To), Copy.From->ContainerPtrToValuePtr<void>(From));
 }
 
-/** A duplicated subobject is a new object, so the check compares its class and owner, not its address. */
-bool IsCopied(const FCopy& Copy, const UObject* From, const UObject* To)
-{
-	if (!Copy.bDuplicate) return SameValue(Copy.From, From, Copy.To, To);
-	const UObject* Source = CastFieldChecked<FObjectProperty>(Copy.From)->GetObjectPropertyValue_InContainer(From);
-	const UObject* Target = CastFieldChecked<FObjectProperty>(Copy.To)->GetObjectPropertyValue_InContainer(To);
-	return Source == nullptr ? Target == nullptr : Target != nullptr && Target != Source && Target->GetClass() == Source->GetClass() && Target->GetOuter() == To;
-}
-
 /** True for the tree links: the slot stays with the parent, and the edit moves the children itself. */
 bool IsStructural(const FProperty* Property)
 {
@@ -216,14 +207,24 @@ bool IsStructural(const FProperty* Property)
 	return false;
 }
 
-/** The saved values of a slot without its tree links, for the token and for the checks before and after the edit. */
-FString SlotState(const UPanelSlot* Slot)
+/** The saved values of an object without its tree links, for the token and for the checks before and after the edit. */
+FString SavedState(const UObject* Object)
 {
 	FString Text;
-	if (Slot == nullptr) return Text;
-	for (TFieldIterator<FProperty> It(Slot->GetClass()); It; ++It)
-		if (!It->HasAnyPropertyFlags(CPF_Transient) && !IsStructural(*It)) Text += It->GetName() + TEXT("=") + ExportValue(*It, Slot) + TEXT(";");
+	if (Object == nullptr) return Text;
+	for (TFieldIterator<FProperty> It(Object->GetClass()); It; ++It)
+		if (!It->HasAnyPropertyFlags(CPF_Transient) && !IsStructural(*It)) Text += It->GetName() + TEXT("=") + ExportValue(*It, Object) + TEXT(";");
 	return Text;
+}
+
+/** A duplicated subobject is a new object, so the check compares its class, owner and values, not its address. */
+bool IsCopied(const FCopy& Copy, const UObject* From, const UObject* To)
+{
+	if (!Copy.bDuplicate) return SameValue(Copy.From, From, Copy.To, To);
+	const UObject* Source = CastFieldChecked<FObjectProperty>(Copy.From)->GetObjectPropertyValue_InContainer(From);
+	const UObject* Target = CastFieldChecked<FObjectProperty>(Copy.To)->GetObjectPropertyValue_InContainer(To);
+	return Source == nullptr ? Target == nullptr : Target != nullptr && Target != Source && Target->GetClass() == Source->GetClass() && Target->GetOuter() == To
+		&& SavedState(Target) == SavedState(Source);
 }
 
 /**
@@ -278,6 +279,8 @@ void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* To
 					continue;
 				}
 				Copy.bDuplicate = true;
+				// The exported value is a path only, so the token needs the values of the subobject too.
+				Plan.State += SavedState(Referenced) + TEXT("\n");
 			}
 		}
 		OutCopies.Add(Copy);
@@ -660,7 +663,7 @@ void PlanChildren(FPlan& Plan)
 		if (Child.bSameSlotClass)
 		{
 			// The old slot is the template of the new slot. Its values still go into the token.
-			Plan.State += SlotState(Child.OldSlot) + TEXT("\n");
+			Plan.State += SavedState(Child.OldSlot) + TEXT("\n");
 		}
 		else
 			PlanValues(Plan, *Owner, Child.OldSlot, NewSlotClass, /*bSlot=*/true, Child.SlotCopies);
@@ -820,7 +823,7 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 		else
 		{
 			Plan.Add(FString::Printf(TEXT("slot: %s, kept: the same slot object and its values stay"), *Plan.Slot->GetClass()->GetName()));
-			Plan.State += SlotState(Plan.Slot) + TEXT("\n");
+			Plan.State += SavedState(Plan.Slot) + TEXT("\n");
 		}
 	}
 	else if (Tree->RootWidget == Plan.Old)
@@ -910,7 +913,7 @@ struct FSnapshot
 		Name = Plan.Old->GetFName();
 		Links.Reserve(Plan.Nodes.Num());
 		for (const UEdGraphNode* Node : Plan.Nodes) Links.Add(LinkState(Node));
-		SlotValues = SlotState(Plan.Slot);
+		SlotValues = SavedState(Plan.Slot);
 		Guid = Plan.Blueprint->WidgetVariableNameToGuidMap.FindRef(Name);
 		Bindings = CountBindings(Plan.Blueprint, Name);
 		bDirty = Plan.Blueprint->GetOutermost()->IsDirty();
@@ -935,7 +938,7 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 	if (Plan.Parent != nullptr)
 	{
 		if (Plan.Parent->GetChildAt(Plan.Index) != New || New->Slot != Plan.Slot || Plan.Slot->Content != New) Failed.Add(TEXT("the parent slot or the index changed"));
-		else if (SlotState(Plan.Slot) != Before.SlotValues) Failed.Add(TEXT("a parent slot value changed"));
+		else if (SavedState(Plan.Slot) != Before.SlotValues) Failed.Add(TEXT("a parent slot value changed"));
 	}
 	else if (Tree->RootWidget != New) Failed.Add(TEXT("the new widget is not the root"));
 	if (New->bIsVariable != Plan.Old->bIsVariable) Failed.Add(TEXT("the variable flag changed"));
@@ -952,7 +955,7 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 			Failed.Add(FString::Printf(TEXT("child %s is not at index %d of the new panel"), *Child.Widget->GetName(), Index));
 			continue;
 		}
-		if (Child.bSameSlotClass && SlotState(Slot) != SlotState(Child.OldSlot))
+		if (Child.bSameSlotClass && SavedState(Slot) != SavedState(Child.OldSlot))
 			Failed.Add(FString::Printf(TEXT("child %s slot values differ from the old slot"), *Child.Widget->GetName()));
 		for (const FCopy& Copy : Child.SlotCopies)
 			if (!IsCopied(Copy, Child.OldSlot, Slot)) Failed.Add(FString::Printf(TEXT("child %s slot value %s differs"), *Child.Widget->GetName(), *Copy.To->GetName()));
@@ -975,7 +978,7 @@ bool VerifyRestored(const FPlan& Plan, const FSnapshot& Before, const UWidget* N
 {
 	const UWidgetTree* Tree = Plan.Blueprint->WidgetTree;
 	if (Tree->FindWidget(Before.Name) != Plan.Old || Plan.Old->GetClass() != Plan.OldClass || Plan.Old->GetOuter() != Tree || New->GetParent() != nullptr) return false;
-	if (Plan.Parent != nullptr ? (Plan.Parent->GetChildAt(Plan.Index) != Plan.Old || Plan.Old->Slot != Plan.Slot || SlotState(Plan.Slot) != Before.SlotValues)
+	if (Plan.Parent != nullptr ? (Plan.Parent->GetChildAt(Plan.Index) != Plan.Old || Plan.Old->Slot != Plan.Slot || SavedState(Plan.Slot) != Before.SlotValues)
 		: Tree->RootWidget != Plan.Old) return false;
 	const UPanelWidget* OldPanel = Cast<UPanelWidget>(Plan.Old);
 	for (int32 Index = 0; Index < Plan.Children.Num(); ++Index)
