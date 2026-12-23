@@ -1753,7 +1753,11 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 		return OutPlan.Boxes[InLeft].Key < OutPlan.Boxes[InRight].Key;
 	});
 
-	auto ArrangeRows = [&OutPlan, &MainPredecessor, SpacingX, SpacingY, BlockBandGap, InLanePitch](const TArray<int32>& Free, double FreeStartX, double FreeStartY)
+	// Whole-graph blocks mode fits each box to its members after it places the rows.
+	// Each box level adds a title bar and padding above its members, and padding below them.
+	// A row reserves that space from the number of boxes around its members.
+	const bool bFlowComments = OutPlan.bCompactBlocks && OutPlan.SelectedNodeKeys.IsEmpty();
+	auto ArrangeRows = [&OutPlan, &MainPredecessor, &OwnerOfNode, bFlowComments, SpacingX, SpacingY, BlockBandGap, InLanePitch](const TArray<int32>& Free, double FreeStartX, double FreeStartY)
 	{
 			// Execution components form separate rows; data sharing must not merge event chains.
 			TMap<int32, int32> RowOf;
@@ -1854,12 +1858,22 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 if(!Changed) break;
             }
 			double RowY = FreeStartY;
+			bool bFirstRow = true;
 			for (int32 Row : Rows)
 			{
+				int32 ChromeDepth = 0;
+				double LaneHeight = SpacingY;
+				for (int32 I : Free) if (RowOf[I] == Row)
+				{
+					LaneHeight = FMath::Max(LaneHeight, OutPlan.Nodes[I].Height + SpacingY);
+					if (bFlowComments && OwnerOfNode[I] != INDEX_NONE)
+						ChromeDepth = FMath::Max(ChromeDepth, OutPlan.Boxes[OwnerOfNode[I]].Depth + 1);
+				}
+				// The first row keeps its start, so a second pass over a tidied graph moves nothing.
+				if (!bFirstRow) RowY += ChromeDepth * (FTurboMCPGraphTidy::TitleBarHeight + FTurboMCPGraphTidy::FitPadding);
+				bFirstRow = false;
 				double CursorX = FreeStartX;
 				double Bottom = RowY;
-				double LaneHeight = SpacingY;
-				for (int32 I : Free) if (RowOf[I] == Row) LaneHeight = FMath::Max(LaneHeight, OutPlan.Nodes[I].Height + SpacingY);
 				TMap<int32,int32> LaneOf;
                 TMap<const UEdGraphPin*,int32> OutputLane;
                 int32 NextLane=1;
@@ -2262,7 +2276,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 for(int32 I:Free) if(RowOf[I]==Row) Minimum=FMath::Min(Minimum,OutPlan.Nodes[I].PlannedY);
                 const double Shift=RowY-Minimum;
                 for(int32 I:Free) if(RowOf[I]==Row) OutPlan.Nodes[I].PlannedY+=Shift;
-                RowY = FMath::Max(Bottom, PureBottom) + Shift + SpacingY;
+                RowY = FMath::Max(Bottom, PureBottom) + Shift + SpacingY + ChromeDepth * FTurboMCPGraphTidy::FitPadding;
 			}
             // Native Sequence lanes: stage columns are shared across outputs rather than
             // inherited from graph-wide dependency columns (which include cross-row data).
@@ -2383,7 +2397,6 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             }
 	};
 
-	const bool bFlowComments = OutPlan.bCompactBlocks && OutPlan.SelectedNodeKeys.IsEmpty();
 	for (const int32 BoxIndex : BoxOrder)
 	{
         // Whole-graph compact mode plans connected nodes together, then fits
