@@ -962,6 +962,20 @@ def record_generated_comments(call, evidence, persist, case='J2'):
         # fallback merge and the Branch else drop included.
         if row['edit_measures']['diagonal execution length']['after'] != 0:
             raise RuntimeError('Combined cascade routing leaves a diagonal execution wire')
+        # Data wires 7 and 8 (N07 setter output to N78 and N90) stay diagonal: tidy has no data
+        # routing model. Rule R7 keeps such a value in a local, so the preview must name the output.
+        def same_key(identity, other):
+            a, b = identity.rsplit(':', 1)[-1].lower(), other.rsplit(':', 1)[-1].lower()
+            size = min(len(a), len(b))
+            return size >= 6 and a[:size] == b[:size]
+        handoffs = re.findall(r'^long data handoff rule=R7 output=(\S+) pin="([^"]*)" consumers=(\S+) longest=\d+$',
+                              row['preview'], re.M)
+        row['long_data_handoffs'] = handoffs
+        ids = evidence['label_ids']
+        named = [h for h in handoffs if same_key(h[0], ids['N07']) and h[1] == 'Output_Get'
+                 and all(any(same_key(c, ids[label]) for c in h[2].split(',')) for label in ('N78', 'N90'))]
+        if len(named) != 1 or 'Tidy adds no local variable' not in row['preview']:
+            raise RuntimeError('Cascade preview does not propose a local for the N07 long data handoff (rule R7)')
     row['comment_pages'] = []
     offset = 0
     for _ in range(80):
