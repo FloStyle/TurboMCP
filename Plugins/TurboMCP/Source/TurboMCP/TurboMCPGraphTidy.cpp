@@ -8,9 +8,8 @@
 #include "TurboMCPGraphTidy.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
+#include "TurboMCPCaptureFiles.h"
 #include "Misc/Paths.h"
-#include "Misc/FileHelper.h"
-#include "HAL/FileManager.h"
 
 #include "BlueprintEditor.h"
 #include "EdGraph/EdGraph.h"
@@ -4176,9 +4175,8 @@ namespace
    for (UEdGraphPin* Q:N->Pins) if(Q && Q->PinId==P->PinId) return Q;
    return nullptr;
   };
-  const FString Folder=FPaths::ProjectSavedDir()/TEXT("TurboMCP/Previews");
-  IFileManager::Get().MakeDirectory(*Folder,true);
-  const FString Stem=FGuid::NewGuid().ToString();
+  // The capture writer keeps the newest images within the MaxCaptureFiles setting.
+  const FString Stem=FPaths::MakeValidFileName(Blueprint->GetName()+TEXT("_")+Original->GetName()+TEXT("_tidy"));
   Result=TEXT("Native graph previews (transient copy; no live asset changes):");
   for(int32 Side=0;Side<2;++Side)
   {
@@ -4280,9 +4278,9 @@ namespace
      return false;
     for(FColor& Pixel:Pixels) Pixel.A=255;
     TArray64<uint8> Png; FImageUtils::PNGCompressImageArray(2048,1536,Pixels,Png);
-    const FString Path=Folder/(Stem+Suffix+TEXT(".png"));
-    if(Png.IsEmpty() || !FFileHelper::SaveArrayToFile(Png,*Path)) return false;
-    Result+=TEXT("\n")+Suffix.RightChop(1)+TEXT(": ")+FPaths::ConvertRelativePathToFull(Path);
+    FString Path,WriteError;
+    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
+    Result+=TEXT("\n")+Suffix.RightChop(1)+TEXT(": ")+Path;
     return true;
    };
    const FString SideName=Side?TEXT("after"):TEXT("before");
