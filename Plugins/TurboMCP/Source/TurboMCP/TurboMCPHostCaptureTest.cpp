@@ -42,6 +42,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphAppend.h"
+#include "TurboMCPGraphPatch.h"
 #include "TurboMCPGraphReplace.h"
 #include "TurboMCPKitRow.h"
 #include "TurboMCPNodeId.h"
@@ -422,6 +423,31 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// (a4) A graph patch that fails after its literal and before its link inside the host capture (acceptance W04).
+	// The owned undo cannot run in the capture, so the answer MUST carry the host undo line, and one host undo
+	// MUST restore the literal and the links.
+	{
+		const FString Before = BlueprintState(Blueprint);
+		const FString Text = FString::Printf(TEXT("(Development|PrintString ; %s\n InString \"patch-failed\"\n)\n(Development|PrintString ; %s\n execute (-> %s:then)\n)\n"),
+			*TurboMCPNodeId::MakeForNode(Source, true), *TurboMCPNodeId::MakeForNode(Consumer, true), *TurboMCPNodeId::MakeForNode(Start, true));
+		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+		FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = true;
+		const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPGraphPatch"),
+			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("graphName"), GraphName}, {TEXT("text"), Text}}, Capture.Get());
+		FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = false;
+		AddInfo(TEXT("a4: ") + Out.Text.Left(600));
+		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: injected failure after the literals and before the links")));
+		TestTrue(TEXT("a4: the recorder adds the host undo line to the answer"),
+			Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
+		TestEqual(TEXT("a4: the failed patch left its literal for the host"), Source->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("patch-failed")));
+		CheckEditorUntouched(TEXT("a4"));
+		TestEqual(TEXT("a4: the capture holds one step"), Capture->GetQueueLength(), 1);
+		TestFalse(TEXT("a4: the capture step is closed"), Capture->IsActive());
+		TestTrue(TEXT("a4: one host undo runs"), HostUndo(Capture.Get()));
+		TestEqual(TEXT("a4: the host undo restores the literal and the links"), BlueprintState(Blueprint), Before);
+		CheckEditorUntouched(TEXT("a4 after the host undo"));
+	}
+
 	// (b) A refused edit inside a host capture changes nothing, and the same capture stays usable.
 	{
 		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
@@ -599,6 +625,10 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		CheckPath(TEXT("d1 GraphConnect"), Paths, TEXT("EditTurboMCPGraphConnect"), TArray<FArgument>{
 			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName}, {TEXT("sourceNodeId"), ConsumerId}, {TEXT("sourcePin"), TEXT("then")},
 			{TEXT("targetNodeId"), SpareId}, {TEXT("targetPin"), TEXT("execute")}}, TEXT("undo=one"), NoPreparation, PathState);
+		CheckPath(TEXT("d1 GraphPatch"), Paths, TEXT("EditTurboMCPGraphPatch"), TArray<FArgument>{
+			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName},
+			{TEXT("text"), FString::Printf(TEXT("(Development|PrintString ; %s\n InString \"captured\"\n execute (-> %s:then)\n)\n"), *SpareId, *ConsumerId)}},
+			TEXT("changed: patched"), NoPreparation, PathState);
 		CheckPath(TEXT("d1 GraphRemove"), Paths, TEXT("EditTurboMCPGraphRemove"), TArray<FArgument>{
 			{TEXT("asset"), PathAsset}, {TEXT("graphName"), PathGraphName}, {TEXT("nodes"), TEXT("[]")},
 			{TEXT("links"), FString::Printf(TEXT("[{\"sourceNodeId\":\"%s\",\"sourcePin\":\"then\",\"targetNodeId\":\"%s\",\"targetPin\":\"execute\"}]"), *SourceId, *ConsumerId)}},
