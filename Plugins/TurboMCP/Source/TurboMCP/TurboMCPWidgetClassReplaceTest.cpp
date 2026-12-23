@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/BorderSlot.h"
@@ -123,6 +124,10 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	Place(Header, false);
 	UTextBlock* Title = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
 	Title->SetText(FText::FromString(TEXT("Hello")));
+	// An owned subobject: the edit must duplicate it into the new widget.
+	Title->Navigation = NewObject<UWidgetNavigation>(Title, NAME_None, RF_Transactional);
+	Title->Navigation->Down.Rule = EUINavigationRule::Explicit;
+	Title->Navigation->Down.WidgetToFocus = TEXT("Buy");
 	UVerticalBoxSlot* TitleSlot = Place(Title, true);
 	TitleSlot->SetPadding(FMargin(4.f, 8.f, 12.f, 16.f));
 	TitleSlot->SetHorizontalAlignment(HAlign_Center);
@@ -221,6 +226,9 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The stale refusal keeps the widget"), Tree->FindWidget(TEXT("Title")) == Title);
 	TestFalse(TEXT("The stale refusal leaves the package clean"), Package->IsDirty());
 	Title->SetText(FText::FromString(TEXT("Hello")));
+	Title->Navigation->Down.WidgetToFocus = TEXT("Header");
+	TestTrue(TEXT("A changed value of an owned subobject makes the token stale"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, Token), TEXT("stale_preview")));
+	Title->Navigation->Down.WidgetToFocus = TEXT("Buy");
 	TestTrue(TEXT("An empty token refuses"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, TEXT("")), TEXT("invalid_request")));
 
 	// Apply.
@@ -236,6 +244,8 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The variable flag stays"), Replaced->bIsVariable);
 	TestEqual(TEXT("The variable guid stays"), BP->WidgetVariableNameToGuidMap.FindRef(TEXT("Title")), TitleGuid);
 	TestEqual(TEXT("The authored text is copied"), Replaced->GetText().ToString(), FString(TEXT("Hello")));
+	TestTrue(TEXT("The navigation is a copy that the new widget owns"), Replaced->Navigation && Replaced->Navigation != Title->Navigation && Replaced->Navigation->GetOuter() == Replaced
+		&& Replaced->Navigation->Down.Rule == EUINavigationRule::Explicit && Replaced->Navigation->Down.WidgetToFocus == TEXT("Buy"));
 	TestTrue(TEXT("The old widget leaves the tree"), Title->GetOuter() == GetTransientPackage() && Title->Slot == nullptr);
 	TestTrue(TEXT("The getter node stays"), Graph->Nodes.Contains(Getter) && Getter->NodeGuid == GetterGuid);
 	TestTrue(TEXT("The member call stays and names the new class"), Graph->Nodes.Contains(SetText) && SetText->NodeGuid == SetTextGuid
@@ -251,6 +261,24 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The undo keeps the guid"), BP->WidgetVariableNameToGuidMap.FindRef(TEXT("Title")), TitleGuid);
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
+	// A failed check runs the owned undo and restores the dirty flag, the converted call and the moved children.
+	auto FailEdit = [&](const FString& Widget, const FString& NewClass)
+	{
+		Package->SetDirtyFlag(false);
+		const FString Plan = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, Widget, NewClass);
+		TurboMCPWidgetClassReplace::bFailNextEditForTest = true;
+		const FString Failed = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, Widget, NewClass, TokenOf(Plan));
+		AddInfo(Failed);
+		TestTrue(Widget + TEXT(": the failed check reports a complete rollback"), Failed.StartsWith(TEXT("failed:")) && Failed.Contains(TEXT("\"rollback\": \"complete\""))
+			&& Failed.Contains(TEXT("\"changed\": false")) && Failed.Contains(TEXT("failed verification: test failpoint.")));
+		TestFalse(Widget + TEXT(": the rollback restores the clean package"), Package->IsDirty());
+	};
+	FailEdit(TEXT("Title"), EditableText);
+	TestTrue(TEXT("The rollback restores the widget and its call"), Tree->FindWidget(TEXT("Title")) == Title && SetText->FunctionReference.GetMemberParentClass() == UTextBlock::StaticClass());
+	FailEdit(Root->GetName(), TEXT("/Script/UMG.HorizontalBox"));
+	TestTrue(TEXT("The rollback restores the root panel and its children"), Tree->RootWidget == Root && Title->Slot == TitleSlot
+		&& ChildNames(Root) == TArray<FString>{TEXT("Header"), TEXT("Title"), TEXT("Footer"), TEXT("Buy")});
+
 	// Apply again, then compile separately.
 	const FString Again = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText);
 	TestTrue(TEXT("The second edit applies"), UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, TokenOf(Again)).StartsWith(TEXT("edited:")));
@@ -259,17 +287,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	const FObjectProperty* Variable = FindFProperty<FObjectProperty>(BP->GeneratedClass, TEXT("Title"));
 	TestTrue(TEXT("The compiled variable has the new class"), Variable && Variable->PropertyClass == UEditableText::StaticClass());
 
-	// A failed check after the change runs the owned undo and restores the dirty flag.
-	Package->SetDirtyFlag(false);
 	const FString SizeBox = TEXT("/Script/UMG.SizeBox");
-	const FString FooterPreview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Footer"), SizeBox);
-	TurboMCPWidgetClassReplace::bFailNextEditForTest = true;
-	const FString Failed = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Footer"), SizeBox, TokenOf(FooterPreview));
-	AddInfo(Failed);
-	TestTrue(TEXT("The failed check reports a complete rollback"), Failed.StartsWith(TEXT("failed:")) && Failed.Contains(TEXT("\"rollback\": \"complete\""))
-		&& Failed.Contains(TEXT("\"changed\": false")) && Failed.Contains(TEXT("test failpoint")));
-	TestTrue(TEXT("The rollback restores the old widget"), Tree->FindWidget(TEXT("Footer")) == Footer && Root->GetChildAt(2) == Footer);
-	TestFalse(TEXT("The rollback restores the clean package"), Package->IsDirty());
 
 	// A panel root with a new slot class: the children move in order with their authored slot values.
 	const FString RootName = Root->GetName();
