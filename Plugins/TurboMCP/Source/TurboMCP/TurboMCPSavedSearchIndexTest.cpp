@@ -60,7 +60,7 @@ namespace TurboMCPSavedSearchIndexTest
 		return Encode(Table);
 	}
 
-	/** Table entries 0 to 7 are the names of one graph with one node; the title is entry 8. */
+	/** Table entries 0 to 7 are the names of one graph with one node. The title is entry 8. */
 	TArray<FText> NodeTexts(const FText& Title)
 	{
 		using FTags = FFindInBlueprintSearchTags;
@@ -254,7 +254,7 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 		return !Many.Run(Tag).Gap.IsEmpty();
 	}());
 
-	// Each truncated form of the engine tag. The step keeps the test short; both ends are complete.
+	// Each truncated form of the engine tag. The step keeps the test short. Both ends are complete.
 	int32 AcceptedPrefixes = 0;
 	for (int32 Length = 0; Length < Tag.Len(); Length += (Length < 256 || Length > Tag.Len() - 256) ? 1 : 13)
 		AcceptedPrefixes += Probe.Run(FStringView(Tag).Left(Length)).Gap.IsEmpty() ? 1 : 0;
