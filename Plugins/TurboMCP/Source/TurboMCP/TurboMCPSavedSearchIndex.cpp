@@ -235,15 +235,20 @@ namespace
 
 			// Replace the names only. Argument modifiers such as |plural() stay as text.
 			Format.LeftInline(MaxRenderedCharacters);
+			int32 End = 0;
 			for (int32 Index = 0; Index < Format.Len() && Out.Len() < MaxRenderedCharacters; ++Index)
 			{
-				const int32 End = Format[Index] == TEXT('{')
-					? Format.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 1) : INDEX_NONE;
-				const FStringView Name = End == INDEX_NONE
-					? FStringView() : FStringView(Format).Mid(Index + 1, End - Index - 1);
-				const TPair<FString, FString>* Argument = End == INDEX_NONE ? nullptr
-					: Arguments.FindByPredicate([Name](const TPair<FString, FString>& Entry)
-						{ return Name.Equals(Entry.Key, ESearchCase::IgnoreCase); });
+				const TPair<FString, FString>* Argument = nullptr;
+				if (Format[Index] == TEXT('{'))
+				{
+					// End only moves forward, so a text with many open braces stays linear.
+					End = FMath::Max(End, Index + 1);
+					while (End < Format.Len() && Format[End] != TEXT('}')) ++End;
+					const FStringView Name = FStringView(Format).Mid(Index + 1, End - Index - 1);
+					if (End < Format.Len())
+						Argument = Arguments.FindByPredicate([Name](const TPair<FString, FString>& Entry)
+							{ return Name.Equals(Entry.Key, ESearchCase::IgnoreCase); });
+				}
 				if (Argument)
 				{
 					Out += Argument->Value;

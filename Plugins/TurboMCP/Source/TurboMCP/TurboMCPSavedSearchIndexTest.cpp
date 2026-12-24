@@ -235,6 +235,7 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 	const FString NestedLevel = Encode(uint32(0)) + Encode(int8(1));
 	for (int32 Level = 0; Level < 100000; ++Level) Nested += NestedLevel;
 	Refused(TEXT("Deep nested texts"), MakeTag(Nested, TEXT("{}")));
+	TestEqual(TEXT("An open brace stays as text"), RunTitle(FText::Format(FText::FromString(TEXT("{0} `{{0}")), INVTEXT("probe")), TEXT("{probe")).MatchedNodes, 1);
 	// Two levels give 64 * 64 copies of the argument. The cut result keeps its start.
 	FString Repeats;
 	for (int32 Index = 0; Index < 64; ++Index) Repeats += TEXT("{0}");
