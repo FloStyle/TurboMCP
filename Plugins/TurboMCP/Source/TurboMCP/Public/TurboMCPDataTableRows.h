@@ -87,7 +87,7 @@ namespace FTurboMCPDataTableRows
 	/** The state of one named row after every operation of the request, in the given order. */
 	enum class ERowFinal : uint8
 	{
-		/** The row existed and every set gave its current values. */
+		/** The row existed and its final values are equal to its current values. The edit does not write it. */
 		Unchanged,
 		/** The row existed and keeps the fields that no set named. */
 		Changed,
@@ -149,6 +149,7 @@ namespace FTurboMCPDataTableRows
 	/**
 	 * Apply the final planned state of each row in one transaction, then RE-READ the rows back and compare.
 	 * The operations run again on the table as it is now. A result that differs from the plan is refused.
+	 * When no row changes, the report starts with `unchanged:` and no transaction is created.
 	 */
 	FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport);
 }
