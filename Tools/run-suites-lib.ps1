@@ -67,8 +67,8 @@ function Get-TurboMCPVerdict {
         The verdict line a suite printed, or an explicit statement that it printed none.
 
     .DESCRIPTION
-        Last match wins, because a suite that prints an isolated sub-result after its primary result must have
-        the primary result judged - and the primary is the one printed first in every suite in this repository.
+        A line that states a failure or a block wins over every pass line, before or after it. A suite that
+        contradicts itself is not a pass. Without such a line, the last pass line is the verdict.
         A suite that printed nothing usable gets a verdict that names the absence; it never gets a pass.
     #>
     [CmdletBinding()]
@@ -77,10 +77,11 @@ function Get-TurboMCPVerdict {
         [string] $Diagnostic = 'no result line'
     )
 
-    $verdictLines = @($Output | Select-String -Pattern '^RESULT|^PASS|^FAIL' -ErrorAction SilentlyContinue)
-    if ($verdictLines.Count -gt 0) {
-        return $verdictLines[-1].Line.Trim()
-    }
+    # Case matters: tool answers print lines such as "result: image written".
+    $verdictLines = @($Output | Where-Object { $_ -cmatch '^(RESULT:|PASS\b|FAIL\b|BLOCKED\b)' })
+    $refusals = @($verdictLines | Where-Object { (Get-TurboMCPVerdictKind $_) -ne 'pass' })
+    if ($refusals.Count -gt 0) { return $refusals[-1].Trim() }
+    if ($verdictLines.Count -gt 0) { return $verdictLines[-1].Trim() }
 
     $tail = @($Output | Select-Object -Last 4) -join ' | '
     if ($tail) { return "RESULT: $Diagnostic ($tail)" }
@@ -97,9 +98,10 @@ function Get-TurboMCPVerdictKind {
 
     if (-not $Verdict) { return 'fail' }
     $primary = ($Verdict -split '\s+\*\*\* ALONE:')[0].Trim()
-    if ($primary -match 'RESULT:\s*TIMED OUT|TIMED OUT \(') { return 'timeout' }
-    if ($primary -match 'BLOCKED') { return 'blocked' }
-    if ($primary -match 'RESULT:\s*PASS|^PASS\b') { return 'pass' }
+    # Only the first word decides. The rest of the line is prose and can quote another verdict.
+    if ($primary -cmatch '^(RESULT:\s*)?TIMED OUT\b') { return 'timeout' }
+    if ($primary -cmatch '^(RESULT:\s*)?BLOCKED\b') { return 'blocked' }
+    if ($primary -cmatch '^(RESULT:\s*)?PASS\b') { return 'pass' }
     return 'fail'
 }
 

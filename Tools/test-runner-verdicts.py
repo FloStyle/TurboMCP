@@ -138,6 +138,22 @@ print("  ok a check that passed")
 print("RESULT: PASS")
 sys.exit(0)
 ''')
+    # Three exit 0 children whose output contains a pass, but whose verdict is not a pass.
+    write_fake(fake, "test-fake-fail-then-pass", '''\
+print("RESULT: FAIL (1 check)")
+print("RESULT: PASS")
+''')
+    write_fake(fake, "test-fake-fail-quotes-pass", '''\
+print("RESULT: FAIL (the child printed RESULT: PASS)")
+''')
+    write_fake(fake, "test-fake-tool-text", '''\
+print("passed: 3 rows")
+print("result: PASS")
+''')
+    write_fake(fake, "test-fake-pass-quotes-blocked", '''\
+print("result: image written")
+print("RESULT: PASS (a blocked edit was refused; TIMED OUT (0))")
+''')
     write_fake(fake, "test-fake-hang", '''\
 import sys, time
 print("started and will never finish")
@@ -147,8 +163,9 @@ sys.exit(0)
 ''')
     # A child that starts a grandchild and then hangs: the timeout must not leave the grandchild running.
     write_fake(fake, "test-fake-hang-tree", '''\
-import subprocess, sys, time
-subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+import pathlib, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+pathlib.Path(__file__).with_name("grandchild.pid").write_text(str(child.pid))
 print("started a grandchild and will never finish")
 sys.stdout.flush()
 time.sleep(600)
@@ -215,6 +232,17 @@ sys.exit(0)
                str((entry or {}).get("reasons")))
         record("H06 runner exits nonzero", code != 0, "exit %d" % code)
 
+        for name in ("test-fake-fail-then-pass", "test-fake-fail-quotes-pass", "test-fake-tool-text"):
+            code, out, manifest = run_runner(fake, name, log_root=logs)
+            entry = suite_entry(manifest, name)
+            record("H06 %s is refused with exit 0" % name,
+                   code != 0 and entry is not None and entry.get("accepted") is False and entry.get("exitCode") == 0,
+                   str((entry or {}).get("verdict")))
+        code, out, manifest = run_runner(fake, "test-fake-pass-quotes-blocked", log_root=logs)
+        entry = suite_entry(manifest, "test-fake-pass-quotes-blocked")
+        record("H07 a pass line that quotes other verdicts is accepted",
+               code == 0 and entry is not None and entry.get("accepted") is True, str((entry or {}).get("reasons")))
+
         # --- H05: the timeout path ---------------------------------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-hang", timeout_s=8, log_root=logs)
         entry = suite_entry(manifest, "test-fake-hang")
@@ -229,11 +257,17 @@ sys.exit(0)
             record("H05 partial output is in the log", "will never finish" in text)
 
         # --- the child tree, not the machine ------------------------------------------------------
-        before = count_sleepers()
-        code, out, manifest = run_runner(fake, "test-fake-hang-tree", timeout_s=8, log_root=logs)
-        after = count_sleepers()
-        record("H05 only the child tree is stopped", after <= before,
-               "python sleepers before=%d after=%d" % (before, after))
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+        try:
+            code, out, manifest = run_runner(fake, "test-fake-hang-tree", timeout_s=8, log_root=logs)
+            pid_file = fake / "grandchild.pid"
+            grandchild = int(pid_file.read_text()) if pid_file.is_file() else 0
+            record("H05 the grandchild of the timed-out suite is stopped",
+                   grandchild > 0 and not process_alive(grandchild), "pid %d" % grandchild)
+            record("H05 an unrelated process keeps running", unrelated.poll() is None)
+        finally:
+            unrelated.kill()
+            unrelated.wait()
 
         # --- the log is preserved for a passing suite too ----------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-pass", log_root=logs)
@@ -254,17 +288,16 @@ sys.exit(0)
     return 0
 
 
-def count_sleepers():
-    """Python processes currently sleeping. Used to prove a timeout did not leak a grandchild."""
-    try:
-        done = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-             "Where-Object { $_.CommandLine -match 'time.sleep' }).Count"],
-            capture_output=True, text=True, timeout=60)
-        return int((done.stdout or "0").strip() or "0")
-    except Exception:
-        return 0
+def process_alive(pid):
+    """Whether a process with this id runs. A failed query is an error, not an absent process."""
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-Command",
+         "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { 'alive' } else { 'gone' }" % pid],
+        capture_output=True, text=True, timeout=60)
+    answer = done.stdout.strip()
+    if answer not in ("alive", "gone"):
+        raise RuntimeError("process query failed: %s" % done.stderr.strip()[:200])
+    return answer == "alive"
 
 
 if __name__ == "__main__":
