@@ -1,10 +1,9 @@
 {
   "schema": 1,
-  "readiness": "ready",
+  "readiness": "not_ready",
   "engine_version": "5.9.0",
   "engine_commit": "3eff67728f3af055923319b71972e86b39cc77bd",
-  "reason": "The owner approved the 2.0.0 candidate on 2026-12-21 as a first release. The engine suites, the 5.9 runtime checks, the compiler matrix, a source-build package and the clean consumers passed on plugin tree a9566fb0. The release-check evidence is collected from this commit before publication. The precompiled Win64 archive for the Epic Games Launcher 5.9.0 install is deferred: it is attached to the release when a Launcher build passes the clean consumers.",
-  "public_export_approved": true,
-  "validated_tree": "a9566fb04ef66093e630e5519fe45fc34c136966",
+  "reason": "2.1.0 is in development on branch dev/v2.1.0. The package, the clean consumers and the owner approval have no evidence yet. See docs/release-2.1.0.md. Publication is not approved.",
+  "public_export_approved": false,
   "notice_provenance_blockers": []
 }
