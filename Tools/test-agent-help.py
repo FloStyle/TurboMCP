@@ -280,6 +280,55 @@ def main():
     check("shortened help names each required and optional parameter", not missing, ", ".join(missing))
     check("shortened help stays within its budget", len(repoint) <= HELP_BUDGET, f"{len(repoint)} characters")
 
+    print("=== U04: the help agrees with the schema and with the tool ===")
+    properties = read_tools["ReadTurboMCPRefs"]["inputSchema"]["properties"]
+    refs_required = set(read_tools["ReadTurboMCPRefs"]["inputSchema"]["required"])
+    refs_help = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": READ_TOOLSET, "toolName": "ReadTurboMCPRefs"})
+    for name, item in properties.items():
+        stated = re.search(r"^  %s: (\S+) \[(required|optional)\](?:.*)\n?(    schema: .*)?" % name, refs_help, re.M)
+        if stated is None:
+            # The shortened help lists the name and the type under the required or the optional heading.
+            check("shortened help lists " + name, re.search(r"\b%s: %s\b" % (name, item["type"]), refs_help) is not None, refs_help)
+            continue
+        check("help states the type and the rule of " + name,
+              stated.group(1) == item["type"] and (stated.group(2) == "required") == (name in refs_required), stated.group(0))
+        if "default" in item:
+            check("help states the default of " + name,
+                  json.loads((stated.group(3) or "    schema: {}").partition("schema: ")[2]).get("default") == item["default"], stated.group(0))
+    optional = {name: item["default"] for name, item in properties.items() if name not in refs_required and "default" in item}
+    check("the reader has an optional input with a default", bool(optional), str(properties))
+    base = {"asset": "/AudioWidgets/AudioFader/AudioFader"}
+    check("an omitted optional input acts as its stated default",
+          s.call(READ_TOOLSET, "ReadTurboMCPRefs", base) == s.call(READ_TOOLSET, "ReadTurboMCPRefs", dict(base, **optional)))
+    incomplete = s.rpc("tools/call", {"name": "call_tool", "arguments": {
+        "toolset_name": READ_TOOLSET, "tool_name": "ReadTurboMCPRefs", "arguments": optional}}, mutates=False)
+    check("a call without a required input is refused", bool(incomplete.get("isError")) and "asset" in str(incomplete), str(incomplete))
+
+    # An action is a string in the schema, so its description is the only list of the allowed values.
+    comment = next(row for row in describe_toolset(s, PREVIEW_TOOLSET)["tools"] if row["name"].endswith(".PreviewTurboMCPComment"))
+    stated_actions = comment["inputSchema"]["properties"]["action"]["description"]
+
+    def comment_action(value):
+        return s.call(PREVIEW_TOOLSET, "PreviewTurboMCPComment", {
+            "asset": "/Game/Tests/NoSuchHelpAsset", "graphName": "EventGraph", "action": value, "nodes": "", "box": ""})
+
+    wrong_action = comment_action("banana")
+    accepted = re.search(r"is not an action\. Accepted: ([a-z, ]+)\.", wrong_action)
+    actions = accepted.group(1).split(", ") if accepted else []
+    check("the tool refuses an unknown action and lists the allowed values", len(actions) > 1, wrong_action)
+    check("the schema states exactly the allowed actions", re.findall(r"[a-z]+", stated_actions.partition(";")[0].replace("Required ", "").replace(" or ", " ")) == actions, stated_actions)
+    check("the tool accepts each stated action", all("is not an action" not in comment_action(value) for value in actions))
+    enums = []
+    for toolset_name, _, _ in toolset_lines:
+        for row in describe_toolset(s, toolset_name).get("tools", []):
+            for name, item in row.get("inputSchema", {}).get("properties", {}).items():
+                if isinstance(item, dict) and item.get("enum"):
+                    enums.append((toolset_name, row["name"].rsplit(".", 1)[-1], name, item["enum"]))
+    print("    schema enums: %s" % enums[:5])
+    for toolset_name, tool_name, name, values in enums[:1]:
+        enum_help = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": toolset_name, "toolName": tool_name})
+        check("help states each allowed value of %s.%s" % (tool_name, name), all(json.dumps(value) in enum_help for value in values), enum_help)
+
     print("=== status, schema and window metadata ===")
     status = s.call(READ_TOOLSET, "ReadTurboMCPStatus")
     print(status)

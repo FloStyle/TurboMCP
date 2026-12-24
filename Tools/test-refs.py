@@ -25,6 +25,42 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def edges(text, section):
+    """The asset lines of one direction, without the counts and the page metadata."""
+    out = set()
+    inside = False
+    for line in text.splitlines():
+        if line.startswith(("uses (out):", "used by (in):")):
+            inside = line.startswith(section)
+        elif inside and line.strip().startswith("/"):
+            out.add(line.strip())
+    return out
+
+
+def check_directions(session):
+    """R01T and R02T on one asset that has both an in-edge and an out-edge."""
+    print("=== R01T: both directions are the union of in and out ===")
+    asset = "/AudioWidgets/AudioTextBox/AudioTextBox"
+
+    def refs(name, direction):
+        return session.call(READ_TOOLSET, "ReadTurboMCPRefs", {"asset": name, "direction": direction, "pageSize": 500})
+
+    outgoing = edges(refs(asset, "out"), "uses (out):")
+    incoming = edges(refs(asset, "in"), "used by (in):")
+    check("the fixture has an out-edge and an in-edge", bool(outgoing) and bool(incoming),
+          "%d out, %d in" % (len(outgoing), len(incoming)))
+    for direction in ("both", ""):
+        text = refs(asset, direction)
+        check("direction %r equals the union of out and in" % direction,
+              edges(text, "uses (out):") == outgoing and edges(text, "used by (in):") == incoming, text[:1500])
+
+    print("=== R02T: package, object and generated-class paths name one asset ===")
+    for name in (asset + ".AudioTextBox", asset + ".AudioTextBox_C",
+                 "/Script/UMGEditor.WidgetBlueprint'%s.AudioTextBox'" % asset):
+        check("%s gives the same edges" % name, edges(refs(name, "out"), "uses (out):") == outgoing
+              and edges(refs(name, "in"), "used by (in):") == incoming, refs(name, "out")[:600])
+
+
 def main():
     session = Session()
     session.connect()
@@ -181,6 +217,8 @@ def main():
     print()
     check("refuses rather than guessing", missing.startswith("error:") or "error:" in missing)
 
+    print()
+    check_directions(session)
     print()
     # Keep the focused batch case runnable through the existing catalogued suite.
     run_batch = run_path(str(Path(__file__).with_name("test-refs-batch.py")))["main"]

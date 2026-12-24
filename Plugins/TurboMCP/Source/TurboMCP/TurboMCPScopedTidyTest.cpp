@@ -296,6 +296,9 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
     Graph->AddNode(TargetBox, false, false); TargetBox->CreateNewGuid();
     TargetBox->NodePosX = 2360; TargetBox->NodePosY = 0;
     TargetBox->NodeWidth = 400; TargetBox->NodeHeight = 350; TargetBox->NodeComment = TEXT("Existing handler");
+    const FString LanePreview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphTidy(BP->GetPathName(), Graph->GetName(), false, LaneIds);
+    AddInfo(LanePreview);
+    TestTrue(TEXT("The plan states the source of its geometry"), LanePreview.Contains(TEXT("every node has a Slate-measured size; no estimate was used")));
     const FString LaneEdit = UTurboMCPEditToolset::EditTurboMCPGraphTidy(BP->GetPathName(), Graph->GetName(), false, LaneIds);
     AddInfo(LaneEdit);
     TestTrue(TEXT("Four-node lane moves beside boxed consumer"), LaneEdit.StartsWith(TEXT("changed:")));
