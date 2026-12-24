@@ -154,9 +154,16 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
         return false;
     }
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/TidyFeedback_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("BP_Feedback"),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"),BP)) return false;
+    ON_SCOPE_EXIT
+    {
+        // This fixture ends with compile errors. A live one makes the next play session refuse to start clean.
+        BP->ClearFlags(RF_Public | RF_Standalone);
+        BP->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
     // A vertical route can have a clear chord while its native spline bends
     // through a neighboring node. Construct that obstacle from the baseline
     // curve, then require a usable alternate route without touching live links.
