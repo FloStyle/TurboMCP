@@ -115,8 +115,8 @@ namespace
 				: Severity == EMessageSeverity::PerformanceWarning ? TEXT("warning")
 				: Severity == EMessageSeverity::Warning ? TEXT("warning")
 				: TEXT("note");
-			const TCHAR* AgeText = !InComparison.bHasBaseline || Severity == EMessageSeverity::Info ? TEXT("")
-				: InComparison.bIsNew[Index] ? TEXT("new ") : TEXT("existing ");
+			// Only a new diagnostic has a mark, so the line of an existing one stays equal between two compiles.
+			const TCHAR* AgeText = InComparison.bIsNew[Index] ? TEXT("new ") : TEXT("");
 
 			FString Text = Message.ToText().ToString();
 			Text.TrimStartAndEndInline();
