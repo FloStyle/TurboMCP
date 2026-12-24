@@ -247,7 +247,7 @@ public:
 	 * @param MatchMode all (default) requires every term; any accepts at least one term.
 	 * @param IncludeLiterals Include stored defaults on unlinked input pins. Does not evaluate runtime values.
 	 * @param NodeClass Exact node class name or full class path; any (default) disables this filter. No subclass expansion.
-	 * @param Scope auto (default), asset, folder, or project (/Game and enabled project content plugins). auto selects project for an empty Asset, folder for an existing content folder path, and asset otherwise. Unloaded Blueprints load only after a check of their hard dependencies: map, redirector or unknown dependencies skip the asset.
+	 * @param Scope auto (default), asset, folder, or project (/Game and enabled project content plugins). auto selects project for an empty Asset, folder for an existing content folder path, and asset otherwise. Unloaded Blueprints load only after a check of their hard dependencies: map, redirector or unknown dependencies skip the asset. For a skipped asset, saved_index_candidates lists nodes of its saved search tag that match, without a load. A candidate is not a match. saved_index_gaps gives the reason for a tag that is not readable.
 	 * @param Recursive Include folder descendants; default true.
 	 * @param PageSize Maximum result rows per call, 1..40.
 	 * @param Cursor first (default) or empty for the first page, then the returned next_cursor. Keep the query and assets unchanged.
