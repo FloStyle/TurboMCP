@@ -17,7 +17,7 @@ The only supported engine stays the Unreal Engine 5.9.0 source build of `engine.
 
 ## Scope
 
-The issues stay open on GitHub until the release. This table does not close them.
+The merge to `main` closes #4, #64 and #69. Each other issue stays open, because a part of its acceptance list is open.
 
 | Issue | Change | Main commits |
 | --- | --- | --- |
