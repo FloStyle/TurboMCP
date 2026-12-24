@@ -474,8 +474,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	{
 		if (!Form.ExistingNodeId.IsEmpty())
 		{
-			// A FORM THAT NAMES AN ID THE GRAPH DOES NOT HAVE is refused rather than created, because the caller
-			// meant to link to something and a new node would silently be a different graph than they asked for.
+			// Refuse an ID that the graph does not have. A new node in its place would give a graph that the caller did not request.
 			FString IdError;
 			if (const UEdGraphNode* Existing = TurboMCPNodeId::SelectNode(Graph, Form.ExistingNodeId, IdError))
 			{
