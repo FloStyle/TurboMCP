@@ -20,6 +20,7 @@ Requires a prior build in the repository so the response files exist.
 """
 
 import argparse
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -29,6 +30,9 @@ import subprocess
 import sys
 
 MODULE = 'TurboMCP'
+# One unit with the engine headers can need more than 2 GB, so memory limits the
+# count before the cores do.
+DEFAULT_JOBS = max(1, min(8, (os.cpu_count() or 1) // 2))
 SUBDIR = pathlib.Path('TestProject/Intermediate/External/Build/Win64/x64/UnrealEditor/Development') / MODULE
 KNOWN_ROOTS = [
     pathlib.Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC'),
@@ -261,6 +265,8 @@ def main(argv=None):
     parser.add_argument('--scratch', help='scratch directory; defaults to <repo>/.local/x1-compiler')
     parser.add_argument('--clang', action='store_true',
                         help='compile with clang-cl instead of MSVC')
+    parser.add_argument('--jobs', type=int, default=DEFAULT_JOBS,
+                        help='translation units compiled at the same time (default %(default)s)')
     parser.add_argument('--allow-warnings', action='store_true',
                         help='diagnosis only: do not fail on warnings')
     args = parser.parse_args(argv)
@@ -349,11 +355,8 @@ def main(argv=None):
             print('BLOCKED: %s is not under %s' % (args.file, sources))
             return 2
 
-    total_errors = 0
-    total_warnings = 0
-    total_c4702 = 0
-    failed = []
-    for source in files:
+    def compile_unit(source):
+        """Compile one translation unit and count its diagnostics."""
         obj = scratch / (source.stem + '.obj')
         log = logs / (source.stem + '.log')
         lines = [f'"{source}"']
@@ -382,13 +385,21 @@ def main(argv=None):
             errors = len(re.findall(r' error ', text))
             warnings = len(re.findall(r' warning C', text))
         c4702 = len(re.findall(r'C4702', text))
-        total_errors += errors
-        total_warnings += warnings
-        total_c4702 += c4702
-        if code or errors or (warnings and not args.allow_warnings):
-            failed.append(source.name)
-        print('%-52s exit=%-3d errors=%-4d warnings=%-3d C4702=%d'
-              % (source.name, code, errors, warnings, c4702))
+        return code, errors, warnings, c4702
+
+    # Each unit has its own response, object and log file, and the PCH is only
+    # read, so the units are independent. map keeps the report in file order.
+    total_errors = total_warnings = total_c4702 = 0
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        for source, (code, errors, warnings, c4702) in zip(files, pool.map(compile_unit, files)):
+            total_errors += errors
+            total_warnings += warnings
+            total_c4702 += c4702
+            if code or errors or (warnings and not args.allow_warnings):
+                failed.append(source.name)
+            print('%-52s exit=%-3d errors=%-4d warnings=%-3d C4702=%d'
+                  % (source.name, code, errors, warnings, c4702), flush=True)
 
     print()
     print('files=%d errors=%d warnings=%d C4702=%d failing=%d'
