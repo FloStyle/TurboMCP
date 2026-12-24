@@ -312,7 +312,7 @@ A scan can load many packages in one call. Each load runs next to the play world
 
 The text answer has the same rows as `saved index candidate:` and `saved index gap:` lines.
 
-A candidate is not a match. The tag can be older than the graph, and it holds display names, not each name that the search of a loaded Blueprint reads. So the counts `matches_so_far` and `skipped_assets_so_far` do not change, and `complete` stays false. A skipped Blueprint with no candidate row can still hold a match. To confirm a candidate, open the Blueprint in the editor and search again: the tool reads a loaded Blueprint in memory.
+A candidate is not a match. The tag can be older than the graph, and it holds display names, not each name that the search of a loaded Blueprint reads. So the counts `matches_so_far` and `skipped_assets_so_far` do not change, and `complete` stays false. A skipped Blueprint with no candidate row can still hold a match. Use separate words, not a quoted phrase: a saved title can be `PrintText`, not `Print Text`. To confirm a candidate, open the Blueprint in the editor and search again: the tool reads a loaded Blueprint in memory.
 
 ### Remove or rename a member variable
 
