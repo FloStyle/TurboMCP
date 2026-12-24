@@ -300,7 +300,8 @@ def split_answer(text):
         lines.pop()
     if not lines:
         return "", None
-    candidate = lines[-1].strip()
+    # The writer starts the line at column 0. An indented copy is quoted content.
+    candidate = lines[-1].rstrip()
     if not candidate.startswith(PREFIX):
         return text, None
     return "\n".join(lines[:-1]), candidate
