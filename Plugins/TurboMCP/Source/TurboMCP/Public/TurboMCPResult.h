@@ -146,3 +146,15 @@ struct FTurboMCPResult
 
 /** Escape a string for a JSON string literal, matching what the client's parser expects. */
 FString TurboMCPJsonEscape(const FString& Text);
+
+/**
+ * The answer of a call that refused before it wrote anything: `Body` unchanged, then a `refused` line with
+ * `Code`. Use it for an `unchanged:` refusal, because the text alone also marks a successful no-op.
+ */
+FString TurboMCPRefuse(ETurboMCPRefusal Code, const FString& Body);
+
+/**
+ * The answer of a call that failed after it started to write: `Body` unchanged, then a `failed` line with
+ * `Code`. `changed` is false only when `Rollback` is `Complete`; otherwise the live state is not known.
+ */
+FString TurboMCPFail(ETurboMCPRefusal Code, const FString& Body, ETurboMCPResultRollback Rollback);
