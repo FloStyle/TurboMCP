@@ -49,10 +49,10 @@ namespace
 
 	/**
 	 * Budget of one name listing page, and of the one line after each name. The largest
-	 * TurboMCP toolset (Edit, about 80 tools) fits on one page at 64 characters a line, where
+	 * TurboMCP toolset (Edit, 85 tools in 2.1.0) fits on one page at 64 characters a line, where
 	 * the engine toolset description of the same toolset is about 130000 characters.
 	 */
-	constexpr int32 NamesBudgetChars = 8000;
+	constexpr int32 NamesBudgetChars = 9000;
 	constexpr int32 NameLineChars = 64;
 
 	/** Where a too-long single description is cut when it has no sentence stop. */
@@ -889,8 +889,13 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
                 // Point to the one-tool schema: the engine meta-tool returns the whole toolset.
                 const FString Notice = FString::Printf(TEXT("\n[Compact help shortened. Call ReadTurboMCPToolHelp with this ToolsetName and ToolName=schema:%s for full parameter descriptions and constraints.]"), *Bare);
                 FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len() - OptionalSummary.Len()));
+                // Cut at the end of a line or of a sentence. A line cut alone can drop the whole
+                // description of a parameter, because each description is one line.
                 int32 LastLine = INDEX_NONE;
-                if (Prefix.FindLastChar(TEXT('\n'), LastLine)) Prefix.LeftInline(LastLine);
+                Prefix.FindLastChar(TEXT('\n'), LastLine);
+                const int32 LastSentence = Prefix.Find(TEXT(". "), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+                if (LastSentence > LastLine) Prefix.LeftInline(LastSentence + 1);
+                else if (LastLine != INDEX_NONE) Prefix.LeftInline(LastLine);
                 Help = Prefix + Notice + OptionalSummary;
             }
 
