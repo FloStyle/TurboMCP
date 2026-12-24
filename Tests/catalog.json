@@ -954,6 +954,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-play-targets",
+      "path": "Tools/test-play-targets.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-positions-review",
       "path": "Tools/test-positions-review.py",
       "tier": "engine",

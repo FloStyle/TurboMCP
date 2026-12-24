@@ -31,6 +31,7 @@ public class TurboMCP : ModuleRules
 				"DeveloperSettings",
                 "Settings",
 				"EditorFramework",
+				"EngineSettings",
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
 				"GraphEditor",

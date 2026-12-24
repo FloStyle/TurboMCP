@@ -331,6 +331,22 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 
 Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
 
+### Play targets
+
+`ReadTurboMCPPlayInputState` with `Target` `list` gives one exact target for each local player of each in-process PIE client. A target ends with its play session.
+
+| Request | One client, one player | One client, split screen | Several clients |
+| --- | --- | --- | --- |
+| Input, menu or state with an exact target | That player | That player | The player of that client |
+| Input or menu with `pie:0` | The player | Refuses. No input is sent. | Refuses. No input is sent. |
+| `ReadTurboMCPPlayInputState` with `pie:0` | The player | Reads player 0, and the `player selection:` line says so | Refuses |
+| `LookTurboMCPCapture` with `Mode` `viewport`, `Target` `pie` | The game layer | The whole game layer. The answer lists each player, its target and its area. | Refuses |
+| `LookTurboMCPCapture` with `Mode` `viewport` and an exact target | The game layer | Only the area of that player | The game layer of that client |
+
+A second local player has no input device until a second gamepad connects. The first `hold` or `sequence` for that player maps a virtual device to it, and the answer says so. TurboMCP removes the device when the play session ends. During that time, a gamepad that connects goes to another player.
+
+When the project setting Skip Assigning Gamepad to Player 1 is on, Unreal gives the gamepad of one player to the next player. A gamepad `hold` or `sequence` that would reach the wrong player refuses. A focused menu gets the key first, so input to a menu still works.
+
 ### Screen capture window
 
 `LookTurboMCPCapture` with `Mode` `screen` draws one Slate window. The editor does not need the desktop focus. The answer names the window and the rule on its `framed:` and `window selection:` lines.
