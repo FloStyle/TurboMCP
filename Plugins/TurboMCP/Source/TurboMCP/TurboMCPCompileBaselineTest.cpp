@@ -215,7 +215,7 @@ bool FTurboMCPCompileBaselineTest::RunTest(const FString&)
 	TestTrue(TEXT("M02: an edit without a baseline is not refused"), Report.StartsWith(TEXT("changed:")));
 	Report = Compile(TEXT("First compile"));
 	TestTrue(TEXT("M02: the first compile cannot separate diagnostics"), Report.Contains(TEXT("no earlier compile to compare with")));
-	TestTrue(TEXT("M02: the warning has no age"), Report.Contains(TEXT("\n    warning: ")) && Report.Contains(TEXT("OldA")));
+	TestTrue(TEXT("M02: the warning has no mark"), Report.Contains(TEXT("\n    warning: ")) && Report.Contains(TEXT("OldA")));
 
 	// M08: an edit with an existing warning.
 	const FString Before = TurboMCPGraphPatchLinkTest::GraphState(Graph);
@@ -226,7 +226,7 @@ bool FTurboMCPCompileBaselineTest::RunTest(const FString&)
 		Before.Replace(TEXT("baseline-first"), TEXT("baseline-second")));
 	Report = Compile(TEXT("M08"));
 	TestTrue(TEXT("M08: the warning is existing"), Report.Contains(TEXT("0 new, 1 existing, 0 no longer reported"))
-		&& Report.Contains(TEXT("\n    existing warning: ")));
+		&& Report.Contains(TEXT("\n    warning: ")));
 	TestFalse(TEXT("M08: nothing is reported as new"), Report.Contains(TEXT("new warning: ")));
 
 	// M03: one warning replaces another at the same count.

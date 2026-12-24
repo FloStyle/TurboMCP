@@ -326,7 +326,7 @@ bool FTurboMCPMutationSharedContractTest::RunTest(const FString& Parameters)
 	};
 
 	// M01, play session. A queued session counts as a session, and this request is cancelled before the next tick.
-	// TurboMCP.Workflow.PIEStop checks the same gate while play runs.
+	// TurboMCP.Workflow.CommonPlay checks the same gate while play runs.
 	{
 		FRequestPlaySessionParams Params;
 		Params.WorldType = EPlaySessionWorldType::PlayInEditor;
