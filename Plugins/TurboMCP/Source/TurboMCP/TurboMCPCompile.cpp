@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPCallRecorder.h"
 
 #include "Containers/UnrealString.h"
@@ -413,6 +414,11 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 
 	Result += Errors;
 
+	if (CompiledCount == 0)
+	{
+		// The first refusal gives the code: every entry of Errors starts with `error:`.
+		return TurboMCPRefuse(TurboMCPRefusal::FromToolAnswer(Errors.Mid(1), false), Result);
+	}
 	return Result;
 }
 
@@ -435,7 +441,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	const FString Refusal = WriteRefusalReason();
 	if (!Refusal.IsEmpty())
 	{
-		return FString::Printf(TEXT("unchanged: %s."), *Refusal);
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(Refusal), FString::Printf(TEXT("unchanged: %s."), *Refusal));
 	}
 	if (TurboMCPTransactionGuard::IsForeignTransactionActive())
 	{
@@ -679,6 +685,10 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	Result += TEXT("\n\n");
 	Result += CheckoutReport;
 
+	if (SavedCount == 0 && FailedCount == 0)
+	{
+		return TurboMCPRefuse(ETurboMCPRefusal::ReadOnlyFile, Result);
+	}
 	return Result;
 }
 

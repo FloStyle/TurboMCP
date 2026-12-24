@@ -7,6 +7,7 @@
 
 #include "TurboMCPComment.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 
@@ -702,7 +703,7 @@ FString FTurboMCPComment::RenderPreview(const FPlan& InPlan)
 FString FTurboMCPComment::Apply(const FPlan& InPlan)
 {
 	if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())
-		return TEXT("unchanged: comment edit requires idle editor game thread with undo available");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: comment edit requires idle editor game thread with undo available"));
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty())
@@ -734,7 +735,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 
 	if (InPlan.Action == EAction::Create)
 	{
-        if (!BeginEdit(nullptr)) return TEXT("unchanged: comment undo transaction unavailable");
+        if (!BeginEdit(nullptr)) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: comment undo transaction unavailable"));
 		UEdGraphNode_Comment* Comment = NewObject<UEdGraphNode_Comment>(Graph,NAME_None,RF_Transactional);
 		// THE GUID IS MADE HERE, because `AddNode` is what would otherwise make it and the key is
 		// read back straight afterwards. Without this every box created in one session carried the
@@ -793,7 +794,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			const int32 MemberTotal = Members.Num();
 			const FString Text = Comment->NodeComment;
 
-            if (!BeginEdit(Comment)) return TEXT("unchanged: comment undo transaction unavailable");
+            if (!BeginEdit(Comment)) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: comment undo transaction unavailable"));
 			Graph->Modify();
 			Comment->DestroyNode();
 			Graph->MarkPackageDirty();
@@ -823,9 +824,9 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			return Out;
 		}
 
-		return FString::Printf(
-			TEXT("unchanged: no comment box with key '%s' is in %s, so nothing was deleted."),
-			*InPlan.BoxKey, *Graph->GetName());
+		return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(
+			TEXT("unchanged: no comment box with key '%s' is in %s, so nothing was deleted. Use ReadTurboMCPCommentList for the current keys."),
+			*InPlan.BoxKey, *Graph->GetName()));
 	}
 
 	if (InPlan.Action == EAction::Set)
@@ -847,13 +848,13 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
             FLinearColor DesiredColor = OldColor;
             FString ColorError;
             if (InPlan.bHasColor && !ParseColor(InPlan.Color, DesiredColor, ColorError))
-                return TEXT("unchanged: ") + ColorError;
+                return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: ") + ColorError);
             const bool NeedsChange = (InPlan.bHasText && OldText != InPlan.Text)
                 || !OldColor.Equals(DesiredColor)
                 || (InPlan.Width > 0.0 && OldWidth != static_cast<int32>(InPlan.Width))
                 || (InPlan.Height > 0.0 && OldHeight != static_cast<int32>(InPlan.Height));
             if (!NeedsChange) return FString::Printf(TEXT("unchanged: box %s already has those values."), *InPlan.BoxKey);
-            if (!BeginEdit(Comment)) return TEXT("unchanged: comment undo transaction unavailable");
+            if (!BeginEdit(Comment)) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: comment undo transaction unavailable"));
 			Graph->Modify();
 			if (InPlan.bHasText)
 			{
@@ -908,9 +909,9 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			return Out;
 		}
 
-		return FString::Printf(
-			TEXT("unchanged: no comment box with key '%s' is in %s, so nothing changed."),
-			*InPlan.BoxKey, *Graph->GetName());
+		return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(
+			TEXT("unchanged: no comment box with key '%s' is in %s, so nothing changed. Use ReadTurboMCPCommentList for the current keys."),
+			*InPlan.BoxKey, *Graph->GetName()));
 	}
 
 	// FitAll.
@@ -939,7 +940,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 
         if (Comment->NodePosX == static_cast<int32>(X) && Comment->NodePosY == static_cast<int32>(Y)
             && Comment->NodeWidth == static_cast<int32>(Width) && Comment->NodeHeight == static_cast<int32>(Height)) continue;
-        if (!BeginEdit(Comment)) return TEXT("unchanged: comment undo transaction unavailable");
+        if (!BeginEdit(Comment)) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: comment undo transaction unavailable"));
 		const int32 OldWidth = Comment->NodeWidth;
 		const int32 OldHeight = Comment->NodeHeight;
 
