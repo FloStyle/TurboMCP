@@ -15,6 +15,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
@@ -114,6 +115,7 @@ bool FTurboMCPGraphRepoint::PlanOnGraph(UBlueprint* B,UEdGraph* G,UEdGraph* Iden
  UEdGraphPin* SourceOut=FindPin(Source,SourcePin,EGPD_Output); if (!SourceOut) { Out.Refusals.Add(FString::Printf(TEXT("source '%s' has no unique output pin named '%s'"),*SourceNodeId,*SourcePin)); return true; }
  if (TargetNodeId.IsEmpty() && TargetTypeId.IsEmpty()) { Out.Refusals.Add(TEXT("targetTypeId is required when targetNodeId is empty")); return true; }
  UEdGraphNode* Target=nullptr;
+ ON_SCOPE_EXIT { if(Out.bCreateTarget) FTurboMCPNodeType::RetireProbe(Target); };
  if (!TargetNodeId.IsEmpty()) { Target=Locate(TargetNodeId); if (!Target) { Out.Refusals.Add(TEXT("target: ")+(IdError.IsEmpty()?TEXT("node is missing from the preview copy"):IdError)); return true; } }
  else { FString Note; Target=FTurboMCPNodeType::BuildProbeNode(B,G,TargetTypeId,Note); Out.bCreateTarget=true; if (!Target) { Out.Refusals.Add(FString::Printf(TEXT("could not build target type '%s': %s"),*TargetTypeId,*Note)); return true; } }
  if (Target == Source) { Out.Refusals.Add(TEXT("source and target must be different nodes; deleting the source must not delete the target")); return true; }

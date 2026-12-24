@@ -1401,6 +1401,13 @@
       "tier": "offline",
       "timeout_seconds": 120,
       "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-edit-acceptance",
+      "path": "Tools/test-edit-acceptance.py",
+      "tier": "engine",
+      "timeout_seconds": 900,
+      "acceptance": "not_mapped"
     }
   ]
 }

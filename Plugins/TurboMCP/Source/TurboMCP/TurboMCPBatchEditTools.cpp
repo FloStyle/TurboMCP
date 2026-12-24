@@ -105,6 +105,7 @@ namespace
    {
        FString Why; UEdGraphNode* Probe=FTurboMCPNodeType::BuildProbeNode(Copy->Owner.Get(),Copy->Graph,TargetType,Why);
        To=Probe?DuplicateObject<UEdGraphNode>(Probe,Copy->Graph):nullptr;
+       FTurboMCPNodeType::RetireProbe(Probe);
        if(To) { To->CreateNewGuid(); Copy->Graph->AddNode(To,false,false); }
    }
    UEdGraphPin* A=From?From->FindPin(FName(*SourcePin),EGPD_Output):nullptr;
@@ -374,6 +375,21 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
         && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
     TestEqual(TEXT("Unrelated default preserved"), Consumer->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve-me")));
     TestEqual(TEXT("Unrelated position preserved"), Consumer->NodePosX, 300);
+
+    // B02: the third operation fails after two operations changed the graph.
+    const FString ThreePayload = Payload.LeftChop(1) + TEXT(",") + Operation(TEXT("third"), FinalTarget, Target, TEXT("then")) + TEXT("]");
+    Ops.Reset();
+    if (!TestTrue(TEXT("B02: three operations plan"), ParseBatch(ThreePayload, Ops, Error) && Ops.Num() == 3)) { AddError(Error); return false; }
+    ++Ops[2].Repoint.NodeCountBefore;
+    const FString ThirdResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("B02: ") + ThirdResult);
+    TestTrue(TEXT("B02: the third operation fails after two applied"), ThirdResult.StartsWith(TEXT("unchanged"))
+        && ThirdResult.Contains(TEXT("failed id=third")) && ThirdResult.Contains(TEXT("appliedBeforeFailure=first,second")));
+    TestTrue(TEXT("B02: the source snapshot matches"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("B02: only the original link remains"), Input->LinkedTo.Num() == 1 && Input->LinkedTo.Contains(OriginalOutput)
+        && Target->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty() && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
+    TestFalse(TEXT("B02: the clean flag is restored"), Package->IsDirty());
+
     // Repeat against an already dirty asset: restoration must not erase prior work.
     Package->SetDirtyFlag(true);
     Ops.Reset();

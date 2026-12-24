@@ -21,6 +21,7 @@
 #include "UObject/UnrealType.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #include "Dom/JsonObject.h"
@@ -229,6 +230,7 @@ bool FTurboMCPGraphSwapCall::Plan(const FString& InAsset, const FString& InGraph
 
 	FString ProbeNote;
 	UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, OutPlan.ReplacementTypeId, ProbeNote);
+	ON_SCOPE_EXIT { FTurboMCPNodeType::RetireProbe(Probe); };
 	if (Probe == nullptr)
 	{
 		OutPlan.Refusals.Add(FString::Printf(TEXT("replacement type '%s' is not usable here: %s"),
@@ -386,6 +388,14 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 	}
 	NewNode->NodePosX = int32(NewX);
 	NewNode->NodePosY = Old->NodePosY;
+	// The replacement takes the place of the old call, so it keeps what the author set on that node.
+	if (Old->HasUserSetTheEnabledState()) NewNode->SetEnabledState(Old->GetDesiredEnabledState());
+	if (!InPlan.bKeepOld)
+	{
+		NewNode->NodeComment = Old->NodeComment;
+		NewNode->bCommentBubblePinned = Old->bCommentBubblePinned;
+		NewNode->bCommentBubbleVisible = Old->bCommentBubbleVisible;
+	}
     if (!SpecializeOperator(Old, NewNode, InPlan.PinMap, OutError)) return false;
     if (InPlan.bTargetSelf && !ConfigureSelf(Blueprint, NewNode, OutError)) return false;
     if (!TransferDefaults(Old, NewNode, true, OutError, InPlan.PinMap, false, InPlan.bTargetSelf)) return false;
