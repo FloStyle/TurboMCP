@@ -272,6 +272,27 @@ The initial edit format covers stock K2 call, branch and variable nodes and exis
 
 Patch does not compile or save. Compile with `EditTurboMCPCompile`.
 
+### Separate new compile diagnostics from existing ones
+
+`EditTurboMCPCompile` compares the compiler errors and warnings of each asset with the earlier compile of that asset by the same tool in this editor session.
+
+1. Compile the asset before the edit. This compile is the baseline.
+2. Make the edit.
+3. Compile again. The answer lists the new diagnostics first, each with its node ID.
+
+| Answer | Meaning |
+| --- | --- |
+| `diagnostics since the earlier compile: 1 new, 2 existing, 1 no longer reported` | The counts against the earlier compile. |
+| `new warning: ...`, `new error: ...` | The earlier compile did not report this severity, text and node. A warning that replaces another warning is new, although the count is the same. |
+| `warning: ...`, `error: ...` | The earlier compile reported it too, or there is no earlier compile. |
+| `no earlier compile to compare with` | This is the first compile of the asset in the session, or the earlier one had more than 500 diagnostics. No message has the `new` mark. |
+
+- Each compile becomes the next baseline. A diagnostic that an earlier edit of yours added counts as existing after the second compile.
+- A compile with errors can stop before it reports every warning. The earlier diagnostics that it did not report stay in the baseline.
+- `new` does not name the cause. A change in another asset can also give a new diagnostic.
+- Notes and engine log lines are not compared.
+- No edit is refused without a baseline, and a new diagnostic does not undo an edit.
+
 ### Change DataTable rows in order
 
 `PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`.
