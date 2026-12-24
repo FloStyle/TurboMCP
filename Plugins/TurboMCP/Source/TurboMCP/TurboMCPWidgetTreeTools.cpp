@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/UnrealString.h"
 
@@ -164,7 +165,7 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
     if (!Blockers.IsEmpty())
     {
         Blockers.Sort();
-        return FString::Printf(TEXT("unchanged: Widget removal refused. Resolve these references before retrying:\n%s\nNothing was removed. Checks cover this Blueprint, not external assets or dynamic string lookups."), *FString::Join(Blockers, TEXT("\n")));
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: Widget removal refused. Resolve these references before retrying:\n%s\nNothing was removed. Checks cover this Blueprint, not external assets or dynamic string lookups."), *FString::Join(Blockers, TEXT("\n"))));
     }
     const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified."), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", ")));
     if (!bApply)
