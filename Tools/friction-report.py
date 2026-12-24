@@ -250,7 +250,7 @@ TEXT_RULES = (
     ("reported no pins", "engine_error"), ("flat colour", "engine_error"),
     ("cannot be compiled", "unsupported_kind"), ("mounted filename", "engine_error"),
     ("no confirmed", "verify_failed"),
-    # Reasons of graph and row plans.
+    # Reasons of plans.
     ("names no node, and patch", "invalid_argument"), ("will not guess", "ambiguous_id"),
     ("differ only in letter case", "ambiguous_id"), ("any more", "stale_state"),
     ("at apply time", "stale_state"), ("between the plan and the apply", "stale_state"),
@@ -275,6 +275,12 @@ TEXT_RULES = (
     ("did not make the link", "engine_error"), ("protected from deletion", "unsafe_scope"),
     ("blocked by", "unsafe_scope"), ("does not fit", "unsafe_scope"), ("coordinate range", "unsafe_scope"),
     ("in 64 bits", "unsafe_scope"), ("placement refused", "unsafe_scope"),
+    ("owned child objects after", "invalid_argument"), ("use numeric property text", "invalid_argument"),
+    ("select an existing data asset", "unsupported_kind"), ("out of scope for this tool", "unsupported_kind"),
+    ("need manual inspection", "unsupported_kind"), ("has no owned child", "not_found"),
+    ("has no comment box", "not_found"), ("owner is unresolved", "not_found"),
+    ("cannot be inspected yet", "unsafe_scope"), ("no representable position", "unsafe_scope"),
+    ("default cannot be read", "engine_error"), ("did not produce an execution", "engine_error"),
     ("cannot parse", "engine_error"), ("changed before", "stale_state"), ("offset is too large", "unsafe_scope"),
     ("no path from", "verify_failed"), ("preflight refused", "verify_failed"),
 )

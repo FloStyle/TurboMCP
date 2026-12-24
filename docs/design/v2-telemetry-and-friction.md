@@ -176,7 +176,8 @@ comes before a general one, for example `idle editor` (`unsafe_scope`) before `r
 text of the plugin source and fails when a text gives `other` and is not in its short list of
 wrapper texts. A new refusal text therefore needs a phrase row or a result line. The suite also lists
 each `unchanged:` site. It fails when a site has no code and is in neither of its two lists: the
-successful no-op answers, and the few sites whose code is written elsewhere.
+successful no-op answers, and the few sites whose code is written elsewhere. It also checks that no
+fixed reason of a plan gives `other`.
 
 ### 4.5 The call log record
 

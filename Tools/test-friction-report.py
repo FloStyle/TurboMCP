@@ -310,6 +310,7 @@ def all_unchanged_sites():
 
 
 class UnchangedSiteTests(unittest.TestCase):
+    maxDiff = None
     """An `unchanged:` text also marks a success, so each refusal site must state its code."""
 
     def test_each_refusal_site_has_a_code(self):
@@ -329,6 +330,26 @@ class UnchangedSiteTests(unittest.TestCase):
         self.assertGreater(len(sites), 150)
         self.assertEqual(sorted(set(UNCODED_SITES) - used), [], "stale entries in UNCODED_SITES")
         self.assertEqual(sorted(set(NO_OP_TEXTS) - no_ops), [], "stale entries in NO_OP_TEXTS")
+
+    def test_each_plan_reason_has_a_code(self):
+        # A refused plan reads its code from its first reason. The check skips a code argument and a reason
+        # that is mostly run-time text.
+        reason = re.compile(r"\b(?:Refusals\.Add|return Refuse)\(\s*(?:FString::Printf\(\s*)?(?:%s)" % ANY_LITERAL.pattern)
+        unclassified, seen = [], 0
+        for path in sorted(SOURCE.glob("*.cpp")):
+            if path.name.endswith("Test.cpp"):
+                continue
+            # The tool adds "preflight refused" or "partial" before the reasons of a staged replacement.
+            source = path.read_text(encoding="utf-8").split("bool FTurboMCPGraphReplace::Execute(")[0]
+            for match in reason.finditer(source):
+                text = FORMAT.sub("X", "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(0))))
+                if " " not in text or len(re.findall(r"[a-z]{3,}", re.sub(r"^line X(?:, column X)?: ", "", text))) < 3:
+                    continue
+                seen += 1
+                if report.from_refusal_text(text) == "other":
+                    unclassified.append("%s: %s" % (path.name, text[:120]))
+        self.assertEqual(unclassified, [], "add a phrase to TextRules")
+        self.assertGreater(seen, 100)
 
     def test_reported_first_lines(self):
         # Finding 8 of the 2.1.0 review: the call log had no code for these refused answers.
