@@ -41,7 +41,7 @@ public:
         if (Active) Slate.ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Deactivate,Active.ToSharedRef()));
         ON_SCOPE_EXIT {if (Active) Slate.ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Activate,Active.ToSharedRef()));};
         if (!Test->TestFalse(TEXT("No Slate window is active"),Slate.GetActiveTopLevelWindow().IsValid())) return;
-        const FString State=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("rhi-state"),TEXT(""),TEXT(""));
+        const FString State=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT("EventGraph"),TEXT("rhi-state"),TEXT(""),TEXT(""));
         Test->TestTrue(TEXT("Screen mode reports that it works without an active window"),State.Contains(TEXT("can mode screen work here: YES")));
         const FString Shot=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""));
         Test->AddInfo(Shot);
