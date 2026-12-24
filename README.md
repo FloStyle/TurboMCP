@@ -4,7 +4,7 @@ More context and more tools for Unreal Editor MCP workflows.
 
 TurboMCP is an addon to stock Unreal MCP. It helps an AI assistant inspect complex Blueprints, understand project data, make focused edits and investigate failures. It keeps Unreal's native toolset structure and uses the editor's APIs.
 
-**2.0.0 in preparation:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. The 2.0.0 evidence is pending; see the [2.0.0 record](docs/release-2.0.0.md).
+**2.0.0 stable:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. See the [2.0.0 record](docs/release-2.0.0.md). Version 2.1.0 is in development; see the [2.1.0 plan](docs/release-2.1.0.md).
 
 **1.0.0 stable:** Windows with the Unreal Engine 5.8.4 source build (`f45729c0`). Launcher builds are not certified. See the [1.0.0 release](https://github.com/FloStyle/TurboMCP/releases/tag/v1.0.0).
 
