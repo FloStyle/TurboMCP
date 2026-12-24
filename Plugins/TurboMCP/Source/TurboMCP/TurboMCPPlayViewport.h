@@ -4,6 +4,10 @@
 #include "CoreMinimal.h"
 namespace TurboMCPPlayViewport
 {
-// Capture the single in-process PIE game layer, including its UI, at native size.
-FString Capture();
+/**
+ * Captures a live in-process PIE game layer, including its UI, at native size.
+ * @param Target pie for the whole layer of the single PIE world, or the exact token of one local player.
+ *               A token selects the client window and, in split screen, only the area of that player.
+ */
+FString Capture(const FString& Target);
 }

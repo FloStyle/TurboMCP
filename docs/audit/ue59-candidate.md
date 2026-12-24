@@ -506,7 +506,9 @@ The last four runs are the final sweep: all 144 catalogued engine suites on `0bc
 - Closed on 2026-12-21: test-graph-fix-backward no longer needs test-kit-ta17-ta19 in the same request. Commit `5476c992` rebuilt the committed kit asset `TA01_HandLaid` on 5.9.0 with its `BackwardProbe` graph, so the suite passes alone.
 - test-fixture-privacy-inventory must not share a request with test-kit-ta17-ta19: the commandlet leaves new kit packages on disk for the rest of the request (`disk_package_set_mismatch`).
 - test-graph-repoint after test-graph-append-chain: fixed by `0bc18010`, see above.
-- test-tool-controls failed once in run `1e11c29c`. `TurboMCP.Workflow.ToolControls` takes a screen capture, and `LookTurboMCPCapture` answered "no active top-level Slate window is available". The runner editor had no active window at that moment. The suite passed in runs `fe2c9c1b` and `c5588cca`. This is desktop focus, not a product defect.
+- test-tool-controls failed once in run `1e11c29c`. `TurboMCP.Workflow.ToolControls` takes a screen capture, and `LookTurboMCPCapture` answered "no active top-level Slate window is available". The runner editor had no active window at that moment. The suite passed in runs `fe2c9c1b` and `c5588cca`. Fixed on 2026-12-24 (#8): mode screen now draws the editor main window, or the front visible window, when no Slate window is active.
+- test-vision-workflow after test-graph-append or test-tidy-loop-cascade: the unsaved Blueprints `BP_LinkClasses` and `BP_Feedback` kept compile errors, and `TurboMCP.Workflow.PlayMenu` then failed. Fixed on 2026-12-24 (#8): the two tests release their Blueprints.
+- test-vision-workflow without a route to `datarouter.ol.epicgames.com`: fixed on 2026-12-24 (#8). `Tools/engine_network_warnings.py` ignores only the warnings of a telemetry request that did not resolve this host.
 
 ## Package and clean consumers (2026-12-20)
 

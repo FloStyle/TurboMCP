@@ -114,9 +114,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	const FString WantedMode = Mode.TrimStartAndEnd().ToLower();
     if (WantedMode == TEXT("viewport"))
     {
-        if (!Asset.IsEmpty() || !GraphName.IsEmpty() || !Size.IsEmpty() || !Target.Equals(TEXT("pie"), ESearchCase::IgnoreCase))
-            return TEXT("error: Mode=viewport requires Target=pie and empty Asset, GraphName and Size. Captures the single live PIE game layer at native resolution, including menu UI.");
-        return TurboMCPPlayViewport::Capture();
+        if (!Asset.IsEmpty() || !GraphName.IsEmpty() || !Size.IsEmpty() || !Target.StartsWith(TEXT("pie"), ESearchCase::IgnoreCase))
+            return TEXT("error: Mode=viewport requires Target=pie, or an exact target from ReadTurboMCPPlayInputState, and empty Asset, GraphName and Size. Captures a live PIE game layer at native resolution, including menu UI.");
+        return TurboMCPPlayViewport::Capture(Target);
     }
 
 	const bool bWholeGraph = WantedMode.IsEmpty() || WantedMode == TEXT("graph");
