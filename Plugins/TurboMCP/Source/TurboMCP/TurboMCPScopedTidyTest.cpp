@@ -154,13 +154,12 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("MainPath uses the shared ambiguity text: ") + IdError, IdError.Contains(Ambiguous));
         TestFalse(TEXT("NodeIds refuses a key that names no node"), PlanIds({TEXT("fedcba9")}, FString(), FString(), IdError));
         TestTrue(TEXT("NodeIds uses the shared no-node text: ") + IdError, IdError.Contains(TEXT("names no node")));
-        // A unique bare key meets no identity refusal in any parameter.
+        // A unique bare key gives an accepted plan in each parameter.
         auto ExpectResolved = [&](const TCHAR* What, const TArray<FString>& NodeIds, const FString& MainPath, const FString& WrapAfter)
         {
             FString Error;
-            PlanIds(NodeIds, MainPath, WrapAfter, Error);
-            TestFalse(FString::Printf(TEXT("%s accepts a unique bare key: %s"), What, *Error), Error.Contains(TEXT("names no node"))
-                || Error.Contains(TEXT(" is ambiguous: ")) || Error.Contains(TEXT("is not a node ID")));
+            const bool bAccepted = PlanIds(NodeIds, MainPath, WrapAfter, Error);
+            TestTrue(FString::Printf(TEXT("%s accepts a unique bare key: %s"), What, *Error), bAccepted && Error.IsEmpty());
         };
         ExpectResolved(TEXT("NodeIds"), {TEXT("abcdef1")}, FString(), FString());
         ExpectResolved(TEXT("WrapAfter"), {}, FString(), TEXT("abcdef1"));
