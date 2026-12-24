@@ -354,7 +354,7 @@ The variable rename, remove and flags tools ignore the letter case of a member o
 
 ### Find a tool without the full toolset schema
 
-The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
+The engine meta-tool `describe_toolsets` returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
 
 | ToolName | Result |
 | --- | --- |
