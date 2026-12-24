@@ -163,7 +163,7 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The row holds a full GUID"), Event.Nodes[0].Guid.Len(), 32);
 		TestFalse(TEXT("The row has a title"), Event.Nodes[0].Title.IsEmpty());
 	}
-	TestTrue(TEXT("A title matches"), HasField(FSearch{{TEXT("Print Text")}}.Run(Tag), TEXT("title")));
+	TestTrue(TEXT("A title matches"), HasField(FSearch{{TEXT("PrintText")}}.Run(Tag), TEXT("title")));
 	TestTrue(TEXT("A comment matches"), HasField(FSearch{{TEXT("index remark")}}.Run(Tag), TEXT("comment")));
 	TestTrue(TEXT("A class matches"), HasField(FSearch{{TEXT("K2Node_CallFunction")}}.Run(Tag), TEXT("class")));
 	TestTrue(TEXT("A pin name matches"), HasField(FSearch{{TEXT("In Text")}}.Run(Tag), TEXT("pin_name")));
@@ -188,6 +188,8 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A number argument matches"), RunTitle(FText::Format(FText::FromString(TEXT("Then {0}")), 42), TEXT("then 42")).MatchedNodes, 1);
 	TestEqual(TEXT("A transform matches"), RunTitle(FText::FromString(TEXT("Shout")).ToUpper(), TEXT("shout")).MatchedNodes, 1);
 	TestEqual(TEXT("A wide string matches"), RunTitle(FText::FromString(FString::Printf(TEXT("caf%c probe"), TCHAR(0xE9))), TEXT("probe")).MatchedNodes, 1);
+	// The missing table keeps the case small. The engine reports it when the test makes the text.
+	AddExpectedErrorPlain(TEXT("Failed to find string table entry"), EAutomationExpectedErrorFlags::Contains, -1);
 	const FString StringTableGap = RunTitle(FText::FromStringTable(TEXT("/Game/Tests/NoSuchTable.NoSuchTable"), TEXT("Key"),
 		EStringTableLoadingPolicy::Find), TEXT("probe")).Gap;
 	TestEqual(TEXT("A string table text is refused"), StringTableGap, FString(TEXT("text type: string table entry")));

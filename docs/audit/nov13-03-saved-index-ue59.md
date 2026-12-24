@@ -32,6 +32,7 @@ Answer: yes, as unconfirmed candidates, with a plugin parser of the tag.
 | F12 | New. `TJsonReader` on an `FBufferReader` stops the editor on a text that ends in a backslash: the reader reads the escaped character with no end check, and the archive has a `check`. | `Source/Runtime/Json/Public/Serialization/JsonReader.h`, `ParseStringToken`; `Source/Runtime/Core/Public/Serialization/BufferReader.h`, `Serialize` |
 | F13 | New. The editor writes each JSON name and string as a decimal index into the lookup table. Five engine Blueprints have an older form with plain strings. | `FFindInBlueprintJsonWriter::WriteTextValue`; the survey |
 | F14 | New. A version field below 1 is not possible in the tag `FiBData`. Data without a version uses the tag `FiB`. | `FindInBlueprintManager.cpp` lines 2253 to 2290 and 3696 |
+| F15 | New. A saved title is the list title. For a function call with no `DisplayName` it can be the raw name `PrintText`, not `Print Text`. So a quoted phrase can match a loaded node and not its saved title. Separate words match both forms. | `Source/Editor/UnrealEd/Private/ObjectTools.cpp`, `GetUserFacingFunctionName`; `Source/Editor/BlueprintGraph/Private/K2Node_CallFunction.cpp` lines 604 to 614 |
 
 ## Simpler routes, and why the branch does not use them
 
