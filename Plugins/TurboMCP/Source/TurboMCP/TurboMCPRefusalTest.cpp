@@ -237,6 +237,8 @@ bool FTurboMCPRefusalTextTest::RunTest(const FString& Parameters)
 		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged\nread: 3 nodes"), false) == ETurboMCPRefusal::None);
 	TestTrue(TEXT("unchanged: refusedx is not the refused token"),
 		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged: refusedx"), false) == ETurboMCPRefusal::None);
+	TestTrue(TEXT("unchanged: refusedX is not the refused token"),
+		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged: refusedX"), false) == ETurboMCPRefusal::None);
 	return true;
 }
 
