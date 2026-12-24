@@ -27,6 +27,7 @@ not the tool's.
 """
 
 import os
+import runpy
 import struct
 import sys
 
@@ -223,6 +224,20 @@ def main():
                            {"widget": "zzzznotathing", "sampleValuesJson": "",
                             "execution": "allow", "functionName": "", "size": ""})
     check("refuses", missing.startswith("error:"))
+
+    print()
+    print("=== native: execution consent, nested widgets and region pixels ===")
+    support = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-widget-roundtrip.py"))
+    session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+    for name in ("TurboMCP.Widget.PreviewExecution", "TurboMCP.Widget.NestedTreeRead", "TurboMCP.Capture.RegionPixels"):
+        raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+        print(raw)
+        try:
+            support["parse_run_tests_report"](raw, name)
+        except (ValueError, TypeError) as error:
+            check(name, False, str(error)[:900])
+        else:
+            check(name, True)
 
     print()
     if failures:
