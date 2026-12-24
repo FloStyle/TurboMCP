@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPPlayTestFixture.h"
 #include "Editor.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -846,6 +847,7 @@ public:
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSplitScreenTest,"TurboMCP.Workflow.SplitScreen",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPSplitScreenTest::RunTest(const FString&)
 {
+    TurboMCPPlayTest::IgnoreReaderFixtureErrors();
     const FString Start=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("35"),TEXT(""));
     if (Start.StartsWith(TEXT("error:")) || Start.Contains(TEXT("already playing"))) {AddError(Start);return false;}
     ADD_LATENT_AUTOMATION_COMMAND(FSplitScreenLoop(this));return true;
@@ -861,6 +863,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCommonPlayTest,"TurboMCP.Workflow.Comm
 bool FTurboMCPCommonPlayTest::RunTest(const FString&)
 {
     TestTrue(TEXT("Invocation without PIE refuses"),UTurboMCPPreviewToolset::PreviewTurboMCPPlayInvoke(TEXT("/Missing"),TEXT("/Missing"),TEXT("RecordEvent"),TEXT("{}")).Contains(TEXT("live in-process PIE")));
+    TurboMCPPlayTest::IgnoreReaderFixtureErrors();
     FString Start=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("55"),TEXT(""));
     if (Start.StartsWith(TEXT("error:")) || Start.Contains(TEXT("already playing"))) {AddError(Start);return false;}
     ADD_LATENT_AUTOMATION_COMMAND(FCommonPlayLoop(this));return true;

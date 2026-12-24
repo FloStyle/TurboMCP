@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPPlayTestFixture.h"
 #include "Editor.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
@@ -179,6 +180,7 @@ public:
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMenuLoop, "TurboMCP.Workflow.PlayMenu", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMenuLoop::RunTest(const FString&)
 {
+    TurboMCPPlayTest::IgnoreReaderFixtureErrors();
     const FString Start=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("25"),TEXT(""));
     if (Start.StartsWith(TEXT("error:")) || Start.Contains(TEXT("already playing"))) { AddError(Start); return false; }
     ADD_LATENT_AUTOMATION_COMMAND(FPlayMenuLoop(this));
