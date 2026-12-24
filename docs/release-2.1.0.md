@@ -49,22 +49,51 @@ The issues stay open on GitHub until the release. This table does not close them
 
 ## Evidence
 
-The plugin tree of the evidence is written in each row. The rows E4, E8 and E11 of [the 2.0.0 record](release-2.0.0.md#evidence) keep their meaning.
+The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-24, on commit `d27d8c0d` (plugin tree `ec142be6`) and engine commit `3eff67728f3a`. Later commits on the branch change documents only.
 
 | # | Item | Evidence |
 | --- | --- | --- |
-| E1 | Offline gate: `python Tools/validate.py`. | Pending. |
-| E2 | Build on the pin: zero errors, zero warnings. | Pending. |
-| E3 | Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree. | Pending. |
-| E5 | Engine suites: all 149 catalogued engine suites. | Pending. |
-| E6 | The eight V1 gate suites in one request. | Pending. |
-| E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pending. |
+| E1 | Offline gate: `python Tools/validate.py`. | Pass, validation `b10be4ea`: 54 of 54 entries, with Windows PowerShell 5.1 as `pwsh`. |
+| E2 | Build on the pin: zero errors, zero warnings. | Pass, MSVC 14.50.35739. The build of the merged branch ran 179 actions. The builds of the two help fixes ran 4 actions each. Each build has zero errors and zero warnings. |
+| E3 | Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree. | Pass, matrix `4d8fecc0`: leg A MSVC 14.50, leg B MSVC 14.44.35229, leg C clang-cl 22.1.3, with 274 translation units each for B and C. Leg A was up to date (build `99adcbaf`). Each leg has zero errors and zero warnings. |
+| E5 | Engine suites: all 149 catalogued engine suites. | 148 pass, 1 is blocked by design. See [the engine suites](#engine-suites). |
+| E6 | The eight V1 gate suites in one request. | Pass, run `bb329799`: 8 of 8 at the first attempt on this tree. |
+| E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `bf02c42c`: 2 of 2. S7 did not run again. |
 | E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Pending: part of the release. |
 | E10 | Clean consumers on that exact archive. | Pending: part of the release. |
 | E11 | Owner approval in `release/status.json`. | Pending: part of the release. |
 | E12 | Release gate: `python Tools/release-check.py`. | Pending: part of the release. |
 
+### Engine suites
+
+The runs use the suite lists of [the eighth pass](audit/ue59-candidate.md#host-capture-fix-and-final-gate-2026-12-21-eighth-pass). The last list is split in two. test-capture-retention, test-optional-parameters and test-widget-class-replace are new.
+
+| Run | Suites | Result |
+| --- | --- | --- |
+| `acd085e2` | 38: test-agent-help to test-fixture-privacy-inventory | 38 passed |
+| `c2d3b3d6` | 36: test-data-asset-create to test-graph-tidy-scope | 36 passed |
+| `dba3eb11` | 36: test-input-entry to test-read-budget-floor | 36 passed |
+| `b252cb7b` | 14: test-refs to test-tool-text-inventory | 13 passed, test-tool-controls failed |
+| `41bb8928` | 1: test-tool-controls | 1 passed |
+| `8b0471d3` | 23: test-trace to test-widgets-as-vars | 22 passed, test-widget-persistence blocked (expected) |
+| `bf02c42c` | 2: test-host-capture, test-mcp-media-runtime | 2 passed |
+
+test-tool-controls failed because the editor had no active window: `LookTurboMCPCapture` answered "no active top-level Slate window is available". This is the desktop focus fault of [the third pass](audit/ue59-candidate.md#order-dependencies-and-intermittent-results). The suite passed with no change in run `41bb8928`.
+
+### Defects that the gate found
+
+| Defect | Found by | Result |
+| --- | --- | --- |
+| The shortened help of `EditTurboMCPBatchEdit` lost the whole description of its parameter. | test-batch-sequence and test-batch-edit, run `43c9e85a` | Fixed in `aebd783a`. |
+| The name list of the Edit toolset (85 tools) needed two pages. | test-agent-help, run `43c9e85a` | Fixed in `aebd783a`: a page has at most 9000 characters. |
+| The shortened help of the graph tidy tools lost the limits that `Force` does not bypass. | test-scoped-tidy, run `bf51d278` | Fixed in `c2001acc`: these limits come first. |
+| test-vision-workflow refuses the network warnings of the engine during play. | Run `a5a43fbc`: the host `datarouter.ol.epicgames.com` did not resolve | Not a plugin defect. The suite passed in run `8b0471d3`. The suite is not changed. |
+
+The runs before `c2001acc` used other plugin trees. They are not evidence for this tree.
+
 ## Open items
+
+- test-tool-controls depends on the desktop focus, and test-vision-workflow depends on the network. Each can fail with no plugin defect.
 
 - #6, #7: the owner has not accepted the layout of the full cascade by eye.
 - #8: each console effect is process-wide. No tool limits a console change to one client.
