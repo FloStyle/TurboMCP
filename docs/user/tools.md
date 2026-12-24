@@ -358,7 +358,7 @@ The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) retu
 
 | ToolName | Result |
 | --- | --- |
-| `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 8000 characters. A full page gives a `names:<offset>` continuation. |
+| `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 9000 characters. A full page gives a `names:<offset>` continuation. |
 | `<bare tool name>` | Compact help of one tool: parameters and known traps, at most 2000 characters. |
 | `schema:<bare tool name>` | The full registry schema of one tool, not shortened. An empty `ToolsetName` searches all toolsets. |
 
