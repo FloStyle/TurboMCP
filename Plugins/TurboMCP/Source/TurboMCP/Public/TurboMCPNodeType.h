@@ -110,6 +110,12 @@ public:
 	static UEdGraphNode* BuildProbeNode(UBlueprint* InBlueprint, UEdGraph* InGraph,
 		const FString& InTypeId, FString& OutNote);
 
+	/**
+	 * Marks a probe and its throwaway graph as garbage, so no later scan of the Blueprint finds them.
+	 * Accepts null, and ignores a node of a graph that the Blueprint owns.
+	 */
+	static void RetireProbe(UEdGraphNode* InProbe);
+
 	/** What the factory did, so a caller can report WHY rather than only that it failed. */
 	enum class ESpawnResult : uint8
 	{

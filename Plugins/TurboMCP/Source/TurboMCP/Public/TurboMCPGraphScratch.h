@@ -43,6 +43,9 @@ struct FCopy
         Owner.Reset(NewObject<UBlueprint>(GetTransientPackage(),Blueprint->GetClass(),NAME_None,RF_Transient));
         Owner->ParentClass=Blueprint->ParentClass; Owner->GeneratedClass=Blueprint->GeneratedClass;
         Owner->SkeletonGeneratedClass=Blueprint->SkeletonGeneratedClass; Owner->NewVariables=Blueprint->NewVariables;
+        // A node callback can mark its Blueprint as structurally modified. That rebuilds the skeleton class, which
+        // this owner shares with the live Blueprint. The engine skips the rebuild in this state.
+        Owner->Status=BS_BeingCreated;
         FObjectDuplicationParameters Params(Original,Owner.Get());
         Params.ApplyFlags=RF_Transient; Params.FlagMask &= ~(RF_Public|RF_Standalone|RF_Transactional);
         Params.bAssignExternalPackages=false; Params.DuplicationSeed.Add(Blueprint,Owner.Get());
