@@ -9,12 +9,19 @@
       "level": "L1",
       "action": "Child prints PASS and exits 7",
       "expected": "Runner fails and records exit 7",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H01 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -25,12 +32,19 @@
       "level": "L1",
       "action": "Only required case reports BLOCKED",
       "expected": "Runner exits nonzero and preserves blocked status",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H02 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -41,12 +55,19 @@
       "level": "L1",
       "action": "Select unknown suite, then valid plus unknown suite",
       "expected": "Both selections fail before execution",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H03 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -57,12 +78,19 @@
       "level": "L1",
       "action": "Select zero cases, then duplicate case IDs",
       "expected": "Both inputs fail explicitly",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H04 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -73,12 +101,19 @@
       "level": "L1",
       "action": "Child times out",
       "expected": "Runner fails, stops only its child tree, retains output",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H05 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -89,12 +124,19 @@
       "level": "L1",
       "action": "Child exits zero without the required verdict",
       "expected": "Runner fails with missing verdict",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H06 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -105,12 +147,19 @@
       "level": "L1",
       "action": "Child prints a valid passing verdict and exits zero",
       "expected": "Runner passes with one executed case",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-runner-verdicts.py",
+      "command": [
+        "python",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "selector": "test-runner-verdicts H07 checks",
+      "dependencyFiles": [
+        "Tools/run-suites-lib.ps1",
+        "Tools/run-suites.ps1",
+        "Tools/test-runner-verdicts.py"
+      ],
+      "fixture": "Fake child suites in an owned temporary folder; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -121,12 +170,19 @@
       "level": "L1",
       "action": "Parse defaulted FString declarations and both audited assertion styles",
       "expected": "Correct parameter names and no false NO-ASSERT finding",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-coverage-audit.py",
+      "command": [
+        "python",
+        "Tools/test-coverage-audit.py"
+      ],
+      "selector": "test-coverage-audit H08 checks",
+      "dependencyFiles": [
+        "Tools/audit-tool-coverage.py",
+        "Tools/audit-suite-quality.py",
+        "Tools/test-coverage-audit.py"
+      ],
+      "fixture": "Owned header and suite fixtures in a temporary folder",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -137,12 +193,19 @@
       "level": "L1",
       "action": "Insert an uncalled declared tool into a tiny header fixture",
       "expected": "Coverage check fails for that exact tool",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-coverage-audit.py",
+      "command": [
+        "python",
+        "Tools/test-coverage-audit.py"
+      ],
+      "selector": "test-coverage-audit H09 checks",
+      "dependencyFiles": [
+        "Tools/audit-tool-coverage.py",
+        "Tools/audit-suite-quality.py",
+        "Tools/test-coverage-audit.py"
+      ],
+      "fixture": "Owned header and suite fixtures in a temporary folder",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -153,12 +216,18 @@
       "level": "L1",
       "action": "Apply fake-server mutation, then drop its response",
       "expected": "Exactly one effect, outcome unknown, no replay",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-client-retry.py",
+      "command": [
+        "python",
+        "Tools/test-client-retry.py"
+      ],
+      "selector": "test-client-retry C01 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/test-client-retry.py"
+      ],
+      "fixture": "Fake transport that applies the request and loses the response",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -169,12 +238,18 @@
       "level": "L1",
       "action": "Reconnect after session invalidation",
       "expected": "Reconnect alone does not repeat the previous request",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-client-retry.py",
+      "command": [
+        "python",
+        "Tools/test-client-retry.py"
+      ],
+      "selector": "test-client-retry C02 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/test-client-retry.py"
+      ],
+      "fixture": "Fake transport that applies the request and loses the response",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -185,12 +260,19 @@
       "level": "L1",
       "action": "Return explicit refusal, partial save, failed rollback",
       "expected": "CLI exits nonzero using metadata, not prose",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-result-contract.py",
+      "command": [
+        "python",
+        "Tools/test-result-contract.py"
+      ],
+      "selector": "test-result-contract C03 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/tmcp_result.py",
+        "Tools/test-result-contract.py"
+      ],
+      "fixture": "Fake server answers; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -201,12 +283,19 @@
       "level": "L1",
       "action": "Malformed or missing metadata from a migrated tool",
       "expected": "Protocol failure, never success",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-result-contract.py. Current contract: malformed metadata is a protocol failure. Missing metadata is one only when the caller requires a result, because most tools do not write a result line yet.",
+      "command": [
+        "python",
+        "Tools/test-result-contract.py"
+      ],
+      "selector": "test-result-contract C04 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/tmcp_result.py",
+        "Tools/test-result-contract.py"
+      ],
+      "fixture": "Fake server answers; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -217,12 +306,19 @@
       "level": "L1",
       "action": "Body contains forged metadata-like text, then a valid final line",
       "expected": "Only the validated final line determines outcome",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-result-contract.py",
+      "command": [
+        "python",
+        "Tools/test-result-contract.py"
+      ],
+      "selector": "test-result-contract C05 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/tmcp_result.py",
+        "Tools/test-result-contract.py"
+      ],
+      "fixture": "Fake server answers; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -233,12 +329,19 @@
       "level": "L1",
       "action": "Engine wraps FString and supplies multiple text content blocks",
       "expected": "One correct decoded body and metadata object",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-result-contract.py",
+      "command": [
+        "python",
+        "Tools/test-result-contract.py"
+      ],
+      "selector": "test-result-contract C06 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/tmcp_result.py",
+        "Tools/test-result-contract.py"
+      ],
+      "fixture": "Fake server answers; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -249,12 +352,19 @@
       "level": "L1",
       "action": "Native engine tool has no TurboMCP metadata",
       "expected": "Native adapter works without falsely certifying TurboMCP outcomes",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-result-contract.py",
+      "command": [
+        "python",
+        "Tools/test-result-contract.py"
+      ],
+      "selector": "test-result-contract C07 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/tmcp_result.py",
+        "Tools/test-result-contract.py"
+      ],
+      "fixture": "Fake server answers; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -265,12 +375,19 @@
       "level": "L1",
       "action": "Output reaches its exact budget with a metadata trailer",
       "expected": "Metadata remains valid, body truncation is explicit, no partial syntax",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-result-contract.py",
+      "command": [
+        "python",
+        "Tools/test-result-contract.py"
+      ],
+      "selector": "test-result-contract C08 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/tmcp_result.py",
+        "Tools/test-result-contract.py"
+      ],
+      "fixture": "Fake server answers; no editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -281,12 +398,25 @@
       "level": "L3",
       "action": "Invoke one real success and one real refusal through MCP",
       "expected": "Wire payload, structured client, and CLI agree on operation outcome",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-mcp-agreement.py",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-mcp-agreement",
+        "--execute"
+      ],
+      "selector": "test-mcp-agreement C09 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/check-mcp-server.py",
+        "Tools/plugin_identity.py",
+        "Tools/test-mcp-agreement.py"
+      ],
+      "fixture": "InitialLifeSpan of /Game/Tests/BP_NodeTest; the suite puts the value back",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -297,12 +427,19 @@
       "level": "L1",
       "action": "Foreign editor exists in a mocked process inventory",
       "expected": "No foreign process receives termination",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-process-cleanup.py",
+      "command": [
+        "python",
+        "Tools/test-process-cleanup.py"
+      ],
+      "selector": "test_foreign_editor_is_never_stopped, test_foreign_or_corrupt_lease_refuses_before_process_access",
+      "dependencyFiles": [
+        "Tools/run-suites.ps1",
+        "Tools/run-suites-lib.ps1",
+        "Tools/test-process-cleanup.py"
+      ],
+      "fixture": "Mocked process inventory",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -313,12 +450,21 @@
       "level": "L1",
       "action": "Two owners request the same project/port/fixture lease",
       "expected": "Second owner refuses without starting a process",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-execution-recovery.py and Tools/test-execution-runtime.py",
+      "command": [
+        "python",
+        "Tools/test-execution-recovery.py"
+      ],
+      "selector": "test_second_owner_of_one_engine_starts_no_child; test_shared_lock_contends_and_independent_lock_works",
+      "dependencyFiles": [
+        "Tools/execute-tests.py",
+        "Tools/execution_recovery.py",
+        "Tools/test-execution-recovery.py",
+        "Tools/execution_runtime.py",
+        "Tools/test-execution-runtime.py"
+      ],
+      "fixture": "Owned lock folder",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -329,12 +475,19 @@
       "level": "L1",
       "action": "Owned child fails during fixture mutation",
       "expected": "Snapshot retained until verified restoration",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-execution-recovery.py",
+      "command": [
+        "python",
+        "Tools/test-execution-recovery.py"
+      ],
+      "selector": "test_supervisor_death_preserves_recovery_and_kills_owned_children, test_exact_restore_after_changes_deletion_and_addition",
+      "dependencyFiles": [
+        "Tools/execute-tests.py",
+        "Tools/execution_recovery.py",
+        "Tools/test-execution-recovery.py"
+      ],
+      "fixture": "Owned repository copy with fixture files",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -345,12 +498,19 @@
       "level": "L1",
       "action": "Existing mount targets another checkout",
       "expected": "Explicit refusal, no automatic mount replacement",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-ownership.py",
+      "command": [
+        "python",
+        "Tools/test-ownership.py"
+      ],
+      "selector": "test-ownership E04 checks",
+      "dependencyFiles": [
+        "Tools/ownership.ps1",
+        "Tools/build.ps1",
+        "Tools/test-ownership.py"
+      ],
+      "fixture": "Owned engine folder, junction and stub Build.bat",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -361,12 +521,19 @@
       "level": "L1",
       "action": "Build command returns zero but expected artifact is missing",
       "expected": "Build wrapper fails",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-ownership.py",
+      "command": [
+        "python",
+        "Tools/test-ownership.py"
+      ],
+      "selector": "test-ownership E05 checks",
+      "dependencyFiles": [
+        "Tools/ownership.ps1",
+        "Tools/build.ps1",
+        "Tools/test-ownership.py"
+      ],
+      "fixture": "Owned engine folder, junction and stub Build.bat",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -377,12 +544,26 @@
       "level": "L3",
       "action": "Build plugin, then start the owned editor",
       "expected": "Loaded module identity matches the tested artifact",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-mcp-agreement.py and Tools/test-plugin-identity.py",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-mcp-agreement",
+        "--execute"
+      ],
+      "selector": "test-mcp-agreement E06 check; the runner probe repeats verify_loaded for each run",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/check-mcp-server.py",
+        "Tools/plugin_identity.py",
+        "Tools/test-mcp-agreement.py",
+        "Tools/test-plugin-identity.py"
+      ],
+      "fixture": "Build provenance of the tested binary and the owned editor",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -393,12 +574,19 @@
       "level": "L1",
       "action": "Test times out while fixture restoration is incomplete",
       "expected": "Required case fails and later fixture-dependent cases do not run",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-execution-recovery.py",
+      "command": [
+        "python",
+        "Tools/test-execution-recovery.py"
+      ],
+      "selector": "test_timed_out_mutation_is_restored_and_stops_the_run, test_blocked_restore_keeps_the_journal_and_refuses_the_next_run",
+      "dependencyFiles": [
+        "Tools/execute-tests.py",
+        "Tools/execution_recovery.py",
+        "Tools/test-execution-recovery.py"
+      ],
+      "fixture": "Owned repository copy with fixture files",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1132,12 +1320,23 @@
       "level": "L3",
       "action": "Supported source-control provider checkout and refusal",
       "expected": "Correct provider-specific result, no simulated-success claim",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.SourceControl.CheckoutProvider",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-vcs",
+        "--execute"
+      ],
+      "selector": "TurboMCP.SourceControl.CheckoutProvider",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCheckoutProviderTest.cpp",
+        "Tools/test-vcs.py"
+      ],
+      "fixture": "In-memory fake provider and one owned asset; no real provider is contacted",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1148,12 +1347,22 @@
       "level": "L3",
       "action": "One known in-edge and out-edge, query both and empty direction",
       "expected": "Both accepted forms equal the union of explicit in/out",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-refs.py (check_directions)",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-refs",
+        "--execute"
+      ],
+      "selector": "test-refs check_directions",
+      "dependencyFiles": [
+        "Tools/test-refs.py"
+      ],
+      "fixture": "/AudioWidgets/AudioTextBox/AudioTextBox, read only",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1164,12 +1373,22 @@
       "level": "L3",
       "action": "Query short, package, object, and generated-class forms",
       "expected": "Same canonical asset and equivalent edge sets",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-refs.py (check_directions)",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-refs",
+        "--execute"
+      ],
+      "selector": "test-refs check_directions",
+      "dependencyFiles": [
+        "Tools/test-refs.py"
+      ],
+      "fixture": "/AudioWidgets/AudioTextBox/AudioTextBox, read only",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1180,12 +1399,24 @@
       "level": "L3",
       "action": "Arm two nodes in one function, execute only one",
       "expected": "Correct instruction attribution, unexecuted node gets no false hit",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Trace.Attribution",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-trace",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Trace.Attribution (R03T section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTrace.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTraceTest.cpp",
+        "Tools/test-trace.py"
+      ],
+      "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1196,12 +1427,24 @@
       "level": "L3",
       "action": "Inject an unmappable trace event",
       "expected": "Unmapped count increases, no claim that no execution occurred",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Trace.Attribution",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-trace",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Trace.Attribution (R04T section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTrace.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTraceTest.cpp",
+        "Tools/test-trace.py"
+      ],
+      "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1212,12 +1455,24 @@
       "level": "L1 + L3",
       "action": "Delay or refuse PIE startup past startup deadline",
       "expected": "startup_failed, zero observed played duration",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd. Current contract: the report says NEVER REACHED A RUNNING WORLD and gives no play time; there is no startup_failed token. The test covers a refused start, not the 60 second deadline.",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-play-check",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R05T section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheck.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheckTest.cpp",
+        "Tools/test-play-check.py"
+      ],
+      "fixture": "/Game/Tests/TurboMCPTestMap and /Game/Tests/BP_NodeTest, read only",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1228,12 +1483,24 @@
       "level": "L3",
       "action": "Start PIE normally, then end early",
       "expected": "Actual observed duration, valid start/end witnesses",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-play-check",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R06T section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheck.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheckTest.cpp",
+        "Tools/test-play-check.py"
+      ],
+      "fixture": "/Game/Tests/TurboMCPTestMap and /Game/Tests/BP_NodeTest, read only",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1244,12 +1511,24 @@
       "level": "L3",
       "action": "Supply a non-world asset as the map",
       "expected": "Refusal before play request",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-play-check",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R07T section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheck.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheckTest.cpp",
+        "Tools/test-play-check.py"
+      ],
+      "fixture": "/Game/Tests/TurboMCPTestMap and /Game/Tests/BP_NodeTest, read only",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1260,12 +1539,23 @@
       "level": "L3",
       "action": "Widget preview with empty/deny Execution",
       "expected": "No widget construction or callback invocation",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Widget.PreviewExecution",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-widget-preview",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Widget.PreviewExecution",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreviewTest.cpp",
+        "Tools/test-widget-preview.py"
+      ],
+      "fixture": "Owned transient Widget Blueprint that writes a log marker",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1276,12 +1566,23 @@
       "level": "L3",
       "action": "Widget preview with allow and a callback modifying a scratch marker",
       "expected": "Effect occurs, execution is explicitly reported, no isolation claim",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Widget.PreviewExecution",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-widget-preview",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Widget.PreviewExecution",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreviewTest.cpp",
+        "Tools/test-widget-preview.py"
+      ],
+      "fixture": "Owned transient Widget Blueprint that writes a log marker",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1292,12 +1593,23 @@
       "level": "L3",
       "action": "Callback requires arguments, or Execution value is invalid",
       "expected": "Explicit refusal, no callback invocation",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Widget.PreviewExecution",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-widget-preview",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Widget.PreviewExecution",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreviewTest.cpp",
+        "Tools/test-widget-preview.py"
+      ],
+      "fixture": "Owned transient Widget Blueprint that writes a log marker",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1308,12 +1620,23 @@
       "level": "L1 + L3",
       "action": "Generate help for one optional input and enum action",
       "expected": "Required/default/allowed values match actual schema and behavior",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-agent-help.py. Current contract: no TurboMCP parameter has a schema enum. An action is a string, and its description lists the values.",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-agent-help",
+        "--execute"
+      ],
+      "selector": "test-agent-help U04 checks",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp",
+        "Tools/test-agent-help.py"
+      ],
+      "fixture": "Registered tool schemas",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1324,12 +1647,23 @@
       "level": "L1 + L3",
       "action": "Large discovery result at output cap",
       "expected": "Bounded output, omitted count, usable next query",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-agent-help.py",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-agent-help",
+        "--execute"
+      ],
+      "selector": "test-agent-help index and schema limit checks",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp",
+        "Tools/test-agent-help.py"
+      ],
+      "fixture": "Registered toolsets",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1340,12 +1674,24 @@
       "level": "L3",
       "action": "Nested widget with named-slot child",
       "expected": "Exact child hierarchy and identities match engine tree",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Widget.NestedTreeRead",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-widget-preview",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Widget.NestedTreeRead",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetTree.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreviewTest.cpp",
+        "Tools/test-widget-preview.py"
+      ],
+      "fixture": "Owned transient Widget Blueprints",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1356,12 +1702,23 @@
       "level": "L3",
       "action": "Capture a fixture with two visually distinct labeled regions",
       "expected": "Actual image contains requested region, not only a created file",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Capture.RegionPixels",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-widget-preview",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Capture.RegionPixels",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreviewTest.cpp",
+        "Tools/test-widget-preview.py"
+      ],
+      "fixture": "Owned transient Blueprint with one red and one blue comment box",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1372,12 +1729,23 @@
       "level": "L3",
       "action": "Layout fixture with comment anchors and measured geometry",
       "expected": "Promised scope and anchors preserved, metric provenance explicit",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-scoped-tidy.py and its native test",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-scoped-tidy",
+        "--execute"
+      ],
+      "selector": "test-scoped-tidy native test, four-node lane section",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPScopedTidyTest.cpp",
+        "Tools/test-scoped-tidy.py"
+      ],
+      "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1388,12 +1756,23 @@
       "level": "L1 + L3",
       "action": "Unavailable cost/profiling datum and one known measured datum",
       "expected": "Unknown stays unknown, measured provenance is explicit",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Assets.CostOutput",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-asset-cost",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Assets.CostOutput",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAssetCost.cpp",
+        "Tools/test-asset-cost.py"
+      ],
+      "fixture": "Report values in memory",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1404,12 +1783,24 @@
       "level": "L1",
       "action": "Fail log append and rotation separately",
       "expected": "Visible logging failure, factual tool outcome unchanged",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Diagnostics.CallLogSink",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-call-log-sink",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Diagnostics.CallLogSink",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallLog.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallLogSinkTest.cpp",
+        "Tools/test-call-log-sink.py"
+      ],
+      "fixture": "Owned log files in the temporary folder, with injected file errors",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1420,12 +1811,24 @@
       "level": "L1",
       "action": "Oversized record and concurrent append/rotation",
       "expected": "Bound enforced, valid records, explicit omission, no silent race",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Diagnostics.CallLogSink",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-call-log-sink",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Diagnostics.CallLogSink",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallLog.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallLogSinkTest.cpp",
+        "Tools/test-call-log-sink.py"
+      ],
+      "fixture": "Owned log files in the temporary folder, with injected file errors",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1436,12 +1839,25 @@
       "level": "L3",
       "action": "Inspect actual MCP listener on candidate",
       "expected": "Loopback binding, no undocumented network exposure",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-mcp-agreement.py",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-mcp-agreement",
+        "--execute"
+      ],
+      "selector": "test-mcp-agreement L03 checks",
+      "dependencyFiles": [
+        "Tools/tmcp.py",
+        "Tools/check-mcp-server.py",
+        "Tools/plugin_identity.py",
+        "Tools/test-mcp-agreement.py"
+      ],
+      "fixture": "TCP listeners of the owned editor process",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1532,12 +1948,19 @@
       "level": "L0",
       "action": "Compare declarations, capabilities, result migration, help, tests",
       "expected": "No unaccounted exposed operation or stale tool count",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-tool-parameters.py",
+      "command": [
+        "python",
+        "Tools/test-tool-parameters.py"
+      ],
+      "selector": "test_documented_tool_lists_match_declarations, test_documented_table_matches_declarations, test_each_declared_tool_has_a_test_that_names_it",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
+        "docs/user/tools.md",
+        "Tools/test-tool-parameters.py"
+      ],
+      "fixture": "Tracked declarations, tool reference and test sources",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1548,12 +1971,21 @@
       "level": "L4",
       "action": "Install staged source package in minimal project under renamed path with spaces",
       "expected": "Documented dependencies sufficient, registration and selected read/edit succeed",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/source_consumer.py",
+      "command": [
+        "python",
+        "Tools/source_consumer.py",
+        "--output",
+        "../consumer-spaces"
+      ],
+      "selector": "verdict of evidence.json",
+      "dependencyFiles": [
+        "Tools/source_consumer.py",
+        "Tools/package_consumer.py",
+        "Tools/plugin_identity.py"
+      ],
+      "fixture": "New minimal project outside the repository, in a folder with spaces",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -1564,12 +1996,19 @@
       "level": "L0",
       "action": "Inspect staged package contents",
       "expected": "Required content/license present, no engine distribution or local secrets/logs/caches",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "Tools/test-binary-package.py",
+      "command": [
+        "python",
+        "Tools/test-binary-package.py"
+      ],
+      "selector": "test-binary-package refusal controls",
+      "dependencyFiles": [
+        "Tools/binary_package.py",
+        "Tools/plugin_notices.py",
+        "Tools/test-binary-package.py"
+      ],
+      "fixture": "Owned package tree with one damage for each control",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
