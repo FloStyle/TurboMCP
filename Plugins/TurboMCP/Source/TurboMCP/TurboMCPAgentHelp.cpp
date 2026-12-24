@@ -728,7 +728,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
                 else if (Bare == TEXT("PreviewTurboMCPGraphAppend") || Bare == TEXT("EditTurboMCPGraphAppend"))
                     Help += TEXT("\nusage: choose the existing Asset and exact GraphName. Discover creation IDs with PreviewTurboMCPNodeType and pin names with PreviewTurboMCPNodePins; engine search IDs may differ. In a function graph, Function|Result creates another Return with the existing function output pins; connect its execute input to a reachable branch and supply each required result value. It is unavailable in event, macro and construction graphs.\nLink grammar: write DestinationInput (-> SourceNode:SourceOutput). Example template:\n(<creation ID>\n    InputPin (-> <existing source ID>:OutputPin)) ; label Added\n(<existing destination type ID> ; <existing destination node ID>\n    InputPin (-> Added:OutputPin))\nReplace placeholders with exact discovered types, reader IDs and pins. The second form refers to an existing node, not a copy. Labels name preceding forms. Double-quote pin names containing spaces: \"Index Value\" 7 or InputPin (-> Added:\"Output Value\"). Use the exact discovered pin name, not a guessed display label. Do not write reverse links on output pins. Occupied inputs may be rewired: inspect the preview. Enhanced Input events are supported; unreachable calls are refused. Preview first; edit replans. No compile or save. New forms are not idempotent; do not blindly retry an uncertain edit.");
                 else if (Bare == TEXT("PreviewTurboMCPGraphPatch") || Bare == TEXT("EditTurboMCPGraphPatch"))
-                    Help += TEXT("\nusage template: Asset=<existing Blueprint path>, GraphName=<explicit existing graph>. For an existing PrintString call, replace <full reader node ID> below with that node's actual identity:\n(Development|PrintString ; <full reader node ID>\n    InString \"Hello\")\nPreview first. Patch changes existing literal defaults; this is not an append or an execution-link rewrite. The type and pin must match the target node; placeholders are not accepted IDs.");
+                    Help += TEXT("\nusage template: Asset=<existing Blueprint path>, GraphName=<explicit existing graph>. For an existing PrintString call, replace <full reader node ID> below with that node's actual identity:\n(Development|PrintString ; <full reader node ID>\n    InString \"Hello\")\nPreview first. Patch changes literal defaults and links of existing nodes; it adds and removes no node. To make a link, write it on the input pin: execute (-> <full source node ID>:then). To break a link, put this line before the first form: ; tmcp-unlink-v1: {\"fromNode\":\"<source node ID>\",\"fromPin\":\"then\",\"toNode\":\"<destination node ID>\",\"toPin\":\"execute\"}. The schema checks each link; the preview lists every link made or broken, including a link that the schema displaces. The type and pin must match the target node; placeholders are not accepted IDs.");
             }
 
             // Batch recovery and scope restrictions are part of safe use, not
@@ -739,6 +739,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 
             FString RequiredSummary = TEXT("\nrequired parameters (live schema):");
             bool bHasRequiredParameters = false;
+            FString OptionalSummary;
 			// Parameters, straight out of the schema the registry published.
 			const TSharedPtr<FJsonObject>* InputSchema = nullptr;
 			if (Tool->TryGetObjectField(TEXT("inputSchema"), InputSchema) && InputSchema != nullptr)
@@ -786,6 +787,11 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
                         {
                             RequiredSummary += FString::Printf(TEXT("\n  %s: %s"), *Property.Key, *Type);
                             bHasRequiredParameters = true;
+                        }
+                        else
+                        {
+                            OptionalSummary += OptionalSummary.IsEmpty() ? TEXT("\noptional parameters (live schema): ") : TEXT(", ");
+                            OptionalSummary += FString::Printf(TEXT("%s: %s"), *Property.Key, *Type);
                         }
 						const TCHAR* Requirement = RequiredParameters.Contains(Property.Key)
 							? TEXT("required") : TEXT("optional");
@@ -872,7 +878,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 					*Traps.GetLoadedFrom());
 			}
 
-            // Required names and types must survive compact-help truncation.
+            // Every parameter name and type must survive compact-help truncation:
+            // a caller cannot ask for an optional parameter that the help omits.
             // Reserve their space before shortening descriptive details. If the
             // schema itself exceeds the budget, completeness takes precedence.
             if (!bHasRequiredParameters) RequiredSummary.Empty();
@@ -881,10 +888,10 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             {
                 // Point to the one-tool schema: the engine meta-tool returns the whole toolset.
                 const FString Notice = FString::Printf(TEXT("\n[Compact help shortened. Call ReadTurboMCPToolHelp with this ToolsetName and ToolName=schema:%s for full parameter descriptions and constraints.]"), *Bare);
-                FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len()));
+                FString Prefix = Help.Left(FMath::Max(0, DetailBudget - Notice.Len() - OptionalSummary.Len()));
                 int32 LastLine = INDEX_NONE;
                 if (Prefix.FindLastChar(TEXT('\n'), LastLine)) Prefix.LeftInline(LastLine);
-                Help = Prefix + Notice;
+                Help = Prefix + Notice + OptionalSummary;
             }
 
             Help += RequiredSummary;
