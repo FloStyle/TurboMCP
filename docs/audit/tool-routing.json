@@ -1770,6 +1770,33 @@
       "evidence": []
     },
     {
+      "tool": "EditTurboMCPWidgetClassReplace",
+      "family": "widget",
+      "epic_5_8_3": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "epic_5_9": {
+        "status": "partial-native-tools-found",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.ReplaceWidgetWithTemplate"
+        ],
+        "source_notes": "The native tool imports the values as text, drops a value or a child slot value that the new class does not have without a message, and replaces with unmatched references in the graphs. TurboMCP does not call it: it plans each kept, converted and blocked item, refuses a loss, keeps the slot object and checks the result. Runtime parity unverified."
+      },
+      "preference": "unverified",
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "NOV05-16 widget class replacement",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/field-reports/nov14-widget-class-replacement-contract.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
+    },
+    {
       "tool": "EditTurboMCPWidgetEvent",
       "family": "widget",
       "epic_5_8_3": {
@@ -3575,6 +3602,33 @@
           "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
           "target": "3eff67728f3af055923319b71972e86b39cc77bd",
           "record": "docs/audit/ue59-release-overlap-2026-12-19.md",
+          "runtime_parity": "unverified"
+        }
+      ],
+      "runtime_parity": "unverified"
+    },
+    {
+      "tool": "PreviewTurboMCPWidgetClassReplace",
+      "family": "widget",
+      "epic_5_8_3": {
+        "status": "unverified",
+        "equivalent_tools": []
+      },
+      "epic_5_9": {
+        "status": "source-mapped",
+        "equivalent_tools": [
+          "UMGEditor.WidgetBlueprintEditorSubsystem.ReplaceWidgetWithTemplate"
+        ],
+        "source_notes": "No native tool previews a change. The listed native tool does the job of the Edit twin, with the losses that the Edit row names. Family: Widgets. Runtime parity unverified."
+      },
+      "preference": "unverified",
+      "evidence": [
+        {
+          "kind": "source-interface-comparison",
+          "task": "NOV05-16 widget class replacement",
+          "baseline": "f45729c0b6f097038e72b52d366a62baeca3275b",
+          "target": "3eff67728f3af055923319b71972e86b39cc77bd",
+          "record": "docs/audit/field-reports/nov14-widget-class-replacement-contract.md",
           "runtime_parity": "unverified"
         }
       ],

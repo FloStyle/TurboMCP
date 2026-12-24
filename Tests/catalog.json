@@ -1297,6 +1297,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-widget-class-replace",
+      "path": "Tools/test-widget-class-replace.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-widget-inventory",
       "path": "Tools/test-widget-inventory.py",
       "tier": "engine",
