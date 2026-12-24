@@ -1,10 +1,14 @@
 """Recovery negative controls use disposable synthetic files, never Unreal assets."""
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
 import time
-from execution_runtime import ResourceLocks
+from unittest.mock import patch
+from execution_runtime import ResourceLocks, canonical
 from pathlib import Path
 import tempfile
 import unittest
@@ -128,6 +132,76 @@ with ResourceLocks(root/'locks',['shared-engine']):
         for word in secret.split():self.assertNotIn(word,draft)
         self.assertIn('Not confirmed',draft)
         with self.assertRaises(FileExistsError):collect_failure(self.repo,self.run,report)
+
+
+@unittest.skipUnless(os.name=='nt','Windows execution primitives')
+class SupervisorTests(unittest.TestCase):
+    """Run the real supervisor entry point with stub commands in a disposable checkout."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='tmcp-supervisor-')
+        self.addCleanup(self.temp.cleanup)
+        self.repo=Path(self.temp.name)/'repo'
+        self.fixture=self.repo/'TestProject/Content/fixture';self.fixture.parent.mkdir(parents=True)
+        self.fixture.write_bytes(b'original')
+        (self.repo/'Tests').mkdir()
+        (self.repo/'Tests/catalog.json').write_text('{"suites":[{"path":"Tools/test-stub.py","tier":"engine"}]}')
+        (self.repo/'.gitignore').write_text('.local/\n.agent/\nchild-*\n')
+        git=['git','-C',str(self.repo),'-c','user.name=Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false']
+        for command in (['init','-q'],['add','.'],['commit','-qm','fixture']):
+            subprocess.run(git+command,check=True,capture_output=True)
+        spec=importlib.util.spec_from_file_location('executor',Path(__file__).with_name('execute-tests.py'))
+        self.executor=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.executor)
+
+    def supervise(self,children,seconds=30,preflight=None):
+        """Return (exit code, report). Child N writes child-N first, so a test can see which children ran."""
+        commands=[[sys.executable,'-c','from pathlib import Path;import sys,time;Path("child-%d").write_text("ran");%s'%item]
+                  for item in enumerate(children)]
+        before=set((self.repo/'.local/executions').glob('*'))
+        validate=self.executor.validate_request  # Its default root is bound to the real checkout.
+        with (patch.object(self.executor,'ROOT',self.repo),patch.object(self.executor,'commands',return_value=commands),
+              patch.object(self.executor,'validate_request',side_effect=lambda request:validate(request,self.repo)),
+              patch.object(self.executor,'find_engine',return_value=self.temp.name),
+              patch.object(self.executor,'preflight',side_effect=preflight),
+              patch.dict(os.environ,{'LOCALAPPDATA':str(Path(self.temp.name)/'local')}),
+              patch.object(sys,'argv',['execute-tests.py','--profile','engine','--suites','test-stub',
+                                       '--max-seconds',str(seconds),'--execute']),
+              contextlib.redirect_stdout(io.StringIO())):
+            code=self.executor.main()
+        run,=set((self.repo/'.local/executions').glob('*'))-before
+        return code,json.loads((run/'report.json').read_text(encoding='utf8'))
+
+    def ran(self):return sorted(path.name for path in self.repo.glob('child-*'))
+
+    MUTATE='Path("TestProject/Content/fixture").write_bytes(b"changed");'
+
+    def test_timed_out_mutation_is_restored_and_stops_the_run(self):
+        code,report=self.supervise([self.MUTATE+'time.sleep(60)','pass'],seconds=3)
+        self.assertEqual((code,report['status'],self.ran()),(1,'timed_out',['child-0']))
+        self.assertEqual(self.fixture.read_bytes(),b'original')
+        self.assertEqual(pending(self.repo),[])
+
+    def test_blocked_restore_keeps_the_journal_and_refuses_the_next_run(self):
+        for source,seconds in (('time.sleep(60)',3),('sys.exit(5)',30)):
+            with self.subTest(child=source):
+                self.setUp()
+                # The first check admits the run. The second one sees an editor that still holds the fixture.
+                blocked=[None,RuntimeError('An existing editor/build may use this engine')]
+                code,report=self.supervise([self.MUTATE+source,'pass'],seconds=seconds,preflight=blocked)
+                self.assertEqual((code,report['status'],self.ran()),(1,'blocked',['child-0']))
+                self.assertEqual(self.fixture.read_bytes(),b'changed','a live editor can still own the file')
+                self.assertEqual(len(pending(self.repo)),1)
+                (self.repo/'child-0').unlink()
+                code,report=self.supervise(['pass'])
+                self.assertEqual((code,report['status'],self.ran()),(1,'blocked',[]))
+                self.assertIn('Pending fixture recovery',report['reason'])
+
+    def test_second_owner_of_one_engine_starts_no_child(self):
+        with ResourceLocks(Path(self.temp.name)/'local/TurboMCP/execution-locks',['engine:'+canonical(self.temp.name)]):
+            code,report=self.supervise(['pass'])
+        self.assertEqual((code,report['status'],self.ran()),(1,'blocked',[]))
+        self.assertIn('already owned',report['reason'])
+        code,report=self.supervise(['pass','pass'])
+        self.assertEqual((code,report['status'],self.ran()),(0,'passed',['child-0','child-1']))
 
 
 if __name__=='__main__':unittest.main()
