@@ -237,7 +237,7 @@ def audit(path):
             without_classes = re.sub(r"\[(?:\\.|[^\]\\])*\]", "", pattern)
             if "^" not in without_classes:
                 continue
-            if "re.MULTILINE" in statement or "re.M" in statement:
+            if "re.MULTILINE" in statement or "re.M" in statement or pattern.startswith("(?m)"):
                 continue
             tail = statement[match.end():]
             subject = re.search(r"\s*,\s*([A-Za-z_]\w*)", tail)
