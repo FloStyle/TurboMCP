@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "plugin_tree": "d5b2051d859dbbbc2e7c8ba431e0fdc31d4aa4b9",
+  "plugin_tree": "5c67ff348130b52d2ff38d88cb9c1c96355bf3b8",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
     "tools": 204,
@@ -3087,6 +3087,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-agent-help.py",
         "Tools/test-c09-success.py",
         "Tools/test-graph-repoint.py"
       ],
