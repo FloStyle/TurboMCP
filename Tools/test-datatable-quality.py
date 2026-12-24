@@ -31,4 +31,11 @@ print(raw)
 entry, report = support["parse_run_tests_report"](raw, name)
 if entry["warnings"]:
     raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
+# ARC08, acceptance F01 and F02: mixed set and remove operations on one row apply in the given order.
+name = "TurboMCP.DataTable.OrderedOps"
+raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+print(raw)
+entry, report = support["parse_run_tests_report"](raw, name)
+if entry["warnings"]:
+    raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
 print("RESULT: PASS")

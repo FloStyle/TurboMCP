@@ -271,6 +271,15 @@ def main():
     absent = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": "", "toolName": "find:0:NoSuchToolUnique987"})
     check("empty search is explicit", "no registered tools match" in absent)
 
+    print("=== shortened help keeps every parameter name ===")
+    repoint = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": PREVIEW_TOOLSET, "toolName": "PreviewTurboMCPGraphRepoint"})
+    check("repoint help is shortened", "[Compact help shortened." in repoint)
+    summary = repoint.partition("[Compact help shortened.")[2]
+    names = ("asset", "graphname", "sourcenodeid", "sourcepin", "targetnodeid", "targettypeid", "targetpin", "keepsource")
+    missing = [name for name in names if f"{name}:" not in summary.lower()]
+    check("shortened help names each required and optional parameter", not missing, ", ".join(missing))
+    check("shortened help stays within its budget", len(repoint) <= HELP_BUDGET, f"{len(repoint)} characters")
+
     print("=== status, schema and window metadata ===")
     status = s.call(READ_TOOLSET, "ReadTurboMCPStatus")
     print(status)

@@ -8,8 +8,11 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Misc/Guid.h"
+#include "UObject/NameTypes.h"
 #include "TurboMCPGraphAppend.h"
 
 class UBlueprint;
@@ -43,6 +46,10 @@ class UEdGraph;
  * omission: routing the update through `APPEND`'s apply would mean teaching a tool whose contract is "add" to
  * also modify, and the cheapest way to keep append honest is to leave that code path absent from it.
  *
+ * LINKS. An input pin written as `Pin (-> SourceNode:OutputPin)` makes a link. A line `; tmcp-unlink-v1: {...}`
+ * before the first form breaks a link. The plan runs the link edits on a scratch copy, so the schema decides
+ * compatibility and the preview lists each link that the schema displaces.
+ *
  * WHAT IT DOES NOT DO, EACH BECAUSE THE SPEC GIVES IT TO ANOTHER TOOL:
  *   - IT CREATES NO NODES. A form with no id is REFUSED BY NAME and told which tool adds nodes, because
  *     "applies only the differences" is not "adds a block" - that is `P/E-GRAPH-APPEND`;
@@ -59,8 +66,14 @@ public:
 		/** The node's key, in the long form `FTurboMCPNodeId` produces. */
 		FString Key;
 
+		/** The node GUID, which also identifies the node in a scratch copy of the graph. */
+		FGuid NodeGuid;
+
         /** True when at least one validated literal differs at planning time. */
         bool bWouldChange = false;
+
+		/** How many pins of the form write a link. The links themselves are in `FPlan::Makes`. */
+		int32 LinkCount = 0;
 
 		/** The class the graph reports, for the report. */
 		FString ClassName;
@@ -75,8 +88,39 @@ public:
 		int32 Line = 0;
 	};
 
-	/** One link the plan will make, reusing `APPEND`'s shape so there is one link vocabulary. */
-	using FLink = FTurboMCPGraphAppend::FNewLink;
+	/** One link between two pins, by node GUID and pin name, output side first. */
+	struct FLinkId
+	{
+		FGuid FromNode;
+		FName FromPin;
+		FGuid ToNode;
+		FName ToPin;
+
+		bool operator==(const FLinkId& Other) const
+		{
+			return FromNode == Other.FromNode && FromPin == Other.FromPin && ToNode == Other.ToNode && ToPin == Other.ToPin;
+		}
+
+		friend uint32 GetTypeHash(const FLinkId& Id)
+		{
+			return HashCombine(HashCombine(GetTypeHash(Id.FromNode), GetTypeHash(Id.FromPin)),
+				HashCombine(GetTypeHash(Id.ToNode), GetTypeHash(Id.ToPin)));
+		}
+	};
+
+	/** One link that the text names or that the plan measured, with the long node keys for the report. */
+	struct FLinkEdit
+	{
+		FLinkId Link;
+		FString FromKey;
+		FString ToKey;
+
+		/** 1-based line of the request, or 0 for a link that the schema displaces. */
+		int32 Line = 0;
+
+		/** `<from key>:<pin> -> <to key>:<pin>`. */
+		FString Describe() const;
+	};
 
 	/** What the plan decided, so `Apply` acts without deciding anything. */
 	struct FPlan
@@ -115,6 +159,24 @@ public:
 		/** How many nodes the graph had before, so the report can state the change. */
 		int32 NodeCountBefore = 0;
 
+		/** The links that the text asks to make, from link values on input pins. */
+		TArray<FLinkEdit> Makes;
+
+		/** The links that the text asks to break, from `tmcp-unlink-v1` directives. */
+		TArray<FLinkEdit> Breaks;
+
+		/**
+		 * Every link that the edit adds or removes, measured on a scratch copy and sorted. A removed link
+		 * with `Line == 0` comes from another edit of the patch, for example a displaced link.
+		 */
+		TArray<FLinkEdit> LinksAdded;
+		TArray<FLinkEdit> LinksRemoved;
+
+		/** The links of the graph at planning time. Empty when the text has no link edit. */
+		TSet<FLinkId> LinksBefore;
+
+		bool HasLinkEdits() const { return Makes.Num() > 0 || Breaks.Num() > 0; }
+
 		/** True when the text would be applied: no refusals of EITHER kind AND something to change. */
 		bool bAcceptable() const { return AllRefusals().Num() == 0; }
 	};
@@ -132,8 +194,8 @@ public:
 		FPlan& OutPlan, FString& OutError);
 
 	/**
-	 * Applies an accepted plan: ONE transaction that writes only the pin values that DIFFER, then compiles,
-	 * reads back and reports exactly which nodes changed.
+	 * Applies an accepted plan in one owned transaction: breaks, then the literals that differ, then makes. Reads
+	 * back the node set and the links. Does not compile.
 	 *
 	 * @param OutError  Why it could not be applied at all. Empty when a report was produced.
 	 */
@@ -141,4 +203,12 @@ public:
 
 	/** Renders a plan for a Preview, which prints the same refusals an Edit would act on. */
 	static FString RenderPreview(const FPlan& InPlan);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/**
+	 * Test-only failpoint. When set, the next `Apply` fails after it writes the literals
+	 * and before it makes the links, then clears the flag. No MCP argument reaches it.
+	 */
+	static bool bFailNextApplyBeforeLinksForTest;
+#endif
 };

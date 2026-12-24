@@ -1536,13 +1536,19 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	 * P/E-GRAPH-APPEND - and removing is P/E-GRAPH-REPLACE. A form that names a node but writes
 	 * no pin value changes nothing, and is refused rather than reported as a change of zero.
 	 *
-	 * Returns the nodes that would change, each by key with its class, and the count of nodes
-	 * named against the count that would actually differ. Writes nothing, and cannot. It is in
-	 * this toolset, which holds no tool that can change an asset.
+	 * Links between existing nodes: an input pin written as Pin (-> SourceNodeId:OutputPin) makes
+	 * that link, and a line ; tmcp-unlink-v1: {"fromNode":"<id>","fromPin":"<output>","toNode":"<id>","toPin":"<input>"}
+	 * before the first form breaks one link. The plan runs the links on a scratch copy with the
+	 * engine schema: incompatible types, conversions and two links on one single-link pin are refused,
+	 * and a link that the schema displaces is listed. The edit applies breaks, literals, then links.
+	 *
+	 * Returns the nodes that would change, each by key with its class, every link that would be made
+	 * or broken, and the count of nodes named against the count that would actually differ. Writes
+	 * nothing, and cannot. It is in this toolset, which holds no tool that can change an asset.
 	 *
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param Text Nonempty graph text containing existing reader node IDs and only changed literal pin defaults. No node creation, removal or link rewiring. Example: a reader-derived PrintString form with its original ID and changed InString value.
+	 * @param Text Nonempty graph text containing existing reader node IDs with changed literal pin defaults, links on input pins written as InputPin (-> SourceNodeId:OutputPin), and tmcp-unlink-v1 lines before the first form. No node creation or removal. Example: a reader-derived PrintString form with its original ID, a changed InString value and execute (-> <entry node ID>:then).
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPGraphPatch(
@@ -1582,7 +1588,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	/** Inspect proposed row edits using temporary row data; loads the table and may load objects referenced by imported values; does not write rows, compile or save.
      * Validates the operation list before writing. Failed read-back attempts to undo this transaction; the result distinguishes verified row restoration from unverified or failed rollback. External callback effects are not covered by row restoration checks.
      * @param Asset Required DataTable name or package/object path, for example /Game/Data/DT_Items; empty, ambiguous, unresolved or non-DataTable targets are refused. Prefer a full path.
-     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied.
+     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. The operations apply in the given order, and the preview lists the final state of each named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row or a row removed earlier in the request. Set then remove leaves no row; remove then set leaves the row from the later sets only. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and the removal of a row that is absent at that point of the request are refused. No implicit operation is supplied.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPDataTableRows(
@@ -2611,12 +2617,15 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	 * claim about WHICH nodes changed: a patch that touches a third node has failed even when
 	 * the graph still compiles.
 	 *
-	 * One transaction for changed defaults; an identical request creates no transaction. Does not
-	 * compile or save. Apply failures attempt undo and report its outcome; inspect failures before retrying.
+	 * Links follow the preview: breaks, then literals, then links, and the link set after the edit
+	 * MUST equal the planned link set. One owned transaction for the whole patch; an identical request
+	 * creates no transaction. Inside a host undo capture the patch joins the capture, and a failure
+	 * names the undo of the host. Does not compile or save. Apply failures undo the transaction and
+	 * report whether the node set, links, defaults and dirty state were verified; inspect before retrying.
 	 *
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param Text Nonempty graph text containing existing reader node IDs and only changed literal pin defaults. No node creation, removal or link rewiring. Example: a reader-derived PrintString form with its original ID and changed InString value.
+	 * @param Text Nonempty graph text containing existing reader node IDs with changed literal pin defaults, links on input pins written as InputPin (-> SourceNodeId:OutputPin), and tmcp-unlink-v1 lines before the first form. No node creation or removal. Example: a reader-derived PrintString form with its original ID, a changed InString value and execute (-> <entry node ID>:then).
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPGraphPatch(
@@ -2667,7 +2676,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Validates the operation list before writing. Failed read-back attempts to undo this transaction; the result distinguishes verified row restoration from unverified or failed rollback. External callback effects are not covered by row restoration checks.
      * Sends the editor data table change notification, so loaded composite tables that include the table rebuild their rows. The result names each loaded composite table and states whether its requested rows are current or stale.
      * @param Asset Required DataTable name or package/object path, for example /Game/Data/DT_Items; empty, ambiguous, unresolved or non-DataTable targets are refused. Prefer a full path.
-     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied.
+     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. The operations apply in the given order, and the preview lists the final state of each named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row or a row removed earlier in the request. Set then remove leaves no row; remove then set leaves the row from the later sets only. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and the removal of a row that is absent at that point of the request are refused. No implicit operation is supplied.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPDataTableRows(

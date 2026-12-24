@@ -289,6 +289,50 @@ def run_one_call_checks(session, field):
           ("- %s" % SCRATCH) in (removed or ""), (removed or "")[:220])
 
 
+def run_ordered_checks(session, field):
+    """ARC08, acceptance F01 and F02: set and remove operations on one row apply in the given order."""
+    print()
+    print("=== mixed operations on one row, in the given order, proved through the READER ===")
+    restore_on_the_way_in(session)
+    _, count_before, rows_before = read_table_schema(session)
+    try:
+        # F01: set then remove, in one call. The preview names the final state; the table keeps no such row.
+        set_then_remove = ["%s = %s=None" % (SCRATCH, field), "- %s" % SCRATCH]
+        preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPDataTableRows", {"asset": TABLE, "rows": set_then_remove})
+        check("F01: the preview names the final state of the row",
+              ("%s: absent" % SCRATCH) in (preview or ""), (preview or "")[:400])
+        edited = session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows", {"asset": TABLE, "rows": set_then_remove})
+        check("F01: the edit completes", (edited or "").startswith("written:"), (edited or "")[:300])
+        _, count_after, rows_after = read_table_schema(session)
+        check("F01: the reader shows no scratch row and the same rows",
+              rows_after == rows_before and count_after == count_before, ", ".join(sorted(rows_after))[:200])
+
+        # F02: the row exists, then remove and set it again in one call. The row is there once.
+        session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows", {"asset": TABLE, "rows": ["%s = %s=None" % (SCRATCH, field)]})
+        remove_then_set = ["- %s" % SCRATCH, "%s = %s=None" % (SCRATCH, field)]
+        preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPDataTableRows", {"asset": TABLE, "rows": remove_then_set})
+        check("F02: the preview names the replaced row", ("%s: replaced;" % SCRATCH) in (preview or ""), (preview or "")[:400])
+        edited = session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows", {"asset": TABLE, "rows": remove_then_set})
+        check("F02: the edit writes one row", (edited or "").startswith("written: 1 row(s) set, 0 removed"), (edited or "")[:300])
+        _, count_after, rows_after = read_table_schema(session)
+        check("F02: the reader shows the scratch row once", SCRATCH in rows_after and count_after == count_before + 1,
+              "count %s, rows %s" % (count_after, ", ".join(sorted(rows_after))[:200]))
+
+        # An order that cannot be valid: a second removal of the same row.
+        refused = session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows",
+                               {"asset": TABLE, "rows": ["- %s" % SCRATCH, "- %s" % SCRATCH]})
+        check("a removal of a row that an earlier operation removed is refused",
+              (refused or "").startswith("error: Row edit refused; nothing was written.")
+              and "absent at that point of the request" in (refused or ""), (refused or "")[:400])
+        _, count_after, _ = read_table_schema(session)
+        check("the refusal wrote nothing", count_after == count_before + 1, "count %s" % count_after)
+    finally:
+        restore_on_the_way_in(session)
+    _, _, final_rows = read_table_schema(session)
+    check("the shared table was given back after the ordered checks", final_rows == rows_before,
+          ", ".join(sorted(final_rows))[:200])
+
+
 if __name__ == "__main__":
     session = Session()
     session.connect()
@@ -307,6 +351,7 @@ if __name__ == "__main__":
     run_parser_checks(session)
     run_rules_checks(session, field)
     run_one_call_checks(session, field)
+    run_ordered_checks(session, field)
 
     print()
     if failures:

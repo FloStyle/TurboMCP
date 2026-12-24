@@ -250,6 +250,41 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
 
+### Patch defaults and links of existing nodes
+
+`PreviewTurboMCPGraphPatch` and `EditTurboMCPGraphPatch` change literal defaults and links of existing nodes. They add and remove no node.
+
+1. Read the graph and copy the node IDs. A link end accepts any node ID form that the reader prints.
+2. Write one form for each node that changes, with its node ID on the head line. Give each changed literal, for example `InString "Hello"`.
+3. To make a link, write it on the input pin: `execute (-> <source node ID>:then)` or `InString (-> <source node ID>:ReturnValue)`.
+4. To break a link, put one line before the first form: `; tmcp-unlink-v1: {"fromNode":"<source node ID>","fromPin":"then","toNode":"<destination node ID>","toPin":"execute"}`.
+5. Call the preview. It lists each changed node, each link that the edit makes and each link that it breaks. A link that the schema displaces from a single-link pin is marked `displaced`.
+6. Submit the same text to the edit.
+
+| Rule | Behavior |
+| --- | --- |
+| Type compatibility | The engine schema decides. An incompatible link is refused. A link that needs a conversion node is refused; add the conversion node with `EditTurboMCPGraphAppend` first. |
+| Order | Breaks, then literals, then links. A literal can go on a pin that the same patch unlinks. |
+| Conflicts | A link named twice, a link that the text makes and breaks, a literal and a link on one pin, and two links on one single-link pin are refused. |
+| Directives | Only `tmcp-unlink-v1` is accepted. Another `tmcp-` line is refused, except the `tmcp-edit-v1` header of an edit export, which is ignored. |
+| Transaction | One owned transaction. The edit compares the link set with the plan and undoes the transaction on any difference. Inside a host undo capture, a failure names the undo of the host. |
+| No-op | A patch whose defaults and links already match creates no transaction. |
+
+Patch does not compile or save. Compile with `EditTurboMCPCompile`.
+
+### Change DataTable rows in order
+
+`PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`.
+
+| Request for one row | Result |
+| --- | --- |
+| `R = Count=7`, then `- R` | No row `R`. |
+| `- R`, then `R = Count=9` | Row `R` from the struct defaults, with `Count=9`. Fields that no later set names have their defaults. |
+| `R = Count=9`, then `R = Weight=1.5`, then `R = Count=11` | Row `R` with `Count=11` and `Weight=1.5`. Each field has its last requested value. |
+| `- R`, then `- R` | Refused: the second removal names a row that is absent at that point. |
+
+The edit applies the final state of each row in one owned transaction, then reads each row back. A table that changed after planning is refused.
+
 ### Reads during a play session
 
 TurboMCP applies one rule to its read tools while a Play In Editor session runs. The dispatch checks the rule before the tool runs.
