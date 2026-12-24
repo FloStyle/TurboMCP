@@ -221,6 +221,8 @@ public:
         TArray<FBlock> Blocks;
         /** Primary incoming source for a compact merge; other exits route back to this row. */
         TMap<int32,int32> MergePredecessors;
+        /** True when the planner used the free columns of a lower lane. Plan then has a stacked fallback. */
+        bool bPackedColumns = false;
 
 		/** Empty means the whole graph; otherwise only these nodes may move. */
 		TSet<FString> SelectedNodeKeys;
@@ -316,6 +318,14 @@ public:
     static bool PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& KnotSize,
         const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error);
 
+private:
+    /** One layout pass of Plan. With bAllowColumns, a compact lane moves up into columns that are free. */
+    static bool PlanLayout(const FString& InAsset, const FString& InGraphName, bool bInForce, bool bInMergeGetters,
+        const TArray<FString>& InNodeIds, FPlan& OutPlan, FString& OutError, const FString& MainPath,
+        double InHorizontalGap, double InVerticalGap, double InLanePitch, const FString& WrapAfter, const FString& LayoutMode,
+        const FString& RouteWires, double ChannelWidth, bool bCreateBoxes, bool bAllowColumns);
+
+public:
 	/** Moves the nodes, fits the boxes, and rolls back what it created when the result is not better. */
 	static FString Apply(const FPlan& InPlan);
 };
