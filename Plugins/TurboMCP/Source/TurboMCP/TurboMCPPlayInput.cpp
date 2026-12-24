@@ -57,6 +57,7 @@ struct FHeldPlayInput
     FKey Key;
     float Value=0;
     uint32 User=0;
+    int32 PlayerIndex=0;
     FInputDeviceId Device=INPUTDEVICEID_NONE;
     double Deadline=0;
     TWeakObjectPtr<UWorld> World;
@@ -176,12 +177,12 @@ bool WouldForwardPlayInput(UWorld* World, const FKey& Key)
 }
 // With this setting the game viewport gives the gamepad of player N to player N+1. A menu that has the focus
 // gets the key before the viewport, so only gameplay input can reach the wrong player.
-bool WouldOffsetPlayInput(const FPlayInputTarget& Target, const FKey& Key)
+bool WouldOffsetPlayInput(const UWorld* World, int32 PlayerIndex, uint32 User, const TSharedPtr<SViewport>& Viewport, const FKey& Key)
 {
-    const UGameInstance* Instance=Target.World->GetGameInstance();
-    return Key.IsGamepadKey() && Instance && Instance->GetLocalPlayers().IsValidIndex(Target.PlayerIndex+1)
-        && GetDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds
-        && FSlateApplication::Get().GetUserFocusedWidget(Target.User)==Target.Viewport;
+    if (!World || !Key.IsGamepadKey() || !GetDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds) return false;
+    const UGameInstance* Instance=World->GetGameInstance();
+    return Instance && Instance->GetLocalPlayers().IsValidIndex(PlayerIndex+1)
+        && FSlateApplication::Get().GetUserFocusedWidget(User)==Viewport;
 }
 void RemoveVirtualDevices()
 {
@@ -218,7 +219,7 @@ FString PlayRoutingRefusal(const FPlayInputTarget& Target, const FKey& Key)
 {
     if (WouldForwardPlayInput(Target.World,Key))
         return TEXT("error: Unreal's Route Gamepad to Second Window setting would redirect this input to another client. Disable that setting explicitly before targeting this player. No settings were changed and no input was sent.");
-    if (WouldOffsetPlayInput(Target,Key))
+    if (WouldOffsetPlayInput(Target.World,Target.PlayerIndex,Target.User,Target.Viewport,Key))
         return TEXT("error: Unreal's Skip Assigning Gamepad to Player 1 setting would redirect this input to the next local player. Send the key to a focused menu of this player, use a keyboard key, or disable that project setting explicitly. No settings were changed and no input was sent.");
     return FString();
 }
@@ -271,6 +272,8 @@ bool InputTargetHasFocus(const FHeldPlayInput& Input)
     if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().IsActive() || WouldForwardPlayInput(Input.World.Get(),Input.Key)) return false;
     const TSharedPtr<SViewport> Viewport=Input.Viewport.Pin();
     if (!Viewport.IsValid()) return false;
+    // A menu can close during a hold. The focus is then on the viewport, and Unreal would redirect the key.
+    if (WouldOffsetPlayInput(Input.World.Get(),Input.PlayerIndex,Input.User,Viewport,Input.Key)) return false;
     for (TSharedPtr<SWidget> Widget=FSlateApplication::Get().GetUserFocusedWidget(Input.User);Widget.IsValid();Widget=Widget->GetParentWidget())
         if (Widget==Viewport) return true;
     return false;
@@ -449,7 +452,7 @@ FString StartSequence(FPlayInputTarget& Target,const FString& Json)
         if ((InputKey.IsDigital() && Target.Controller->IsInputKeyDown(InputKey)) || !FMath::IsNearlyZero(Target.Controller->GetInputAnalogKeyState(InputKey)))
             return TEXT("error: A sequence key already has player input. No input was sent.");
         Event.Input.Value=static_cast<float>(Amount);
-        Event.Input.User=Target.User; Event.Input.World=Target.World;
+        Event.Input.User=Target.User; Event.Input.PlayerIndex=Target.PlayerIndex; Event.Input.World=Target.World;
         Event.Input.PlayerInput=Target.Controller->PlayerInput; Event.Input.Viewport=Target.Viewport;
         Events.Add(Event);
     }
@@ -604,7 +607,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPlayInput(const FString& Target,const 
     const FString DeviceError=PreparePlayDevice(Resolved);
     if (!DeviceError.IsEmpty()) return DeviceError;
     if (!EndHandle.IsValid()) EndHandle=FEditorDelegates::EndPIE.AddLambda([](bool){CancelPlayHold(TEXT("PIE ended"));});
-    Held.Key=InputKey;Held.Value=Amount;Held.User=Resolved.User;Held.Device=Resolved.Device;Held.World=Resolved.World;Held.PlayerInput=Resolved.Controller->PlayerInput;Held.Viewport=Resolved.Viewport;Held.Deadline=FPlatformTime::Seconds()+Duration;
+    Held.Key=InputKey;Held.Value=Amount;Held.User=Resolved.User;Held.PlayerIndex=Resolved.PlayerIndex;Held.Device=Resolved.Device;Held.World=Resolved.World;Held.PlayerInput=Resolved.Controller->PlayerInput;Held.Viewport=Resolved.Viewport;Held.Deadline=FPlatformTime::Seconds()+Duration;
     const bool Handled=SendPlayEvent(Held,false);
     LastInput=Key; LastInputPlayer=Resolved.Controller->PlayerInput;
     TickHandle=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickPlayHold));
