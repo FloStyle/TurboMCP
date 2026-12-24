@@ -164,6 +164,14 @@ A failed batch edit inside a capture does not set the session recovery latch. It
 
 Current restricted batch workflow (2026-10-30): ARC09 uses explicit compilation after the edit transaction, following the owner-requested single robust current workflow. The compile-coupled requirements below do not make BatchEdit compile implicitly. A later compile failure does not roll back a prior batch.
 
+Current baseline (2.1.0): the baseline of an asset is the diagnostics of its last `EditTurboMCPCompile` in the editor session.
+
+- `EditTurboMCPCompile` counts the new and the existing compiler diagnostics, and marks each new one. The identity is the severity, the text and the GUID of each node that the message names, with multiplicity.
+- Each compile replaces the baseline. A compile with errors keeps the earlier diagnostics that it did not report, because an error can stop the compiler early.
+- The store holds hashes and the Blueprint GUID, not objects. It holds 256 assets, and at most 500 diagnostics per asset.
+- No edit requires a baseline, and a new diagnostic does not undo an edit. Without a baseline, the compile answer says that it cannot separate the diagnostics.
+- The fingerprint, the `compile_baseline_required` refusal and the rollback on a new diagnostic below are a strict form that is not implemented. Edits do not compile, so the strict form would refuse the second edit of each sequence until a compile runs between the two.
+
 Do not compile the real asset in Read or non-executing Preview.
 Use an explicit Compile operation to establish a baseline when no valid baseline exists.
 Extend that operation to existing supported compilable asset families when necessary.

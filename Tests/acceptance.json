@@ -409,12 +409,27 @@
       "level": "L3",
       "action": "Edit during PIE, then during an unrelated active transaction",
       "expected": "Refusal before mutation, no unrelated undo",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Mutation.SharedContract and TurboMCP.Workflow.CommonPlay",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback,test-vision-workflow",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Mutation.SharedContract (M01 sections); TurboMCP.Workflow.CommonPlay checks the gate while play runs",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutationTest.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTransactionGuard.cpp",
+        "Tools/test-batch-rollback.py",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallRecorder.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCommonPlayWorkflowTest.cpp"
+      ],
+      "fixture": "Owned transient Blueprint; a play request that the test cancels",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -433,7 +448,7 @@
       "fixture": null,
       "evidence": [],
       "required": false,
-      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
+      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates. Not implemented by decision (ARC04, current baseline): an edit without a baseline is not refused. TurboMCP.Compile.Baseline (M02 section) proves that default."
     },
     {
       "id": "M03",
@@ -441,15 +456,28 @@
       "level": "L1 + L3",
       "action": "Replace one compile warning with a different warning at the same count",
       "expected": "New diagnostic detected, real edit rolls back",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Compile.BaselineRule (L1) and TurboMCP.Compile.Baseline (L3)",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Compile.BaselineRule; TurboMCP.Compile.Baseline (M03 section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompileBaseline.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompileBaselineTest.cpp",
+        "Tools/test-batch-rollback.py"
+      ],
+      "fixture": "Owned transient Blueprint with deprecated variables",
       "evidence": [],
       "required": false,
-      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
+      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates. The new diagnostic is detected. The edit is not rolled back: edits do not compile (ARC04, current baseline)."
     },
     {
       "id": "M04",
@@ -457,12 +485,25 @@
       "level": "L3",
       "action": "Edit initially clean and initially dirty assets",
       "expected": "One undo restores semantic state and each original dirty flag",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Mutation.SharedContract",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Mutation.SharedContract (M04 sections)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutationTest.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTransactionGuard.cpp",
+        "Tools/test-batch-rollback.py"
+      ],
+      "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -473,12 +514,24 @@
       "level": "L3",
       "action": "Inject failure after first mutation through the real core",
       "expected": "Exact restoration, rollback complete, no save",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Batch.PostMutationFailure",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Batch.PostMutationFailure (forced failure of the second operation)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolPolicy.cpp",
+        "Tools/test-batch-rollback.py"
+      ],
+      "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
@@ -489,15 +542,27 @@
       "level": "L3",
       "action": "Force restoration failure through a test-only boundary",
       "expected": "rollback failed, changed unknown, later mutations refused",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Batch.PostMutationFailure",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Batch.PostMutationFailure (mismatch control)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPToolPolicy.cpp",
+        "Tools/test-batch-rollback.py"
+      ],
+      "fixture": "Owned transient Blueprint with a node state that the engine undo changes",
       "evidence": [],
       "required": false,
-      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
+      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates. The answer says partial and not_verified, and later edit calls are refused."
     },
     {
       "id": "M07",
@@ -505,15 +570,29 @@
       "level": "L3",
       "action": "Request a second edit while the mutation guard is held",
       "expected": "Explicit busy refusal, no nested transaction",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Mutation.SharedContract",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Mutation.SharedContract (M07 section)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutationTest.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTransactionGuard.cpp",
+        "Tools/test-batch-rollback.py",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallRecorder.cpp"
+      ],
+      "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
-      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
+      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates. The coordinator answers busy. A public edit tool names the active transaction."
     },
     {
       "id": "M08",
@@ -521,12 +600,25 @@
       "level": "L3",
       "action": "Complete a successful edit with existing baseline diagnostics",
       "expected": "No new diagnostics, exact requested delta, refreshed baseline",
-      "status": "not_mapped",
-      "existingEquivalent": null,
-      "command": null,
-      "selector": null,
-      "dependencyFiles": [],
-      "fixture": null,
+      "status": "mapped_pending",
+      "existingEquivalent": "TurboMCP.Compile.Baseline",
+      "command": [
+        "python",
+        "Tools/execute-tests.py",
+        "--profile",
+        "engine",
+        "--suites",
+        "test-batch-rollback",
+        "--execute"
+      ],
+      "selector": "TurboMCP.Compile.Baseline (M08 sections)",
+      "dependencyFiles": [
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompileBaseline.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompileBaselineTest.cpp",
+        "Tools/test-batch-rollback.py"
+      ],
+      "fixture": "Owned transient Blueprint with deprecated variables",
       "evidence": [],
       "required": false,
       "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates."
