@@ -3630,11 +3630,8 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         }
         // Fit smaller sets first so parent bounds include every child title.
         Groups.StableSort([](const FGroup& A,const FGroup& B){return A.Members.Num()<B.Members.Num();});
-        // A box that tidy packs later moves its members right. A wire that passes an earlier box
-        // can end at one of those members, so its curve moves after the pack of that box.
-        // Pack again from the moved positions. Each pass only moves boxes right.
-        // Stop when no box moves. The pass cap bounds the cost of a dense plan. A crossing that
-        // stays after the last pass is counted by the "unrelated box crossings" measure.
+        // Packing one box moves its members, so a wire that passed an earlier box can move again.
+        // Pack until no box moves. Boxes move right only, and the pass cap bounds a dense plan.
         const int32 FirstGenerated=OutPlan.Boxes.Num();
         const int32 MaxPasses=FMath::Min(Groups.Num(),16)+1;
         for (int32 Pass=0;Pass<MaxPasses;++Pass)
@@ -3686,10 +3683,10 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 // sibling's box. Pack the entire body to the right, retaining row
                 // alignment and all child offsets, rather than stretching every row.
                 // Each entry is a node whose wire passes the box left edge, and the left edge that the
-                // box needs. The required entries come first; the optional entries follow.
+                // box needs. The required entries come first. The optional entries follow.
                 TArray<TPair<int32,double>,TInlineAllocator<4>> Drops;
                 // PlanOrthogonalRoutes drops a wire at the pin plus Clearance, or 1 unit past its
-                // 8-unit node margin. The box edge goes right of the drop and its bulge; 2 units absorb rounding.
+                // 8-unit node margin. The box edge goes right of the drop and its bulge. The 2 units absorb the rounding.
                 auto AddDrop=[&](int32 SourceIndex,const UEdGraphPin* Pin)
                 {
                     const FNode& C=OutPlan.Nodes[SourceIndex];
@@ -5450,8 +5447,7 @@ bool FTurboMCPGraphTidy::MeasureRerouteGeometry(const FPlan& Plan, double Cleara
     return true;
 }
 
-// Internal routing stage. Public Tidy still leaves routing disabled until these
-// plans are consumed by scratch preview, live apply, scoring and exact rollback.
+// Tidy calls this only with RouteWires=orthogonal. The preview, the edit and the score use these positions.
 bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& KnotSize,
     const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error)
 {
@@ -5617,7 +5613,8 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
             }
             return Segments;
         };
-        TArray<TPair<FVector2D,FVector2D>> OtherSplines;
+        // The other execution wires do not change while this wire is planned, so read them once.
+        TArray<TPair<FVector2D,FVector2D>> OtherChords,OtherSplines;
         if (Wire.OutputPin->PinType.PinCategory==TEXT("exec"))
             for (int32 OtherIndex=0;OtherIndex<Plan.Wires.Num();++OtherIndex)
             {
@@ -5627,7 +5624,8 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 const FNode& OS=Plan.Nodes[Other.SourceNodeIndex]; const FNode& OT=Plan.Nodes[Other.TargetNodeIndex];
                 const FVector2D OA=AlignmentPinPosition(Other.OutputPin)+FVector2D(OS.PlannedX-OS.X,OS.PlannedY-OS.Y);
                 const FVector2D OB=AlignmentPinPosition(Other.InputPin)+FVector2D(OT.PlannedX-OT.X,OT.PlannedY-OT.Y);
-                for (const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB)) OtherSplines.Append(SplineSegments(Segment.Key,Segment.Value));
+                for (const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB))
+                { OtherChords.Add(Segment); OtherSplines.Append(SplineSegments(Segment.Key,Segment.Value)); }
             }
         // The blocker of the candidate that got furthest is the reason a skipped route reports.
         int32 BlockedStep=-1; const TCHAR* BlockedKind=nullptr; FObstacle BlockedBy{0,0,0,0,INDEX_NONE};
@@ -5650,13 +5648,13 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 Position.Y=FMath::RoundToDouble(Position.Y);
             }
             if(!bRepresentable) continue;
-            bool bClear=true; int32 Crossings=0,SplineCrossings=0; double Length=0; FVector2D Previous=A;
+            bool bClear=true; double Length=0; FVector2D Previous=A;
             for(int32 I=0;I<=Candidate.Num() && bClear;++I)
             {
                 const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
                 // Unreal draws a spline, not the chord used by compact scoring.
                 // A vertical chord can clear a node while its horizontal tangent
-                // bends through it. Reuse these samples for clearance and ranking.
+                // bends through it. Check the clearance on these samples.
                 const auto CandidateSpline = SplineSegments(Previous, Next);
                 // Rounding can introduce at most one unit of pin-axis drift.
                 if ((I==0 && Next.X<A.X-1) || (I==Candidate.Num() && Previous.X>B.X+1)) { bClear=false; Fail(I,TEXT("a pin side"),nullptr); }
@@ -5680,29 +5678,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                         if (Crosses(Curve.Key, Curve.Value, Obstacle)) { bClear=false; Fail(I,TEXT("curve"),&Obstacle); break; }
                     if (!bClear) break;
                 }
-                // Only a clear candidate is ranked, so a blocked one skips the crossing counts.
                 if(!bClear) break;
-                // Prefer channels that do not cross other execution paths.
-                // Previously shortest-path selection could introduce a crossing
-                // while avoiding a node, especially on Sequence lower outputs.
-                if(Wire.OutputPin->PinType.PinCategory==TEXT("exec"))
-                    for(int32 OtherIndex=0;OtherIndex<Plan.Wires.Num();++OtherIndex)
-                    {
-                        if(OtherIndex==WireIndex) continue;
-                        const FWire& Other=Plan.Wires[OtherIndex];
-                        if(!Other.OutputPin || !Other.InputPin || Other.OutputPin->PinType.PinCategory!=TEXT("exec")
-                            || !Plan.Nodes.IsValidIndex(Other.SourceNodeIndex) || !Plan.Nodes.IsValidIndex(Other.TargetNodeIndex)) continue;
-                        const FNode& OS=Plan.Nodes[Other.SourceNodeIndex]; const FNode& OT=Plan.Nodes[Other.TargetNodeIndex];
-                        const FVector2D OA=AlignmentPinPosition(Other.OutputPin)+FVector2D(OS.PlannedX-OS.X,OS.PlannedY-OS.Y);
-                        const FVector2D OB=AlignmentPinPosition(Other.InputPin)+FVector2D(OT.PlannedX-OT.X,OT.PlannedY-OT.Y);
-                        for(const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB))
-                            if(ProperCrossing(Previous,Next,Segment.Key,Segment.Value)) ++Crossings;
-                    }
-                // Native reroute splines retain horizontal tangents on a vertical
-                // drop. Break straight-score ties using their sampled curves so
-                // adjacent clear channels do not still cross in the screenshot.
-                if (!OtherSplines.IsEmpty()) for (const auto& Curve:CandidateSpline)
-                    for (const auto& Other:OtherSplines) if (ProperCrossing(Curve.Key,Curve.Value,Other.Key,Other.Value)) ++SplineCrossings;
                 Length+=FVector2D::Distance(Previous,Next);
                 if(I<Candidate.Num())
                 {
@@ -5718,6 +5694,28 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                         if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B && P.Y+KnotSize.Y>Obstacle.T) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
                     Previous=P+OutputOffset;
                 }
+            }
+            // Count crossings only for a candidate that is clear on its whole length, and stop
+            // when it is worse than the best one. Most candidates are blocked by a later segment.
+            int32 Crossings=0,SplineCrossings=0;
+            // Prefer a channel that crosses no other execution path to a shorter one.
+            Previous=A;
+            for(int32 I=0;I<=Candidate.Num() && bClear && Crossings<=BestCrossings;++I)
+            {
+                const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
+                for(const auto& Other:OtherChords) if(ProperCrossing(Previous,Next,Other.Key,Other.Value)) ++Crossings;
+                if(I<Candidate.Num()) Previous=Candidate[I]+OutputOffset;
+            }
+            // The native spline keeps horizontal tangents on a vertical drop. Its sampled curve breaks
+            // a tie, so that adjacent clear channels do not cross on the screen.
+            Previous=A;
+            for(int32 I=0;I<=Candidate.Num() && bClear && !OtherSplines.IsEmpty()
+                && (Crossings<BestCrossings || (Crossings==BestCrossings && SplineCrossings<=BestSplineCrossings));++I)
+            {
+                const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
+                for(const auto& Curve:SplineSegments(Previous,Next))
+                    for(const auto& Other:OtherSplines) if(ProperCrossing(Curve.Key,Curve.Value,Other.Key,Other.Value)) ++SplineCrossings;
+                if(I<Candidate.Num()) Previous=Candidate[I]+OutputOffset;
             }
             if(bClear && (Crossings<BestCrossings || (Crossings==BestCrossings
                 && (SplineCrossings<BestSplineCrossings || (SplineCrossings==BestSplineCrossings && Length<BestLength)))))
