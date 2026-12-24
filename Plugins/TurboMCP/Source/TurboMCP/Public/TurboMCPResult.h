@@ -155,6 +155,6 @@ FString TurboMCPRefuse(ETurboMCPRefusal Code, const FString& Body);
 
 /**
  * The answer of a call that failed after it started to write: `Body` unchanged, then a `failed` line with
- * `Code`. `changed` is false only when `Rollback` is `Complete`; otherwise the live state is not known.
+ * `Code`. `changed` is false only when `Rollback` is `Complete`. Otherwise the live state is not known.
  */
 FString TurboMCPFail(ETurboMCPRefusal Code, const FString& Body, ETurboMCPResultRollback Rollback);
