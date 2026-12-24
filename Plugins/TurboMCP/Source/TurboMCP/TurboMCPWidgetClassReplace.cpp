@@ -1073,6 +1073,8 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 	New->SetFlags(RF_Transactional);
 	Run.Result.Effects.Add(TEXT("widget_constructor_executed"));
 	for (const FCopy& Copy : Plan.Copies) CopyValue(Copy, Plan.Old, New);
+	// The flag is an authored choice even when it equals the default of the old class, and the two defaults can differ.
+	New->bIsVariable = Plan.Old->bIsVariable;
 	TArray<FString> Staged;
 	for (const FCopy& Copy : Plan.Copies)
 		if (!IsCopied(Copy, Plan.Old, New)) Staged.Add(Copy.To->GetName());
