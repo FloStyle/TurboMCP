@@ -22,6 +22,23 @@ Owners are roadmap investigation owners, not permission to implement every findi
 | Release process gaps | Required private CI, release failure controls, clean consumer installation, broken public metadata URLs | R15 with R16 findings; no release from a normal development push |
 | Human and agent discovery | Verified tool preferences, readable examples, editor panel/icon design | R17/R18/R10; no claim of superiority based only on tool names |
 
+## Check of 2026-12-24
+
+This check compared the entries with the code after 2.1.0. Entries that are not in this table stay open.
+
+| Entry | State | Evidence |
+| --- | --- | --- |
+| Batch: sequential state, unknown fields, rollback result | Fixed | `TurboMCPBatchEditTools.cpp` answers `unchanged` only after it compares the restored source and the dirty flag. `TurboMCPBatchSequenceTest.cpp`, `test-batch-rollback.py`. |
+| Widget preview consent | Fixed | `TurboMCPWidgetPreview.cpp` refuses without `Execution=allow` before it loads the widget. |
+| Empty writer graph name in GraphAppend | Fixed | `TurboMCPNodeId::FindGraphByName` returns no graph for an empty name. The check did not cover each other writer. |
+| Explicit reference direction `both` | Fixed | `ReadOptions` in `TurboMCPRefs.cpp`. `test-refs.py` now sends `both` and compares the answer with the default answer. |
+| Loaded-only struct readers, enum read-back | Fixed | `TurboMCPStruct.cpp` loads the asset. Tasks `7bd81b84` and `214d6e7a` are done. |
+| Exact object resolution in packages with several assets | Fixed | Commit `3ab22dd1`, `test-asset-describe-metadata.py`. A package path that fits several assets stays refused on purpose. |
+| Acceptance cases | Open | `Tests/acceptance.json` has 107 cases: 93 are `not_mapped` and 14 are `mapped_pending`. |
+
+This check did not include cast result pins, widget object references, trace offsets, data-table operation
+order, override removal isolation and the release process.
+
 ## Refactoring policy
 
 Refactor only to satisfy an approved repair contract. The known transaction-core
@@ -41,7 +58,8 @@ The task review verified source findings and the bounded execution framework.
 It did not certify every historical report. The focused lint run failed its
 edit-shaped-name refusal assertion; the passing reference run did not exercise
 the explicit `both` defect. Preserve those distinctions when writing regressions.
-5.9 runtime and installed 5.8.3 compatibility remain unverified.
+The status of the supported engine is in
+[engine compatibility](../engine-compatibility.md).
 
 The [worker submission gate](../worker-boundaries.md) limits the next two
 investigations. It cannot make unchecked code safe or replace human review.

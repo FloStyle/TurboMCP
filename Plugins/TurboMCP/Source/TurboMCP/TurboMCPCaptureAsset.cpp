@@ -91,9 +91,9 @@ namespace
 	}
 
 	/**
-	 * Records the active window, the keyboard focus, the active tab and each tab that another tab hides, then
-	 * puts them back at the end of its scope. Declare it before the guard that closes an editor: a closed tab
-	 * activates a neighbour, which is not always the tab that was in front.
+	 * Records the active window, the keyboard focus, the active tab and each tab that another tab hides.
+	 * The destructor puts them back. Declare it before the guard that closes an editor: a closed tab
+	 * activates a neighbor, which is not always the tab that was in front.
 	 */
 	class FLayoutRestore
 	{

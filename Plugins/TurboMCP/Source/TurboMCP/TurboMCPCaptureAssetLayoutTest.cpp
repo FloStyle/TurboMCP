@@ -70,8 +70,8 @@ struct FLayoutState
 };
 }
 
-// An asset capture leaves the open editors, the front tab, the active tab, the focus and the graph view as they
-// were: for a closed editor, for an editor behind another one, and for a capture that fails after the open.
+// An asset capture does not change the open editors, the tabs, the focus or the graph view. The cases are a
+// closed editor, an editor behind another one, and a capture that fails after the open.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCaptureAssetLayoutTest, "TurboMCP.Capture.AssetEditorLayout",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCaptureAssetLayoutTest::RunTest(const FString&)

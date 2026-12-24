@@ -46,20 +46,8 @@ namespace TurboMCPToolsets
 	}
 
 	/**
-	 * The `<Module>.<ClassName>` name the engine registers this class under.
-	 *
-	 * The leading `U` is stripped. This was verified against the live server
-	 * rather than assumed: `list_toolsets` returns
-	 * `TurboMCP.TurboMCPReadToolset`, not `TurboMCP.UTurboMCPReadToolset`.
-	 *
-	 * The reason is that the name actually comes from the `ScriptName` metadata
-	 * that UnrealHeaderTool writes for the class, which drops the `U` prefix
-	 * (`ToolsetRegistry.cpp`). `FFunctionLibraryToolset::GetToolsetClassName`
-	 * builds a name from the raw C++ class name and keeps the `U`, so copying
-	 * that function gives a name no toolset answers to.
-	 *
-	 * A name that no tool accepts is worse than no name: it costs the caller a
-	 * failed call, which is what `P7` exists to prevent.
+	 * The `<Module>.<ClassName>` name that the engine gives a toolset class. Empty for null.
+	 * The name has no `U` prefix: `list_toolsets` returns `TurboMCP.TurboMCPReadToolset`.
 	 */
 	FString GetToolsetName(const UClass* InClass)
 	{
@@ -68,11 +56,7 @@ namespace TurboMCPToolsets
 			return FString();
 		}
 
-		FString ClassName = InClass->GetName();
-		if (ClassName.StartsWith(TEXT("U")))
-		{
-			ClassName.RightChopInline(1);
-		}
+		const FString ClassName = InClass->GetName();
 
 		const UObject* Outer = InClass->GetOuter();
 		if (Outer == nullptr)
