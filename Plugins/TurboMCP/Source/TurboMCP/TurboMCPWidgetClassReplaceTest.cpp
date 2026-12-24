@@ -13,6 +13,7 @@
 #include "Components/EditableText.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/RichTextBlock.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
@@ -90,7 +91,99 @@ namespace TurboMCPWidgetClassReplaceTest
 		bError = Result.HasError();
 		return bError ? Result.GetError() : Result.GetValue();
 	}
+
+	/** A capture buffer like the one that a 5.9 host puts in the call context. */
+	TStrongObjectPtr<UTransBuffer> MakeCaptureBuffer()
+	{
+		TStrongObjectPtr<UTransBuffer> Capture(NewObject<UTransBuffer>(GetTransientPackage()));
+		Capture->Initialize(1 * 1024 * 1024);
+		return Capture;
+	}
+
+	/** Undoes the latest capture step. Graph pins ask GEditor->Trans during an undo, so the capture is installed for it. */
+	bool HostUndo(UTransBuffer* Capture)
+	{
+		TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture);
+		return Capture->Undo(false);
+	}
 #endif
+
+	/** A disposable, unsaved Widget Blueprint with a vertical box root. The destructor discards it. */
+	struct FFixture
+	{
+		UPackage* Package = nullptr;
+		UWidgetBlueprint* BP = nullptr;
+		UVerticalBox* Root = nullptr;
+		FString Asset;
+
+		explicit FFixture(UClass* ParentClass = UUserWidget::StaticClass())
+		{
+			Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+			BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, *(TEXT("WBP_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)), BPTYPE_Normal,
+				ParentClass, UVerticalBox::StaticClass(), TEXT("WidgetClassReplaceTest"), false);
+			if (BP == nullptr) return;
+			Root = Cast<UVerticalBox>(BP->WidgetTree->RootWidget);
+			Asset = BP->GetPathName();
+			if (BP->UbergraphPages.IsEmpty())
+				FBlueprintEditorUtils::AddUbergraphPage(BP, FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("EventGraph"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass()));
+		}
+		FFixture(const FFixture&) = delete;
+		FFixture& operator=(const FFixture&) = delete;
+		~FFixture()
+		{
+			TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
+			if (BP != nullptr)
+			{
+				BP->ClearFlags(RF_Public | RF_Standalone);
+				BP->MarkAsGarbage();
+			}
+			Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+			Package->MarkAsGarbage();
+		}
+
+		/** Creates a designer widget outside the tree. The widget compiler expects a guid for each one. */
+		template <typename WidgetT>
+		WidgetT* Make(const TCHAR* Name, bool bVariable, UClass* Class = WidgetT::StaticClass())
+		{
+			WidgetT* Widget = Cast<WidgetT>(BP->WidgetTree->ConstructWidget<UWidget>(Class, Name));
+			Widget->bIsVariable = bVariable;
+			BP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
+			return Widget;
+		}
+
+		template <typename WidgetT>
+		WidgetT* Place(const TCHAR* Name, bool bVariable, UClass* Class = WidgetT::StaticClass())
+		{
+			WidgetT* Widget = Make<WidgetT>(Name, bVariable, Class);
+			Root->AddChildToVerticalBox(Widget);
+			return Widget;
+		}
+
+		UWidget* Find(const TCHAR* Name) const { return BP->WidgetTree->FindWidget(FName(Name)); }
+		void Compile() { FKismetEditorUtilities::CompileBlueprint(BP); }
+		bool IsCompiled() const { return BP->Status == BS_UpToDate || BP->Status == BS_UpToDateWithWarnings; }
+
+		FString Preview(const TCHAR* Widget, const FString& NewClass) const
+		{
+			return UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, Widget, NewClass);
+		}
+
+		/** Previews, then edits with the token. Gives the refusal when the preview has no token. */
+		FString Edit(const TCHAR* Widget, const FString& NewClass) const
+		{
+			const FString Planned = Preview(Widget, NewClass);
+			const FString Token = TokenOf(Planned);
+			return Token.IsEmpty() ? Planned : UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, Widget, NewClass, Token);
+		}
+
+#if TURBOMCP_UE59_OR_LATER
+		FString EditInCapture(const TCHAR* Widget, const FString& NewClass, UTransBuffer* Capture, bool& bError) const
+		{
+			return CallInCapture(TEXT("EditTurboMCPWidgetClassReplace"), {{TEXT("asset"), Asset}, {TEXT("widget"), Widget}, {TEXT("newClass"), NewClass},
+				{TEXT("confirm"), TokenOf(Preview(Widget, NewClass))}}, Capture, bError);
+		}
+#endif
+	};
 }
 
 bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
@@ -354,6 +447,47 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 
 	const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCP.TurboMCPEditToolset"), TEXT("EditTurboMCPWidgetClassReplace"));
 	TestTrue(TEXT("The help names the confirm token"), Help.Contains(TEXT("confirm token")) && Help.Contains(TEXT("stale")));
+	return !HasAnyErrors();
+}
+
+// Two classes with different defaults of the variable flag: the new widget must take the flag of the old one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceVariableFlagTest,
+	"TurboMCP.Widget.ClassReplace.VariableFlag", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceVariableFlagTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.Root)) return false;
+	UTextBlock* Plain = Fixture.Place<UTextBlock>(TEXT("Plain"), false);
+	Plain->SetText(FText::FromString(TEXT("Hello")));
+	Fixture.Place<UButton>(TEXT("Press"), true);
+	UButton* Tap = Fixture.Place<UButton>(TEXT("Tap"), true);
+	Fixture.Compile();
+	TestFalse(TEXT("RichTextBlock has another default flag than the text block"), Plain->bIsVariable == GetDefault<URichTextBlock>()->bIsVariable);
+
+	const FString PlainEdit = Fixture.Edit(TEXT("Plain"), TEXT("/Script/UMG.RichTextBlock"));
+	AddInfo(PlainEdit);
+	const URichTextBlock* Rich = Cast<URichTextBlock>(Fixture.Find(TEXT("Plain")));
+	TestTrue(TEXT("A plain text block becomes a rich text block and stays no variable"), PlainEdit.StartsWith(TEXT("edited:")) && Rich && !Rich->bIsVariable
+		&& Rich->GetText().ToString() == TEXT("Hello"));
+	const FString PressEdit = Fixture.Edit(TEXT("Press"), TEXT("/Script/UMG.Border"));
+	AddInfo(PressEdit);
+	const UBorder* Border = Cast<UBorder>(Fixture.Find(TEXT("Press")));
+	TestTrue(TEXT("A button variable becomes a border variable"), PressEdit.StartsWith(TEXT("edited:")) && Border && Border->bIsVariable);
+	Fixture.Compile();
+	TestTrue(TEXT("The replacements compile"), Fixture.IsCompiled());
+
+#if TURBOMCP_UE59_OR_LATER
+	const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+	bool bError = true;
+	const FString Captured = Fixture.EditInCapture(TEXT("Tap"), TEXT("/Script/UMG.Border"), Capture.Get(), bError);
+	AddInfo(Captured.Left(600));
+	const UBorder* TapBorder = Cast<UBorder>(Fixture.Find(TEXT("Tap")));
+	TestTrue(TEXT("The edit keeps the flag inside the host capture"), !bError && Captured.Contains(TEXT("edited:")) && TapBorder && TapBorder->bIsVariable);
+	TestTrue(TEXT("One host undo runs"), HostUndo(Capture.Get()));
+	TestTrue(TEXT("The host undo restores the button"), Fixture.Find(TEXT("Tap")) == Tap);
+#endif
 	return !HasAnyErrors();
 }
 #endif
