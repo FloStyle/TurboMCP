@@ -158,7 +158,7 @@ FString UTurboMCPEditToolset::EditTurboMCPAssetUndo(const FString& Asset,const F
 #include "PackageTools.h"
 #include "Misc/PackageName.h"
 #include "HAL/PlatformTime.h"
-#include "Misc/SecureHash.h"
+#include "TurboMCPHash.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -191,8 +191,7 @@ namespace
     + TEXT("|") + FString::FromInt(static_cast<int32>(Object->GetFlags()))
     + TEXT("|") + FMD5::HashBytes(Bytes.GetData(), Bytes.Num()) + TEXT("\n");
   }
-  FTCHARToUTF8 Utf8(*State);
-  MemoryHash = FMD5::HashBytes(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+  MemoryHash = TurboMCPHash::Md5(State);
   return true;
  }
  struct FRevertApproval { FString Token; FString MemoryHash; FString DiskHash; double Expires = 0; };
@@ -347,7 +346,7 @@ namespace
   if(!DestinationBox.IsEmpty())
   {
    FString BoxError;
-   Destination=TurboMCPNodeId::SelectNode(Graph,DestinationBox,BoxError);
+   Destination=TurboMCPNodeId::SelectCommentBox(Graph,DestinationBox,BoxError);
    if(!Destination) return TEXT("error: destination box: ")+BoxError+TEXT(" Unchanged.");
    if(!Destination->IsA<UEdGraphNode_Comment>()) return TEXT("error: destination box ID names a node that is not a comment box; unchanged");
    if(!AllUnboxed) return TEXT("error: destination-box transfer requires unboxed nodes only; unchanged");
