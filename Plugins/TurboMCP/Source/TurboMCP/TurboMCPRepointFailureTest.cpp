@@ -82,6 +82,7 @@ bool FTurboMCPRepointFailureTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Target link removed"), T->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
     TestEqual(TEXT("Default preserved"), C->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve-me")));
     TestEqual(TEXT("Consumer position preserved"), C->NodePosX, 300);
+    TestFalse(TEXT("Rollback restores the clean flag"), Package->IsDirty());
     return !HasAnyErrors();
 }
 #endif

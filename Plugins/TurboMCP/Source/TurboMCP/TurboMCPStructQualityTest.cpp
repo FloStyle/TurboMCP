@@ -75,6 +75,9 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Undo restores the category"),CountCategory(),FName(TEXT("Item")));
     const FString RejectedDefault=Edit(TEXT("Count: int, default=not_an_integer"));
     TestTrue(TEXT("Rejected default reports partial"),RejectedDefault.StartsWith(TEXT("partial:")));
+    // F04: the refused text must not replace the stored default.
+    for (const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count"))
+        TestEqual(TEXT("Rejected default keeps the stored default"),D.DefaultValue,FString(TEXT("5")));
     const FString InvalidNew=UTurboMCPEditToolset::EditTurboMCPStructNew(Path+TEXT("_InvalidDefault"),TEXT("Count: int, default=not_an_integer")); AddInfo(InvalidNew);
     TestTrue(TEXT("Rejected new default reports partial"),InvalidNew.StartsWith(TEXT("partial:")));
     UPackage* DependentPackage = CreatePackage(*(Path + TEXT("_Dependent")));

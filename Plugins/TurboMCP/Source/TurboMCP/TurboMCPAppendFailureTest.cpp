@@ -97,6 +97,7 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
             && Output->LinkedTo.Num() == 1 && Output->LinkedTo.Contains(Input));
         TestEqual(TEXT("Default retained"), C->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve-me")));
         TestEqual(TEXT("Position retained"), C->NodePosX, 300);
+        TestFalse(TEXT("Rollback restores the clean flag"), Package->IsDirty());
     }
     return !HasAnyErrors();
 }
