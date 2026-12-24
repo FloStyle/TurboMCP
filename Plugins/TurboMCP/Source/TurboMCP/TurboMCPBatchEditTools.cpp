@@ -271,7 +271,6 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
-#include "TurboMCPEngineCompat.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
@@ -426,7 +425,6 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     if (DeniedResult.HasError()) TestTrue(TEXT("Public denial explains recovery"), DeniedResult.GetError().Contains(TEXT("batch restoration")));
     return !HasAnyErrors();
 }
-#if TURBOMCP_UE59_OR_LATER
 #include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchHostCaptureTest,
@@ -536,6 +534,5 @@ bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The editor undo restores the original links"), IsOriginal());
     return !HasAnyErrors();
 }
-#endif
 
 #endif

@@ -1542,12 +1542,12 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 	// ---------------------------------------------------------------------------------------------
 	// TA-7 and TA-8: the WIDGET Blueprints.
 	//
-	// THE ENGINE'S OWN HELPER IS USED, NOT A HANDMADE ONE. `CreateWidgetBlueprint` (through
-	// `TurboMCPWidgetOps.h`: the helper on 5.8.4, the subsystem on 5.9) is what `WidgetBlueprintFactory`
+	// THE ENGINE'S OWN HELPER IS USED, NOT A HANDMADE ONE. `UWidgetBlueprintEditorSubsystem::
+	// CreateWidgetBlueprint` is what `WidgetBlueprintFactory`
 	// itself calls, and it is the only route
 	// that INSTALLS the `WidgetTree` and the generated class - a bare `FKismetEditorUtilities::
 	// CreateBlueprint` gives a Blueprint with no widget tree and every `AddWidget` then fails. Read
-	// from `WidgetBlueprintOperationUtils.h:41` and `WidgetBlueprintFactory.cpp:186`.
+	// from `WidgetBlueprintEditorSubsystem.h` and `WidgetBlueprintFactory.cpp`.
 	// ---------------------------------------------------------------------------------------------
 	{
 		// TA-7, the "card": a text, an image, a button with a bound click event, a hidden text with
@@ -1556,7 +1556,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		const FString CardName = TEXT("TA07_Card");
 		const FString CardPath = FString::Printf(TEXT("%s/%s"), KitFolder, *CardName);
 		UPackage* CardPackage = CreatePackage(*CardPath);
-		UWidgetBlueprint* Card = TurboMCPWidgetOps::CreateWidgetBlueprint(
+		UWidgetBlueprint* Card = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 			CardPackage, *CardName, BPTYPE_Normal, UUserWidget::StaticClass(),
 			UCanvasPanel::StaticClass(), TEXT("TurboMCPKitCommandlet"),
 			/*bRegisterAndCompile=*/false);
@@ -1582,19 +1582,19 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			if (Title != nullptr && Root != nullptr)
 			{
 				Title->SetText(FText::FromString(TEXT("Card")));
-				TurboMCPWidgetOps::AddWidget(Card, Title, Root, 0, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Title, Root, 0, Error);
 			}
 			if (Picture != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, Picture, Root, 1, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Picture, Root, 1, Error);
 			}
 			if (Action != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, Action, Root, 2, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Action, Root, 2, Error);
 			}
 			if (Hidden != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, Hidden, Root, 3, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Hidden, Root, 3, Error);
 				Hidden->SetVisibility(ESlateVisibility::Collapsed);
 				// THE SLOT PADDING IS NOT SET HERE, AND THAT IS A MEASURED LIMIT RATHER THAN AN
 				// OMISSION. `UPanelSlot` (`Runtime/UMG/Public/Components/PanelSlot.h`) declares ONLY
@@ -1607,7 +1607,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			}
 			if (InnerSpacer != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, InnerSpacer, Root, 4, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, InnerSpacer, Root, 4, Error);
 			}
 
 			// EVERY WIDGET GETS A GUID, AND THAT IS NOT OPTIONAL. MEASURED, and it is what produced
@@ -1724,7 +1724,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Ta7.Name = CardName;
 			Ta7.bBuilt = false;
 			Ta7.Detail = TEXT("NOT BUILT: the widget Blueprint or its tree could not be created");
-			Ta7.Why = TEXT("TurboMCPWidgetOps::CreateWidgetBlueprint returned no tree");
+			Ta7.Why = TEXT("CreateWidgetBlueprint returned no tree");
 			Ta7.bMeasured = true;
 			Builder.Results.Add(Ta7);
 		}

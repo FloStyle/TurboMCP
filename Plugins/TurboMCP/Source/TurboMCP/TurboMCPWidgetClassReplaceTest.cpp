@@ -27,12 +27,10 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
-#include "TurboMCPEngineCompat.h"
 #include "TurboMCPWidgetClassReplace.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
-#if TURBOMCP_UE59_OR_LATER
 #include "Dom/JsonObject.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
@@ -40,7 +38,6 @@
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/StrongObjectPtr.h"
-#endif
 
 // One synthetic fixture: a leaf under a panel with a non-default slot and siblings, a compatible member call,
 // an unmatched authored value and an unmatched bound event.
@@ -68,7 +65,6 @@ namespace TurboMCPWidgetClassReplaceTest
 		return Names;
 	}
 
-#if TURBOMCP_UE59_OR_LATER
 	/** Calls one edit tool through the registry with a capture buffer, as the 5.9 AI Assistant does. */
 	FString CallInCapture(const FString& Tool, const TMap<FString, FString>& Arguments, UTransactor* Capture, bool& bError)
 	{
@@ -90,7 +86,6 @@ namespace TurboMCPWidgetClassReplaceTest
 		bError = Result.HasError();
 		return bError ? Result.GetError() : Result.GetValue();
 	}
-#endif
 }
 
 bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
@@ -98,7 +93,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	using namespace TurboMCPWidgetClassReplaceTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor) || !TestFalse(TEXT("No transaction is open"), GEditor->IsTransactionActive())) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-	UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_ClassReplace"), BPTYPE_Normal,
+	UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_ClassReplace"), BPTYPE_Normal,
 		UUserWidget::StaticClass(), UVerticalBox::StaticClass(), TEXT("WidgetClassReplaceTest"), false);
 	if (!TestNotNull(TEXT("Widget fixture"), BP)) return false;
 	ON_SCOPE_EXIT
@@ -190,7 +185,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
 	if (UClass* CommonClass = LoadClass<UUserWidget>(nullptr, TEXT("/Script/CommonUI.CommonButtonBase")))
 	{
-		UWidgetBlueprint* Common = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReplace"), BPTYPE_Normal, CommonClass, nullptr, TEXT("WidgetClassReplaceTest"), false);
+		UWidgetBlueprint* Common = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReplace"), BPTYPE_Normal, CommonClass, nullptr, TEXT("WidgetClassReplaceTest"), false);
 		if (TestNotNull(TEXT("CommonUI button fixture"), Common))
 		{
 			FKismetEditorUtilities::CompileBlueprint(Common);
@@ -330,7 +325,6 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	else
 		AddError(TEXT("CommonUI is not loaded, so the same slot class case cannot run."));
 
-#if TURBOMCP_UE59_OR_LATER
 	// Inside a 5.9 host undo capture the edit joins the capture, and one host undo restores the widget.
 	{
 		UWidget* FooterBefore = Tree->FindWidget(TEXT("Footer"));
@@ -350,7 +344,6 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("The host undo restores the old widget"), Tree->FindWidget(TEXT("Footer")) == FooterBefore);
 	}
-#endif
 
 	const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCP.TurboMCPEditToolset"), TEXT("EditTurboMCPWidgetClassReplace"));
 	TestTrue(TEXT("The help names the confirm token"), Help.Contains(TEXT("confirm token")) && Help.Contains(TEXT("stale")));

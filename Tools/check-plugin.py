@@ -28,6 +28,8 @@ import os
 import re
 import sys
 
+from tmcp_paths import EXPECTED_ENGINE_VERSION
+
 # *** NOTHING HERE NAMES A PATH OF ANYONE'S MACHINE. ***
 #
 # `REPO` and `ENGINE` used to be absolute literals, so this check - which compares the plugin's
@@ -58,7 +60,7 @@ UHT_OUT = os.path.join(
 )
 BUILD_VERSION = os.path.join(ENGINE, "Engine", "Build", "Build.version") if ENGINE else None
 
-EXPECTED_VERSION = (5, 8, 3)
+EXPECTED_VERSION = tuple(int(part) for part in EXPECTED_ENGINE_VERSION.split("."))
 
 INCLUDE_RE = re.compile(r'^\s*#include\s+"([^"]+)"', re.MULTILINE)
 AICALLABLE_RE = re.compile(
@@ -96,13 +98,13 @@ ENGINE_APIS = [
      r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocol\Public\IModelContextProtocolModule.h",
      r"GetServer"),
     ("MCP::GetServerUrlPath",
-     r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocolEngine\Public\ModelContextProtocolSettings.h",
+     r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocol\Public\ModelContextProtocolSettings.h",
      r"GetServerUrlPath"),
     ("MCP::GetServerPortNumber",
-     r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocolEngine\Public\ModelContextProtocolSettings.h",
+     r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocol\Public\ModelContextProtocolSettings.h",
      r"GetServerPortNumber"),
     ("UModelContextProtocolSettings::bEnableToolSearch",
-     r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocolEngine\Public\ModelContextProtocolSettings.h",
+     r"Engine\Plugins\Experimental\ModelContextProtocol\Source\ModelContextProtocol\Public\ModelContextProtocolSettings.h",
      r"bEnableToolSearch"),
     ("FCoreDelegates::OnAllModuleLoadingPhasesComplete",
      r"Engine\Source\Runtime\Core\Public\Misc\CoreDelegates.h",
@@ -234,6 +236,7 @@ def check_includes(report):
     for root in (
         os.path.join(ENGINE, "Engine", "Source"),
         os.path.join(ENGINE, "Engine", "Plugins"),
+        os.path.join(REPO, "Plugins"),
     ):
         for base, _dirs, files in os.walk(root):
             for name in files:

@@ -172,7 +172,7 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
     // The engine owns the undo transaction, tree detachment and structural refresh.
     // All supported reference checks above run before that destructive operation.
     FText Failure;
-    if (!TurboMCPWidgetOps::RemoveWidget(Blueprint, Target, Failure))
+    if (!UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure))
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
     for (const FName Name : Names)
         if (Blueprint->WidgetTree->FindWidget(Name))
@@ -227,7 +227,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!ParentWidget)
         return TEXT("error: Parent must name an existing designer panel. Use ReadTurboMCPWidgetTree. Empty does not select the root. Nothing changed.");
     FText Failure;
-    if (!TurboMCPWidgetOps::CanAddToParent(Blueprint, ParentWidget, Failure))
+    if (!UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, ParentWidget, Failure))
         return TEXT("error: Parent cannot accept a child: ") + Failure.ToString() + TEXT(" Nothing changed.");
     FKismetNameValidator Validator(Blueprint);
     if (Validator.IsValid(NewName) != EValidatorResult::Ok ||
@@ -300,7 +300,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     // One outer transaction: the stock add operation nests inside it, so one undo removes the widget
     // together with its slot field values.
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetAdd", "Add designer widget"), nullptr);
-    if (!TurboMCPWidgetOps::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
+    if (!UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
         return TEXT("error: Unreal did not confirm widget attachment: ") + Failure.ToString() + TEXT(" Inspect the tree before retrying; no save was requested.");
     if (Blueprint->WidgetTree->FindWidget(FName(*NewName)) != Created || Created->GetParent() != ParentWidget)
         return TEXT("partial: Widget attachment could not be verified. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");
