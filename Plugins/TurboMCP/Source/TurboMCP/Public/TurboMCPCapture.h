@@ -141,7 +141,10 @@ namespace TurboMCPCaptureSelector
 		FString& OutWhy);
 
 	/**
-	 * Renders the whole editor window and writes it as a PNG, for `mode screen`.
+	 * Renders one whole Slate window and writes it as a PNG, for `mode screen`.
+	 *
+	 * The window is the active one. When no Slate window is active, it is the editor main
+	 * window, then the front visible window. The result text names the rule that chose it.
 	 *
 	 * @param InOutDescription  The result text, appended to. Carries the window
 	 *                          size, the image size and what was framed, so a

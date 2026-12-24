@@ -247,9 +247,11 @@ def main():
         # it was found by the break test rather than by review. The whole sentence is
         # asserted now, because a prefix match cannot tell an uncropped window from a
         # frame cut out of it.
-        # Screen mode now captures the active top-level Slate window and says so.
+        # Screen mode names the window that it drew. An editor in the background has no active
+        # window, so the main window or the front window is a correct answer too.
         check("says the WHOLE window was framed, uncropped, not a graph",
-              "framed: the active Slate window, including its window controls" in shot)
+              re.search(r"framed: the (active Slate|editor main|front visible Slate) window, "
+                        r"including its window controls", shot) is not None)
         check("says it is not the level viewport",
               "not a dedicated level or game viewport" in shot)
 
