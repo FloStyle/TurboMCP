@@ -15,6 +15,7 @@
 #include "EdGraphNode_Comment.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "GraphEditor.h"
 #include "ImageUtils.h"
 #include "Input/HittestGrid.h"
@@ -35,6 +36,50 @@ namespace
 {
 	/** The largest edge rendered, the same constant `TurboMCPCapture.cpp` uses. */
 	constexpr int32 ScreenMaxEdge = 4096;
+
+	/** One window for mode screen, and the text that says why it was chosen. */
+	struct FScreenWindow
+	{
+		TSharedPtr<SWindow> Window;
+		const TCHAR* Label = TEXT("");
+		const TCHAR* Rule = TEXT("");
+	};
+
+	/**
+	 * Choose the window that mode screen draws. The window is null when no window can be drawn.
+	 *
+	 * Slate clears its active window when the desktop focus goes to another program. A screenshot
+	 * does not need focus, so an editor in the background still has a window to draw.
+	 */
+	FScreenWindow ChooseScreenWindow()
+	{
+		FSlateApplication& Slate = FSlateApplication::Get();
+		if (TSharedPtr<SWindow> Active = Slate.GetActiveTopLevelWindow())
+		{
+			return { MoveTemp(Active), TEXT("the active Slate window"),
+				TEXT("active top-level Slate window; this may be an editor or play window.") };
+		}
+		const auto CanDraw = [](const TSharedPtr<SWindow>& InWindow)
+		{
+			return InWindow.IsValid() && InWindow->IsVisible() && !InWindow->IsWindowMinimized();
+		};
+		if (TSharedPtr<SWindow> Root = FGlobalTabmanager::Get()->GetRootWindow(); CanDraw(Root))
+		{
+			return { MoveTemp(Root), TEXT("the editor main window"),
+				TEXT("editor main window, because no Slate window is active.") };
+		}
+		// Slate keeps the front window last.
+		const TArray<TSharedRef<SWindow>>& Windows = Slate.GetTopLevelWindows();
+		for (int32 Index = Windows.Num() - 1; Index >= 0; --Index)
+		{
+			if (Windows[Index]->IsRegularWindow() && CanDraw(Windows[Index]))
+			{
+				return { Windows[Index], TEXT("the front visible Slate window"),
+					TEXT("front visible Slate window, because no Slate window is active and the editor main window is hidden or minimized.") };
+			}
+		}
+		return {};
+	}
 
 	/** True when the widget is a plain reroute knot. */
 	bool IsKnot(const UEdGraphNode* InNode)
@@ -851,16 +896,16 @@ void TurboMCPCaptureSelector::DescribeScreenAvailability(FString& InOutDescripti
 	{
 		InOutDescription += TEXT("NO, because Slate is not initialized in this process");
 	}
-	else if (!FSlateApplication::Get().GetActiveTopLevelWindow().IsValid())
+	else if (const FScreenWindow Choice = ChooseScreenWindow(); !Choice.Window.IsValid())
 	{
-		InOutDescription += TEXT("NO, because no active top-level Slate window is available");
+		InOutDescription += TEXT("NO, because no active top-level Slate window is available and no other window is visible");
 	}
 	else
 	{
-		const FVector2D Size =
-			FSlateApplication::Get().GetActiveTopLevelWindow()->GetSizeInScreen();
+		const FVector2D Size = Choice.Window->GetSizeInScreen();
 		InOutDescription += FString::Printf(
-			TEXT("YES, the active window reports %dx%d"),
+			TEXT("YES, %s reports %dx%d"),
+			Choice.Label,
 			// `RoundToInt` of a double gives an int64, and Unreal 5.9 checks at compile time that `%d`
 			// gets a 32-bit value. A window size fits in 32 bits.
 			static_cast<int32>(FMath::RoundToInt(Size.X)), static_cast<int32>(FMath::RoundToInt(Size.Y)));
@@ -921,14 +966,15 @@ bool TurboMCPCaptureSelector::RenderScreen(
 		return false;
 	}
 
-	TSharedPtr<SWindow> Window = FSlateApplication::Get().GetActiveTopLevelWindow();
+	const FScreenWindow Choice = ChooseScreenWindow();
+	const TSharedPtr<SWindow>& Window = Choice.Window;
 	if (!Window.IsValid())
 	{
 		// SAID PLAINLY rather than rendering something else. An absent window is an
 		// absent measurement, not a zero and not a false (`P1`).
-		OutError = TEXT("no active top-level Slate window is available, so there is nothing on screen ")
-			TEXT("to capture. Slate is initialized and the RHI is the real one, so the ")
-			TEXT("window is the missing piece.");
+		OutError = TEXT("no active top-level Slate window is available and no other window is visible, ")
+			TEXT("so there is nothing on screen to capture. Slate is initialized and the RHI is ")
+			TEXT("the real one, so the window is the missing piece. Restore the editor window, then retry.");
 		return false;
 	}
 
@@ -939,8 +985,8 @@ bool TurboMCPCaptureSelector::RenderScreen(
 	if (WindowWidth <= 0 || WindowHeight <= 0)
 	{
 		OutError = FString::Printf(
-			TEXT("the active window reports a size of %dx%d, so there is nothing to render."),
-			WindowWidth, WindowHeight);
+			TEXT("%s reports a size of %dx%d, so there is nothing to render."),
+			Choice.Label, WindowWidth, WindowHeight);
 		return false;
 	}
 
@@ -1012,10 +1058,10 @@ bool TurboMCPCaptureSelector::RenderScreen(
 	}
 
 	InOutDescription += FString::Printf(
-		TEXT("\nframed: the active Slate window, including its window controls"));
+		TEXT("\nframed: %s, including its window controls"), Choice.Label);
 	InOutDescription += FString::Printf(
 		TEXT("\nwindow: %dx%d, rendered at %dx%d"), WindowWidth, WindowHeight, Width, Height);
-	InOutDescription += FString::Printf(TEXT("\nwindow title: %s\nwindow selection: active top-level Slate window; this may be an editor or play window."), *Window->GetTitle().ToString());
+	InOutDescription += FString::Printf(TEXT("\nwindow title: %s\nwindow selection: %s"), *Window->GetTitle().ToString(), Choice.Rule);
 	InOutDescription += FString::Printf(TEXT("\nsize: %dx%d"), Width, Height);
 	// A TERNARY OF TWO `TEXT` LITERALS INSIDE A VARIADIC ARGUMENT IS REJECTED BY THE
 	// ENGINE'S COMPILE TIME FORMAT CHECKER (`error C7595` on this project's UE 5.8.3),

@@ -361,7 +361,7 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	// the caller name something the picture does not contain.
 	if (bScreen)
 	{
-		FString Out = TEXT("look: capture of the active Slate window");
+		FString Out = TEXT("look: capture of one Slate window");
 		FString ImagePath;
 		FString Error;
 		if (!TurboMCPCaptureSelector::RenderScreen(Out, ImagePath, Error))

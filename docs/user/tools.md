@@ -331,6 +331,17 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 
 Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
 
+### Screen capture window
+
+`LookTurboMCPCapture` with `Mode` `screen` draws one Slate window. The editor does not need the desktop focus. The answer names the window and the rule on its `framed:` and `window selection:` lines.
+
+| State | Window |
+| --- | --- |
+| A Slate window is active | The active window. It can be an editor window or a play window. |
+| No Slate window is active, for example because the editor is in the background | The editor main window. |
+| The editor main window is also hidden or minimized | The front visible window. |
+| No window is visible | None. The call refuses. |
+
 ### Capture files
 
 Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. A limit below 50 can delete the first images of that call before it returns.

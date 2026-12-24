@@ -16,6 +16,8 @@
 #include "UObject/FieldIterator.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWindow.h"
 class FToolPreferencesCapture : public IAutomationLatentCommand
 {
     double ReadyAt=FPlatformTime::Seconds()+2;
@@ -28,7 +30,23 @@ public:
         const FString Result=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""));
         FFileHelper::SaveStringToFile(Result,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow/tool-preferences-capture.txt")));
         Test->TestFalse(TEXT("Preferences capture did not return an error"),Result.StartsWith(TEXT("error")));
+        CaptureWithoutActiveWindow();
         return true;
+    }
+    // An editor in the background has no active Slate window. Slate clears it on the deactivation event.
+    void CaptureWithoutActiveWindow() const
+    {
+        FSlateApplication& Slate=FSlateApplication::Get();
+        const TSharedPtr<SWindow> Active=Slate.GetActiveTopLevelWindow();
+        if (Active) Slate.ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Deactivate,Active.ToSharedRef()));
+        ON_SCOPE_EXIT {if (Active) Slate.ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Activate,Active.ToSharedRef()));};
+        if (!Test->TestFalse(TEXT("No Slate window is active"),Slate.GetActiveTopLevelWindow().IsValid())) return;
+        const FString State=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("rhi-state"),TEXT(""),TEXT(""));
+        Test->TestTrue(TEXT("Screen mode reports that it works without an active window"),State.Contains(TEXT("can mode screen work here: YES")));
+        const FString Shot=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""));
+        Test->AddInfo(Shot);
+        Test->TestTrue(TEXT("Screen capture works without an active window"),Shot.Contains(TEXT("image:")) && !Shot.StartsWith(TEXT("error:")));
+        Test->TestTrue(TEXT("The answer names the selection rule"),Shot.Contains(TEXT("because no Slate window is active")));
     }
 };
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPToolPolicyTest,"TurboMCP.Workflow.ToolControls",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
