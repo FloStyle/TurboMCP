@@ -1,6 +1,6 @@
 # Release process
 
-[2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
+[2.1.0 plan](release-2.1.0.md) | [2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
 
 ## Daily source snapshots
 
@@ -15,6 +15,10 @@ The owner authorizes automatic daily source prereleases in FloStyle/TurboMCP.
 Several successful pushes on one day update the same daily tag and page. A day without a validated change creates no release. These tags are mutable; immutable `v*` tags are never updated by this workflow. Native and installation acceptance are not implied. No binary package is produced; a binary archive belongs to a tagged release only (see below).
 
 The repository and its published source releases are public. The workflow does not change repository visibility.
+
+## In preparation: 2.1.0
+
+2.1.0 is in development on branch `dev/v2.1.0` for the same Unreal Engine 5.9.0 source build. `release/status.json` says `not_ready`, so a package of this tree is a development preview. The [2.1.0 plan](release-2.1.0.md) gives the scope, the behavior changes, the evidence and the open items.
 
 ## Released: 2.0.0
 
