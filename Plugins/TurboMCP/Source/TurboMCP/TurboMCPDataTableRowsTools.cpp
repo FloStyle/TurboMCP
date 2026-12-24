@@ -172,6 +172,8 @@ namespace
 			return OutReport.IsEmpty() ? Error : FString::Printf(TEXT("%s\n\n%s"), *Error, *OutReport);
 		}
 
+		if (OutReport.StartsWith(TEXT("unchanged:"))) return OutReport;
+
 		FString Summary = PreviewText(Table, Plan);
         Summary.ReplaceInline(TEXT("items the edit would change"), TEXT("requested field changes"));
         Summary.ReplaceInline(TEXT("rows the edit would REMOVE"), TEXT("requested row removals"));

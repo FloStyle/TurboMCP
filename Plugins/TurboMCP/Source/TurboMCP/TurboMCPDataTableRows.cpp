@@ -422,6 +422,8 @@ namespace
 		bool bRemoved = false;
 		/** True when `Text` holds the merged row text. */
 		bool bHasText = false;
+		/** Set at apply time: true when the row is new or its final values differ from the table. */
+		bool bWrites = false;
 		FString Text;
 		/** The last requested text of each field since the row was last added. */
 		TMap<FName, FString> Expected;
@@ -535,8 +537,7 @@ namespace
 					else if (bOriginal)
 					{
 						Change.OldText = OneFieldText(Struct, Rows.FindChecked(Name), Edit.Name);
-						// A SET THAT CHANGES NOTHING IS REPORTED AND FLAGGED rather than hidden, because a caller who
-						// asked for it should be able to see that the table already agreed.
+						// Keep an unchanged set in the list with a flag, so that the caller sees that the table already had the value.
 						Change.bUnchanged = Change.OldText.Equals(Edit.Text, ESearchCase::CaseSensitive);
 					}
 					else
@@ -754,7 +755,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 			Final.State = EndOf(Row);
 			if (!Row.bExists)
 			{
-				// BY NAME, NEVER A COUNT. `D-45`: a count says how much is gone and a list says what.
+				// List each removed row by name, because a count does not show which data is lost.
 				if (Row.bExistedBefore) Out.Removals.Add(Row.Spelling);
 				Out.Finals.Add(MoveTemp(Final));
 				continue;
@@ -771,7 +772,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 			{
 				Out.Additions.Add(Row.Spelling);
 			}
-			else if (Final.State == ERowFinal::Changed
+			else if ((Final.State == ERowFinal::Changed || Final.State == ERowFinal::Replaced)
 				&& Final.Text.Equals(WholeRowText(Struct, Rows.FindChecked(Row.Name), Table), ESearchCase::CaseSensitive))
 			{
 				Final.State = ERowFinal::Unchanged;
@@ -813,16 +814,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		return TEXT("error: the table has no row struct.");
 	}
 
-	// *** THE RE-RESOLUTION, AND IT IS `D-45`'S REQUIREMENT RATHER THAN A PRECAUTION. *** Every name in the plan is
-	// looked up AGAIN here, against the table as it is NOW. `Plan` and `Apply` are TWO CALLS and the table can
-	// change between them - another editor, another tool - SO A PLAN THAT STORED A POINTER OR AN OFFSET WOULD WRITE
-	// INTO WHATEVER NOW OCCUPIES THAT POSITION. A NAME CANNOT BE STALE IN THAT WAY.
-	//
-	// AND IT IS WHY THE INDEX SHIFT IS NOT A PROBLEM HERE: the storage is a `TMap<FName, uint8*>`, which has NO
-	// ORDER TO SHIFT, and NOTHING IN THIS FILE CONSULTS A ROW'S POSITION. Removing a row cannot invalidate any
-	// other row's identity because identity IS the name.
-	// The sequence runs again against the table as it is now. A name cannot go stale, but the row behind it
-	// can, and an order that was valid at planning time can be invalid now.
+	// Run the sequence again on the current table. A name stays valid, but its row or the order can change after planning.
 	TArray<FSequenceRow> Sequence;
 	TArray<FString> StaleReasons;
 	Simulate(Table, Struct, Plan.Ops, nullptr, Sequence, StaleReasons, nullptr);
@@ -834,12 +826,8 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 
 	const int32 RowsBefore = Table->GetRowMap().Num();
 
-	// ONE TRANSACTION: the removals and the sets, with no early exit, so a failure part-way is REPORTED rather than
-	// silently leaving half the request applied.
     // Validate every kept row on initialized scratch memory before any removal or write.
     TMap<FName, TUniquePtr<FStructOnScope>> PreparedRows;
-    int32 KeptRows = 0;
-    FName OnlyKeptRow;
     for (FSequenceRow& Row : Sequence)
     {
         if (!Row.bExists) continue;
@@ -852,16 +840,15 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         for (TPair<FName, FString>& Field : Row.Expected)
             Field.Value = OneFieldText(Struct, Scratch->GetStructMemory(), Field.Key.ToString());
         PreparedRows.Add(Row.Name, MoveTemp(Scratch));
-        ++KeptRows;
-        OnlyKeptRow = Row.Name;
     }
     // The write must do what the plan listed. A row that appeared, disappeared or changed gives another result.
     bool bAsPlanned = Sequence.Num() == Plan.Finals.Num();
     for (int32 Index = 0; bAsPlanned && Index < Sequence.Num(); ++Index)
     {
         const FRowFinal& Final = Plan.Finals[Index];
-        const ERowFinal Planned = Final.State == ERowFinal::Unchanged ? ERowFinal::Changed : Final.State;
-        bAsPlanned = EndOf(Sequence[Index]) == Planned
+        const ERowFinal End = EndOf(Sequence[Index]);
+        // The plan calls a changed or replaced row unchanged when its values are equal.
+        bAsPlanned = (End == Final.State || (Final.State == ERowFinal::Unchanged && (End == ERowFinal::Changed || End == ERowFinal::Replaced)))
             && (!Sequence[Index].bExists || Sequence[Index].Text.Equals(Final.Text, ESearchCase::CaseSensitive));
     }
     if (!bAsPlanned) return TEXT("unchanged: the table changed after planning. Preview again; nothing was written.");
@@ -874,6 +861,28 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
     {
         if (!Pair.Value) return TEXT("unchanged: null row storage prevents rollback verification");
         RowsBeforeEdit.Add(Pair.Key, WholeRowText(Struct, Pair.Value, Table));
+    }
+    // A row that keeps its values is not written: no undo step, no dirty package and no rebuild of a composite table.
+    int32 RowsToWrite = 0;
+    int32 RowsToRemove = 0;
+    FName OnlyWrittenRow;
+    for (FSequenceRow& Row : Sequence)
+    {
+        if (!Row.bExists)
+        {
+            RowsToRemove += Row.bExistedBefore ? 1 : 0;
+            continue;
+        }
+        const FString* Before = RowsBeforeEdit.Find(Row.Name);
+        Row.bWrites = Before == nullptr || !Before->Equals(Row.Text, ESearchCase::CaseSensitive);
+        if (!Row.bWrites) continue;
+        ++RowsToWrite;
+        OnlyWrittenRow = Row.Name;
+    }
+    if (RowsToWrite == 0 && RowsToRemove == 0)
+    {
+        OutReport = FString::Printf(TEXT("unchanged: the table already holds the requested result in its %d row(s); no transaction created; save=not_requested"), RowsBefore);
+        return FString();
     }
     auto RowStateRestored = [&]()
     {
@@ -905,7 +914,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
     };
 	Table->Modify();
 
-	// Each kept row is written once, in place when it exists. Each row that existed and ends absent is removed once.
+	// Each row with new values is written once, in place when it exists. Each row that existed and ends absent is removed once.
 	TArray<FString> Failures;
 	int32 Removed = 0;
 	for (const FSequenceRow& Row : Sequence)
@@ -925,7 +934,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 
 	// A composite table rebuilds its rows only when a parent table broadcasts a change. The row
 	// editor sends this pre/post pair around a value write, so a direct struct copy must send it too.
-	const bool bNotifyRowData = KeptRows > 0;
+	const bool bNotifyRowData = RowsToWrite > 0;
 	if (bNotifyRowData)
 	{
 		FDataTableEditorUtils::BroadcastPreChange(Table, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
@@ -935,7 +944,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	int32 Written = 0;
 	for (const FSequenceRow& Kept : Sequence)
 	{
-        if (!Kept.bExists) continue;
+        if (!Kept.bWrites) continue;
         const FName RowKey = Kept.Name;
 		if (!Failures.IsEmpty()) break;
 		if (Table->GetRowStruct() != Struct)
@@ -979,7 +988,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	{
 		// One named row keeps the per-row callback narrow. Several rows use one table-wide call,
 		// so the composite rebuild count does not grow with the row count.
-		Table->HandleDataTableChanged(KeptRows == 1 ? OnlyKeptRow : NAME_None);
+		Table->HandleDataTableChanged(RowsToWrite == 1 ? OnlyWrittenRow : NAME_None);
 		FDataTableEditorUtils::BroadcastPostChange(Table, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
 	}
 
@@ -1033,10 +1042,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		TEXT("\nread back from the table:%s"),
 		Written, Removed, RowsBefore, Table->GetRowMap().Num(), *ReadBack);
 
-	// *** AND THE FAILURE, REPORTED WITH THE COUNTS RATHER THAN INSTEAD OF THEM. *** A refusal that says only
-	// "the engine refused to add the row 'X'" leaves the caller unable to tell a request that did NOTHING from
-	// one that applied nine rows and failed on the tenth. The counts and the before/after row count are the
-	// difference, and the package is dirty either way.
+	// A failure undoes the whole request, so the report of the partial write is replaced.
 	Failures.Append(VerificationFailures);
 	if (Failures.Num() > 0)
 	{
