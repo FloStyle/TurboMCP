@@ -5,6 +5,9 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/Guid.h"
 #include "TurboMCPVarsAdd.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -87,6 +90,62 @@ bool FTurboMCPVariableFlagsTest::RunTest(const FString& Parameters)
             Property->HasAnyPropertyFlags(CPF_EditConst));
         TestFalse(FString::Printf(TEXT("Instance editability remains enabled: %s"), Name),
             Property->HasAnyPropertyFlags(CPF_DisableEditOnInstance));
+    }
+
+    // F03: another Blueprint that reads the private variable fails to compile. The same read of the public one compiles.
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    for (const TCHAR* Name : {TEXT("PublicProbe"), TEXT("PrivateProbe")})
+    {
+        const FString ReaderLeaf = TEXT("BP_VariableReader_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+        UPackage* ReaderPackage = CreatePackage(*(TEXT("/Temp/TurboMCP/") + ReaderLeaf));
+        ReaderPackage->SetFlags(RF_Transient);
+        UBlueprint* Reader = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), ReaderPackage, FName(*ReaderLeaf), BPTYPE_Normal,
+            UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("VariableFlagsTest"));
+        if (!TestNotNull(TEXT("External Blueprint"), Reader)) return false;
+        ON_SCOPE_EXIT
+        {
+            Reader->ClearFlags(RF_Standalone | RF_Public);
+            Reader->MarkAsGarbage();
+            ReaderPackage->SetDirtyFlag(false);
+            ReaderPackage->MarkAsGarbage();
+        };
+        FEdGraphPinType Integer, Object;
+        Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
+        Object.PinCategory = UEdGraphSchema_K2::PC_Object;
+        Object.PinSubCategoryObject = Blueprint->GeneratedClass;
+        TestTrue(TEXT("External target variable"), FBlueprintEditorUtils::AddMemberVariable(Reader, TEXT("Other"), Object)
+            && FBlueprintEditorUtils::AddMemberVariable(Reader, TEXT("Copy"), Integer));
+        UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Reader, TEXT("ReadOther"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        FBlueprintEditorUtils::AddFunctionGraph<UClass>(Reader, Graph, true, nullptr);
+        auto Place = [Graph](UK2Node* Node)
+        {
+            Graph->AddNode(Node, false, false);
+            Node->CreateNewGuid();
+            Node->PostPlacedNewNode();
+            Node->AllocateDefaultPins();
+        };
+        UK2Node_VariableGet* Other = NewObject<UK2Node_VariableGet>(Graph);
+        Other->VariableReference.SetSelfMember(TEXT("Other"));
+        Place(Other);
+        UK2Node_VariableGet* Read = NewObject<UK2Node_VariableGet>(Graph);
+        Read->VariableReference.SetExternalMember(Name, Blueprint->GeneratedClass);
+        Place(Read);
+        UK2Node_VariableSet* Copy = NewObject<UK2Node_VariableSet>(Graph);
+        Copy->VariableReference.SetSelfMember(TEXT("Copy"));
+        Place(Copy);
+        const UEdGraphSchema* Schema = Graph->GetSchema();
+        TestTrue(TEXT("External read is wired"),
+            Schema->TryCreateConnection(Other->FindPinChecked(TEXT("Other")), Read->FindPinChecked(UEdGraphSchema_K2::PN_Self))
+            && Schema->TryCreateConnection(Read->FindPinChecked(Name), Copy->FindPinChecked(TEXT("Copy")))
+            && Schema->TryCreateConnection(Graph->Nodes[0]->FindPinChecked(UEdGraphSchema_K2::PN_Then), Copy->FindPinChecked(UEdGraphSchema_K2::PN_Execute)));
+        FCompilerResultsLog Log;
+        Log.bSilentMode = true;
+        FKismetEditorUtilities::CompileBlueprint(Reader, EBlueprintCompileOptions::SkipGarbageCollection, &Log);
+        const bool bPrivate = FString(Name) == TEXT("PrivateProbe");
+        TestEqual(FString::Printf(TEXT("F03: external read of %s compiles"), Name), Reader->Status != BS_Error && Log.NumErrors == 0, !bPrivate);
+        if (bPrivate)
+            TestTrue(TEXT("F03: the compiler names the private access"), Log.Messages.ContainsByPredicate([](const TSharedRef<FTokenizedMessage>& Message)
+                { return Message->ToText().ToString().Contains(TEXT("private")); }));
     }
     return !HasAnyErrors();
 }

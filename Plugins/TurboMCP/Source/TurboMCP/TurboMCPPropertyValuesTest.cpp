@@ -19,6 +19,10 @@
 #include "Engine/StaticMesh.h"
 #include "MeshUVChannelInfo.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPDataAssetSafetyFixture.h"
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
+#include "Engine/BlueprintGeneratedClass.h"
 
 // DEC19 X-154 and FT-178: a class default or designer widget write refuses unknown struct fields,
 // refuses the whole call on one bad value, and reads each stored value back.
@@ -122,6 +126,38 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Unknown widget struct field refuses"), WidgetWrongShape.StartsWith(TEXT("refused:")) && WidgetWrongShape.Contains(TEXT("Sacle")) && WidgetWrongShape.Contains(TEXT("Scale")));
     TestTrue(TEXT("Widget tree structure refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Slot=None")}).StartsWith(TEXT("refused:")));
     TestTrue(TEXT("Missing widget refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Missing"), {TEXT("RenderOpacity=1")}).StartsWith(TEXT("refused:")));
+    return !HasAnyErrors();
+}
+
+// Acceptance case F05: a later property fails after an earlier one was written. Every value of the call, the dirty
+// flag and the undo history go back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesRollbackTest,
+    "TurboMCP.PropertyValues.LaterFieldRollback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPropertyValuesRollbackTest::RunTest(const FString& Parameters)
+{
+    UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+    if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyRollback_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(UTurboMCPDataAssetSafetyChild::StaticClass(), Package, TEXT("BP_PropertyRollback"),
+        BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("PropertyValuesTest"));
+    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); }; // Only the unique, never-saved fixture package.
+    if (!TestNotNull(TEXT("Blueprint fixture"), BP)) return false;
+    UTurboMCPDataAssetSafetyChild* Defaults = CastChecked<UTurboMCPDataAssetSafetyChild>(BP->GeneratedClass->GetDefaultObject());
+    for (const bool bDirty : {false, true})
+    {
+        Package->SetDirtyFlag(bDirty);
+        const int32 Steps = Buffer->GetQueueLength() - Buffer->GetUndoCount();
+        // The fixture sets Number to 99 in each change notification, so the read-back of Number differs from the request.
+        Defaults->bChangeAfterEdit = true;
+        const FString Failed = UTurboMCPEditToolset::EditTurboMCPPropertyValues(BP->GetPathName(), TEXT(""), {TEXT("Label=\"new\""), TEXT("Number=12")});
+        Defaults->bChangeAfterEdit = false;
+        AddInfo(Failed);
+        TestTrue(TEXT("F05: the call fails"), !Failed.StartsWith(TEXT("edited:")) && Failed.Contains(TEXT("matches_request: no")));
+        TestEqual(TEXT("F05: the earlier property is restored"), Defaults->Label, FString());
+        TestEqual(TEXT("F05: the failed property is restored"), Defaults->Number, 7);
+        TestEqual(TEXT("F05: the dirty flag is restored"), Package->IsDirty(), bDirty);
+        TestEqual(TEXT("F05: no undo step remains"), Buffer->GetQueueLength() - Buffer->GetUndoCount(), Steps);
+    }
     return !HasAnyErrors();
 }
 
