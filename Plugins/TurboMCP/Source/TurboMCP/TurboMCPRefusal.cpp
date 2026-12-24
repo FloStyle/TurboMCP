@@ -521,6 +521,7 @@ namespace
 		{ ETurboMCPRefusal::UnsupportedKind, TEXT("select an existing data asset") },
 		{ ETurboMCPRefusal::UnsupportedKind, TEXT("out of scope for this tool") },
 		{ ETurboMCPRefusal::UnsupportedKind, TEXT("need manual inspection") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("structural blueprint changes") },
 		{ ETurboMCPRefusal::NotFound, TEXT("has no owned child") },
 		{ ETurboMCPRefusal::NotFound, TEXT("has no comment box") },
 		{ ETurboMCPRefusal::NotFound, TEXT("owner is unresolved") },
@@ -577,11 +578,11 @@ namespace
 		return FStringView();
 	}
 
-	/** A lowercase word of at most 16 letters at `Cursor`. `Cursor` moves past the word. */
+	/** A word of at most 16 letters at `Cursor`. `Cursor` moves past the word. */
 	FStringView ReadWord(FStringView Text, int32& Cursor)
 	{
 		const int32 Start = Cursor;
-		while (Cursor < Text.Len() && Cursor - Start < 16 && Text[Cursor] >= TEXT('a') && Text[Cursor] <= TEXT('z'))
+		while (Cursor < Text.Len() && Cursor - Start < 16 && FChar::IsAlpha(Text[Cursor]))
 		{
 			++Cursor;
 		}

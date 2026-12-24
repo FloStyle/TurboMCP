@@ -448,6 +448,7 @@ class RefusalTextTests(unittest.TestCase):
         self.assertEqual(self.classify("REFUSED: Queries require empty Confirmation."), "invalid_argument")
         self.assertEqual(self.classify("FAILED: the reader X this plan would retarget no longer exists"), "stale_state")
         self.assertIsNone(self.classify("Unchanged: x"))
+        self.assertIsNone(self.classify("Unchanged\nRefused: x"))
 
     def test_a_name_does_not_decide_the_code(self):
         cases = (
