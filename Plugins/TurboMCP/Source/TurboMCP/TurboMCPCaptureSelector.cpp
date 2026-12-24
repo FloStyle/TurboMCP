@@ -28,15 +28,13 @@
 #include "Slate/WidgetRenderer.h"
 #include "TurboMCPLayoutReport.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPCaptureFiles.h"
 #include "Widgets/SWindow.h"
 
 namespace
 {
 	/** The largest edge rendered, the same constant `TurboMCPCapture.cpp` uses. */
 	constexpr int32 ScreenMaxEdge = 4096;
-
-	/** The folder every capture goes to. */
-	const FString CaptureFolderName = TEXT("Captures");
 
 	/** True when the widget is a plain reroute knot. */
 	bool IsKnot(const UEdGraphNode* InNode)
@@ -381,36 +379,13 @@ bool TurboMCPCaptureSelector::Resolve(
 			return false;
 		}
 
-		const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(InTarget.TrimStartAndEnd());
-		if (!Parsed.IsComplete())
+		// The shared ID rule and its refusal texts, as in the node mode of the capture.
+		UEdGraphNode* Root = TurboMCPNodeId::SelectNode(InGraph, InTarget, OutWhy);
+		if (Root == nullptr)
 		{
-			OutWhy = FString::Printf(
-				TEXT("'%s' is not a node ID. Pass one in the form ")
-				TEXT("AssetName:GraphName:NodeKey, or an ID printed by R-NODE-FIND."),
-				*InTarget);
+			OutWhy += TEXT(" Nothing was captured.");
 			return false;
 		}
-
-		TArray<UEdGraphNode*> Matches;
-		const int32 MatchCount = TurboMCPNodeId::FindNodesByKey(InGraph, Parsed.NodeKey, Matches);
-		if (MatchCount == 0)
-		{
-			OutWhy = FString::Printf(
-				TEXT("no node in %s has the key %s, so there is no neighbourhood to frame. ")
-				TEXT("Use R-NODE-FIND to get a current ID."),
-				*InGraph->GetName(), *Parsed.NodeKey);
-			return false;
-		}
-		if (MatchCount > 1)
-		{
-			OutWhy = FString::Printf(
-				TEXT("the key %s fits %d nodes in %s, so the neighbourhood would be ")
-				TEXT("ambiguous. Use more digits."),
-				*Parsed.NodeKey, MatchCount, *InGraph->GetName());
-			return false;
-		}
-
-		UEdGraphNode* Root = Matches[0];
 		TMap<UEdGraphNode*, int32> Distance;
 		CollectNeighbourhood(Root, InHops, OutSelection.Targets, Distance);
 
@@ -759,20 +734,15 @@ bool TurboMCPCaptureSelector::ProbeSelection(
 		{
 			continue;
 		}
-		// A full ID is accepted as well as a bare key, so a caller can paste what
-		// `R-NODE-FIND` printed.
-		const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(Token);
-		const FString Key = Parsed.NodeKey.IsEmpty()
-			? TurboMCPNodeId::NormaliseKey(Token) : Parsed.NodeKey;
-
-		TArray<UEdGraphNode*> Matches;
-		const int32 Count = TurboMCPNodeId::FindNodesByKey(InGraph, Key, Matches);
-		if (Count != 1)
+		// The shared ID rule accepts a bare key or a full ID, and refuses with the shared texts.
+		FString IdError;
+		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(InGraph, Token, IdError);
+		if (Match == nullptr)
 		{
-			Missing.Add(FString::Printf(TEXT("%s (%d match(es))"), *Token, Count));
+			Missing.Add(MoveTemp(IdError));
 			continue;
 		}
-		Wanted.AddUnique(Matches[0]);
+		Wanted.AddUnique(Match);
 	}
 
 	if (Missing.Num() > 0)
@@ -781,7 +751,7 @@ bool TurboMCPCaptureSelector::ProbeSelection(
 		// a bad input leaves the editor exactly as it was.
 		OutWhy = FString::Printf(
 			TEXT("these keys did not resolve to exactly one node each, so NOTHING was ")
-			TEXT("selected: %s"), *FString::Join(Missing, TEXT(", ")));
+			TEXT("selected: %s"), *FString::Join(Missing, TEXT(" ")));
 		return false;
 	}
 
@@ -1036,18 +1006,8 @@ bool TurboMCPCaptureSelector::RenderScreen(
 		return false;
 	}
 
-	const FString Folder = FPaths::Combine(
-		FPaths::ProjectSavedDir(), TEXT("TurboMCP"), CaptureFolderName);
-	IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
-	OutImagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(Folder,
-		FString::Printf(TEXT("screen_%dx%d_%s.png"), Width, Height,
-			*FGuid::NewGuid().ToString(EGuidFormats::Digits))));
-
-	if (!FFileHelper::SaveArrayToFile(PngData, *OutImagePath))
+	if (!TurboMCPCaptureFiles::Write(PngData, FString::Printf(TEXT("screen_%dx%d"), Width, Height), OutImagePath, OutError))
 	{
-		OutError = FString::Printf(TEXT("could not write %s"), *OutImagePath);
-		OutImagePath.Empty();
 		return false;
 	}
 

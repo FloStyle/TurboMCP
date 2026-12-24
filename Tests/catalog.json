@@ -191,6 +191,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-capture-retention",
+      "path": "Tools/test-capture-retention.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-capture-asset",
       "path": "Tools/test-capture-asset.py",
       "tier": "engine",
@@ -842,6 +849,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-optional-parameters",
+      "path": "Tools/test-optional-parameters.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-override-add",
       "path": "Tools/test-override-add.py",
       "tier": "engine",
@@ -1066,6 +1080,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-slate-tick-mode",
+      "path": "Tools/test-slate-tick-mode.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-split-value-review",
       "path": "Tools/test-split-value-review.py",
       "tier": "engine",
@@ -1192,6 +1213,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-tool-parameters",
+      "path": "Tools/test-tool-parameters.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-tool-routing",
       "path": "Tools/test-tool-routing.py",
       "tier": "offline",
@@ -1264,6 +1292,13 @@
     {
       "id": "test-widget-binding-workflow",
       "path": "Tools/test-widget-binding-workflow.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-widget-class-replace",
+      "path": "Tools/test-widget-class-replace.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"

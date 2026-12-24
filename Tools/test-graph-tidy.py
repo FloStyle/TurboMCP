@@ -164,13 +164,17 @@ def node_count(session, graph):
 
 
 def without_image_names(preview):
-    """The preview with the file name stem of its preview images replaced by a constant.
+    """The preview with the GUID of each preview image name replaced by a constant.
 
-    Each preview writes its two images under a new GUID stem, so that a later preview never replaces a
-    file that a client still reads. The stem is the only part of the text that is not computed from the
-    graph.
+    Each preview image gets a new GUID in its name, so that a later preview never replaces a file that a
+    client still reads. The GUID is the only part of the text that is not computed from the graph.
     """
-    return re.sub(r"(TurboMCP/Previews/)[0-9A-Fa-f]{32}(-(?:before|after)\.png)", r"\1<stem>\2", preview)
+    return re.sub(r"_[0-9A-F]{32}\.png", "_<guid>.png", preview)
+
+
+def image_paths(preview):
+    """Every PNG path that a preview names."""
+    return re.findall(r"\S+\.png", preview)
 
 
 def without_dirty_report(answer):
@@ -239,9 +243,8 @@ def main():
     check("the default preview is bounded and omits rectangle rows",
           len(preview) <= 32500 and "score rect" not in preview,
           "characters=%d" % len(preview))
-    # The geometry pages use KnotProbe, a graph with no comment box. Whole-graph blocks mode refuses
-    # LayoutProbe ("Compact comment ... would overlap unrelated node"), because its nested boxes leave
-    # the block plan no room. These checks are about paging, not about that fit.
+    # The geometry pages use KnotProbe, a graph with no comment box. These checks are about paging.
+    # The blocks-mode fit of the nested LayoutProbe boxes has its own section below.
     page0 = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
                          {"asset": ASSET, "graphName": PAGED, "bForce": False, "nodeIds": [],
                           "layoutMode": "blocks", "geometryOffset": 0, "geometryLimit": 2})
@@ -302,6 +305,47 @@ def main():
     check("the second preview is identical to the first",
           without_image_names(preview) == without_image_names(preview_again),
           "a preview that differs from itself is not a preview")
+    # Issue #65 CP-23: the preview images go through the capture writer, which keeps at most
+    # MaxCaptureFiles of them, so each one is in the capture folder with the capture name form.
+    images = image_paths(preview_again)
+    check("the preview images are in the capture folder with the capture name form",
+          bool(images) and all(re.search(r"/TurboMCP/Captures/[^/]+_[0-9A-F]{32}\.png$", path.replace("\\", "/"))
+                               for path in images), str(images))
+
+    # -----------------------------------------------------------------------------------------
+    print()
+    print("=== whole-graph blocks mode fits the NESTED boxes of LayoutProbe ===")
+    # Blocks mode places each execution chain as its own row and then fits each comment box to its
+    # members. A box needs a title bar and padding above its members for each nesting level, so the
+    # row of the two nested boxes needs that room above it. Before the fix the plan refused with
+    # "Compact comment <OUTER box> would overlap unrelated node <first node of the messy run>".
+    blocks_preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy",
+                                  {"asset": ASSET, "graphName": RICH, "bForce": True, "nodeIds": [],
+                                   "layoutMode": "blocks"})
+    print(blocks_preview[:600])
+    check("the whole-graph blocks preview of LayoutProbe plans a layout",
+          not blocks_preview.startswith("error:") and "would overlap unrelated node" not in blocks_preview,
+          blocks_preview[:300])
+    planned_boxes = {}
+    for line in blocks_preview.splitlines():
+        match = re.search(r"^\s*(\S.*?) at \(-?\d+,-?\d+\) -> \((-?\d+),(-?\d+)\) depth (\d+).*?"
+                          r": \d+x\d+ -> (\d+)x(\d+)$", line)
+        if match:
+            planned_boxes[match.group(1).strip()] = tuple(int(match.group(i)) for i in (2, 3, 5, 6, 4))
+    print("    planned boxes: %s" % planned_boxes)
+    inner = [rect for label, rect in planned_boxes.items() if label.startswith("INNER")]
+    outer = [rect for label, rect in planned_boxes.items() if label.startswith("OUTER")]
+    check("the blocks preview plans both boxes", len(inner) == 1 and len(outer) == 1, str(planned_boxes))
+    if len(inner) == 1 and len(outer) == 1:
+        (ix, iy, iw, ih, idepth), (ox, oy, ow, oh, odepth) = inner[0], outer[0]
+        check("the planned INNER box lies inside the planned OUTER box",
+              ox <= ix and oy <= iy and ix + iw <= ox + ow and iy + ih <= oy + oh,
+              "inner %s, outer %s" % (inner[0], outer[0]))
+        check("the planned nesting keeps INNER deeper than OUTER", idepth > odepth,
+              "inner depth %d, outer depth %d" % (idepth, odepth))
+    check("the blocks preview changes nothing", node_count(session, RICH) == nodes_before
+          and wire_length(session, RICH) == reader_before,
+          "nodes %s, wire length %s" % (node_count(session, RICH), wire_length(session, RICH)))
 
     # -----------------------------------------------------------------------------------------
     print()
@@ -407,6 +451,18 @@ def main():
                             or "geometry: every node had a Slate-measured size" in second)
     check("the edit states it too, so the written positions can be judged", states_geometry_edit,
           (forced[-300:] if forced else second[-300:]))
+
+    print()
+    print("=== a whole-graph blocks EDIT of LayoutProbe applies, and a second pass changes nothing ===")
+    # Taken last, because it moves the boxes that the corner checks above read. The fixture is
+    # rebuilt below.
+    blocks_args = {"asset": ASSET, "graphName": RICH, "bForce": True, "nodeIds": [], "layoutMode": "blocks"}
+    blocks_edit = session.call(EDIT_TOOLSET, "EditTurboMCPGraphTidy", blocks_args)
+    print(blocks_edit[:400])
+    check("the blocks edit of LayoutProbe applies", blocks_edit.startswith("changed:"), blocks_edit[:300])
+    blocks_again = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy", dict(blocks_args, bForce=False))
+    check("a blocks preview of the result is ALREADY TIDY", blocks_again.startswith("ALREADY TIDY"),
+          blocks_again[:300])
 
     print()
     print("=== the fixture is rebuilt last, so the next suite sees a clean asset ===")

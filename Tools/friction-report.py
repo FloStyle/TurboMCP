@@ -68,12 +68,188 @@ RESULT_CODE_RULES = (
     ("stale_readers", "stale_state"), ("target_not_created", "verify_failed"),
     ("rollback_failed", "verify_failed"), ("constructor_changed_live_state", "verify_failed"),
     ("transaction_already_open", "engine_error"), ("transaction_not_open", "engine_error"),
+    ("compile_required", "unsafe_scope"), ("editor_busy", "unsafe_scope"), ("editor_not_idle", "unsafe_scope"),
+    ("registry_busy", "unsafe_scope"), ("source_connections_remaining", "verify_failed"),
+    ("connection_refused", "engine_error"), ("inventory_registry_failed", "engine_error"),
+    ("widget_replace_unsafe", "unsafe_scope"), ("widget_class_incompatible", "unsupported_kind"),
 )
 SUFFIX_RULES = (
     ("_missing", "not_found"), ("_unresolved", "not_found"), ("_not_found", "not_found"),
     ("_ambiguous", "ambiguous_id"), ("_mismatch", "verify_failed"), ("_unverified", "verify_failed"),
     ("_incomplete", "verify_failed"),
 )
+PREFIX_RULES = (("invalid_", "invalid_argument"), ("stale_", "stale_state"))
+
+#: Section 4.4, the same rows in the same order as TextRules in TurboMCPRefusal.cpp. The first phrase
+#: found in the first line of a refusal text decides. The test compares the two tables.
+TEXT_RULES = (
+    ("no tool named", "unknown_tool"), ("no available tool named", "unknown_tool"),
+    ("unknown tool", "unknown_tool"), ("no policy entry", "unknown_tool"), ("unknown field", "unknown_field"),
+    ("unknown query field", "unknown_field"), ("unknown or case-duplicate field", "unknown_field"),
+    ("unknown or output-only parameter", "unknown_field"), ("option:", "unknown_field"),
+    ("matches more than one", "ambiguous_id"), ("while connected", "invalid_argument"),
+    ("rejected the literal", "invalid_argument"), ("are supported", "unsupported_kind"),
+    ("default read-only", "unsupported_kind"), ("not literal defaults", "unsupported_kind"),
+    ("is orphaned", "unsupported_kind"), ("compiling", "unsafe_scope"), ("undo unavailable", "unsafe_scope"),
+    ("undo is unavailable", "unsafe_scope"), ("transaction unavailable", "unsafe_scope"),
+    ("editor transaction is active", "foreign_transaction"), ("during a play session", "play_session"),
+    ("idle editor", "unsafe_scope"), ("blocked for this editor session", "unsafe_scope"),
+    ("undo capture of the host", "unsafe_scope"), ("discovery is still running", "unsafe_scope"),
+    ("still scanning", "unsafe_scope"), ("game thread", "unsafe_scope"),
+    ("not initialized", "unsafe_scope"), ("prevent deletion", "unsafe_scope"),
+    ("references remain", "unsafe_scope"), ("did not finish", "unsafe_scope"),
+    ("unsaved changes", "unsafe_scope"), ("tool-held input", "unsafe_scope"),
+    ("active tool input", "unsafe_scope"), ("wait for", "unsafe_scope"),
+    ("close the asset editor", "unsafe_scope"), ("compile the", "unsafe_scope"),
+    ("compile successfully", "unsafe_scope"), ("compile and", "unsafe_scope"),
+    ("live world object", "unsafe_scope"), ("is referenced by", "unsafe_scope"),
+    ("is used by", "unsafe_scope"), ("references this function", "unsafe_scope"),
+    ("overrides this function", "unsafe_scope"), ("dependent map", "unsafe_scope"),
+    ("manual dependency review", "unsafe_scope"), ("cannot classify", "unsafe_scope"),
+    ("cannot safely", "unsafe_scope"), ("inconsistent", "unsafe_scope"), ("would remove", "unsafe_scope"),
+    ("would cross", "unsafe_scope"), ("would overlap", "unsafe_scope"), ("would create", "unsafe_scope"),
+    ("would redirect", "unsafe_scope"), ("would change", "unsafe_scope"), ("would move", "unsafe_scope"),
+    ("would split", "unsafe_scope"), ("would leave", "unsafe_scope"), ("would partially", "unsafe_scope"),
+    ("must retain", "unsafe_scope"), ("is disabled", "unsafe_scope"), ("rendering editor", "unsafe_scope"),
+    ("not available yet", "unsafe_scope"), ("is not ready", "unsafe_scope"), ("is inactive", "unsafe_scope"),
+    ("an editor is required", "unsafe_scope"), ("requires exactly one live", "unsafe_scope"),
+    ("requires exactly one local player", "unsafe_scope"), ("no mapped input device", "unsafe_scope"),
+    ("belongs to another pie", "unsafe_scope"), ("outside the pie viewport", "unsafe_scope"),
+    ("focus is required", "unsafe_scope"), ("visible geometry", "unsafe_scope"),
+    ("already has player input", "unsafe_scope"), ("cannot work here", "unsafe_scope"),
+    ("nothing to render", "unsafe_scope"), ("file is read-only", "read_only_file"),
+    ("is read-only. check out", "read_only_file"), ("check out the asset", "checkout_required"),
+    ("source-control state", "checkout_required"), ("stale", "stale_state"), ("preview again", "stale_state"),
+    ("after planning", "stale_state"), ("changed since", "stale_state"), ("changed during", "stale_state"),
+    ("restart at", "stale_state"), ("restart with", "stale_state"), ("no longer", "stale_state"),
+    ("expired", "stale_state"), ("latest transaction", "stale_state"), ("latest undo entry", "stale_state"),
+    ("disappeared", "stale_state"), ("became occupied", "stale_state"), ("unrelated", "unsafe_scope"),
+    ("verification failed", "verify_failed"), ("failed verification", "verify_failed"),
+    ("did not confirm", "verify_failed"), ("not verified", "verify_failed"), ("rollback", "verify_failed"),
+    ("checks failed", "verify_failed"), ("not all applied", "verify_failed"), ("read-back", "verify_failed"),
+    ("readback", "verify_failed"), ("differ from the request", "verify_failed"),
+    ("changed live state", "verify_failed"), ("changed the requested name", "verify_failed"),
+    ("inspect target", "verify_failed"), ("inspect the target", "verify_failed"),
+    ("did not change", "verify_failed"), ("cannot recheck", "verify_failed"),
+    ("unreal refused", "engine_error"), ("unreal did not", "engine_error"),
+    ("could not reserve", "engine_error"), ("did not contain", "engine_error"),
+    ("not in an on-screen", "engine_error"), ("ambiguous", "ambiguous_id"),
+    ("and so cannot be resolved", "ambiguous_id"), ("matches multiple", "ambiguous_id"),
+    ("more than one runtime", "ambiguous_id"), ("in more than one", "ambiguous_id"),
+    ("resolve uniquely", "ambiguous_id"), ("must contain only", "invalid_argument"),
+    ("not found", "not_found"), ("does not resolve", "not_found"), ("did not resolve", "not_found"),
+    ("could not be found", "not_found"), ("could not be loaded", "not_found"), ("could not load", "not_found"),
+    ("cannot load", "not_found"), ("did not load", "not_found"), ("is missing", "not_found"),
+    ("missing or", "not_found"), ("has no authored graph", "not_found"), ("has no widget named", "not_found"),
+    ("has no indexed asset", "not_found"), ("has no node to", "not_found"), ("no graph named", "not_found"),
+    ("no graph matches", "not_found"), ("no graph in", "not_found"), ("no node in", "not_found"),
+    ("no node with", "not_found"), ("no asset named", "not_found"), ("no asset is named", "not_found"),
+    ("no toolset named", "not_found"), ("no check is named", "not_found"), ("matches function", "not_found"),
+    ("no runtime button matches", "not_found"), ("implemented interface matches", "not_found"),
+    ("not owned by", "not_found"), ("not declared by", "not_found"), ("are not in", "not_found"),
+    ("asked for box", "not_found"), ("unknown excluded", "not_found"), ("no saved package", "not_found"),
+    ("no undo transaction", "not_found"), ("no data table", "not_found"), ("no blueprint to", "not_found"),
+    ("no editor opened", "not_found"), ("not in the asset registry", "not_found"),
+    ("has no pin named", "not_found"), ("unknown output", "not_found"), ("does not identify", "not_found"),
+    ("not supported", "unsupported_kind"), ("unsupported", "unsupported_kind"),
+    ("not implemented", "unsupported_kind"), ("does not support", "unsupported_kind"),
+    ("supported only", "unsupported_kind"), ("supports blueprint", "unsupported_kind"),
+    ("supports saved", "unsupported_kind"), ("supports materials", "unsupported_kind"),
+    ("currently supports", "unsupported_kind"), ("not a blueprint", "unsupported_kind"),
+    ("is not a widget blueprint", "unsupported_kind"), ("not a material", "unsupported_kind"),
+    ("is not a texture", "unsupported_kind"), ("not a datatable", "unsupported_kind"),
+    ("not a user-defined struct", "unsupported_kind"), ("and only", "unsupported_kind"),
+    ("a variable can be", "unsupported_kind"), ("these readers take", "unsupported_kind"),
+    ("can only", "unsupported_kind"), ("cannot be made const", "unsupported_kind"),
+    ("calls a non-const", "unsupported_kind"), ("cannot contain", "unsupported_kind"),
+    ("not removable here", "unsupported_kind"), ("is read-only here", "unsupported_kind"),
+    ("cannot be renamed", "unsupported_kind"), ("has no editable", "unsupported_kind"),
+    ("has no row struct", "unsupported_kind"), ("has no widget tree", "unsupported_kind"),
+    ("has no material", "unsupported_kind"), ("has no schema", "unsupported_kind"),
+    ("has no package", "unsupported_kind"), ("has no usable package", "unsupported_kind"),
+    ("has no parent slot", "unsupported_kind"), ("has no free child slot", "unsupported_kind"),
+    ("has no function graphs", "unsupported_kind"), ("has no graphs", "unsupported_kind"),
+    ("has no flow nodes", "unsupported_kind"), ("cannot accept a child", "unsupported_kind"),
+    ("contains authored logic", "unsupported_kind"), ("class differs", "unsupported_kind"),
+    ("signatures differ", "unsupported_kind"), ("has designer bindings", "unsupported_kind"),
+    ("has explicit navigation", "unsupported_kind"), ("references a widget outside", "unsupported_kind"),
+    ("different type or default", "unsupported_kind"), ("must derive from", "unsupported_kind"),
+    ("must be a widget blueprint", "unsupported_kind"), ("must be widget blueprints", "unsupported_kind"),
+    ("must be a concrete", "unsupported_kind"), ("must be a blueprint", "unsupported_kind"),
+    ("is not a registered", "unsupported_kind"), ("exactly one entry", "unsupported_kind"),
+    ("no entry node", "unsupported_kind"), ("choose a blueprint-owned", "unsupported_kind"),
+    ("use an executable blueprint", "unsupported_kind"), ("select a successfully", "unsupported_kind"),
+    ("select an owned", "unsupported_kind"), ("does not perform", "unsupported_kind"),
+    ("support this tool", "unsupported_kind"), ("has no stable", "unsupported_kind"),
+    ("only saved assets", "unsupported_kind"), ("their own asset types", "unsupported_kind"),
+    ("incompatible", "unsupported_kind"), ("cannot be constructed", "unsupported_kind"),
+    ("cycle", "unsupported_kind"), ("cyclic", "unsupported_kind"), ("repair it", "unsupported_kind"),
+    ("repair them", "unsupported_kind"), ("not eligible", "unsupported_kind"),
+    ("is not an editor kind", "unsupported_kind"), ("budget", "budget"), ("output limit", "budget"),
+    ("split the list", "budget"), ("-seed limit", "budget"), ("zoom range", "budget"),
+    ("minimum canvas zoom", "budget"), ("minimum zoom", "budget"), ("edge limit", "budget"),
+    ("direct candidate packages", "budget"), ("packages refer directly", "budget"), ("do not fit", "budget"), ("must be", "invalid_argument"),
+    ("must contain", "invalid_argument"), ("must name", "invalid_argument"),
+    ("must equal", "invalid_argument"), ("must have", "invalid_argument"), ("must not", "invalid_argument"),
+    ("must omit", "invalid_argument"), ("must resolve", "invalid_argument"),
+    ("must exist", "invalid_argument"), ("must exactly", "invalid_argument"),
+    ("must identify", "invalid_argument"), ("must list", "invalid_argument"),
+    ("must form", "invalid_argument"), ("must keep", "invalid_argument"),
+    ("may contain only", "invalid_argument"), ("accepts only", "invalid_argument"),
+    ("accepts action", "invalid_argument"), ("invalid", "invalid_argument"), ("malformed", "invalid_argument"),
+    ("required", "invalid_argument"), ("requires", "invalid_argument"), ("require ", "invalid_argument"),
+    ("needs", "invalid_argument"), ("is not a ", "invalid_argument"), ("is not an ", "invalid_argument"),
+    ("is not something", "invalid_argument"), ("is neither", "invalid_argument"),
+    ("cannot be a ", "invalid_argument"), ("cannot be an ", "invalid_argument"),
+    ("cannot be combined", "invalid_argument"), ("cannot be moved", "invalid_argument"),
+    ("conflict", "invalid_argument"), ("collides", "invalid_argument"), ("collision", "invalid_argument"),
+    ("already", "invalid_argument"), ("also belongs", "invalid_argument"), ("duplicate", "invalid_argument"),
+    ("repeat", "invalid_argument"), ("more than once", "invalid_argument"), ("twice", "invalid_argument"),
+    ("exceed", "invalid_argument"), ("is too long", "invalid_argument"), ("is limited to", "invalid_argument"),
+    ("oversized", "invalid_argument"), ("overflow", "invalid_argument"), ("outside", "invalid_argument"),
+    ("nonnegative", "invalid_argument"), ("given", "invalid_argument"), ("unterminated", "invalid_argument"),
+    ("unbalanced", "invalid_argument"), ("never closed", "invalid_argument"),
+    ("is not closed", "invalid_argument"), ("expected", "invalid_argument"), ("no `=`", "invalid_argument"),
+    ("has no ':'", "invalid_argument"), ("has no type", "invalid_argument"),
+    ("has no name", "invalid_argument"), ("has a value and no field", "invalid_argument"),
+    ("names no row", "invalid_argument"), ("but names none", "invalid_argument"),
+    ("fields are", "invalid_argument"), ("belongs to target", "invalid_argument"),
+    ("specify ", "invalid_argument"), ("supply ", "invalid_argument"), ("provide ", "invalid_argument"),
+    ("leave asset empty", "invalid_argument"), ("use toolname", "invalid_argument"),
+    ("pass an explicit", "invalid_argument"), ("was named", "invalid_argument"),
+    ("was provided", "invalid_argument"), ("nothing to do", "invalid_argument"),
+    ("is empty", "invalid_argument"), ("empty entry", "invalid_argument"), ("blank entry", "invalid_argument"),
+    ("contains an empty", "invalid_argument"), ("may descend", "invalid_argument"),
+    ("may traverse", "invalid_argument"), ("at most", "invalid_argument"),
+    ("not valid json", "invalid_argument"), ("pass execution=allow", "invalid_argument"),
+    ("not finite", "invalid_argument"), ("is not parameter", "invalid_argument"),
+    ("is bound to the editor", "invalid_argument"), ("does not start with", "invalid_argument"),
+    ("does not say", "invalid_argument"), ("not both", "invalid_argument"),
+    ("accept exact", "invalid_argument"), ("use one exact", "invalid_argument"),
+    ("no operations", "invalid_argument"), ("cannot connect", "invalid_argument"),
+    ("wrong json type", "invalid_argument"), ("has no asset name", "invalid_argument"),
+    ("does not belong", "invalid_argument"), ("no mounted", "invalid_argument"),
+    ("has to ", "invalid_argument"), ("without `=`", "invalid_argument"), ("has no value", "invalid_argument"),
+    ("has no class", "invalid_argument"), ("has no path", "invalid_argument"),
+    ("no outputs selected", "invalid_argument"), ("could not ", "engine_error"),
+    ("write failed", "engine_error"), ("failed after", "engine_error"), ("copy failed", "engine_error"),
+    ("growth failed", "engine_error"), ("promotion failed", "engine_error"),
+    ("mapping failed", "engine_error"), ("migration failed", "engine_error"),
+    ("migration lost", "engine_error"), ("unavailable", "engine_error"), ("is not available", "engine_error"),
+    ("no active top-level", "engine_error"), ("editor refused", "engine_error"),
+    ("creator refused", "engine_error"), ("creator returned nothing", "engine_error"),
+    ("schema refused", "engine_error"), ("graph refused", "engine_error"), ("did not open", "engine_error"),
+    ("gave no", "engine_error"), ("no usable geometry", "engine_error"), ("no measurable", "engine_error"),
+    ("no measured bounds", "engine_error"), ("scan is incomplete", "engine_error"),
+    ("has no native", "engine_error"), ("did not accept", "engine_error"),
+    ("did not allocate", "engine_error"), ("did not retain", "engine_error"),
+    ("panel reports no", "engine_error"), ("not rendering", "engine_error"), ("cannot render", "engine_error"),
+    ("did not answer", "engine_error"), ("would not parse", "engine_error"),
+    ("reported no pins", "engine_error"), ("flat colour", "engine_error"),
+    ("cannot be compiled", "unsupported_kind"), ("mounted filename", "engine_error"),
+    ("no confirmed", "verify_failed"),
+)
+MAX_REFUSAL_TEXT_CHARS = 512
 
 BLOCKING_CODES = ("policy", "play_session", "foreign_transaction", "unsafe_scope")
 TURBOMCP_TOOL = re.compile(r"^(Read|Look|Preview|Edit)TurboMCP[A-Za-z0-9]+$")
@@ -146,12 +322,30 @@ def from_result_code(code):
     for suffix, refusal in SUFFIX_RULES:
         if code.endswith(suffix):
             return refusal
+    for prefix, refusal in PREFIX_RULES:
+        if code.startswith(prefix):
+            return refusal
     return "other"
 
 
-def first_token(text):
-    match = re.match(r"\s*([a-z]{1,16}):", text or "")
-    return match.group(1) if match else ""
+def from_refusal_text(text):
+    """FromRefusalText: the first phrase of TEXT_RULES in the first line, without case."""
+    line = re.split(r"\n|\r|\\[nr]", text or "", maxsplit=1)[0][:MAX_REFUSAL_TEXT_CHARS].lower()
+    for phrase, refusal in TEXT_RULES:
+        if phrase in line:
+            return refusal
+    return "other"
+
+
+#: FindLegacyRefusal: `error:`, `refused:`, `failed:`, and `unchanged` only when `refused` follows it.
+LEGACY_REFUSAL = re.compile(r"\s*(?:(?:error|refused|failed):|unchanged: *refused(?:[;:,. ]|$)"
+                            r"|unchanged(?:\r?\n|\\r\\n|\\n)refused:)")
+
+
+def legacy_refusal_body(text):
+    """The text after the refusal token of an answer without a result line, or None."""
+    match = LEGACY_REFUSAL.match(text or "")
+    return text[match.end():] if match else None
 
 
 def unwrap_envelope(text):
@@ -195,9 +389,8 @@ def classify_result(text, error):
             return None
     if error:
         return "engine_error"
-    if first_token(text) in ("error", "refused", "failed"):
-        return "other"
-    return None
+    body = legacy_refusal_body(text)
+    return None if body is None else from_refusal_text(body)
 
 
 def args_hash(arguments):

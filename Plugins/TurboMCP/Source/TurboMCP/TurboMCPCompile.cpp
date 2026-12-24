@@ -447,7 +447,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
     // Report checkout separately from persistence. Providers may not support
     // locking, and a checkout result alone proves neither a write nor a lock.
 	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
-		FTurboMCPSourceControlWrite::Plan(Parts), TEXT("E-SAVE"));
+		FTurboMCPSourceControlWrite::Plan(Parts),
+		bWithoutThumbnail ? TEXT("EditTurboMCPSaveWithoutThumbnail") : TEXT("EditTurboMCPSave"));
 
 	// Warnings raised during the saves are counted and attributed, never pasted.
 	FTurboMCPLogCapture Capture;

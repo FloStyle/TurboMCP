@@ -8,6 +8,7 @@
 
 #include "TurboMCPCapture.h"
 #include "TurboMCPPlayViewport.h"
+#include "TurboMCPCaptureFiles.h"
 #include "Rendering/SlateRenderer.h"
 
 #include "Tools/TurboMCPToolsets.h"
@@ -649,36 +650,17 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	}
 	else
 	{
-		const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(Target.TrimStartAndEnd());
-		if (!Parsed.IsComplete())
+		// The shared ID rule, so a capture accepts and refuses the same IDs as the graph tools.
+		FString IdError;
+		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(Graph, Target, IdError);
+		if (Match == nullptr)
 		{
-			return FString::Printf(
-				TEXT("error: '%s' is not a node ID. Pass one in the form ")
-				TEXT("AssetName:GraphName:NodeKey, or an ID printed by ")
-				TEXT("ReadTurboMCPNodeFind."), *Target);
+			return TEXT("error: ") + IdError + TEXT(" Nothing was captured.");
 		}
 
-		TArray<UEdGraphNode*> Matches;
-		const int32 MatchCount =
-			TurboMCPNodeId::FindNodesByKey(Graph, Parsed.NodeKey, Matches);
-		if (MatchCount == 0)
-		{
-			return FString::Printf(
-				TEXT("error: no node in %s has the key %s, so nothing was captured. ")
-				TEXT("Use ReadTurboMCPNodeFind to get a current ID."),
-				*Graph->GetName(), *Parsed.NodeKey);
-		}
-		if (MatchCount > 1)
-		{
-			return FString::Printf(
-				TEXT("error: the key %s fits %d nodes in %s, so the frame would be ")
-				TEXT("ambiguous. Use more digits."),
-				*Parsed.NodeKey, MatchCount, *Graph->GetName());
-		}
-
-		Targets.Add(Matches[0]);
+		Targets.Add(Match);
 		FrameLabel = FString::Printf(TEXT("node %s"),
-			*TurboMCPNodeId::GetNodeTitle(Matches[0]));
+			*TurboMCPNodeId::GetNodeTitle(Match));
 	}
 
 	if (Targets.Num() == 0)
@@ -796,10 +778,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
         // Slate graph render targets do not retain meaningful output alpha; export the composited RGB.
         for(FColor& Pixel:PicturePixels) Pixel.A=255;
         TArray64<uint8> PicturePng; FImageUtils::PNGCompressImageArray(Width,Height,PicturePixels,PicturePng);
-        const FString PictureFolder=FPaths::ProjectSavedDir()/TEXT("TurboMCP/Captures");
-        IFileManager::Get().MakeDirectory(*PictureFolder,true);
-        const FString PicturePath=FPaths::ConvertRelativePathToFull(PictureFolder/FString::Printf(TEXT("%s_%s_native_%dx%d_%s.png"),*Blueprint->GetName(),*Graph->GetName(),Width,Height,*FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-        if(PicturePng.IsEmpty() || !FFileHelper::SaveArrayToFile(PicturePng,*PicturePath)) return TEXT("error: capture PNG could not be saved");
+        FString PicturePath, PictureError;
+        if(!TurboMCPCaptureFiles::Write(PicturePng,FString::Printf(TEXT("%s_%s_native_%dx%d"),*Blueprint->GetName(),*Graph->GetName(),Width,Height),PicturePath,PictureError))
+            return TEXT("error: capture PNG could not be saved: ")+PictureError;
         // This is a scale warning, not an OCR/readability verdict. Even a 1:1
         // image can contain clipped or small text, so always inspect the pixels.
         const FString Readability=NativeZoom<0.75f
@@ -893,18 +874,15 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			TEXT("to render."), WindowWidth, WindowHeight);
 	}
 
-	// The one place in the plugin that pumps Slate. It exists only so the newly opened
-	// tab measures itself and comes to the front.
-	//
-	// ONE TICK IS NOT ENOUGH. A tab that has just been requested needs the layout pass AND the
-	// activation pass: after a single tick the graph panel still reports a size of 0x0, with its tab
-	// drawn greyed out in the window rather than active. So several ticks are pumped with a real
-	// delta time, and the loop stops early as soon as the panel reports a size.
+	// A new tab needs a layout pass and an activation pass, so one tick is not enough.
+	// Time and widgets only: the platform pass dispatches queued user input inside the tool call.
+	// An idle Slate skips its draw in that tick, so the window is drawn explicitly.
 	if (FSlateApplication::IsInitialized())
 	{
 		for (int32 Attempt = 0; Attempt < 8; ++Attempt)
 		{
-			FSlateApplication::Get().Tick(ESlateTickType::All);
+			FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
+			FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
 			Window->SlatePrepass(1.0f);
 
 			const FVector2D GraphSize = GraphEditor->GetTickSpaceGeometry().GetAbsoluteSize();
@@ -1050,21 +1028,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			}
 			else
 			{
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
 				const FString SafeGraph = Graph->GetName().Replace(TEXT(" "), TEXT("_"));
-				ImagePath = FPaths::Combine(Folder,
-					FString::Printf(TEXT("%s_%s_window.png"),
-						*Blueprint->GetName(), *SafeGraph));
-
-				if (!FFileHelper::SaveArrayToFile(PngBytes, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
-				else
+				if (TurboMCPCaptureFiles::Write(PngBytes,
+					FString::Printf(TEXT("%s_%s_window"), *Blueprint->GetName(), *SafeGraph), ImagePath, RenderError))
 				{
 					// What was framed, stated plainly so the caller is not misled into
 					// thinking this is a picture of the graph alone.
@@ -1163,18 +1129,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			}
 			else
 			{
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-				ImagePath = FPaths::Combine(Folder,
-					FString::Printf(TEXT("%s_%s_debug-window_%dx%d.png"),
-						*Blueprint->GetName(), *Graph->GetName(), Width, Height));
-
-				if (!FFileHelper::SaveArrayToFile(PngData, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
+				TurboMCPCaptureFiles::Write(PngData,
+					FString::Printf(TEXT("%s_%s_debug-window_%dx%d"), *Blueprint->GetName(), *Graph->GetName(), Width, Height),
+					ImagePath, RenderError);
 			}
 		}
 		else
@@ -1254,10 +1211,6 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			}
 			else
 			{
-				const FString Folder = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("TurboMCP"), TEXT("Captures"));
-				IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
 				// The name says what was framed, so a folder of captures is readable
 				// without opening them.
 				const FString SafeGraph = Graph->GetName().Replace(TEXT(" "), TEXT("_"));
@@ -1267,16 +1220,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 				// for a precedence mistake.
 				const FString ModeLabel = WantedMode.IsEmpty()
 					? FString(TEXT("graph")) : WantedMode;
-				const FString FileName = FString::Printf(TEXT("%s_%s_%s_%dx%d.png"),
-					*Blueprint->GetName(), *SafeGraph, *ModeLabel,
-					Width, Height);
-				ImagePath = FPaths::Combine(Folder, FileName);
-
-				if (!FFileHelper::SaveArrayToFile(PngData, *ImagePath))
-				{
-					RenderError = FString::Printf(TEXT("could not write %s"), *ImagePath);
-					ImagePath.Empty();
-				}
+				TurboMCPCaptureFiles::Write(PngData,
+					FString::Printf(TEXT("%s_%s_%s_%dx%d"), *Blueprint->GetName(), *SafeGraph, *ModeLabel, Width, Height),
+					ImagePath, RenderError);
 			}
 		}
 

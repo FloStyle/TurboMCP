@@ -268,6 +268,7 @@ bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
     const FString First = Preview(); AddInfo(First);
     TestTrue(TEXT("Member preview succeeds"), First.StartsWith(TEXT("preview:")));
     TestTrue(TEXT("Preview lists owner, child and external caller"), First.Contains(Owner->GetPathName()) && First.Contains(Child->GetPathName()) && First.Contains(Caller->GetPathName()));
+    TestTrue(TEXT("Preview reports the size of its direct scan"), First.Contains(TEXT("registered packages inspected:")));
     TestFalse(TEXT("Preview leaves package clean"), Package->IsDirty());
     TestEqual(TEXT("Preview leaves declaration unchanged"), Owner->NewVariables[0].VarName, FName(TEXT("Value")));
     SetDefault(Owner, TEXT("Value"), 43); SetDefault(Child, TEXT("Value"), 43);
@@ -388,12 +389,181 @@ bool FTurboMCPVariableDispatcherRefusalTest::RunTest(const FString& Parameters)
     AddInfo(Rename);
     TestTrue(TEXT("Dispatcher rename refusal names the working tools"), Rename.StartsWith(TEXT("error:"))
         && Rename.Contains(TEXT("ReadTurboMCPNodeFind")) && Rename.Contains(TEXT("EditTurboMCPCompile")));
+    TestTrue(TEXT("Dispatcher rename refusal states the scope and the safe alternative"),
+        Rename.Contains(TEXT("out of scope")) && Rename.Contains(TEXT("Safe alternative: rename the dispatcher in the Blueprint editor")));
+    for (const TCHAR* Toolset : {TEXT("TurboMCPPreviewToolset"), TEXT("TurboMCPEditToolset")})
+    {
+        const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset,
+            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRename") : TEXT("schema:PreviewTurboMCPVariableRename"));
+        TestTrue(FString(TEXT("Rename help documents the dispatcher scope: ")) + Toolset, Help.Contains(TEXT("dispatcher")));
+    }
     TestEqual(TEXT("Refusals keep every declaration"), Owner->NewVariables.Num(), Declarations);
 
     const FString Ordinary = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("UnusedCount"));
     AddInfo(Ordinary);
     TestTrue(TEXT("Unused member previews with its bounded scan size"), Ordinary.StartsWith(TEXT("preview:"))
         && Ordinary.Contains(TEXT("registered packages inspected:")));
+    return !HasAnyErrors();
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPFunctionDependencyScan.h"
+namespace TurboMCPVariableRemoval
+{
+FString ReferenceLoadBlocker(FName Seed, TFunctionRef<bool(FName)> IsLoaded,
+    TFunctionRef<bool(FName)> IsMapOrRedirector, TFunctionRef<bool(FName, TArray<FName>&)> GetHardDependencies);
+}
+// The load preflight of a referencer must not count the dependency tree of a loaded
+// Blueprint. A synthetic graph stands in for a large widget, because 3000 disk packages would not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableRemoveScanBoundsTest,
+    "TurboMCP.Variables.RemoveScanBounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPVariableRemoveScanBoundsTest::RunTest(const FString& Parameters)
+{
+    const FName Seed(TEXT("/Game/Tests/Referencer"));
+    const FName Owner(TEXT("/Game/Tests/LargeWidget"));
+    const FName Small(TEXT("/Game/Tests/SmallUnloaded"));
+    const FName Map(TEXT("/Game/Tests/SomeMap"));
+    TMap<FName, TArray<FName>> Links;
+    Links.FindOrAdd(Seed) = {Owner, Small, FName(TEXT("/Script/Engine"))};
+    TSet<FName> Loaded{Owner};
+    FName Previous = Owner;
+    for (int32 Index = 0; Index < 3000; ++Index)
+    {
+        const FName Next(*FString::Printf(TEXT("/Game/Tests/WidgetDependency_%04d"), Index));
+        Links.FindOrAdd(Previous).Add(Next);
+        Loaded.Add(Next);
+        Previous = Next;
+    }
+    // The loaded part of the tree also holds a map; loading the referencer cannot load it again.
+    Links.FindOrAdd(Previous).Add(Map);
+    Loaded.Add(Map);
+    TSet<FName> Maps{Map};
+    int32 Walked = 0;
+    auto Dependencies = [&Links, &Walked](FName Package, TArray<FName>& Out)
+    {
+        ++Walked;
+        if (const TArray<FName>* Found = Links.Find(Package)) Out.Append(*Found);
+        return true;
+    };
+    auto IsMap = [&Maps](FName Package) { return Maps.Contains(Package); };
+    const FString Pruned = TurboMCPVariableRemoval::ReferenceLoadBlocker(Seed,
+        [&Loaded](FName Package) { return Loaded.Contains(Package); }, IsMap, Dependencies);
+    TestTrue(TEXT("A loaded Blueprint ends the walk: ") + Pruned, Pruned.IsEmpty());
+    TestEqual(TEXT("Only the referencer and its unloaded dependency are walked"), Walked, 2);
+
+    const FString Unpruned = TurboMCPVariableRemoval::ReferenceLoadBlocker(Seed,
+        [](FName) { return false; }, [](FName) { return false; }, Dependencies);
+    TestTrue(TEXT("An unloaded tree above the bound refuses and states the bound: ") + Unpruned,
+        Unpruned.Contains(TEXT("more than 2048 unloaded hard dependency packages")));
+
+    Maps.Add(Small);
+    const FString UnloadedMap = TurboMCPVariableRemoval::ReferenceLoadBlocker(Seed,
+        [&Loaded](FName Package) { return Loaded.Contains(Package); }, IsMap, Dependencies);
+    TestTrue(TEXT("An unloaded map dependency still refuses: ") + UnloadedMap, UnloadedMap.Contains(TEXT("map or redirector dependency: /Game/Tests/SmallUnloaded")));
+
+    const FString Missing = TurboMCPVariableRemoval::ReferenceLoadBlocker(Seed,
+        [](FName) { return false; }, [](FName) { return false; }, [](FName, TArray<FName>&) { return false; });
+    TestTrue(TEXT("Missing dependency metadata refuses"), Missing.Contains(TEXT("dependency metadata unavailable")));
+
+    // The direct referencer traversal flags its own limit, so the remove refusal can name its next step.
+    TArray<FName> Seeds{Owner};
+    const FTurboMCPFunctionPackageScan Over = FTurboMCPFunctionDependencyScan::CollectPackages(Seeds,
+        [](FName, TArray<FName>& Out)
+        {
+            for (int32 Index = 0; Index <= FTurboMCPFunctionPackageScan::MaxCandidates; ++Index)
+                Out.Add(FName(*FString::Printf(TEXT("/Game/Tests/User_%05d"), Index)));
+        },
+        [](FName, FString&) { return false; });
+    TestTrue(TEXT("Candidate limit is flagged"), Over.bLimitExceeded && !Over.Error.IsEmpty());
+    const FTurboMCPFunctionPackageScan Under = FTurboMCPFunctionDependencyScan::CollectPackages(Seeds,
+        [](FName, TArray<FName>& Out) { Out.Add(FName(TEXT("/Game/Tests/OneUser"))); },
+        [](FName, FString&) { return false; });
+    TestFalse(TEXT("A small scan is not flagged"), Under.bLimitExceeded || !Under.Error.IsEmpty());
+
+    for (const TCHAR* Toolset : {TEXT("TurboMCPPreviewToolset"), TEXT("TurboMCPEditToolset")})
+    {
+        const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset,
+            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRemove") : TEXT("schema:PreviewTurboMCPVariableRemove"));
+        TestTrue(FString(TEXT("Remove help states the scan limits: ")) + Toolset, Help.Contains(TEXT("4096")) && Help.Contains(TEXT("2048")));
+    }
+    return !HasAnyErrors();
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPFunctionDependencyScan.h"
+namespace TurboMCPVariableRemoval::MemberRename
+{
+FString ScanPackages(const TArray<FName>& ClassPackages, TFunctionRef<bool(FName, TArray<FName>&)> GetReferencers,
+    TFunctionRef<bool(FName)> IsUnsaved, TFunctionRef<bool(FName, FString&)> InspectCandidate, TArray<FName>& OutPackages);
+}
+// Issue #69: the member rename uses the scan of the member remove. A long chain of transitive referencers
+// is not inspected, and a reader in a referencer of a child Blueprint is. A synthetic registry stands
+// in for the 300 disk packages that the old 256-package limit refused.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameScanBoundsTest,
+    "TurboMCP.Variables.RenameScanBounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberRenameScanBoundsTest::RunTest(const FString& Parameters)
+{
+    using TurboMCPVariableRemoval::MemberRename::ScanPackages;
+    const FName Owner(TEXT("/Game/Tests/RenameOwner"));
+    const FName Direct(TEXT("/Game/Tests/RenameReader"));
+    const FName Child(TEXT("/Game/Tests/RenameChild"));
+    const FName ChildReader(TEXT("/Game/Tests/RenameChildReader"));
+    TMap<FName, TArray<FName>> Referencers;
+    Referencers.FindOrAdd(Owner) = {Direct, Child};
+    Referencers.FindOrAdd(Child) = {ChildReader};
+    FName Previous = Direct;
+    for (int32 Index = 0; Index < 300; ++Index)
+    {
+        const FName Next(*FString::Printf(TEXT("/Game/Tests/RenameConsumer_%03d"), Index));
+        Referencers.FindOrAdd(Previous).Add(Next);
+        Previous = Next;
+    }
+    auto GetReferencers = [&Referencers](FName Package, TArray<FName>& Out)
+    {
+        if (const TArray<FName>* Found = Referencers.Find(Package)) Out.Append(*Found);
+        return true;
+    };
+    TArray<FName> Inspected;
+    auto Inspect = [&Inspected, &Child](FName Package, FString&) { Inspected.Add(Package); return Package == Child; };
+    TArray<FName> Packages;
+    const FString Error = ScanPackages({Owner}, GetReferencers, [](FName) { return false; }, Inspect, Packages);
+    TestTrue(TEXT("A chain of 300 transitive referencers does not refuse: ") + Error, Error.IsEmpty());
+    TestEqual(TEXT("Only direct referencers of the owner and of its child are candidates"), Packages.Num(), 4);
+    TestTrue(TEXT("A referencer of the child Blueprint is inspected"), Inspected.Contains(ChildReader));
+    TestFalse(TEXT("A consumer of a reader is not inspected"), Inspected.Contains(FName(TEXT("/Game/Tests/RenameConsumer_000"))));
+
+    const FString Over = ScanPackages({Owner},
+        [](FName, TArray<FName>& Out)
+        {
+            for (int32 Index = 0; Index <= FTurboMCPFunctionPackageScan::MaxCandidates; ++Index)
+                Out.Add(FName(*FString::Printf(TEXT("/Game/Tests/RenameUser_%05d"), Index)));
+            return true;
+        },
+        [](FName) { return false; }, [](FName, FString&) { return false; }, Packages);
+    TestTrue(TEXT("The candidate limit refuses with the rename next step: ") + Over,
+        Over.Contains(TEXT("More than 4096 packages refer directly")) && Over.Contains(TEXT("My Blueprint panel")));
+
+    auto NoMetadata = [](FName, TArray<FName>&) { return false; };
+    TestTrue(TEXT("Missing referencer metadata of a saved package refuses"),
+        ScanPackages({Owner}, NoMetadata, [](FName) { return false; }, Inspect, Packages).Contains(TEXT("Referencer metadata is unavailable")));
+    TestTrue(TEXT("An unsaved package has no referencer metadata, and the resident scan covers it"),
+        ScanPackages({Owner}, NoMetadata, [](FName) { return true; }, Inspect, Packages).IsEmpty());
+
+    const FString Refused = ScanPackages({Owner}, GetReferencers, [](FName) { return false; },
+        [](FName, FString& Why) { Why = TEXT("A map needs manual inspection: /Game/Tests/Map."); return false; }, Packages);
+    TestTrue(TEXT("An inspection refusal reaches the caller: ") + Refused, Refused.StartsWith(TEXT("A map needs manual inspection")));
+
+    for (const TCHAR* Toolset : {TEXT("TurboMCPPreviewToolset"), TEXT("TurboMCPEditToolset")})
+    {
+        const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(Toolset,
+            FCString::Strcmp(Toolset, TEXT("TurboMCPEditToolset")) == 0 ? TEXT("schema:EditTurboMCPVariableRename") : TEXT("schema:PreviewTurboMCPVariableRename"));
+        AddInfo(Help.Left(600));
+        TestFalse(FString(TEXT("Rename help no longer states the 256-package limit: ")) + Toolset, Help.Contains(TEXT("256")));
+    }
+    const FString PreviewHelp = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCPPreviewToolset"), TEXT("schema:PreviewTurboMCPVariableRename"));
+    TestTrue(TEXT("Rename help states the direct scan and its limit"), PreviewHelp.Contains(TEXT("direct referencers")) && PreviewHelp.Contains(TEXT("4096")));
     return !HasAnyErrors();
 }
 #endif

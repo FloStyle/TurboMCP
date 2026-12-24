@@ -1,12 +1,12 @@
 # Project status
 
-[Documentation](README.md) | [Issues](github-issues.md) | [2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md)
+[Documentation](README.md) | [Issues](github-issues.md) | [2.1.0 plan](release-2.1.0.md) | [2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md)
 
-TurboMCP 1.0.0 is stable for Windows on the Unreal Engine 5.8.4 source build. TurboMCP 2.0.0 is in preparation. From 2.0.0, the only supported engine is the Unreal Engine 5.9.0 source build in [engine.lock.json](../engine.lock.json), and Unreal 5.8.4 is not verified. The 2.0.0 build and test evidence is pending. Launcher builds are not certified.
+TurboMCP 1.0.0 is stable for Windows on the Unreal Engine 5.8.4 source build. TurboMCP 2.0.0 is stable for Windows on the Unreal Engine 5.9.0 source build. TurboMCP 2.1.0 is in development for the same engine. From 2.0.0, the only supported engine is the Unreal Engine 5.9.0 source build in [engine.lock.json](../engine.lock.json), and Unreal 5.8.4 is not verified. Launcher builds are not certified.
 
 | Target | Status |
 | --- | --- |
-| Windows, Unreal Engine 5.9.0 source | 2.0.0 in preparation; pinned in [engine.lock.json](../engine.lock.json); evidence pending, see [the 2.0.0 record](release-2.0.0.md) |
+| Windows, Unreal Engine 5.9.0 source | Stable 2.0.0; pinned in [engine.lock.json](../engine.lock.json), see [the 2.0.0 record](release-2.0.0.md). [2.1.0](release-2.1.0.md) is in development |
 | Windows, Unreal Engine 5.8.4 source | Stable 1.0.0 (commit `f45729c0`). Not verified from 2.0.0 |
 | Installed / Launcher engine | Not certified; no packaging or clean-consumer validation |
 | Other platforms | Outside the first release scope |

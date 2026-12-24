@@ -39,14 +39,12 @@ UEdGraph* FindGraph(UBlueprint* B, const FString& Name) {
         return Matches == 1 ? Graph : nullptr;
 }
 
+UEdGraphNode* FindNode(UEdGraph* G, const FString& Id, FString& OutError) {
+ return TurboMCPNodeId::SelectNode(G, Id, OutError);
+}
 UEdGraphNode* FindNode(UEdGraph* G, const FString& Id) {
- if (!G || Id.IsEmpty()) return nullptr;
- UEdGraphNode* Match = nullptr;
- const FString Wanted = Id.TrimStartAndEnd();
- for (UEdGraphNode* N : G->Nodes)
-  if (N && (TurboMCPNodeId::MakeForNode(N, true) == Wanted || TurboMCPNodeId::MakeForNode(N, false) == Wanted))
-  { if (Match && Match != N) return nullptr; Match = N; }
- return Match;
+ FString Unused;
+ return FindNode(G, Id, Unused);
 }
 UEdGraphPin* FindPin(UEdGraphNode* N, const FString& Name, EEdGraphPinDirection Direction) {
  if (!N) return nullptr;
@@ -104,18 +102,19 @@ bool FTurboMCPGraphRepoint::PlanOnGraph(UBlueprint* B,UEdGraph* G,UEdGraph* Iden
  else if(Keep.Equals(TEXT("false"),ESearchCase::IgnoreCase) || Keep==TEXT("0")) Out.bKeepSource=false;
  else { Error=TEXT("keepSource must be true/false or 1/0"); return false; }
  if(!B || !G || !IdentityGraph || !G->GetSchema()) { Error=TEXT("graph or schema unavailable"); return false; }
+ FString IdError;
  auto Locate=[&](const FString& Id)->UEdGraphNode*
  {
-     UEdGraphNode* Original=FindNode(IdentityGraph,Id);
+     UEdGraphNode* Original=FindNode(IdentityGraph,Id,IdError);
      return Original?TurboMCPGraphScratch::ByGuid(G,Original->NodeGuid):nullptr;
  };
  // Scratch graphs may be renamed during duplication; apply must resolve the live graph.
  Out.GraphName=IdentityGraph->GetName(); Out.NodeCountBefore=G->Nodes.Num();
- UEdGraphNode* Source=Locate(SourceNodeId); if (!Source) { Out.Refusals.Add(FString::Printf(TEXT("source node '%s' was not found"),*SourceNodeId)); return true; }
+ UEdGraphNode* Source=Locate(SourceNodeId); if (!Source) { Out.Refusals.Add(TEXT("source: ")+(IdError.IsEmpty()?TEXT("node is missing from the preview copy"):IdError)); return true; }
  UEdGraphPin* SourceOut=FindPin(Source,SourcePin,EGPD_Output); if (!SourceOut) { Out.Refusals.Add(FString::Printf(TEXT("source '%s' has no unique output pin named '%s'"),*SourceNodeId,*SourcePin)); return true; }
  if (TargetNodeId.IsEmpty() && TargetTypeId.IsEmpty()) { Out.Refusals.Add(TEXT("targetTypeId is required when targetNodeId is empty")); return true; }
  UEdGraphNode* Target=nullptr;
- if (!TargetNodeId.IsEmpty()) { Target=Locate(TargetNodeId); if (!Target) { Out.Refusals.Add(FString::Printf(TEXT("target node '%s' was not found"),*TargetNodeId)); return true; } }
+ if (!TargetNodeId.IsEmpty()) { Target=Locate(TargetNodeId); if (!Target) { Out.Refusals.Add(TEXT("target: ")+(IdError.IsEmpty()?TEXT("node is missing from the preview copy"):IdError)); return true; } }
  else { FString Note; Target=FTurboMCPNodeType::BuildProbeNode(B,G,TargetTypeId,Note); Out.bCreateTarget=true; if (!Target) { Out.Refusals.Add(FString::Printf(TEXT("could not build target type '%s': %s"),*TargetTypeId,*Note)); return true; } }
  if (Target == Source) { Out.Refusals.Add(TEXT("source and target must be different nodes; deleting the source must not delete the target")); return true; }
  UEdGraphPin* TargetOut=FindPin(Target,TargetPin,EGPD_Output); if (!TargetOut) {

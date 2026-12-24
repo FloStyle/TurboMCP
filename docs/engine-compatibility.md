@@ -10,7 +10,7 @@ The owner decided on 2026-12-19 that TurboMCP 2.0.0 is a major version whose onl
 
 | Engine | State from 2.0.0 |
 | --- | --- |
-| Unreal 5.9.0 source build, commit 3eff67728f3a | Pinned in `engine.lock.json`. The 2.0.0 build and test evidence is pending. See [the 2.0.0 record](release-2.0.0.md). |
+| Unreal 5.9.0 source build, commit 3eff67728f3a | Pinned in `engine.lock.json`. The build and test evidence is in [the 2.0.0 record](release-2.0.0.md). |
 | Unreal 5.8.4 | Not verified. The 5.8.4 branches of the version adapters (`TURBOMCP_UE59_OR_LATER`) stay in the source as unverified code. Their removal is follow-up work. |
 | Installed (Launcher) 5.9.0 | Not verified. |
 

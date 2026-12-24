@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "plugin_tree": "a9566fb04ef66093e630e5519fe45fc34c136966",
+  "plugin_tree": "ec142be67d07326fac270ddad2e23085bfa68d01",
   "scope": "All AICallable declarations in the single toolset header, qualified C++ definition locations, and static Python test references. Not a semantic or runtime certification.",
   "counts": {
-    "tools": 202,
+    "tools": 204,
     "by_toolset": {
-      "UTurboMCPEditToolset": 84,
+      "UTurboMCPEditToolset": 85,
       "UTurboMCPLookToolset": 6,
-      "UTurboMCPPreviewToolset": 71,
+      "UTurboMCPPreviewToolset": 72,
       "UTurboMCPReadToolset": 41
     }
   },
@@ -65,7 +65,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 293
+          "line": 292
         }
       ],
       "test_references": [
@@ -89,7 +89,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 157
+          "line": 156
         }
       ],
       "test_references": [
@@ -112,7 +112,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp",
-          "line": 256
+          "line": 260
         }
       ],
       "test_references": [
@@ -140,7 +140,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 715
+          "line": 692
         }
       ],
       "test_references": [
@@ -166,7 +166,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 721
+          "line": 698
         }
       ],
       "test_references": [],
@@ -434,7 +434,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableRowsTools.cpp",
-          "line": 162
+          "line": 192
         }
       ],
       "test_references": [
@@ -460,7 +460,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDelegateRetarget.cpp",
-          "line": 104
+          "line": 107
         }
       ],
       "test_references": [],
@@ -482,7 +482,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDiagnosticConsole.cpp",
-          "line": 172
+          "line": 347
         }
       ],
       "test_references": [
@@ -728,7 +728,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 676
+          "line": 653
         }
       ],
       "test_references": [],
@@ -829,7 +829,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 552
+          "line": 549
         }
       ],
       "test_references": [
@@ -927,7 +927,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 709
+          "line": 686
         }
       ],
       "test_references": [],
@@ -1006,7 +1006,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 703
+          "line": 680
         }
       ],
       "test_references": [
@@ -1030,7 +1030,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 699
+          "line": 676
         }
       ],
       "test_references": [
@@ -1208,7 +1208,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 376
+          "line": 416
         }
       ],
       "test_references": [],
@@ -1232,7 +1232,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 499
+          "line": 541
         }
       ],
       "test_references": [],
@@ -1416,7 +1416,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodePinGrowth.cpp",
-          "line": 116
+          "line": 117
         }
       ],
       "test_references": [],
@@ -1581,7 +1581,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 684
+          "line": 685
         }
       ],
       "test_references": [
@@ -1614,7 +1614,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp",
-          "line": 691
+          "line": 692
         }
       ],
       "test_references": [
@@ -1715,7 +1715,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableFlagsEdit.cpp",
-          "line": 83
+          "line": 80
         }
       ],
       "test_references": [],
@@ -1737,7 +1737,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 269
+          "line": 307
         }
       ],
       "test_references": [],
@@ -1760,7 +1760,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 800
+          "line": 898
         }
       ],
       "test_references": [],
@@ -1861,6 +1861,31 @@
       ],
       "test_references": [
         "Tools/test-tool-text-inventory.py"
+      ],
+      "static_call_evidence": "name_reference_only",
+      "implementation_evidence": "definition_located",
+      "runtime_evidence": "not_certified",
+      "release_disposition": "experimental_pending_acceptance",
+      "investment_decision": "compare-native-before-expanding"
+    },
+    {
+      "id": "EditTurboMCPWidgetClassReplace",
+      "toolset": "UTurboMCPEditToolset",
+      "parameters": [
+        "Asset",
+        "Widget",
+        "NewClass",
+        "Confirm"
+      ],
+      "family": "widget",
+      "definitions": [
+        {
+          "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetClassReplace.cpp",
+          "line": 1181
+        }
+      ],
+      "test_references": [
+        "Tools/test-widget-class-replace.py"
       ],
       "static_call_evidence": "name_reference_only",
       "implementation_evidence": "definition_located",
@@ -2043,7 +2068,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCapture.cpp",
-          "line": 97
+          "line": 98
         }
       ],
       "test_references": [
@@ -2053,6 +2078,7 @@
         "Tools/test-capture.py",
         "Tools/test-layout-output.py",
         "Tools/test-mcp-media-runtime.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-tool-text-inventory.py",
         "Tools/test-vision-workflow.py"
       ],
@@ -2104,7 +2130,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPLayout.cpp",
-          "line": 247
+          "line": 242
         }
       ],
       "test_references": [
@@ -2188,7 +2214,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetPreview.cpp",
-          "line": 48
+          "line": 49
         }
       ],
       "test_references": [
@@ -2253,7 +2279,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 292
+          "line": 291
         }
       ],
       "test_references": [
@@ -2276,7 +2302,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 156
+          "line": 155
         }
       ],
       "test_references": [
@@ -2327,7 +2353,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 712
+          "line": 689
         }
       ],
       "test_references": [
@@ -2353,7 +2379,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 718
+          "line": 695
         }
       ],
       "test_references": [],
@@ -2539,7 +2565,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDataTableRowsTools.cpp",
-          "line": 154
+          "line": 184
         }
       ],
       "test_references": [
@@ -2564,7 +2590,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDelegateRetarget.cpp",
-          "line": 102
+          "line": 105
         }
       ],
       "test_references": [],
@@ -2585,7 +2611,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPDiagnosticConsole.cpp",
-          "line": 168
+          "line": 343
         }
       ],
       "test_references": [
@@ -2805,7 +2831,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 674
+          "line": 651
         }
       ],
       "test_references": [],
@@ -2860,7 +2886,8 @@
       "test_references": [
         "Tools/test-bp-lint.py",
         "Tools/test-graph-dead.py",
-        "Tools/test-graph-roundtrip.py"
+        "Tools/test-graph-roundtrip.py",
+        "Tools/test-optional-parameters.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
@@ -2908,7 +2935,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 551
+          "line": 548
         }
       ],
       "test_references": [
@@ -2932,7 +2959,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphTidyTools.cpp",
-          "line": 554
+          "line": 551
         }
       ],
       "test_references": [
@@ -3005,7 +3032,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 706
+          "line": 683
         }
       ],
       "test_references": [],
@@ -3060,6 +3087,7 @@
         }
       ],
       "test_references": [
+        "Tools/test-agent-help.py",
         "Tools/test-c09-success.py",
         "Tools/test-graph-repoint.py"
       ],
@@ -3082,7 +3110,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 701
+          "line": 678
         }
       ],
       "test_references": [
@@ -3106,7 +3134,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRefactorTools.cpp",
-          "line": 697
+          "line": 674
         }
       ],
       "test_references": [
@@ -3286,7 +3314,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 374
+          "line": 414
         }
       ],
       "test_references": [],
@@ -3309,7 +3337,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 497
+          "line": 539
         }
       ],
       "test_references": [],
@@ -3445,7 +3473,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodePinGrowth.cpp",
-          "line": 114
+          "line": 115
         }
       ],
       "test_references": [],
@@ -3502,6 +3530,7 @@
         "Tools/test-batch-tools.py",
         "Tools/test-graph-append.py",
         "Tools/test-node-pins-owner.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-tool-text-inventory.py"
       ],
       "static_call_evidence": "parsed_call",
@@ -3661,7 +3690,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableFlagsEdit.cpp",
-          "line": 81
+          "line": 78
         }
       ],
       "test_references": [],
@@ -3682,7 +3711,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 267
+          "line": 305
         }
       ],
       "test_references": [],
@@ -3704,7 +3733,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPVariableRemove.cpp",
-          "line": 798
+          "line": 896
         }
       ],
       "test_references": [],
@@ -3780,6 +3809,30 @@
       ],
       "test_references": [],
       "static_call_evidence": "missing",
+      "implementation_evidence": "definition_located",
+      "runtime_evidence": "not_certified",
+      "release_disposition": "experimental_pending_acceptance",
+      "investment_decision": "compare-native-before-expanding"
+    },
+    {
+      "id": "PreviewTurboMCPWidgetClassReplace",
+      "toolset": "UTurboMCPPreviewToolset",
+      "parameters": [
+        "Asset",
+        "Widget",
+        "NewClass"
+      ],
+      "family": "widget",
+      "definitions": [
+        {
+          "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPWidgetClassReplace.cpp",
+          "line": 1176
+        }
+      ],
+      "test_references": [
+        "Tools/test-widget-class-replace.py"
+      ],
+      "static_call_evidence": "name_reference_only",
       "implementation_evidence": "definition_located",
       "runtime_evidence": "not_certified",
       "release_disposition": "experimental_pending_acceptance",
@@ -4112,6 +4165,7 @@
       "test_references": [
         "Tools/test-call-cost.py",
         "Tools/test-call-log.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-tool-text-inventory.py"
       ],
       "static_call_evidence": "parsed_call",
@@ -4244,6 +4298,7 @@
         "Tools/test-asset-tools.py",
         "Tools/test-capture-framing.py",
         "Tools/test-field-open-diagnostic.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-refs-batch.py",
         "Tools/test-save-thumbnail-option.py",
         "Tools/test-save-undo-workflow.py",
@@ -4294,7 +4349,9 @@
         }
       ],
       "test_references": [
-        "Tools/test-editor-log.py"
+        "Tools/test-diagnostic-console.py",
+        "Tools/test-editor-log.py",
+        "Tools/test-optional-parameters.py"
       ],
       "static_call_evidence": "parsed_call",
       "implementation_evidence": "definition_located",
@@ -4503,7 +4560,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeResolve.cpp",
-          "line": 912
+          "line": 910
         }
       ],
       "test_references": [
@@ -4537,7 +4594,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeResolve.cpp",
-          "line": 604
+          "line": 602
         }
       ],
       "test_references": [
@@ -4566,7 +4623,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPNodeResolve.cpp",
-          "line": 332
+          "line": 331
         }
       ],
       "test_references": [
@@ -4822,7 +4879,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp",
-          "line": 353
+          "line": 357
         }
       ],
       "test_references": [
@@ -4867,6 +4924,7 @@
         "Tools/test-vars-add.py",
         "Tools/test-vcs.py",
         "Tools/test-vision-workflow.py",
+        "Tools/test-widget-class-replace.py",
         "Tools/test-widget-inventory.py",
         "Tools/test-widget-retarget.py"
       ],
@@ -4884,7 +4942,7 @@
       "definitions": [
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp",
-          "line": 284
+          "line": 288
         }
       ],
       "test_references": [
@@ -4914,6 +4972,7 @@
         "Tools/test-agent-help.py",
         "Tools/test-batch-tools.py",
         "Tools/test-graph-check.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-panel-reach.py",
         "Tools/test-save-thumbnail-option.py",
         "Tools/test-tool-text-inventory.py"
@@ -4964,6 +5023,7 @@
       ],
       "test_references": [
         "Tools/test-asset-tools.py",
+        "Tools/test-optional-parameters.py",
         "Tools/test-struct.py",
         "Tools/test-tool-text-inventory.py",
         "Tools/test-type-discovery.py"

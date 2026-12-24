@@ -4,7 +4,7 @@ More context and more tools for Unreal Editor MCP workflows.
 
 TurboMCP is an addon to stock Unreal MCP. It helps an AI assistant inspect complex Blueprints, understand project data, make focused edits and investigate failures. It keeps Unreal's native toolset structure and uses the editor's APIs.
 
-**2.0.0 in preparation:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. The 2.0.0 evidence is pending; see the [2.0.0 record](docs/release-2.0.0.md).
+**2.0.0 stable:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. See the [2.0.0 record](docs/release-2.0.0.md). Version 2.1.0 is in development; see the [2.1.0 plan](docs/release-2.1.0.md).
 
 **1.0.0 stable:** Windows with the Unreal Engine 5.8.4 source build (`f45729c0`). Launcher builds are not certified. See the [1.0.0 release](https://github.com/FloStyle/TurboMCP/releases/tag/v1.0.0).
 
@@ -47,9 +47,8 @@ Use version control. Check the reported operation outcome and read the result ba
 | --- | --- |
 | `main` | Active development and reviewed fixes. Successful pushes can produce daily source prereleases. |
 | `stable` | Accepted stable releases. It starts at 1.0.0 (`ef1d1e1f`). |
-| `codex/ue59-preparation` | Unreal 5.9 candidate for 2.0.0. Its fixes are the 2.0.0 scope. The 2.0.0 evidence is pending. |
 
-Temporary work branches are merged and removed. The [Git workflow](docs/git-workflow.md) explains the three long-lived roles.
+Temporary work branches are merged and removed. The [Git workflow](docs/git-workflow.md) explains the branch roles.
 
 Daily prereleases use `daily-YYYY-MM-DD`, based on the Europe/Paris date. Successful `main` pushes update that day's snapshot after validation. Stable `v1.0.0` is a manual release with its own acceptance gates. See [release process](docs/release.md).
 

@@ -495,8 +495,8 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     };
     const auto RecordsBeforeRollback = FingerprintRecords();
     const int32 BeforeSuccess = AppliedUndoCount();
-    TestFalse(TEXT("Injected failure after live removal/write returns false"),
-        FTurboMCPGraphReplace::ApplyInternal(LivePlan, Report, Error, true));
+    FTurboMCPGraphReplace::bFailNextApplyForTest = true;
+    TestFalse(TEXT("Injected failure after live removal/write returns false"), FTurboMCPGraphReplace::Apply(LivePlan, Report, Error));
     AddInfo(Error);
     TestTrue(TEXT("Failure reports owned undo without claiming restoration"), Error.Contains(TEXT("owned undo applied; restoration is unverified")));
     TestFalse(TEXT("Failure leaves no active transaction"), GEditor->IsTransactionActive());

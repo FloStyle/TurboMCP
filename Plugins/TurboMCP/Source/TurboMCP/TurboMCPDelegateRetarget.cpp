@@ -65,8 +65,11 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
     int32 Matches=0;UEdGraph* Graph=TurboMCPNodeId::FindGraphByName(BP,GraphName,Matches);
     if (!Graph || Matches!=1 || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
         return Refuse(TEXT("GraphName must resolve to one K2 graph."));
-    auto* Node=Cast<UK2Node_CreateDelegate>(TurboMCPGraphScratch::Find(Graph,NodeId));
-    if (!Node) return Refuse(TEXT("NodeId must identify exactly one Create Event node in the named graph. Use its full reader ID."));
+    FString NodeError;
+    UEdGraphNode* Selected=TurboMCPGraphScratch::Find(Graph,NodeId,NodeError);
+    if (!Selected) return Refuse(NodeError);
+    auto* Node=Cast<UK2Node_CreateDelegate>(Selected);
+    if (!Node) return Refuse(TEXT("NodeId must identify a Create Event node."));
     int32 GuidMatches=0;for (const UEdGraphNode* Item:Graph->Nodes) if (Item && Item->NodeGuid==Node->NodeGuid) ++GuidMatches;
     if (!Node->NodeGuid.IsValid() || GuidMatches!=1) return Refuse(TEXT("Node GUID is missing or duplicated; repair its identity first."));
     TurboMCPGraphScratch::FCopy Copy;
