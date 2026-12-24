@@ -19,7 +19,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/Package.h"
 
-// Issue #64, item 2: a bare key works in every tool when it names one node in the graph of the call.
+// A bare key works in every tool when it names one node in the graph of the call.
 // An ambiguous bare key is refused by every tool with the one shared text.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeIdBareKeyEveryToolTest, "TurboMCP.NodeId.BareKeyEveryTool",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -187,6 +187,16 @@ bool FTurboMCPNodeIdBareKeyEveryToolTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Trace refuses a bare key with the shared text"), TraceError.Contains(NoScope));
     TestTrue(TEXT("Node resolve still accepts the full ID"),
         UTurboMCPReadToolset::ReadTurboMCPNodeResolve(TurboMCPNodeId::MakeForNode(A, true)).Contains(TEXT("1 resolved, 0 refused")));
+    // Two nodes with one GUID have equal IDs, so the text must not tell the caller to send one of the IDs.
+    B->NodeGuid = A->NodeGuid;
+    FString SameGuidError;
+    TestNull(TEXT("Nodes that share one GUID are refused"), TurboMCPNodeId::SelectNode(Graph, TurboMCPNodeId::MakeForNode(A, true), SameGuidError));
+    AddInfo(SameGuidError);
+    TestTrue(TEXT("The refusal names the shared GUID and both positions"), SameGuidError.Contains(TEXT("share one GUID"))
+        && SameGuidError.Contains(FString::Printf(TEXT("at (%d, %d)"), A->NodePosX, A->NodePosY))
+        && SameGuidError.Contains(FString::Printf(TEXT("at (%d, %d)"), B->NodePosX, B->NodePosY)));
+    TestTrue(TEXT("The refusal names the step in the Blueprint editor"), SameGuidError.Contains(TEXT("duplicate one of these nodes and delete the original")));
+    TestFalse(TEXT("The refusal does not offer the equal IDs"), SameGuidError.Contains(TEXT("Use one of these full IDs")));
     return !HasAnyErrors();
 }
 
