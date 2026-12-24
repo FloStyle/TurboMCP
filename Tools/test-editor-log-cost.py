@@ -8,7 +8,9 @@ name = "TurboMCP.Performance.EditorLogDevice"
 session = Session()
 session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-support["parse_run_tests_report"](raw, name)
+# Three runs show the spread. The numbers are the "cost:" lines of the editor log.
+for _ in range(3):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 print("RESULT: PASS")

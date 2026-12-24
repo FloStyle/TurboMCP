@@ -159,7 +159,7 @@ bool FTurboMCPEditorLogCostTest::RunTest(const FString&)
     // A new start opens a new log session: the retained history of the session is lost.
     FTurboMCPEditorLog::Get().Stop();
     ON_SCOPE_EXIT { FTurboMCPEditorLog::Get().Start(); };
-    for (const int32 Threads : {1, 4})
+    for (const int32 Threads : {1, 4, 8})
     {
         auto Logged = [&](FOutputDevice* Device)
         {
