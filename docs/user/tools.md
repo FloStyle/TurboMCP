@@ -300,6 +300,20 @@ TurboMCP applies one rule to its read tools while a Play In Editor session runs.
 
 A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
 
+### Search nodes of Blueprints that are not loaded
+
+`ReadTurboMCPNodeFind` loads a Blueprint only when its hard dependencies hold no map, no redirector and no unknown package. It skips each other Blueprint that is not loaded. For a skipped Blueprint, the tool reads the search tag that the editor saved in the package. This read loads nothing.
+
+| Field of the JSON answer | Meaning |
+| --- | --- |
+| `saved_index_candidates` | Skipped Blueprints with a match in the saved tag: the number of matched nodes, the first 5 nodes with GUID, graph, title, class and matched fields, the tag version and the time of the package file |
+| `saved_index_gaps` | Skipped Blueprints with a tag that the tool cannot read, and the reason, for example `empty saved search tag` or `text type: string table entry` |
+| `saved_index_assets_read_this_page` | The number of skipped Blueprints with a readable tag |
+
+The text answer has the same rows as `saved index candidate:` and `saved index gap:` lines.
+
+A candidate is not a match. The tag can be older than the graph, and it holds display names, not each name that the search of a loaded Blueprint reads. So the counts `matches_so_far` and `skipped_assets_so_far` do not change, and `complete` stays false. A skipped Blueprint with no candidate row can still hold a match. To confirm a candidate, open the Blueprint in the editor and search again: the tool reads a loaded Blueprint in memory.
+
 ### Remove or rename a member variable
 
 `EditTurboMCPVariableRemove` looks for readers of the variable before it removes the declaration. A reader refers to the class that declares the variable, or to a child Blueprint of that class. So the tool inspects only the packages that refer directly to the Blueprint or to its child Blueprints. The number of packages that the Blueprint itself depends on does not limit the removal.

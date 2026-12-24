@@ -12,11 +12,9 @@
 #include "Misc/PackageName.h"
 #include "String/Find.h"
 
-// The tag format of Unreal 5.9.0, from FFindInBlueprintJsonWriter::Close (FindInBlueprintManager.cpp):
-//   int32 version | int32 table size in bytes | table: TMap<int32, FText> | condensed JSON
-// Each byte of the first three parts is one character with the value byte + 1. Each JSON name and string is
-// a decimal index into the table. An engine upgrade that changes a text layout needs a new entry in
-// TextLayouts, and the round trip test of TurboMCPSavedSearchIndexTest.cpp fails without it.
+// Tag format: int32 version, int32 table size in bytes, table TMap<int32, FText>, condensed JSON.
+// Each byte before the JSON is one character with the value byte + 1.
+// Each JSON name and string is a decimal index into the table.
 namespace TurboMCPSavedSearchIndex
 {
 namespace
@@ -27,7 +25,7 @@ namespace
 	/** A format text can repeat a long argument, so its size is not limited by the tag length. */
 	constexpr int32 MaxRenderedCharacters = 1024;
 	constexpr int32 MaxJsonDepth = 64;
-	/** One bit per term in a table entry. */
+	/** The number of bits in FTableEntry::TermMask. */
 	constexpr int32 MaxTerms = 64;
 	constexpr int32 MaxNodeRows = 5;
 	/** More than the largest usual row: MaxNodeRows nodes with cut display fields. */
@@ -49,11 +47,8 @@ namespace
 	};
 
 	/**
-	 * The text layouts that saved packages use, newest first.
-	 *
-	 * The tag does not state its layout. The engine takes it from the custom versions of the package file,
-	 * and that is wrong when an editor saves a package again with an old cached tag. Here a layout fits only
-	 * when the indexes are 0, 1, 2... and the last text ends at the last byte, so the bytes decide.
+	 * One text layout of saved packages. The tag does not state its layout, so the bytes decide.
+	 * A layout fits only when the indexes count up from 0 and the last text ends at the last byte.
 	 */
 	struct FTextLayout
 	{
@@ -64,9 +59,11 @@ namespace
 		/** FEditorObjectVersion::CultureInvariantTextSerializationKeyStability. */
 		bool bInvariantString;
 	};
+	/** Newest first. An engine upgrade that changes a text layout needs a new entry. */
 	constexpr FTextLayout TextLayouts[] = {
 		{true, true, true}, {false, true, true}, {false, false, true}, {false, false, false}};
 
+	/** The JSON names that the search reads. */
 	enum class EKey : uint8
 	{
 		Other, Graphs, Nodes, Pins, Name, NativeName, ClassName, NodeGuid, Comment, DefaultValue,
@@ -147,6 +144,7 @@ namespace
 		int32 Position = 0;
 	};
 
+	/** One text of the lookup table. TermMask has one bit for each search term in the text. */
 	struct FTableEntry
 	{
 		int32 Start = 0;
@@ -458,7 +456,7 @@ namespace
 			{
 				GraphIndex = Index;
 				const FStringView Name = Text(Index);
-				// The tag shows the construction script under its display name.
+				// The tag holds the display name of the construction script graph.
 				bGraphSelected = Query.GraphName.IsEmpty() || Name.Equals(Query.GraphName, ESearchCase::IgnoreCase)
 					|| (Name == TEXTVIEW("ConstructionScript") && Query.GraphName == TEXT("UserConstructionScript"));
 			}

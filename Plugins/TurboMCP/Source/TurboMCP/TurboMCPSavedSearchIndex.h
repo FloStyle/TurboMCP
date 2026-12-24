@@ -10,19 +10,12 @@ class FJsonValue;
 class IAssetRegistry;
 struct FAssetData;
 
-/**
- * Search of the Find-in-Blueprints tag that the Asset Registry holds for a Blueprint that no tool loaded.
- *
- * The tag is untrusted: a project can hold damaged, old or foreign packages. The engine decoder can load a
- * string table asset, allocates sizes that the tag states and stops the editor on bad data. This reader
- * parses the bytes itself, loads nothing and answers a gap for everything that it does not know.
- *
- * A match here is a candidate, never a hit. The tag can be older than the package, and it holds display
- * text, not the object names and class paths that the loaded search reads.
- */
+// Searches the saved Find-in-Blueprints tag of a Blueprint that is not loaded. A match is a candidate, not a hit.
+// The engine decoder can load a string table asset, and a damaged tag can stop the editor in it.
+// This reader parses the bytes itself, loads nothing and answers a gap for each form that it does not know.
 namespace TurboMCPSavedSearchIndex
 {
-	/** The caller keeps the referenced strings alive for the life of the query. */
+	/** The NodeFind arguments that apply to a saved tag. The caller keeps the referenced strings alive. */
 	struct FQuery
 	{
 		const TArray<FString>& Terms;
@@ -32,6 +25,7 @@ namespace TurboMCPSavedSearchIndex
 		bool bIncludeLiterals = false;
 	};
 
+	/** One matched node, with cut display texts. */
 	struct FNode
 	{
 		FString Graph;
@@ -41,9 +35,10 @@ namespace TurboMCPSavedSearchIndex
 		TArray<const TCHAR*, TInlineAllocator<6>> MatchedFields;
 	};
 
+	/** The answer for one tag: a gap reason, or the matched nodes. */
 	struct FResult
 	{
-		/** Why the tag was refused. Empty when the reader read the whole tag. */
+		/** Why the reader refused the tag. Empty after a complete read. */
 		FString Gap;
 		int32 TagVersion = 0;
 		int32 MatchedNodes = 0;
@@ -51,7 +46,7 @@ namespace TurboMCPSavedSearchIndex
 		TArray<FNode> Nodes;
 	};
 
-	/** Search one raw tag value. The time and the memory are linear in the tag length, which has a limit. */
+	/** Search one raw tag value of any content. The time and the memory are linear in the tag length. */
 	void SearchTag(FStringView Tag, const FQuery& Query, FResult& OutResult);
 
 	/** The candidate and gap rows of one NodeFind page. */
