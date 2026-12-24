@@ -826,7 +826,6 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 					continue;
 				}
 
-
 				++OutPlan.BackwardExecFound;
 
 				const FNode& Source = Nodes[SourceIndex];
@@ -1406,8 +1405,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 
 	// ---- 9. Backward data wires that the edit leaves --------------------------------------------
 	//
-	// The R1 pure carry and R2 can repair a data wire, so the count uses the report's predicate on the
-	// layout that the edit writes: the planned one when the edit applies, else the current one.
+	// The R1 pure carry and R2 can repair a data wire, so count on the layout that the edit writes. When the edit
+	// does not apply, that is the current layout.
 	auto RectAfterEdit = [&OutPlan](const FNode& InNode)
 	{
 		FTurboMCPLayoutReport::FRect Rect = PlannedRect(InNode);
