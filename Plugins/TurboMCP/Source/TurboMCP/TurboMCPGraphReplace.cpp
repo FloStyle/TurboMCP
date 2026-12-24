@@ -707,13 +707,17 @@ FString FTurboMCPGraphReplace::RenderPreview(const FPlan& Plan)
 	return Out + TEXT("\nNo replacement was applied; compile=not_run; save=not_requested");
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+bool FTurboMCPGraphReplace::bFailNextApplyForTest = false;
+#endif
+
 bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString& OutError)
 {
-	return ApplyInternal(Plan, OutReport, OutError, false);
-}
-
-bool FTurboMCPGraphReplace::ApplyInternal(const FPlan& Plan, FString& OutReport, FString& OutError, bool bFailAfterRemoval)
-{
+	bool bFailAfterRemoval = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	bFailAfterRemoval = bFailNextApplyForTest;
+	bFailNextApplyForTest = false;
+#endif
 	OutReport.Reset();
 	OutError.Reset();
 	if (!Plan.bAcceptable() || !IsInGameThread() || !GEditor || !GEditor->CanTransact() || GIsTransacting

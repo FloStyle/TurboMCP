@@ -126,10 +126,17 @@ Python reader `Tools/tmcp_result.py` accepts the key and rejects a value outside
 | `stale_readers` | `stale_state` |
 | `readback_mismatch`, `graph_nodecount_mismatch`, `target_not_created`, `rollback_failed`, `rollback_unverified`, `constructor_changed_live_state`, `notification_state_mismatch`, `property_read_incomplete`, `inventory_incomplete` | `verify_failed` |
 | `transaction_already_open`, `transaction_not_open` | `engine_error` |
+| `compile_required`, `editor_busy`, `editor_not_idle`, `registry_busy` | `unsafe_scope` |
+| `source_connections_remaining` | `verify_failed` |
+| `connection_refused`, `inventory_registry_failed` | `engine_error` |
+| `widget_replace_unsafe` | `unsafe_scope` |
+| `widget_class_incompatible` | `unsupported_kind` |
 | Any code that a token in 4.1 names exactly | That code |
 | Suffix `_missing`, `_unresolved`, `_not_found` | `not_found` |
 | Suffix `_ambiguous` | `ambiguous_id` |
 | Suffix `_mismatch`, `_unverified`, `_incomplete` | `verify_failed` |
+| Prefix `invalid_` | `invalid_argument` |
+| Prefix `stale_` | `stale_state` |
 | Any other code | `other` |
 
 ### 4.4 Classification at the recorder
@@ -147,15 +154,25 @@ own refusals, and it reads the tool answer for the others.
 | Asset edit with an open transaction | `foreign_transaction` |
 | Asset edit off the game thread or without an editor | `unsafe_scope` |
 | Answer carries a final `tmcp-result-v1` line | Its `refusal` key, else 4.3 applied to its `code`, when the outcome is `refused` or `failed` |
-| Answer has no result line, first token `error:`, `refused:` or `failed:` | `other` |
+| Answer has no result line, first token `error:`, `refused:` or `failed:` | The text rule below, `other` when no phrase matches |
+| Answer has no result line, `unchanged: refused` or `unchanged` with `refused:` on the next line | The text rule below, `other` when no phrase matches |
 | Answer has no result line, engine error carrier | `engine_error` |
 | Answer has no result line, any other first token | No code |
 | Engine record (`source=engine`) with `error=true` | `engine_error`, applied by the readers (emitter and `friction-report.py`) |
 
 The first-token rule is a statistics fallback for tools that do not write a result line yet. It
-never writes a result line and never changes the answer. The rule ignores `unchanged:`, because
+never writes a result line and never changes the answer. A bare `unchanged:` gives no code, because
 that prefix marks both refusals and successful no-op answers. The recorder finds the result line
 in the raw answer and in the engine `returnValue` envelope, where its quotes are escaped.
+
+The text rule (`TurboMCPRefusal::FromRefusalText`) reads the first line after the token, up to 512
+characters. It searches the line without case for the phrases of the `TextRules` table in
+`TurboMCPRefusal.cpp`, in table order. The first phrase found gives the code. A specific phrase
+comes before a general one, for example `idle editor` (`unsafe_scope`) before `requires`
+(`invalid_argument`). `Tools/friction-report.py` holds the same rows, and
+`Tools/test-friction-report.py` compares the two tables. The same suite reads every fixed refusal
+text of the plugin source and fails when a text gives `other` and is not in its short list of
+wrapper texts. A new refusal text therefore needs a phrase row or a result line.
 
 ### 4.5 The call log record
 
@@ -174,9 +191,12 @@ recomputes the same value from a record that keeps its full `arguments` field.
 
 This change classifies at the two central points: `FTurboMCPResult::RenderLine` and the recorder.
 It does not change the human text of a refusal. About 1200 refusal sites build free text with
-`error:`, `refused:` or `unchanged:` and have no result line. These sites report `other` (or no
-code for `unchanged:`) until a follow-up task migrates them to `FTurboMCPResult`. The 75 callers
-of `FTurboMCPToolError::AsError` are the first candidates, because one helper builds their prefix.
+`error:`, `refused:` or `unchanged:` and have no result line. In 2.1.0 the text rule of 4.4
+classifies these sites centrally. Of the 712 fixed refusal texts with `error:`, `refused:`,
+`failed:` or `unchanged` plus `refused`, 7 wrapper texts keep `other`. Texts that consist only
+of a run-time value are classified at run time and have no fixed count. A bare `unchanged:` refusal
+(about 230 sites) still gives no code. A follow-up task can migrate those sites to
+`FTurboMCPResult`.
 
 ## 5. Event schema
 

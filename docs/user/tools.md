@@ -72,7 +72,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPPreviewToolset
 
-71 declared tools.
+72 declared tools.
 
 | Function | Description |
 | --- | --- |
@@ -96,6 +96,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPCommonButtonStyle` | Inspect or change explicit shared CommonButtonStyle Blueprint defaults |
 | `PreviewTurboMCPWidgetAdd` | Preview adding a designer widget; loads classes but constructs no widget and makes no explicit edit |
 | `PreviewTurboMCPWidgetRemove` | Preview removal; no mutation is performed |
+| `PreviewTurboMCPWidgetClassReplace` | Preview a new class for one placed designer widget; nothing changes |
 | `PreviewTurboMCPWidgetSubtreeCopy` | Copy one widget and its descendants into another Widget Blueprint |
 | `PreviewTurboMCPInterfaceAdd` | Add a Blueprint interface contract and its required function declarations |
 | `PreviewTurboMCPLocalVariableAdd` | Declare a typed local variable in one function; do not create getter/setter nodes |
@@ -150,7 +151,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 ## UTurboMCPEditToolset
 
-84 declared tools.
+85 declared tools.
 
 | Function | Description |
 | --- | --- |
@@ -189,6 +190,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPCommonButtonStyle` | Inspect or change explicit shared CommonButtonStyle Blueprint defaults |
 | `EditTurboMCPWidgetAdd` | Add one designer widget at the end of a named panel using Unreal's palette operation |
 | `EditTurboMCPWidgetRemove` | Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh |
+| `EditTurboMCPWidgetClassReplace` | Replace the class of one placed designer widget and keep its identity, in one undo transaction |
 | `EditTurboMCPWidgetRename` | Rename an existing designer widget using Unreal's undoable editor operation |
 | `EditTurboMCPWidgetsAsVars` | Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction |
 | `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
@@ -248,6 +250,41 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
 
+### Patch defaults and links of existing nodes
+
+`PreviewTurboMCPGraphPatch` and `EditTurboMCPGraphPatch` change literal defaults and links of existing nodes. They add and remove no node.
+
+1. Read the graph and copy the node IDs. A link end accepts any node ID form that the reader prints.
+2. Write one form for each node that changes, with its node ID on the head line. Give each changed literal, for example `InString "Hello"`.
+3. To make a link, write it on the input pin: `execute (-> <source node ID>:then)` or `InString (-> <source node ID>:ReturnValue)`.
+4. To break a link, put one line before the first form: `; tmcp-unlink-v1: {"fromNode":"<source node ID>","fromPin":"then","toNode":"<destination node ID>","toPin":"execute"}`.
+5. Call the preview. It lists each changed node, each link that the edit makes and each link that it breaks. A link that the schema displaces from a single-link pin is marked `displaced`.
+6. Submit the same text to the edit.
+
+| Rule | Behavior |
+| --- | --- |
+| Type compatibility | The engine schema decides. An incompatible link is refused. A link that needs a conversion node is refused; add the conversion node with `EditTurboMCPGraphAppend` first. |
+| Order | Breaks, then literals, then links. A literal can go on a pin that the same patch unlinks. |
+| Conflicts | A link named twice, a link that the text makes and breaks, a literal and a link on one pin, and two links on one single-link pin are refused. |
+| Directives | Only `tmcp-unlink-v1` is accepted. Another `tmcp-` line is refused, except the `tmcp-edit-v1` header of an edit export, which is ignored. |
+| Transaction | One owned transaction. The edit compares the link set with the plan and undoes the transaction on any difference. Inside a host undo capture, a failure names the undo of the host. |
+| No-op | A patch whose defaults and links already match creates no transaction. |
+
+Patch does not compile or save. Compile with `EditTurboMCPCompile`.
+
+### Change DataTable rows in order
+
+`PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`.
+
+| Request for one row | Result |
+| --- | --- |
+| `R = Count=7`, then `- R` | No row `R`. |
+| `- R`, then `R = Count=9` | Row `R` from the struct defaults, with `Count=9`. Fields that no later set names have their defaults. |
+| `R = Count=9`, then `R = Weight=1.5`, then `R = Count=11` | Row `R` with `Count=11` and `Weight=1.5`. Each field has its last requested value. |
+| `- R`, then `- R` | Refused: the second removal names a row that is absent at that point. |
+
+The edit applies the final state of each row in one owned transaction, then reads each row back. A table that changed after planning is refused.
+
 ### Reads during a play session
 
 TurboMCP applies one rule to its read tools while a Play In Editor session runs. The dispatch checks the rule before the tool runs.
@@ -263,15 +300,284 @@ TurboMCP applies one rule to its read tools while a Play In Editor session runs.
 
 A scan can load many packages in one call. Each load runs next to the play world, and the caller cannot predict its load hooks. Each refusal names the reads that run during play. During play, an asset read returns the editor object. Play code can change a loaded asset in memory, so a value can differ from the saved asset. `ReadTurboMCPToolHelp` states the rule for each read tool on its `play session:` line. Edit tools keep their own play-session refusal.
 
+### Remove or rename a member variable
+
+`EditTurboMCPVariableRemove` looks for readers of the variable before it removes the declaration. A reader refers to the class that declares the variable, or to a child Blueprint of that class. So the tool inspects only the packages that refer directly to the Blueprint or to its child Blueprints. The number of packages that the Blueprint itself depends on does not limit the removal.
+
+| Limit | Refusal and next step |
+| --- | --- |
+| More than 4096 packages refer directly to the Blueprint or its child Blueprints | Use Find References on the variable in the Blueprint editor, then delete it in the My Blueprint panel. |
+| A referencer Blueprint is not loaded, and loading it would also load a map, a redirector or more than 2048 packages that are not loaded | Open that referencer in the editor, so that it is loaded, then preview again. A loaded Blueprint is inspected in memory. |
+| The variable is an event dispatcher or a delegate | Remove the dispatcher in the Blueprint editor after `ReadTurboMCPNodeFind` shows no user. |
+
+`EditTurboMCPVariableRename` inspects the same packages: the packages that refer directly to the Blueprint or to its child Blueprints. It updates each reader in them. Above 4096 such packages, rename the variable in the Blueprint editor and compile its users. A referencer that is not a Blueprint, for example a map or a data asset, refuses the rename, because it can store a value of the variable by its name.
+
+Event dispatchers and delegate variables are out of scope for `EditTurboMCPVariableRename` in TurboMCP 2.1.0. The rename path of Unreal updates only the call and bind nodes of the owner Blueprint. Bound events in other Blueprints keep the old name. The safe alternative:
+
+1. Rename the dispatcher in the My Blueprint panel of the Blueprint editor.
+2. Find its users with `ReadTurboMCPNodeFind` and `ReadTurboMCPRefs`.
+3. Compile each user with `EditTurboMCPCompile`, and fix each bound event that still uses the old name.
+
+### Diagnostic console changes
+
+`EditTurboMCPDiagnosticConsole` changes process-wide settings: CVar values, log category verbosity and the Slate event debugger. TurboMCP records the value before its first change of each setting.
+
+| Event | Result |
+| --- | --- |
+| A play session ends | TurboMCP restores every recorded setting and writes the result to the editor log (category `LogTurboMCP`). |
+| `Command` is `restore` | The preview lists the recorded settings and gives a confirmation. The edit with that confirmation restores them and reports each one. |
+| A setting changed after TurboMCP set it | TurboMCP does not restore it. The report names the current, the TurboMCP and the original value. |
+
+Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
+
+### Capture files
+
+Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. A limit below 50 can delete the first images of that call before it returns.
+
+### Node IDs and member names
+
+All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::SelectNode`.
+
+| Form | Example | Accepted where |
+| --- | --- | --- |
+| Long ID | `/Game/UI/WBP_Card.WBP_Card:EventGraph:3fa91c` | Every tool that takes a node ID |
+| Short ID | `WBP_Card:EventGraph:3fa91c` | Every tool that takes a node ID |
+| Bare key: six or more hexadecimal digits | `3fa91c` | Every tool that also takes an asset and a graph |
+
+- A long or short ID must name the asset and the graph of the call. Letter case of the asset and graph names is ignored.
+- A key is a prefix of the node GUID. A key with more digits than the reader printed also matches.
+- A node in a collapsed graph has an ID that names its Blueprint and the collapsed graph.
+- A bare key or a short key that fits two or more nodes is refused. The refusal lists the full ID of each node that fits.
+- `ReadTurboMCPNodeResolve`, `ReadTurboMCPTrace` and `EditTurboMCPTrace` take no graph, so they refuse a bare key.
+
+The variable rename, remove and flags tools ignore the letter case of a member or local variable name, as variable add does. When two declarations differ only in letter case, these tools refuse and name both declarations.
+
 ### Find a tool without the full toolset schema
 
 The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
 
 | ToolName | Result |
 | --- | --- |
-| `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 8000 characters. A full page gives a `names:<offset>` continuation. |
+| `names` | Every tool of the named toolset, with one line each. The Edit toolset fits one page of at most 9000 characters. A full page gives a `names:<offset>` continuation. |
 | `<bare tool name>` | Compact help of one tool: parameters and known traps, at most 2000 characters. |
 | `schema:<bare tool name>` | The full registry schema of one tool, not shortened. An empty `ToolsetName` searches all toolsets. |
+
+### Parameters on Unreal 5.9
+
+Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a call with an unknown parameter name. A parameter is optional when its C++ declaration or the metadata of its tool gives it a default value. All other parameters are required. If the help of an optional parameter states the effect of an empty value, an omitted value has the same effect.
+
+- Send each required parameter. When the tool accepts an empty value, send an empty string.
+- Omit an optional parameter to use its default.
+- Use the parameter names of the table. The registry writes each name with a lowercase first letter.
+
+`ReadTurboMCPToolHelp` marks each parameter `[required]` or `[optional]` from the live registry schema, and its `schema:<bare tool name>` form names the required parameters on its first line. `Tools/test-tool-parameters.py` checks this table against the declarations.
+
+| Tool | Required | Optional |
+| --- | --- | --- |
+| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth` |
+| `ReadTurboMCPPlayFunction` | `worldPath`, `objectPath`, `functionName` | - |
+| `ReadTurboMCPEditorLog` | - | `category`, `contains`, `since`, `cursor`, `limit` |
+| `ReadTurboMCPDataAssetProperty` | `asset`, `property` | `mode`, `source`, `offset`, `pageSize` |
+| `ReadTurboMCPPlayInputState` | `target` | `buttonFilter`, `buttonLimit` |
+| `ReadTurboMCPStatus` | - | - |
+| `ReadTurboMCPToolIndex` | - | - |
+| `ReadTurboMCPToolHelp` | - | `toolsetName`, `toolName` |
+| `ReadTurboMCPAssetSearch` | - | `query`, `path`, `recursive` |
+| `ReadTurboMCPBulkExport` | `reader`, `queryJSON` | `maxPages`, `maxSeconds`, `maxMegabytes` |
+| `ReadTurboMCPAssetDescribe` | `assets` | - |
+| `ReadTurboMCPTypeFind` | `words` | `kind` |
+| `ReadTurboMCPDirtyList` | - | `limit` |
+| `ReadTurboMCPNodeResolve` | `nodeIds` | - |
+| `ReadTurboMCPNodeContext` | `asset`, `graphName`, `nodeId` | `nextHops` |
+| `ReadTurboMCPNodeFind` | `asset`, `words`, `graphName` | `matchMode`, `includeLiterals`, `nodeClass`, `scope`, `recursive`, `pageSize`, `cursor`, `countOnly`, `format` |
+| `ReadTurboMCPGraphLoad` | `asset`, `graphName` | `format`, `detail`, `offset`, `maxChars`, `revision`, `entryFilter` |
+| `ReadTurboMCPBlueprintLoad` | `assets` | `detail`, `graphFilter`, `format`, `tokenBudget` |
+| `ReadTurboMCPRefs` | `asset` | `direction`, `kinds`, `pageSize`, `cursor` |
+| `ReadTurboMCPRefsBatch` | - | `assets`, `folder`, `recursive`, `classFilter`, `direction`, `kinds`, `depth`, `compact`, `stopAtRoot`, `pageSize`, `cursor`, `includeSeeds` |
+| `ReadTurboMCPOverrides` | `asset` | `include` |
+| `ReadTurboMCPCommentList` | `asset` | `graphName`, `scope`, `offset`, `limit` |
+| `ReadTurboMCPDataTable` | `asset` | `include`, `columns`, `textMode`, `offset`, `limit`, `rowFilter`, `revision` |
+| `ReadTurboMCPCallLog` | - | `filter`, `limit`, `since` |
+| `ReadTurboMCPCallCost` | - | `since`, `filter`, `cap` |
+| `ReadTurboMCPToolSchema` | - | `toolset`, `tool` |
+| `ReadTurboMCPMaterialLabels` | `asset` | - |
+| `ReadTurboMCPMaterialLoad` | `asset`, `bIncludeInstanceOverrides`, `tokenBudget` | - |
+| `ReadTurboMCPMaterialTrace` | `asset`, `outputProperty`, `tokenBudget` | - |
+| `ReadTurboMCPMaterialBlocks` | `asset`, `tokenBudget` | - |
+| `ReadTurboMCPMaterialInstance` | `asset` | - |
+| `ReadTurboMCPPlayCheck` | - | `seconds`, `map` |
+| `ReadTurboMCPTrace` | `action`, `nodeId` | - |
+| `ReadTurboMCPBPLint` | `assets`, `checks` | `tokenBudget` |
+| `ReadTurboMCPAssetCost` | `asset`, `cap` | - |
+| `ReadTurboMCPWidgetProperty` | `asset`, `widget`, `target` | `property` |
+| `ReadTurboMCPCommonButtonStyle` | `asset` | `property` |
+| `ReadTurboMCPWidgetTree` | `asset` | - |
+| `ReadTurboMCPWidgetInventory` | `rules` | `folder`, `recursive`, `matchMode`, `pageSize`, `cursor`, `loadUnloaded` |
+| `ReadTurboMCPPureChecks` | `toolsets`, `arguments` | - |
+| `ReadTurboMCPVcsState` | `assets` | - |
+| `LookTurboMCPToolset` | - | - |
+| `LookTurboMCPLayoutReport` | `asset`, `graphName` | `alignmentTolerance`, `scope`, `offset`, `limit` |
+| `LookTurboMCPLayoutDoneCheck` | `asset`, `graphName` | `alignmentTolerance`, `scope` |
+| `LookTurboMCPGraphPositions` | `asset`, `graphName` | `nodeIds`, `maxNodes`, `offset` |
+| `LookTurboMCPWidgetPreview` | `widget` | `sampleValuesJson`, `functionName`, `size`, `execution` |
+| `LookTurboMCPCapture` | `mode` | `asset`, `graphName`, `target`, `size` |
+| `PreviewTurboMCPAssetDelete` | `assetPath` | - |
+| `PreviewTurboMCPFunctionLibraryCreate` | `packagePath` | - |
+| `PreviewTurboMCPDataAssetCreate` | `classPath`, `packagePath` | `initialFieldsJSON`, `save`, `addToSourceControl` |
+| `PreviewTurboMCPBlueprintCreate` | `parentClass`, `packagePath` | - |
+| `PreviewTurboMCPAssetDuplicate` | `sourceAsset`, `packagePath` | - |
+| `PreviewTurboMCPPlayInvoke` | `worldPath`, `objectPath`, `functionName`, `arguments` | - |
+| `PreviewTurboMCPCustomEventAdd` | `asset`, `graphName`, `name` | `inputs` |
+| `PreviewTurboMCPDiagnosticConsole` | `target`, `command` | - |
+| `PreviewTurboMCPDataAssetProperty` | `asset`, `property`, `operation`, `key`, `value`, `revision` | - |
+| `PreviewTurboMCPPropertyValues` | `asset`, `values` | `widget` |
+| `PreviewTurboMCPInterfaceRemove` | `asset`, `interface` | - |
+| `PreviewTurboMCPDispatcherAdd` | `asset`, `name`, `inputs` | - |
+| `PreviewTurboMCPFunctionRename` | `asset`, `function`, `newName` | - |
+| `PreviewTurboMCPFunctionFlags` | `asset`, `function`, `pure`, `const` | - |
+| `PreviewTurboMCPMergeMembers` | `sourceAsset`, `targetAsset` | `exclude` |
+| `PreviewTurboMCPGraphTransfer` | `sourceAsset`, `sourceGraph`, `targetAsset`, `targetGraph` | - |
+| `PreviewTurboMCPWidgetProperty` | `asset`, `widget`, `target`, `property`, `value` | - |
+| `PreviewTurboMCPCommonButtonStyle` | `asset`, `value` | `property` |
+| `PreviewTurboMCPWidgetAdd` | `asset`, `parent`, `widgetClass`, `name` | `slotFieldsJSON` |
+| `PreviewTurboMCPWidgetRemove` | `asset`, `widget` | - |
+| `PreviewTurboMCPWidgetClassReplace` | `asset`, `widget`, `newClass` | - |
+| `PreviewTurboMCPWidgetSubtreeCopy` | `sourceAsset`, `sourceWidget`, `targetAsset`, `parent` | `autoRename` |
+| `PreviewTurboMCPInterfaceAdd` | `asset`, `interface` | - |
+| `PreviewTurboMCPLocalVariableAdd` | `asset`, `function`, `name`, `type`, `default` | - |
+| `PreviewTurboMCPToolset` | - | - |
+| `PreviewTurboMCPEnumAdd` | `path`, `values` | - |
+| `PreviewTurboMCPVarsAdd` | `asset`, `variables` | - |
+| `PreviewTurboMCPVariableRemove` | `asset`, `name` | - |
+| `PreviewTurboMCPVariableRename` | `asset`, `name`, `newName` | - |
+| `PreviewTurboMCPLocalVariableRemove` | `asset`, `function`, `name` | - |
+| `PreviewTurboMCPLocalVariableRename` | `asset`, `function`, `name`, `newName` | - |
+| `PreviewTurboMCPOverrideAdd` | `asset`, `functionOrEvent` | - |
+| `PreviewTurboMCPWidgetRetarget` | `asset` | - |
+| `PreviewTurboMCPComment` | `asset`, `graphName`, `action`, `nodes`, `box` | `text`, `color`, `size` |
+| `PreviewTurboMCPGraphDead` | `asset` | `graphName` |
+| `PreviewTurboMCPLocalVars` | `asset`, `graphName` | `names` |
+| `PreviewTurboMCPNodeType` | `asset`, `words` | `graphName`, `limit` |
+| `PreviewTurboMCPNodePins` | `asset`, `typeId` | `graphName` |
+| `PreviewTurboMCPGraphKnots` | `asset`, `graphName` | - |
+| `PreviewTurboMCPGraphTidy` | `asset`, `bForce`, `nodeIds` | `graphName`, `mainPath`, `horizontalGap`, `verticalGap`, `lanePitch`, `wrapAfter`, `layoutMode`, `routeWires`, `channelWidth`, `bCreateBoxes`, `geometryOffset`, `geometryLimit`, `planOffset`, `planLimit` |
+| `PreviewTurboMCPGraphFixBackward` | `asset`, `graphName`, `bForce` | - |
+| `PreviewTurboMCPGraphCheck` | `asset`, `graphName`, `text` | - |
+| `PreviewTurboMCPGraphAppend` | `asset`, `graphName`, `text` | `continuation`, `placement`, `movableNodeIdsJson`, `containingCommentId` |
+| `PreviewTurboMCPGraphReplace` | `asset`, `graphName`, `text` | - |
+| `PreviewTurboMCPAssetUndo` | `asset` | - |
+| `PreviewTurboMCPGraphGroupMove` | `asset`, `graphName`, `nodeIds`, `deltaX`, `deltaY` | `destinationBox` |
+| `PreviewTurboMCPGraphGroupPlacement` | `asset`, `graphName`, `nodeIds` | - |
+| `PreviewTurboMCPAssetRevert` | `asset` | - |
+| `PreviewTurboMCPGraphSwapCall` | `asset`, `graphName`, `nodeId`, `replacementTypeId`, `keepOld` | `options` |
+| `PreviewTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetPin` | `targetNodeId`, `targetTypeId`, `keepSource` |
+| `PreviewTurboMCPBatchEdit` | `operations` | - |
+| `PreviewTurboMCPGraphConnect` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetPin` | - |
+| `PreviewTurboMCPGraphRemove` | `asset`, `graphName`, `nodes`, `links` | - |
+| `PreviewTurboMCPBindFunction` | `asset`, `graphName`, `targetNodeId`, `targetPin`, `functionName` | `objectNodeId`, `objectPin` |
+| `PreviewTurboMCPNodePinGrowth` | `asset`, `graphName`, `nodeId`, `count` | - |
+| `PreviewTurboMCPVariableFlags` | `asset`, `name` | `instanceEditable`, `exposeOnSpawn`, `private` |
+| `PreviewTurboMCPWidgetEvent` | `asset`, `graphName`, `widgetName`, `eventName` | - |
+| `PreviewTurboMCPBlueprintReparent` | `asset`, `newParent` | - |
+| `PreviewTurboMCPDelegateRetarget` | `asset`, `graphName`, `nodeId`, `functionName` | - |
+| `PreviewTurboMCPBindNewEvent` | `asset`, `graphName`, `targetNodeId`, `targetPin`, `eventName` | - |
+| `PreviewTurboMCPGraphSplitValue` | `asset`, `graphName`, `nodeId` | - |
+| `PreviewTurboMCPGraphSequence` | `asset`, `graphName`, `groups` | `bSplitValues` |
+| `PreviewTurboMCPGraphPatch` | `asset`, `graphName`, `text` | - |
+| `PreviewTurboMCPMaterialTidy` | `asset` | `force` |
+| `PreviewTurboMCPMaterialLabelPromote` | `asset` | - |
+| `PreviewTurboMCPMaterialBlocks` | `asset` | - |
+| `PreviewTurboMCPDataTableRows` | `asset`, `rows` | - |
+| `PreviewTurboMCPGraphCopy` | `sourceAsset`, `sourceGraph`, `nodeIds`, `targetAsset`, `targetGraph`, `anchorNodeId` | - |
+| `PreviewTurboMCPGraphCollapse` | `asset`, `graphName`, `nodeIds`, `memberName`, `memberKind` | - |
+| `PreviewTurboMCPStructNew` | `path`, `fields` | - |
+| `PreviewTurboMCPStructFields` | `struct`, `changes` | - |
+| `PreviewTurboMCPVcsCheckout` | `assets` | - |
+| `EditTurboMCPAssetDelete` | `assetPath`, `confirmation` | - |
+| `EditTurboMCPFunctionLibraryCreate` | `packagePath` | - |
+| `EditTurboMCPDataAssetCreate` | `classPath`, `packagePath` | `initialFieldsJSON`, `save`, `addToSourceControl` |
+| `EditTurboMCPBlueprintCreate` | `parentClass`, `packagePath` | - |
+| `EditTurboMCPAssetDuplicate` | `sourceAsset`, `packagePath` | - |
+| `EditTurboMCPPlayInvoke` | `worldPath`, `objectPath`, `functionName`, `arguments`, `confirmation` | - |
+| `EditTurboMCPCustomEventAdd` | `asset`, `graphName`, `name` | `inputs` |
+| `EditTurboMCPDiagnosticConsole` | `target`, `command` | `confirmation` |
+| `EditTurboMCPDataAssetProperty` | `asset`, `property`, `operation`, `key`, `value`, `revision` | - |
+| `EditTurboMCPPropertyValues` | `asset`, `values` | `widget` |
+| `EditTurboMCPInterfaceRemove` | `asset`, `interface`, `confirm` | - |
+| `EditTurboMCPMenuActivate` | `target`, `widget` | - |
+| `EditTurboMCPDispatcherAdd` | `asset`, `name`, `inputs` | - |
+| `EditTurboMCPFunctionRename` | `asset`, `function`, `newName` | - |
+| `EditTurboMCPFunctionFlags` | `asset`, `function`, `pure`, `const` | - |
+| `EditTurboMCPMergeMembers` | `sourceAsset`, `targetAsset` | `exclude` |
+| `EditTurboMCPGraphTransfer` | `sourceAsset`, `sourceGraph`, `targetAsset`, `targetGraph` | - |
+| `EditTurboMCPWidgetSubtreeCopy` | `sourceAsset`, `sourceWidget`, `targetAsset`, `parent` | `autoRename` |
+| `EditTurboMCPInterfaceAdd` | `asset`, `interface` | - |
+| `EditTurboMCPLocalVariableAdd` | `asset`, `function`, `name`, `type`, `default` | - |
+| `EditTurboMCPPlayInput` | `target`, `action`, `key`, `value`, `seconds` | - |
+| `ReadTurboMCPEditQueue` | - | - |
+| `EditTurboMCPCompile` | `assets` | - |
+| `EditTurboMCPSave` | `assets` | - |
+| `EditTurboMCPSaveWithoutThumbnail` | `assets` | - |
+| `EditTurboMCPEnumAdd` | `path`, `values` | - |
+| `EditTurboMCPVarsAdd` | `asset`, `variables` | - |
+| `EditTurboMCPVariableRemove` | `asset`, `name`, `confirm` | - |
+| `EditTurboMCPVariableRename` | `asset`, `name`, `newName`, `confirm` | - |
+| `EditTurboMCPLocalVariableRemove` | `asset`, `function`, `name`, `confirm` | - |
+| `EditTurboMCPLocalVariableRename` | `asset`, `function`, `name`, `newName`, `confirm` | - |
+| `EditTurboMCPWidgetProperty` | `asset`, `widget`, `target`, `property`, `value` | - |
+| `EditTurboMCPCommonButtonStyle` | `asset`, `value` | `property` |
+| `EditTurboMCPWidgetAdd` | `asset`, `parent`, `widgetClass`, `name` | `slotFieldsJSON` |
+| `EditTurboMCPWidgetRemove` | `asset`, `widget` | - |
+| `EditTurboMCPWidgetClassReplace` | `asset`, `widget`, `newClass`, `confirm` | - |
+| `EditTurboMCPWidgetRename` | `asset`, `widget`, `newName` | - |
+| `EditTurboMCPWidgetsAsVars` | `asset`, `widgets`, `bIsVariable` | - |
+| `EditTurboMCPOverrideAdd` | `asset`, `functionOrEvent` | - |
+| `EditTurboMCPOverrideRemove` | `asset`, `functionOrEvent` | - |
+| `EditTurboMCPFunctionAdd` | `asset`, `name` | `inputs`, `outputs` |
+| `EditTurboMCPFunctionRemove` | `asset`, `name` | - |
+| `EditTurboMCPWidgetRetarget` | `asset` | - |
+| `EditTurboMCPWidgetBindAdd` | `asset`, `widget`, `property` | `function` |
+| `EditTurboMCPComment` | `asset`, `graphName`, `action`, `nodes`, `box` | `text`, `color`, `size` |
+| `EditTurboMCPGraphDead` | `asset` | `graphName` |
+| `EditTurboMCPGraphKnots` | `asset`, `graphName` | - |
+| `EditTurboMCPGraphTidy` | `asset`, `bForce`, `nodeIds` | `graphName`, `mainPath`, `horizontalGap`, `verticalGap`, `lanePitch`, `wrapAfter`, `layoutMode`, `routeWires`, `channelWidth`, `bCreateBoxes` |
+| `EditTurboMCPGraphFixBackward` | `asset`, `graphName`, `bForce` | - |
+| `EditTurboMCPLocalVars` | `asset`, `graphName` | `names` |
+| `EditTurboMCPCallLog` | `enabled` | - |
+| `EditTurboMCPCallLogClear` | `confirm` | - |
+| `EditTurboMCPTrace` | `action`, `nodeId` | - |
+| `EditTurboMCPGraphAppend` | `asset`, `graphName`, `text` | `continuation`, `placement`, `movableNodeIdsJson`, `containingCommentId`, `previewToken` |
+| `EditTurboMCPGraphReplace` | `asset`, `graphName`, `text` | - |
+| `EditTurboMCPAssetUndo` | `asset`, `confirm` | - |
+| `EditTurboMCPGraphGroupMove` | `asset`, `graphName`, `nodeIds`, `deltaX`, `deltaY` | `destinationBox` |
+| `EditTurboMCPAssetRevert` | `asset`, `confirm` | - |
+| `EditTurboMCPGraphPositions` | `asset`, `graphName`, `positions` | - |
+| `EditTurboMCPGraphSwapCall` | `asset`, `graphName`, `nodeId`, `replacementTypeId`, `keepOld` | `options` |
+| `EditTurboMCPGraphRepoint` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetPin` | `targetNodeId`, `targetTypeId`, `keepSource` |
+| `EditTurboMCPBatchEdit` | `operations` | - |
+| `EditTurboMCPGraphConnect` | `asset`, `graphName`, `sourceNodeId`, `sourcePin`, `targetNodeId`, `targetPin` | - |
+| `EditTurboMCPGraphRemove` | `asset`, `graphName`, `nodes`, `links` | - |
+| `EditTurboMCPBindFunction` | `asset`, `graphName`, `targetNodeId`, `targetPin`, `functionName` | `objectNodeId`, `objectPin` |
+| `EditTurboMCPNodePinGrowth` | `asset`, `graphName`, `nodeId`, `count` | - |
+| `EditTurboMCPVariableFlags` | `asset`, `name` | `instanceEditable`, `exposeOnSpawn`, `private` |
+| `EditTurboMCPWidgetEvent` | `asset`, `graphName`, `widgetName`, `eventName` | - |
+| `EditTurboMCPBlueprintReparent` | `asset`, `newParent`, `expectedParent`, `confirmation` | - |
+| `EditTurboMCPDelegateRetarget` | `asset`, `graphName`, `nodeId`, `functionName` | - |
+| `EditTurboMCPBindNewEvent` | `asset`, `graphName`, `targetNodeId`, `targetPin`, `eventName` | - |
+| `EditTurboMCPGraphSplitValue` | `asset`, `graphName`, `nodeId` | - |
+| `EditTurboMCPGraphSequence` | `asset`, `graphName`, `groups` | `bSplitValues` |
+| `EditTurboMCPPinDefault` | `asset`, `graphName`, `nodeId`, `pinName`, `value` | - |
+| `EditTurboMCPGraphPatch` | `asset`, `graphName`, `text` | - |
+| `EditTurboMCPMaterialTidy` | `asset` | `force` |
+| `EditTurboMCPMaterialLabelPromote` | `asset` | - |
+| `EditTurboMCPMaterialBlocks` | `asset` | - |
+| `EditTurboMCPMaterialInstanceSet` | `asset`, `overrides` | - |
+| `EditTurboMCPDataTableRows` | `asset`, `rows` | - |
+| `EditTurboMCPGraphCopy` | `sourceAsset`, `sourceGraph`, `nodeIds`, `targetAsset`, `targetGraph`, `anchorNodeId` | - |
+| `EditTurboMCPGraphCollapse` | `asset`, `graphName`, `nodeIds`, `memberName`, `memberKind` | - |
+| `EditTurboMCPStructNew` | `path`, `fields` | - |
+| `EditTurboMCPStructFields` | `struct`, `changes` | - |
+| `EditTurboMCPVcsCheckout` | `assets` | - |
 
 ### Native toolsets on Unreal 5.9
 

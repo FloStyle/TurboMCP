@@ -24,7 +24,7 @@ from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, describe_
 
 HELP_BUDGET = 2000
 INDEX_BUDGET = 4000
-NAMES_BUDGET = 8000
+NAMES_BUDGET = 9000
 NAME_LINE = 64
 
 failures = []
@@ -119,6 +119,9 @@ def main():
     check("says none recorded rather than staying silent", "traps: none recorded" in no_traps)
     check("names the file it read", "Traps.json" in no_traps)
     check("renders parameters", "parameters: 4" in no_traps)
+    # Unreal 5.9 refuses a call without a required parameter, so the help states the rule and marks each one.
+    check("states the required parameter rule", "Send each required parameter" in no_traps, no_traps[:600])
+    check("marks each parameter required or optional", "[required]" in no_traps or "[optional]" in no_traps)
 
     print()
     print("=== T-HELP-3: a wrong toolset name ===")
@@ -245,6 +248,11 @@ def main():
         tool_schema = {}
     check("one-tool schema is the registry object with its input schema",
           isinstance(tool_schema.get("inputSchema"), dict) and "placement" in json.dumps(tool_schema.get("inputSchema")).lower(), body[:300])
+    required = tool_schema.get("inputSchema", {}).get("required", [])
+    check("one-tool schema names its required parameters on the first line",
+          head.endswith("; required parameters: %s. Send each required parameter, also with an empty value. "
+                        "Unreal 5.9 refuses a call that omits one. It also refuses an unknown parameter name."
+                        % (", ".join(required) if required else "none")) and required, head)
     check("one-tool schema is much smaller than the toolset description",
           len(full) * 5 < len(json.dumps(edit_schema)), "%d vs %d" % (len(full), len(json.dumps(edit_schema))))
     for bad in ("names:", "names:x", "names:99999999", "schema:", "schema:NoSuchToolUnique987"):
@@ -262,6 +270,15 @@ def main():
     check("search provides exact names and continuation", "TurboMCP." in search and "next:" in search)
     absent = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": "", "toolName": "find:0:NoSuchToolUnique987"})
     check("empty search is explicit", "no registered tools match" in absent)
+
+    print("=== shortened help keeps every parameter name ===")
+    repoint = s.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolsetName": PREVIEW_TOOLSET, "toolName": "PreviewTurboMCPGraphRepoint"})
+    check("repoint help is shortened", "[Compact help shortened." in repoint)
+    summary = repoint.partition("[Compact help shortened.")[2]
+    names = ("asset", "graphname", "sourcenodeid", "sourcepin", "targetnodeid", "targettypeid", "targetpin", "keepsource")
+    missing = [name for name in names if f"{name}:" not in summary.lower()]
+    check("shortened help names each required and optional parameter", not missing, ", ".join(missing))
+    check("shortened help stays within its budget", len(repoint) <= HELP_BUDGET, f"{len(repoint)} characters")
 
     print("=== status, schema and window metadata ===")
     status = s.call(READ_TOOLSET, "ReadTurboMCPStatus")

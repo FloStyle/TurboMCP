@@ -29,44 +29,18 @@
 namespace
 {
 using FOperation=TFunction<bool(UEdGraph*,UEdGraph*,FString&,FString&)>;
-UEdGraphNode* ResolveNode(UEdGraph* Graph,UEdGraph* Identity,const FString& Id)
-{
-    UEdGraphNode* Original = nullptr;
-    if (Identity) for (UEdGraphNode* Node : Identity->Nodes)
-        if (TurboMCPNodeId::MatchesNode(Node, Id)) { if (Original) return nullptr; Original = Node; }
-    UEdGraphNode* Found = nullptr;
-    if (Original && Graph) for (UEdGraphNode* Node : Graph->Nodes)
-        if (Node && Node->NodeGuid == Original->NodeGuid) { if (Found) return nullptr; Found = Node; }
-    return Found;
-}
 /** Resolve edit endpoints without dropping asset/graph qualifiers or guessing a match.
- * Bare hexadecimal keys are scoped by the already resolved graph. Exact reader
- * IDs retain their full identity; a failed qualified ID is never treated as a key.
+ * The identity graph is the scope of a bare key; a qualified ID must name that graph.
  */
 UEdGraphNode* ResolveEditNode(UEdGraph* Graph, UEdGraph* Identity, const FString& Id, FString& Error)
 {
-    const FString Requested = Id.TrimStartAndEnd();
-    TArray<UEdGraphNode*> Matches;
-    const FString Key = TurboMCPNodeId::NormaliseKey(Requested);
-    if (!Key.IsEmpty())
-        TurboMCPNodeId::FindNodesByKey(Identity, Key, Matches);
-    else if (Identity)
-        for (UEdGraphNode* Node : Identity->Nodes)
-            if (Node && (TurboMCPNodeId::MakeForNode(Node, true) == Requested
-                || TurboMCPNodeId::MakeForNode(Node, false) == Requested))
-                Matches.Add(Node);
-    if (Matches.Num() != 1)
-    {
-        Error = Matches.IsEmpty()
-            ? TEXT("Node ID was not found in the named graph. Use an exact ID from the reader or a unique hexadecimal node key of at least six digits: ") + Requested
-            : TEXT("Node ID is ambiguous in the named graph. Use a longer unique key or an exact reader ID: ") + Requested;
-        return nullptr;
-    }
+    const UEdGraphNode* Original = TurboMCPNodeId::SelectNode(Identity, Id, Error);
+    if (!Original) return nullptr;
     // Scratch copies preserve GUIDs, but a malformed duplicate must not select
     // the first node silently when mapping back to the editable graph.
     UEdGraphNode* Found = nullptr;
     if (Graph) for (UEdGraphNode* Node : Graph->Nodes)
-        if (Node && Node->NodeGuid == Matches[0]->NodeGuid)
+        if (Node && Node->NodeGuid == Original->NodeGuid)
         {
             if (Found) { Error = TEXT("Node GUID is duplicated in the graph; repair the duplicate identity before editing."); return nullptr; }
             Found = Node;
@@ -433,8 +407,8 @@ bool Remove(UEdGraph* Graph,UEdGraph* Identity,const FString& Nodes,const FStrin
             }
         }
         // Qualified reader IDs also start with '/'; retain their exact matching.
-        if (!Node) Node=ResolveNode(Graph,Identity,Requested);
-        if(!Node || !Node->CanUserDeleteNode() || Delete.Contains(Node)) { Error=TEXT("missing, repeated or non-deletable node: ")+Id; return false; }
+        if (!Node && !(Node=ResolveEditNode(Graph,Identity,Requested,Error))) return false;
+        if(!Node->CanUserDeleteNode() || Delete.Contains(Node)) { Error=TEXT("repeated or non-deletable node: ")+Id; return false; }
         Delete.Add(Node); Report+=TEXT("\nremove node: ")+Id;
     }
     for(const auto& Value:LinkJson)
@@ -444,8 +418,11 @@ bool Remove(UEdGraph* Graph,UEdGraph* Identity,const FString& Nodes,const FStrin
         if(!Object->TryGetStringField(TEXT("sourceNodeId"),Source) || !Object->TryGetStringField(TEXT("sourcePin"),SourcePin)
             || !Object->TryGetStringField(TEXT("targetNodeId"),Target) || !Object->TryGetStringField(TEXT("targetPin"),TargetPin))
         { Error=TEXT("link needs sourceNodeId, sourcePin, targetNodeId, targetPin"); return false; }
-        UEdGraphPin* From=Pin(ResolveNode(Graph,Identity,Source),SourcePin,EGPD_Output);
-        UEdGraphPin* To=Pin(ResolveNode(Graph,Identity,Target),TargetPin,EGPD_Input);
+        UEdGraphNode* SourceNode=ResolveEditNode(Graph,Identity,Source,Error);
+        UEdGraphNode* TargetNode=SourceNode?ResolveEditNode(Graph,Identity,Target,Error):nullptr;
+        if(!TargetNode) return false;
+        UEdGraphPin* From=Pin(SourceNode,SourcePin,EGPD_Output);
+        UEdGraphPin* To=Pin(TargetNode,TargetPin,EGPD_Input);
         if(!From || !To || !From->LinkedTo.Contains(To) || !To->LinkedTo.Contains(From))
         { Error=TEXT("requested link must exist reciprocally between exact endpoints"); return false; }
         if(Delete.Contains(From->GetOwningNode()) || Delete.Contains(To->GetOwningNode()))

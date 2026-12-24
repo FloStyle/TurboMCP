@@ -111,9 +111,11 @@ BLOCK_FORMAT = "=== automatic checkout before the write (D-57): %s ==="
 ACTING_FORMAT = "source control: %s; provider: "
 ACTING_CLOSING = "Checkout is separate from the package write and does not gate it."
 
-# The tool names that the struct tools give to their checkout blocks since 351c980b. E-SAVE keeps its spec ID.
+# The write tools name their checkout blocks with their tool names: the struct tools since 351c980b,
+# the save tool since 2.1.0. A block never names a spec ID such as E-SAVE.
 PREVIEW_STRUCT = "PreviewTurboMCPStructFields"
 EDIT_STRUCT = "EditTurboMCPStructFields"
+SAVE_NAME = "EditTurboMCPSave"
 
 # The source of the mechanism, read statically by two checks below.
 MECHANISM_H = os.path.join(REPO, "Plugins", "TurboMCP", "Source", "TurboMCP", "TurboMCPSourceControlWrite.h")
@@ -486,12 +488,13 @@ def main():
     first_save = session.call(EDIT_TOOLSET, "EditTurboMCPSave", {"assets": PACKAGE})
     print(first_save)
     print()
-    save_block = acting_block_of(first_save, "E-SAVE")
+    save_block = acting_block_of(first_save, SAVE_NAME)
     check("E-SAVE still opens with changed:, so the block was APPENDED and not prepended",
           first_save.startswith("changed:"), first_save[:120])
     check("E-SAVE still reports its own save count", "1 saved" in first_save, first_save[:200])
-    check("E-SAVE's answer carries the automatic-checkout block, and it names E-SAVE",
+    check("E-SAVE's answer carries the automatic-checkout block, and it names EditTurboMCPSave",
           save_block != "", first_save[-600:])
+    check("the block does not name the spec ID", "source control: E-SAVE;" not in first_save, first_save[-600:])
     # The compact block names the policy in one phrase. The rejected options and the D-57 provenance are in
     # the preview block, which phase A checks below.
     check("and that block names the policy it applied",
@@ -707,7 +710,7 @@ def main():
     git_save = session.call(EDIT_TOOLSET, "EditTurboMCPSave", {"assets": PACKAGE})
     print(git_save)
     print()
-    git_save_block = acting_block_of(git_save, "E-SAVE")
+    git_save_block = acting_block_of(git_save, SAVE_NAME)
     check("E-SAVE opens with changed: with Git selected too", git_save.startswith("changed:"),
           git_save[:160])
     check("and its block carries the provider's own refusal",
@@ -728,7 +731,7 @@ def main():
     # -------------------------------------------------------------------------------------------------
     all_blocks = {
         "E-SAVE, phase A, brand-new asset": save_block,
-        "E-SAVE, phase A, second save": acting_block_of(second_save, "E-SAVE"),
+        "E-SAVE, phase A, second save": acting_block_of(second_save, SAVE_NAME),
         "P-STRUCT-FIELDS, phase A": preview_a_block,
         "E-STRUCT-FIELDS, phase A": edit_a_block,
         "P-STRUCT-FIELDS, phase B, Git": preview_g_block,

@@ -11,8 +11,11 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy"), (EDIT_TOOLS
         if phrase not in help_text:
             raise RuntimeError(f"{tool} help lacks {phrase}: {help_text}")
 for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphGroupMove"), (PREVIEW_TOOLSET, "PreviewTurboMCPGraphGroupPlacement"), (EDIT_TOOLSET, "EditTurboMCPGraphGroupMove")):
+    # The compact help can omit a long parameter description; the schema help keeps every one.
     help_text = session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolset": toolset, "tool": tool})
-    for phrase in ("graphName", "nodeIds", "case-sensitive", "fully contained"):
+    help_text += "\n" + session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolset": toolset, "tool": "schema:" + tool})
+    # Since 567ad262 the node IDs follow the shared selection rule, which accepts a bare key.
+    for phrase in ("graphName", "nodeIds", "bare keys", "fully contained"):
         if phrase not in help_text:
             raise RuntimeError(f"{tool} help lacks {phrase}: {help_text}")
     if tool.endswith("GroupMove") and "destinationBox" not in help_text:

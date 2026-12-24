@@ -60,7 +60,7 @@ public:
      * @param Limit Maximum returned records, 1..100, default 50. Whole records also have a 24000-character response budget. Messages are stored up to 2048 UTF-16 characters; truncated tails are not searchable.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString ReadTurboMCPEditorLog(const FString& Category, const FString& Contains, const FString& Since, const FString& Cursor, int32 Limit = 50);
+    static FString ReadTurboMCPEditorLog(const FString& Category = TEXT(""), const FString& Contains = TEXT(""), const FString& Since = TEXT(""), const FString& Cursor = TEXT(""), int32 Limit = 50);
 
     /** Read reflected properties of data assets or already-loaded Blueprint class defaults. The first line of a paged read is a JSON object with rows, totals, errors and continuation. The complete flag is true when the first page covers the whole request without errors. Data asset loads may run load hooks and load dependencies. Blueprint defaults use an existing generated class and default object. No property write, save or compile is requested.
      * @param Asset Data asset path or unique name. In paged modes, pass up to 64 separated by commas or pipes. Blueprint defaults require full Blueprint package, object or generated class paths.
@@ -155,12 +155,12 @@ public:
 	 * Searches registry data, including registered unsaved assets, without
 	 * loading or editing assets. Shows at most 40 matches and reports omissions.
 	 *
-	 * @param Query Search words with optional type: and path: substring filters, e.g. type:Blueprint menu. Pass an empty string to list matches within Path.
+	 * @param Query Search words with optional type: and path: substring filters, e.g. type:Blueprint menu. Omit it or pass an empty string to list matches within Path.
 	 * @param Path Optional full mounted content folder, e.g. /Game/UI. Omit or pass * or an empty string for an unscoped search. A single trailing slash is accepted.
 	 * @param Recursive Include subfolders when Path is set. Default true. Set false for assets directly in Path.
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-	static FString ReadTurboMCPAssetSearch(const FString& Query, const FString& Path = TEXT("*"), bool Recursive = true);
+	static FString ReadTurboMCPAssetSearch(const FString& Query = TEXT(""), const FString& Path = TEXT("*"), bool Recursive = true);
 
     /**
      * Export bounded pages from one bulk reader into a single JSON report under Saved/TurboMCP/Exports.
@@ -202,10 +202,10 @@ public:
 	 * Searches loaded reflected types and registered user-defined structs/enums. Blueprint generated classes and unloaded native modules are excluded; use AssetSearch/AssetDescribe for Blueprint classes.
 	 * Every whitespace-separated word must match the name or path. Lists at most 30 matches with omitted counts. Registry scanning reports partial rather than a complete search; unloaded registry paths are not validated.
 	 * @param Words Required nonempty words, e.g. CoreUObject Vector. All words must match, ignoring case; spaces, tabs and newlines separate words.
-	 * @param Kind Required filter: struct, enum, class, interface or any. Empty means any. Example: struct. Unknown values are refused.
+	 * @param Kind Optional filter: struct, enum, class, interface or any. Omitted or empty means any. Example: struct. Unknown values are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-	static FString ReadTurboMCPTypeFind(const FString& Words, const FString& Kind);
+	static FString ReadTurboMCPTypeFind(const FString& Words, const FString& Kind = TEXT(""));
 
 	/**
 	 * List loaded content packages marked dirty; does not include unsaved maps or other editor state.
@@ -214,15 +214,15 @@ public:
 	 * flag is not proof that memory matches disk. The result reports omitted packages
 	 * when the requested limit is reached; empty Limit defaults to 50.
 	 *
-	 * @param Limit Positive decimal maximum number of listed packages, e.g. 100. Empty uses 50; zero, non-digits and values above 2147483647 are refused.
+	 * @param Limit Optional positive decimal maximum number of listed packages, e.g. 100. Omitted or empty uses 50; zero, non-digits and values above 2147483647 are refused.
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-	static FString ReadTurboMCPDirtyList(const FString& Limit);
+	static FString ReadTurboMCPDirtyList(const FString& Limit = TEXT(""));
 
 	/**
 	 * Resolve node identities and inspect pins; may load assets, without requesting edits, compile or save.
 	 * Reports engine references, titles, type identities and up to 40 pins per node. Type identities do not guarantee writer support. Mixed results include per-ID refusals; similar key prefixes are suggestions, not replacement identities.
-	 * @param NodeIds Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result.
+	 * @param NodeIds Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result. This tool takes no graph, so a bare key is refused; use ReadTurboMCPNodeContext with Asset and GraphName for a bare key.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPNodeResolve(const FString& NodeIds);
@@ -337,7 +337,7 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPRefs(
-		const FString& Asset, const FString& Direction,
+		const FString& Asset, const FString& Direction = TEXT(""),
 		const FString& Kinds = TEXT("all"), int32 PageSize = 100, const FString& Cursor = TEXT("first"));
 
 	/**
@@ -370,7 +370,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPOverrides(
 		const FString& Asset,
-		const FString& Include);
+		const FString& Include = TEXT(""));
 
 	/**
 	 * Read Blueprint comment rectangles, membership and nesting. Membership uses node origins inside box rectangles, not full rendered bounds or a stored ownership relation; overlapping membership is reported. Loads the Blueprint; no explicit compile or save.
@@ -383,7 +383,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPCommentList(
 		const FString& Asset,
-		const FString& GraphName, const FString& Scope = TEXT(""), int32 Offset = 0, int32 Limit = 80);
+		const FString& GraphName = TEXT(""), const FString& Scope = TEXT(""), int32 Offset = 0, int32 Limit = 80);
 
 	/**
 	 * Read DataTable schema, row names, selected values and registry-based readers. Displays up to 80 fields and pages of up to 60 sorted rows with revision-checked continuation. Oversized values are explicitly omitted; request fewer columns to inspect them. Loaded Blueprint input literals are inspected, including unsaved graphs. GetDataTableRow sites are distinguished from generic literal references; registry dependencies alone do not prove a read. Dynamic references and shared row-struct parameter flow are not resolved. Loads the table; no explicit edit or save.
@@ -399,44 +399,44 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPDataTable(
 		const FString& Asset,
-		const FString& Include,
+		const FString& Include = TEXT(""),
 		const FString& Columns = TEXT(""), const FString& TextMode = TEXT("lossless"),
 		int32 Offset = 0, int32 Limit = 60, const FString& RowFilter = TEXT(""), const FString& Revision = TEXT(""));
 
 	/**
 	 * Read retained call-log records, newest first. Does not clear the log or change recording settings; this request may itself be recorded.
 	 * Engine records may lack arguments or resolved names. Unknown sizes are not zero. Arguments and results are escaped single-line excerpts capped at 200 characters with an explicit truncation marker. Records are not the same as completed calls; use ReadTurboMCPCallCost for call totals.
-	 * @param Filter Required string. Case-insensitive substring of toolset, tool, source, arguments or status (ok/error/incomplete). Empty matches all records; e.g. BP_NodeTest. This call can match its own recorded filter argument.
-	 * @param Limit Required string of positive decimal digits, e.g. 50. Empty uses 50; values above 500 are capped at 500. Zero, signs and fractions are refused.
-	 * @param Since Required timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated.
+	 * @param Filter Optional string. Case-insensitive substring of toolset, tool, source, arguments or status (ok/error/incomplete). Omitted or empty matches all records; e.g. BP_NodeTest. This call can match its own recorded filter argument.
+	 * @param Limit Optional string of positive decimal digits, e.g. 50. Omitted or empty uses 50; values above 500 are capped at 500. Zero, signs and fractions are refused.
+	 * @param Since Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Filter = "", Limit = ""))
 	static FString ReadTurboMCPCallLog(
 		const FString& Filter,
 		const FString& Limit,
-		const FString& Since);
+		const FString& Since = TEXT(""));
 
 	/**
 	 * Summarize retained call costs, durations and failures. Does not clear the log or change recording settings; this request may itself be recorded.
 	 * Related records are grouped into calls. Rankings and totals cover matching retained calls, not all historical activity. Unknown measurements are not zero; token counts are estimates.
-	 * @param Since Required timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Empty has no lower bound. Selects calls strictly after the timestamp using text comparison; other date formats are not normalized or validated.
-	 * @param Filter Required string. Case-insensitive substring of the tool label, toolset, tool or source; e.g. TurboMCPReadToolset. Empty includes all retained calls. Unlike CallLog, does not search arguments or status.
-	 * @param Cap Required string of positive decimal digits, e.g. 10. Empty uses 10; values above 50 are capped at 50. Limits displayed rows per list, not analysis or totals. Zero, signs and fractions are refused.
+	 * @param Since Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Selects calls strictly after the timestamp using text comparison; other date formats are not normalized or validated.
+	 * @param Filter Optional string. Case-insensitive substring of the tool label, toolset, tool or source; e.g. TurboMCPReadToolset. Omitted or empty includes all retained calls. Unlike CallLog, does not search arguments or status.
+	 * @param Cap Optional string of positive decimal digits, e.g. 10. Omitted or empty uses 10; values above 50 are capped at 50. Limits displayed rows per list, not analysis or totals. Zero, signs and fractions are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPCallCost(
-		const FString& Since,
-		const FString& Filter,
-		const FString& Cap);
+		const FString& Since = TEXT(""),
+		const FString& Filter = TEXT(""),
+		const FString& Cap = TEXT(""));
 
 	/**
 	 * Inspect registered tool metadata and local trap notes without invoking the described tool.
 	 * This is a compact rendering, not the complete JSON schema. Single-tool output is capped at 2000 characters; for the complete schema of one tool, use ReadTurboMCPToolHelp with ToolName=schema:<tool>. Missing trap notes are reported, not treated as proof that a tool has no limitations.
-	 * @param Toolset Required string. Empty lists registered toolsets. Prefer the full registry name, e.g. TurboMCP.TurboMCPReadToolset. Short names and suffixes are matched after normalization; the first matching toolset is selected, so use full names to avoid ambiguity.
-	 * @param Tool Required string. Empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool.
+	 * @param Toolset Optional string. Omitted or empty lists registered toolsets. Prefer the full registry name, e.g. TurboMCP.TurboMCPReadToolset. Short names and suffixes are matched after normalization; the first matching toolset is selected, so use full names to avoid ambiguity.
+	 * @param Tool Optional string. Omitted or empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-	static FString ReadTurboMCPToolSchema(const FString& Toolset, const FString& Tool);
+	static FString ReadTurboMCPToolSchema(const FString& Toolset = TEXT(""), const FString& Tool = TEXT(""));
 
 	/**
 	 * Read named material reroute labels, declarations, source expressions and usage counts. Duplicate declaration names are refused with node identities. No explicit edit, compile or save.
@@ -487,11 +487,11 @@ public:
 	/**
 	 * Start or poll a timed Play In Editor session that executes project code with editor permissions, is not sandboxed or automatically undone, and does not explicitly save assets.
 	 * Starting returns immediately. Poll with empty Seconds until the owned session has stopped; pending is not a completed result. Existing play sessions are left alone. Captured warnings/errors do not prove gameplay correctness.
-	 * @param Seconds Required string. A positive numeric duration up to 600 seconds starts a run; e.g. 2.5. Empty or whitespace polls the current run. Zero, negative, invalid and over-limit durations are refused.
-	 * @param Map Required string. On start, a loadable map package path, e.g. /Game/Maps/TestMap; empty uses the editor's default play request. Ignored when polling. Invalid map paths are refused before requesting PIE.
+	 * @param Seconds Optional string. A positive numeric duration up to 600 seconds starts a run; e.g. 2.5. Omitted, empty or whitespace polls the current run. Zero, negative, invalid and over-limit durations are refused.
+	 * @param Map Optional string. On start, a loadable map package path, e.g. /Game/Maps/TestMap; omitted or empty uses the editor's default play request. Ignored when polling. Invalid map paths are refused before requesting PIE.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"))
-	static FString ReadTurboMCPPlayCheck(const FString& Seconds, const FString& Map);
+	static FString ReadTurboMCPPlayCheck(const FString& Seconds = TEXT(""), const FString& Map = TEXT(""));
 
 	/**
 	 * Report the trace subscription, armed points and retained hits. Does not arm or clear points, edit graphs, compile or save assets. Zero hits alone do not prove a node never ran.
@@ -505,13 +505,13 @@ public:
 	 * Inspect Blueprints for selected lint findings; loads assets but does not explicitly edit, compile or save them. Findings are review suggestions, not proof of defects or guaranteed fixes.
 	 * @param Assets Required comma-separated Blueprint paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty is refused except when Checks=list. Each asset is processed independently; failures are reported alongside successful results.
 	 * @param Checks Required comma-separated check names; empty runs all checks. list returns names and descriptions without loading assets. Example: dead-nodes,unconnected-pins. Unknown names are refused.
-	 * @param TokenBudget Required string of decimal digits from 0 to 2147483647. Empty or 0 disables the budget. Positive values bound finding text approximately at four characters per estimated token per asset; complete lines may exceed it. Counts and headings are outside this budget. Example: 2000. Fractions and signs are refused.
+	 * @param TokenBudget Optional string of decimal digits from 0 to 2147483647. Omitted, empty or 0 disables the budget. Positive values bound finding text approximately at four characters per estimated token per asset; complete lines may exceed it. Counts and headings are outside this budget. Example: 2000. Fractions and signs are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPBPLint(
 		const FString& Assets,
 		const FString& Checks,
-		const FString& TokenBudget);
+		const FString& TokenBudget = TEXT(""));
 
 	/**
 	 * Report recorded package disk sizes and direct registry dependencies; does not explicitly edit, compile or save assets. This is not runtime memory, cooked size or recursive load cost.
@@ -533,14 +533,14 @@ public:
      * @param Property Exact name or dotted struct-field path, such as Visibility, Brush.ResourceObject or EntryWidgetClass. Empty lists up to 160 supported paths, types and values. Navigation is read-only on Target=widget and reports stored Designer rules; it does not observe runtime focus.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString ReadTurboMCPWidgetProperty(const FString& Asset, const FString& Widget, const FString& Target, const FString& Property);
+    static FString ReadTurboMCPWidgetProperty(const FString& Asset, const FString& Widget, const FString& Target, const FString& Property = TEXT(""));
     /**
      * Inspect or change explicit shared CommonButtonStyle Blueprint defaults.
      * @param Asset Required compiled CommonButtonStyle Blueprint path, not a widget. All buttons using this shared asset may change. No compile/save/runtime refresh is performed; recreate affected widgets after compiling to verify visuals.
      * @param Property Exact reflected path. Empty lists readable fields for read only. Examples: ButtonPadding or NormalHovered.TintColor.SpecifiedColor. Paths descend structs, never objects/containers. Edit conditions and color-use rules still apply. Native references and localized text are read-only.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString ReadTurboMCPCommonButtonStyle(const FString& Asset, const FString& Property);
+    static FString ReadTurboMCPCommonButtonStyle(const FString& Asset, const FString& Property = TEXT(""));
 
     /**
 	 * Inspect selected Widget Blueprint hierarchy data; loads the asset without explicitly editing, compiling or saving it. This is not a complete or lossless export.
@@ -683,9 +683,9 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString LookTurboMCPWidgetPreview(
 		const FString& Widget,
-		const FString& SampleValuesJson,
-		const FString& FunctionName,
-		const FString& Size,
+		const FString& SampleValuesJson = TEXT(""),
+		const FString& FunctionName = TEXT(""),
+		const FString& Size = TEXT(""),
         const FString& Execution = TEXT("deny"));
 
 	/**
@@ -703,13 +703,13 @@ public:
 	 * @param Target Node ID for node/neighbours; zero-based comment index from LookTurboMCPLayoutReport for box/box-neighbours; x,y,width,height for region (finite, within +/-10000000, positive dimensions). Asset-editor: empty keeps the view, fit frames a Material graph. Viewport requires pie. select-nodes takes comma-separated node keys. Otherwise empty.
 	 * @param Size Graph/node/box/region: WxH or W,H, each 1..4096 pixels; empty means 1600x900. Selection/neighbours/box-neighbours: integer hop count 0..4096, empty means 0; image dimensions are automatic, not set by this number. Screen/asset-editor ignore Size. Viewport requires empty Size and uses native pixels up to a 4096-pixel edge. Diagnostics accept dimensions except rhi-state, which ignores Size.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Asset = "", GraphName = ""))
 	static FString LookTurboMCPCapture(
 		const FString& Asset,
 		const FString& GraphName,
 		const FString& Mode,
-		const FString& Target,
-		const FString& Size);
+		const FString& Target = TEXT(""),
+		const FString& Size = TEXT(""));
 };
 
 /**
@@ -782,12 +782,12 @@ public:
      * @param Inputs Empty for no inputs, otherwise comma-separated Name:type pairs, for example Amount:float, Label:string. Container type commas stay inside angle brackets. At most 32 unique data parameters; no execution, delegate or wildcard types. Event parameters become output pins for subsequent append links.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString PreviewTurboMCPCustomEventAdd(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs);
+    static FString PreviewTurboMCPCustomEventAdd(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs = TEXT(""));
 
 
-    /** Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
+    /** Preview a diagnostic query or process-wide change without executing it; obtain a single-use confirmation for changes. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
      * @param Target Exact editor or pie:<instance number>. Missing or ambiguous worlds refuse.
-     * @param Command One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, or an existing CVar name with an optional single value. No chaining or newlines. Preview reads current state without changing it.
+     * @param Command One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, an existing CVar name with an optional single value, or restore. No chaining or newlines. Preview reads current state without changing it.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPDiagnosticConsole(const FString& Target, const FString& Command);
@@ -811,7 +811,7 @@ public:
      * @param Widget Empty selects the class defaults of the Blueprint generated class. Otherwise the exact designer object name of one widget from ReadTurboMCPWidgetTree; then Asset must be a Widget Blueprint. Slot properties and dotted struct paths use the WidgetProperty tools.
      * @param Values Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Widget = ""))
     static FString PreviewTurboMCPPropertyValues(const FString& Asset, const FString& Widget, const TArray<FString>& Values);
 
     /**
@@ -920,7 +920,7 @@ public:
      * @param Property Exact reflected path. Empty lists readable fields for read only. Examples: ButtonPadding or NormalHovered.TintColor.SpecifiedColor. Paths descend structs, never objects/containers. Edit conditions and color-use rules still apply. Native references and localized text are read-only.
      * @param Value Required Unreal property text, not JSON; up to 65536 characters. Example padding: (Left=8,Top=4,Right=8,Bottom=4). Example color: (R=0.2,G=0.5,B=0.8,A=1). Partial structs retain other fields. Preview first; edit reparses current state. Invalid/non-finite values refuse. Requires an idle editor outside PIE.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Property = ""))
     static FString PreviewTurboMCPCommonButtonStyle(const FString& Asset, const FString& Property, const FString& Value);
 
     /**
@@ -943,6 +943,17 @@ public:
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPWidgetRemove(const FString& Asset, const FString& Widget);
+
+    /**
+     * Preview a new class for one placed designer widget; nothing changes. Lists what the edit keeps, converts and blocks, and returns a confirm token.
+     * Kept: the name, the variable flag and its guid, the parent slot object with its values and index, the children in order, desired focus and navigation by name. Copied: each authored value whose property has the same name and type on the new class; an owned subobject is duplicated. Converted: graph nodes that call or read a member of the old class, and bound events, when the new class has the same member and signature. Blocked items stop the edit. Blocked: an authored value with no match; a reference with no match; a setter of the widget variable; a cast whose result changes; an animation of the widget; named slot content; a panel with children into a non-panel; several children into a one-child panel; a child slot value with no match in the new slot class. A designer ListView replacement never migrates runtime entries.
+     * Requires an idle editor outside PIE. Checks cover this Blueprint only, not external assets or child Blueprints.
+     * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
+     * @param Widget Required exact designer object name from ReadTurboMCPWidgetTree, for example TitleText. The root widget is allowed; named slot content is refused.
+     * @param NewClass Required concrete widget class: a native path such as /Script/UMG.RichTextBlock, or a compiled Widget Blueprint path or name such as /Game/UI/WBP_Card. Abstract, deprecated, non-widget and circular classes refuse.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    static FString PreviewTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass);
 
     /**
      * Copy one widget and its descendants into another Widget Blueprint.
@@ -1027,16 +1038,16 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
-    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
+    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. The dependency count of the Blueprint itself does not limit the scan. Limits: more than 4096 direct referencer packages refuse, and so does an unloaded referencer with a map, a redirector or more than 2048 unloaded hard dependencies; each refusal names the next step. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPVariableRemove(const FString& Asset, const FString& Name);
 
-    /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. May load dependent Blueprints, but never maps; preview does not edit or compile. Incomplete discovery, child-name collisions, unsupported bindings/reference nodes, child default overrides and event dispatchers refuse; rename a dispatcher in the Blueprint editor. Dynamic/native references are outside inspection. No save or checkout.
+    /** Preview an owned member-variable rename and list affected Blueprint assets and getter/setter references. Preserves identity, effective default and replication association. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers and never maps; preview does not edit or compile. Incomplete discovery, more than 4096 direct referencer packages, a referencer that is not a Blueprint, child-name collisions, unsupported bindings/reference nodes and child default overrides refuse. Event dispatchers and delegate variables are out of scope: rename a dispatcher in the Blueprint editor, then compile its users. Dynamic/native references are outside inspection. No save or checkout.
      * @param Asset Blueprint asset path or unique name; prefer a full object path.
-     * @param Name Owned member name; letter case is ignored, as in variable add and remove. Inherited, local, component and widget-generated variables are not supported.
+     * @param Name Owned member name; letter case is ignored, as in variable add and remove. Two members that differ only in letter case refuse with their names. Inherited, local, component and widget-generated variables are not supported.
      * @param NewName New valid member identifier. Case-only renames are refused. Copy the returned confirmation token to EditTurboMCPVariableRename.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1045,7 +1056,7 @@ public:
     /** Remove one unused local declaration from an exact owned function. Referenced locals refuse; no graph nodes are deleted. Preview loads the asset but does not edit it. Edit requires a fresh preview token. No save or checkout; structural refresh can compile and affect undo.
      * @param Asset Blueprint path or unique name; prefer the full path.
      * @param Function Exact owned function graph name. Event graphs and ambiguous names refuse.
-     * @param Name Exact case-sensitive local variable name.
+     * @param Name Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPLocalVariableRemove(const FString& Asset, const FString& Function, const FString& Name);
@@ -1053,7 +1064,7 @@ public:
     /** Rename one local variable and its exact local getter/setter references. Same-named members and other functions are unchanged. Preview lists affected nodes; edit requires fresh confirmation. No save or checkout. Structural refresh can compile and affect undo; inspect before saving.
      * @param Asset Blueprint asset path or unique name; prefer a full path.
      * @param Function Exact owned function graph name.
-     * @param Name Exact current local declaration name.
+     * @param Name Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      * @param NewName New identifier; collisions with function parameters or locals refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1107,10 +1118,10 @@ public:
 	 * Identify removal candidates using static graph reachability; loads the Blueprint without requesting edits, compilation or saving.
 	 * Selection uses recognized entries and variable/call heuristics, not proof that nodes are unwanted or behaviorally irrelevant. Inspect the preview before editing; edit recomputes candidates.
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous values are refused; prefer a full path.
-	 * @param GraphName Required event, function or macro graph name; case-insensitive and trimmed. Empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection.
+	 * @param GraphName Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-	static FString PreviewTurboMCPGraphDead(const FString& Asset, const FString& GraphName);
+	static FString PreviewTurboMCPGraphDead(const FString& Asset, const FString& GraphName = TEXT(""));
 
 	/** Inspect repeated computed outputs, stable input-array counts and stock loop indexes in a Blueprint function; candidates and exclusions are advisory. Preview does not edit, compile or save. Edit supports stable scalar arithmetic at entry, explicitly selected immutable input-array counts at entry and scalar indexes at LoopBody after dominance, Completed, reference and lifetime checks; a clean compile baseline is required.
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
@@ -1134,12 +1145,12 @@ public:
 	 * @param Words Search text or candidate type ID, e.g. PrintString. Empty is allowed only with an explicit Limit for bounded browsing.
 	 * @param Limit Maximum results as digits from 1 to 200, e.g. 10. Empty defaults to 10; signs, fractions, zero and larger values are refused.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", GraphName = ""))
 	static FString PreviewTurboMCPNodeType(
 		const FString& Asset,
 		const FString& GraphName,
 		const FString& Words,
-		const FString& Limit);
+		const FString& Limit = TEXT(""));
 
 	/**
 	 * Inspect pins by constructing a temporary node; loads assets and executes editor probe code, without requesting compilation or saving.
@@ -1149,7 +1160,7 @@ public:
 	 * @param TypeId Required exact, case-sensitive ID returned by PreviewTurboMCPNodeType. Copy the complete ID; empty or approximate names are refused.
 	 * For Function|Result, the temporary probe mirrors the function's existing Return output pins; it leaves the live graph unchanged.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", GraphName = ""))
 	static FString PreviewTurboMCPNodePins(
 		const FString& Asset,
 		const FString& GraphName,
@@ -1201,7 +1212,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	 * Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused.
      * Stock ForLoopWithBreak/ForEachLoopWithBreak Break and DoOnce Reset wires are preserved as feedback, not forward layout dependencies. Other cycles in the selected dependencies still refuse. Unselected nodes remain fixed; unrelated fixed cycles do not prevent scoped tidy.
      */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", GraphName = ""))
 	static FString PreviewTurboMCPGraphTidy(
 		const FString& Asset,
 		const FString& GraphName,
@@ -1320,7 +1331,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Requires an idle editor and usable node bounds. Selection includes nodes fully contained in selected comments. Collision checks use node rectangles; estimated wire lengths do not prove rendered layout quality.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused; prefer a full path.
      * @param GraphName Required unique graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused; copy the name from the graph reader.
-     * @param NodeIds Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
+     * @param NodeIds Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
      * @param DeltaX Required signed 32-bit integer offset in graph units; positive moves right, negative left. Zero leaves X unchanged. Coordinate overflow is refused. Example: 128.
      * @param DeltaY Required signed 32-bit integer offset in graph units; positive moves down, negative up. Zero leaves Y unchanged. Coordinate overflow is refused. Example: -64.
      * @param DestinationBox Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement.
@@ -1333,7 +1344,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Requires an idle editor and usable node bounds. Selection includes nodes fully contained in selected comments. Collision checks use node rectangles; estimated wire lengths do not prove rendered layout quality.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused; prefer a full path.
      * @param GraphName Required unique graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused; copy the name from the graph reader.
-     * @param NodeIds Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
+     * @param NodeIds Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
      * Searches candidate positions near linked outside nodes; not a global optimum. No outside links or no shorter feasible candidate produces no proposal. Apply returned offsets and DestinationBox with EditTurboMCPGraphGroupMove; it rechecks current geometry.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1350,7 +1361,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	/** Preview call swap. Options is optional JSON: {"pin_map":{"Old":"New"},"new_inputs":{"NewInput":{"node":"reader node ID","pin":"OutputPin"}}}. Unmapped pins retain exact names; KeepOld defaults true, intentionally leaving the original disconnected. Validates connected pins and compatible unconnected input defaults using a probe. Preview does not apply the swap and is not a reservation; edit replans. No compile or save.
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param NodeId Exact reader ID of the existing call node to replace; empty is invalid.
+	 * @param NodeId Existing call node to replace. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty is invalid.
 	 * @param ReplacementTypeId Exact replacement call type ID returned by node-type discovery for this graph. Do not use a display name or guessed C++ name.
 	 * @param KeepOld true or yes (also empty) keeps the original node disconnected; false or no removes it after verification. Other values are refused.
 	 * @param Options JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {"pin_map":{"Old":"New"}}. Unknown fields are refused.
@@ -1369,18 +1380,18 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Both selected pins are outputs. Every consumer of SourcePin is redirected; this does not connect an output to an input or transfer the source node's other inputs/defaults. Inspect the preview and read back the graph after editing.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused.
      * @param GraphName Required unique existing graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused.
-     * @param SourceNodeId Required source reader node ID in the named graph. Empty or unresolved IDs are refused.
+     * @param SourceNodeId Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused.
      * @param SourcePin Required exact output pin name, case-sensitive and not trimmed. Must have linked consumers. Example: ReturnValue when exposed by the source node.
-     * @param TargetNodeId Existing target reader node ID, or empty to create a node using TargetTypeId. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
-     * @param TargetTypeId Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
+     * @param TargetNodeId Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
+     * @param TargetTypeId Optional supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
      * @param TargetPin Required exact output pin name on the existing or new target, case-sensitive and not trimmed. Must be compatible with every source consumer. Example: ReturnValue; this is not an execute input.
-     * @param KeepSource Required boolean text: true/1 retains the source; false/0 requests deletion. Empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
+     * @param KeepSource Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read", TargetNodeId = "", TargetTypeId = ""))
 	static FString PreviewTurboMCPGraphRepoint(
 		const FString& Asset, const FString& GraphName, const FString& SourceNodeId,
 		const FString& SourcePin, const FString& TargetNodeId, const FString& TargetTypeId,
-		const FString& TargetPin, const FString& KeepSource);
+		const FString& TargetPin, const FString& KeepSource = TEXT(""));
 
 	/**
      * Simulate ordered repoints on a transient graph; loads the Blueprint without applying live edits, compiling or saving.
@@ -1433,7 +1444,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Existing pins and links are preserved. No shrink, compile or save. An equal target is a clean no-op.
      * @param Asset Blueprint asset path or unique name. Loading may execute project callbacks.
      * @param GraphName Exact graph name in the Blueprint.
-     * @param NodeId Exact full reader ID of the existing supported node.
+     * @param NodeId Existing supported node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs.
      * @param Count Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1441,13 +1452,13 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 
     /** Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save.
      * @param Asset Blueprint path or unique name. Asset loading may run project callbacks.
-     * @param Name Exact case-sensitive owned member name; inherited/native/component/widget-generated variables refuse.
+     * @param Name Owned member name; letter case is ignored. Two members that differ only in letter case refuse with their names. Inherited/native/component/widget-generated variables refuse.
      * @param InstanceEditable Exact true/false; empty preserves. Controls per-instance editing, not Blueprint access.
      * @param ExposeOnSpawn Exact true/false; empty preserves. Compile separately to update generated spawn behavior; inspect diagnostics before saving.
      * @param Private Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString PreviewTurboMCPVariableFlags(const FString& Asset,const FString& Name,const FString& InstanceEditable,const FString& ExposeOnSpawn,const FString& Private);
+    static FString PreviewTurboMCPVariableFlags(const FString& Asset,const FString& Name,const FString& InstanceEditable = TEXT(""),const FString& ExposeOnSpawn = TEXT(""),const FString& Private = TEXT(""));
 
     /** Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save.
      * @param Asset Widget Blueprint path or unique name. Loading can execute project callbacks. Requires idle editor and available undo for edits.
@@ -1468,7 +1479,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
     /** Preview the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save.
      * @param Asset Blueprint path or unique asset name. Loading may execute project callbacks. Requires an idle editor outside PIE or compilation.
      * @param GraphName Exact unique K2 graph name from the reader.
-     * @param NodeId Exact full or short reader ID for a Create Event node in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
+     * @param NodeId Create Event node: a reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
      * @param FunctionName Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1525,13 +1536,19 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	 * P/E-GRAPH-APPEND - and removing is P/E-GRAPH-REPLACE. A form that names a node but writes
 	 * no pin value changes nothing, and is refused rather than reported as a change of zero.
 	 *
-	 * Returns the nodes that would change, each by key with its class, and the count of nodes
-	 * named against the count that would actually differ. Writes nothing, and cannot. It is in
-	 * this toolset, which holds no tool that can change an asset.
+	 * Links between existing nodes: an input pin written as Pin (-> SourceNodeId:OutputPin) makes
+	 * that link, and a line ; tmcp-unlink-v1: {"fromNode":"<id>","fromPin":"<output>","toNode":"<id>","toPin":"<input>"}
+	 * before the first form breaks one link. The plan runs the links on a scratch copy with the
+	 * engine schema: incompatible types, conversions and two links on one single-link pin are refused,
+	 * and a link that the schema displaces is listed. The edit applies breaks, literals, then links.
+	 *
+	 * Returns the nodes that would change, each by key with its class, every link that would be made
+	 * or broken, and the count of nodes named against the count that would actually differ. Writes
+	 * nothing, and cannot. It is in this toolset, which holds no tool that can change an asset.
 	 *
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param Text Nonempty graph text containing existing reader node IDs and only changed literal pin defaults. No node creation, removal or link rewiring. Example: a reader-derived PrintString form with its original ID and changed InString value.
+	 * @param Text Nonempty graph text containing existing reader node IDs with changed literal pin defaults, links on input pins written as InputPin (-> SourceNodeId:OutputPin), and tmcp-unlink-v1 lines before the first form. No node creation or removal. Example: a reader-derived PrintString form with its original ID, a changed InString value and execute (-> <entry node ID>:then).
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPGraphPatch(
@@ -1548,7 +1565,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPMaterialTidy(
 		const FString& Asset,
-		const FString& Force);
+		const FString& Force = TEXT(""));
 
 	/**
 	 * Plan named reroutes for exact material outputs read by multiple expressions. Loads the Material but does not compile, change connections or save. Material functions and instances are refused.
@@ -1571,7 +1588,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	/** Inspect proposed row edits using temporary row data; loads the table and may load objects referenced by imported values; does not write rows, compile or save.
      * Validates the operation list before writing. Failed read-back attempts to undo this transaction; the result distinguishes verified row restoration from unverified or failed rollback. External callback effects are not covered by row restoration checks.
      * @param Asset Required DataTable name or package/object path, for example /Game/Data/DT_Items; empty, ambiguous, unresolved or non-DataTable targets are refused. Prefer a full path.
-     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied.
+     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. The operations apply in the given order, and the preview lists the final state of each named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row or a row removed earlier in the request. Set then remove leaves no row; remove then set leaves the row from the later sets only. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and the removal of a row that is absent at that point of the request are refused. No implicit operation is supplied.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPDataTableRows(
@@ -1710,16 +1727,16 @@ public:
      * @param Inputs Empty for no inputs, otherwise comma-separated Name:type pairs, for example Amount:float, Label:string. Container type commas stay inside angle brackets. At most 32 unique data parameters; no execution, delegate or wildcard types. Event parameters become output pins for subsequent append links.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-    static FString EditTurboMCPCustomEventAdd(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs);
+    static FString EditTurboMCPCustomEventAdd(const FString& Asset, const FString& GraphName, const FString& Name, const FString& Inputs = TEXT(""));
 
 
-    /** Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
+    /** Run a diagnostic query or a separately confirmed process-wide change; dispatch alone does not verify later effects. Log, Slate debugger and CVar effects are process-wide, even with a PIE target; the answer names the other live worlds that get the same effect. TurboMCP records the original value of each change and restores all of them when the play session ends; Command restore restores them on request. A value that someone changed after TurboMCP set it is reported, not restored. No shell, file operations or arbitrary console commands. Dispatch is not proof of asynchronous effects; use ReadTurboMCPEditorLog.
      * @param Target Exact editor or pie:<instance number>. Missing or ambiguous worlds refuse.
-     * @param Command One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, or an existing CVar name with an optional single value. No chaining or newlines. Preview reads current state without changing it.
-     * @param Confirmation Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Session changes are not saved; restore the previous value when finished.
+     * @param Command One command: Log list [category], Log <exact category> <verbosity>, SlateDebugger.Event.Start/Stop, an existing CVar name with an optional single value, or restore. No chaining or newlines. Preview reads current state without changing it.
+     * @param Confirmation Empty for queries. For changes, copy the token from the latest separate preview within 60 seconds; each preview replaces the previous token. A changed target, command or current CVar/log value requires a fresh preview. Changes are not saved to config; play end or Command restore puts back the original values.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-    static FString EditTurboMCPDiagnosticConsole(const FString& Target, const FString& Command, const FString& Confirmation);
+    static FString EditTurboMCPDiagnosticConsole(const FString& Target, const FString& Command, const FString& Confirmation = TEXT(""));
 
 
     /** Edit one data-asset property using temporary validation. Requires the current reader revision. No implicit save or compile. Edit notifications may run project code. The tool verifies resulting state and attempts restoration on mismatch; inspect the final result and rollback status.
@@ -1740,7 +1757,7 @@ public:
      * @param Widget Empty selects the class defaults of the Blueprint generated class. Otherwise the exact designer object name of one widget from ReadTurboMCPWidgetTree; then Asset must be a Widget Blueprint. Slot properties and dotted struct paths use the WidgetProperty tools.
      * @param Values Required array of 1 to 32 strings Property=Value. Property is an exact top-level reflected name. Value is Unreal property text, not JSON, for example Points=((Translation=(X=1,Y=2,Z=0)),(Translation=(X=4,Y=0,Z=0))). A struct field that the text does not name keeps its current value; each element of an array, set or map value starts from the type default. The whole call is refused when a property is unknown or not writable, a struct value names a field that its struct does not have (the refusal names the valid fields), the import is incomplete or has trailing text, an element is empty, a key repeats or a number is not finite. Read the current shape first with ReadTurboMCPDataAssetProperty (Source=blueprint_defaults) or ReadTurboMCPWidgetProperty. Reference values can load the named asset.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write", Widget = ""))
     static FString EditTurboMCPPropertyValues(const FString& Asset, const FString& Widget, const TArray<FString>& Values);
 
     /**
@@ -1975,17 +1992,17 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPVarsAdd(const FString& Asset, const FString& Variables);
-    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
+    /** Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally. Inspection loads the direct referencers of the Blueprint and of its child Blueprints, never their consumers, and may run callbacks. Refuses referenced/inherited/generated variables, event dispatchers and incomplete inspection. The dependency count of the Blueprint itself does not limit the scan. Limits: more than 4096 direct referencer packages refuse, and so does an unloaded referencer with a map, a redirector or more than 2048 unloaded hard dependencies; each refusal names the next step. Dynamic/native/string references are outside proof. No save; structural refresh can compile dependencies and invalidate undo.
      * @param Asset Exact Blueprint asset path or unique name; prefer the full path.
-     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Not a local or widget-generated variable.
+     * @param Name Owned member name; letter case is ignored, as in variable add and rename. Two members that differ only in letter case refuse with their names. Not a local or widget-generated variable.
      * @param Confirm Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPVariableRemove(const FString& Asset, const FString& Name, const FString& Confirm);
 
-    /** Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout and no guaranteed undo across compilation. Unsupported cases refuse before mutation; see PreviewTurboMCPVariableRename.
+    /** Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout and no guaranteed undo across compilation. Unsupported cases, including event dispatchers, refuse before mutation; see PreviewTurboMCPVariableRename.
      * @param Asset Same Blueprint asset used for preview.
-     * @param Name Same exact current member name used for preview.
+     * @param Name Same member name used for preview; letter case is ignored.
      * @param NewName Same new identifier used for preview.
      * @param Confirm Exact token from a fresh PreviewTurboMCPVariableRename result. Changed declarations, defaults, references or dependency coverage invalidate it.
      */
@@ -1995,7 +2012,7 @@ public:
     /** Remove one unused local declaration from an exact owned function. Referenced locals refuse; no graph nodes are deleted. Preview loads the asset but does not edit it. Edit requires a fresh preview token. No save or checkout; structural refresh can compile and affect undo.
      * @param Asset Blueprint path or unique name; prefer the full path.
      * @param Function Exact owned function graph name. Event graphs and ambiguous names refuse.
-     * @param Name Exact case-sensitive local variable name.
+     * @param Name Local variable name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      * @param Confirm Copy the confirm token from a successful preview. Stale tokens refuse without edits.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2004,7 +2021,7 @@ public:
     /** Rename one local variable and its exact local getter/setter references. Same-named members and other functions are unchanged. Preview lists affected nodes; edit requires fresh confirmation. No save or checkout. Structural refresh can compile and affect undo; inspect before saving.
      * @param Asset Blueprint asset path or unique name; prefer a full path.
      * @param Function Exact owned function graph name.
-     * @param Name Exact current local declaration name.
+     * @param Name Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
      * @param NewName New identifier; collisions with function parameters or locals refuse.
      * @param Confirm Copy the confirm token from the latest preview. Stale tokens refuse without edits.
      */
@@ -2028,7 +2045,7 @@ public:
      * @param Property Exact reflected path. Empty lists readable fields for read only. Examples: ButtonPadding or NormalHovered.TintColor.SpecifiedColor. Paths descend structs, never objects/containers. Edit conditions and color-use rules still apply. Native references and localized text are read-only.
      * @param Value Required Unreal property text, not JSON; up to 65536 characters. Example padding: (Left=8,Top=4,Right=8,Bottom=4). Example color: (R=0.2,G=0.5,B=0.8,A=1). Partial structs retain other fields. Preview first; edit reparses current state. Invalid/non-finite values refuse. Requires an idle editor outside PIE.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write", Property = ""))
     static FString EditTurboMCPCommonButtonStyle(const FString& Asset, const FString& Property, const FString& Value);
 
     /**
@@ -2051,6 +2068,17 @@ public:
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetRemove(const FString& Asset, const FString& Widget);
+
+    /**
+     * Replace the class of one placed designer widget and keep its identity, in one undo transaction. Needs the confirm token of PreviewTurboMCPWidgetClassReplace.
+     * Plans again from the current state and refuses a stale token or any blocked item before a change. Stages the new widget off the tree and checks the copied values first. Then it keeps the name, the variable guid, the parent slot object and the index, moves the children in order, converts the listed graph references and runs one structural refresh. It checks the result. On a failed check the owned undo restores the old widget and the dirty flag; inside a host undo capture, the undo of the host restores it. No full compile, no save, no checkout. One undo restores the old widget; compile after an undo too. Compile with EditTurboMCPCompile before a save.
+     * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
+     * @param Widget Required exact designer object name from ReadTurboMCPWidgetTree, for example TitleText.
+     * @param NewClass Required: the same class value as in the preview, for example /Script/UMG.RichTextBlock.
+     * @param Confirm Required confirm token from the latest preview with the same arguments. A change to the tree, a listed value or a listed reference makes it stale.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    static FString EditTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm);
 
     /**
      * Rename an existing designer widget using Unreal's undoable editor operation. Requires an idle editor outside PIE.
@@ -2144,7 +2172,7 @@ public:
 		const FString& Asset,
 		const FString& Widget,
 		const FString& Property,
-		const FString& Function);
+		const FString& Function = TEXT(""));
 
 	/**
      * Create, change, resize or delete comment boxes in an undo transaction; loads/measures the graph and does not compile or save.
@@ -2173,10 +2201,10 @@ public:
 	 * Delete statically selected node groups and their links in one undo transaction; requires an idle editor outside PIE; does not compile or save.
 	 * Selection uses recognized entries and variable/call heuristics, not proof that nodes are unwanted or behaviorally irrelevant. Inspect the preview before editing; edit recomputes candidates.
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous values are refused; prefer a full path.
-	 * @param GraphName Required event, function or macro graph name; case-insensitive and trimmed. Empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection.
+	 * @param GraphName Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static FString EditTurboMCPGraphDead(const FString& Asset, const FString& GraphName);
+	static FString EditTurboMCPGraphDead(const FString& Asset, const FString& GraphName = TEXT(""));
 
 	/**
 	 * Insert planned reroutes in one undo transaction without moving existing nodes; requires an idle editor and explicit graph; partial results require inspection before saving; no automatic compile or save.
@@ -2218,7 +2246,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	 * Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused.
      * Stock ForLoopWithBreak/ForEachLoopWithBreak Break and DoOnce Reset wires are preserved as feedback, not forward layout dependencies. Other cycles in the selected dependencies still refuse. Unselected nodes remain fixed; unrelated fixed cycles do not prevent scoped tidy.
      */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", GraphName = ""))
 	static FString EditTurboMCPGraphTidy(
 		const FString& Asset,
 		const FString& GraphName,
@@ -2353,7 +2381,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Requires an idle editor and usable node bounds. Selection includes nodes fully contained in selected comments. Collision checks use node rectangles; estimated wire lengths do not prove rendered layout quality.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused; prefer a full path.
      * @param GraphName Required unique graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused; copy the name from the graph reader.
-     * @param NodeIds Required nonempty array of exact full or short reader node IDs. IDs are case-sensitive and not trimmed; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
+     * @param NodeIds Required nonempty array of reader node IDs in the short or long form, or bare keys of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs; duplicates select the same node once. Comment IDs include their fully contained nodes and nested boxes. Example: ["/Game/Tests/BP_NodeTest.BP_NodeTest:EventGraph:abcdef"].
      * @param DeltaX Required signed 32-bit integer offset in graph units; positive moves right, negative left. Zero leaves X unchanged. Coordinate overflow is refused. Example: 128.
      * @param DeltaY Required signed 32-bit integer offset in graph units; positive moves down, negative up. Zero leaves Y unchanged. Coordinate overflow is refused. Example: -64.
      * @param DestinationBox Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement.
@@ -2396,7 +2424,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	/** Replace one call node and transfer its compatible links and unconnected input defaults. KeepOld=true deliberately retains the old node disconnected; false removes it after transfer checks. Replans against current state; preview first. A failure after mutation attempts undo but reports restoration as unverified. No automatic compile, save or tidy. Use the returned new ID for later calls; the deleted old ID is no longer valid.
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param NodeId Exact reader ID of the existing call node to replace; empty is invalid.
+	 * @param NodeId Existing call node to replace. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty is invalid.
 	 * @param ReplacementTypeId Exact replacement call type ID returned by node-type discovery for this graph. Do not use a display name or guessed C++ name.
 	 * @param KeepOld true or yes (also empty) keeps the original node disconnected; false or no removes it after verification. Other values are refused.
 	 * @param Options JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {"pin_map":{"Old":"New"}}. Unknown fields are refused.
@@ -2415,18 +2443,18 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Both selected pins are outputs. Every consumer of SourcePin is redirected; this does not connect an output to an input or transfer the source node's other inputs/defaults. Inspect the preview and read back the graph after editing.
      * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused.
      * @param GraphName Required unique existing graph name, e.g. EventGraph. Empty, missing or ambiguous names are refused.
-     * @param SourceNodeId Required source reader node ID in the named graph. Empty or unresolved IDs are refused.
+     * @param SourceNodeId Required source node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Empty or unresolved IDs are refused.
      * @param SourcePin Required exact output pin name, case-sensitive and not trimmed. Must have linked consumers. Example: ReturnValue when exposed by the source node.
-     * @param TargetNodeId Existing target reader node ID, or empty to create a node using TargetTypeId. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
-     * @param TargetTypeId Supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
+     * @param TargetNodeId Existing target node, or empty to create a node using TargetTypeId. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs. Must differ from SourceNodeId. A nonempty ID takes precedence over TargetTypeId.
+     * @param TargetTypeId Optional supported creation type ID from discovery; required only when TargetNodeId is empty. Empty is valid with an existing target. Copy the exact type ID; unsupported types are refused.
      * @param TargetPin Required exact output pin name on the existing or new target, case-sensitive and not trimmed. Must be compatible with every source consumer. Example: ReturnValue; this is not an execute input.
-     * @param KeepSource Required boolean text: true/1 retains the source; false/0 requests deletion. Empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
+     * @param KeepSource Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins.
      */
-    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write", TargetNodeId = "", TargetTypeId = ""))
 	static FString EditTurboMCPGraphRepoint(
 		const FString& Asset, const FString& GraphName, const FString& SourceNodeId,
 		const FString& SourcePin, const FString& TargetNodeId, const FString& TargetTypeId,
-		const FString& TargetPin, const FString& KeepSource);
+		const FString& TargetPin, const FString& KeepSource = TEXT(""));
 
 	/**
      * Apply ordered repoints in one undo transaction, including requested source deletion; loads the Blueprint and does not compile or save.
@@ -2479,7 +2507,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Existing pins and links are preserved. No shrink, compile or save. An equal target is a clean no-op.
      * @param Asset Blueprint asset path or unique name. Loading may execute project callbacks.
      * @param GraphName Exact graph name in the Blueprint.
-     * @param NodeId Exact full reader ID of the existing supported node.
+     * @param NodeId Existing supported node. Reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. An ambiguous key is refused with the matching full IDs.
      * @param Count Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2487,13 +2515,13 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
     /** Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save.
      * @param Asset Blueprint path or unique name. Asset loading may run project callbacks.
-     * @param Name Exact case-sensitive owned member name; inherited/native/component/widget-generated variables refuse.
+     * @param Name Owned member name; letter case is ignored. Two members that differ only in letter case refuse with their names. Inherited/native/component/widget-generated variables refuse.
      * @param InstanceEditable Exact true/false; empty preserves. Controls per-instance editing, not Blueprint access.
      * @param ExposeOnSpawn Exact true/false; empty preserves. Compile separately to update generated spawn behavior; inspect diagnostics before saving.
      * @param Private Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-    static FString EditTurboMCPVariableFlags(const FString& Asset,const FString& Name,const FString& InstanceEditable,const FString& ExposeOnSpawn,const FString& Private);
+    static FString EditTurboMCPVariableFlags(const FString& Asset,const FString& Name,const FString& InstanceEditable = TEXT(""),const FString& ExposeOnSpawn = TEXT(""),const FString& Private = TEXT(""));
 
     /** Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save.
      * @param Asset Widget Blueprint path or unique name. Loading can execute project callbacks. Requires idle editor and available undo for edits.
@@ -2516,7 +2544,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
     /** Edit the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save.
      * @param Asset Blueprint path or unique asset name. Loading may execute project callbacks. Requires an idle editor outside PIE or compilation.
      * @param GraphName Exact unique K2 graph name from the reader.
-     * @param NodeId Exact full or short reader ID for a Create Event node in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
+     * @param NodeId Create Event node: a reader node ID in the short or long form, or a bare key of six or more hexadecimal digits in GraphName. Missing, ambiguous or unconnected delegate signatures refuse.
      * @param FunctionName Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2589,12 +2617,15 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	 * claim about WHICH nodes changed: a patch that touches a third node has failed even when
 	 * the graph still compiles.
 	 *
-	 * One transaction for changed defaults; an identical request creates no transaction. Does not
-	 * compile or save. Apply failures attempt undo and report its outcome; inspect failures before retrying.
+	 * Links follow the preview: breaks, then literals, then links, and the link set after the edit
+	 * MUST equal the planned link set. One owned transaction for the whole patch; an identical request
+	 * creates no transaction. Inside a host undo capture the patch joins the capture, and a failure
+	 * names the undo of the host. Does not compile or save. Apply failures undo the transaction and
+	 * report whether the node set, links, defaults and dirty state were verified; inspect before retrying.
 	 *
 	 * @param Asset Existing Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Use a full path when names are ambiguous.
 	 * @param GraphName Exact existing graph name, e.g. EventGraph. Use the reader to select the intended graph; do not guess.
-	 * @param Text Nonempty graph text containing existing reader node IDs and only changed literal pin defaults. No node creation, removal or link rewiring. Example: a reader-derived PrintString form with its original ID and changed InString value.
+	 * @param Text Nonempty graph text containing existing reader node IDs with changed literal pin defaults, links on input pins written as InputPin (-> SourceNodeId:OutputPin), and tmcp-unlink-v1 lines before the first form. No node creation or removal. Example: a reader-derived PrintString form with its original ID, a changed InString value and execute (-> <entry node ID>:then).
 	*/
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPGraphPatch(
@@ -2611,7 +2642,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPMaterialTidy(
 		const FString& Asset,
-		const FString& Force);
+		const FString& Force = TEXT(""));
 
 	/**
 	 * Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes. Reuse matching declarations, preserve existing positions, and place new usages without conservative-bound overlaps. Replans current state; a nonempty edit compiles and runs editor callbacks in an undo transaction. Does not save. Material functions and instances are refused. Failed-edit restoration is not guaranteed.
@@ -2645,7 +2676,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Validates the operation list before writing. Failed read-back attempts to undo this transaction; the result distinguishes verified row restoration from unverified or failed rollback. External callback effects are not covered by row restoration checks.
      * Sends the editor data table change notification, so loaded composite tables that include the table rebuild their rows. The result names each loaded composite table and states whether its requested rows are current or stale.
      * @param Asset Required DataTable name or package/object path, for example /Game/Data/DT_Items; empty, ambiguous, unresolved or non-DataTable targets are refused. Prefer a full path.
-     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and conflicting/repeated removals are refused. No implicit operation is supplied.
+     * @param Rows Required array of operation strings, for example ["Potion = Health=100,Label=\"Small potion\"", "- Obsolete"]. Each string sets named fields or removes a named row. The operations apply in the given order, and the preview lists the final state of each named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row or a row removed earlier in the request. Set then remove leaves no row; remove then set leaves the row from the later sets only. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and the removal of a row that is absent at that point of the request are refused. No implicit operation is supplied.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPDataTableRows(

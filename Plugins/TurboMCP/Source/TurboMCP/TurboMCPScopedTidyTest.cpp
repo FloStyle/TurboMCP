@@ -115,6 +115,58 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Path refusals preserve selected Y"), Moving->NodePosY, 3000);
     TestFalse(TEXT("Path refusals preserve clean package"), Package->IsDirty());
 
+    // NodeIds, WrapAfter and MainPath select nodes by the shared rule and refuse with its texts.
+    // A and B share the six-digit key abcdef. Their seven-digit keys are unique.
+    {
+        UEdGraph* IdGraph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("TidyBareKeys"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        FBlueprintEditorUtils::AddUbergraphPage(BP, IdGraph);
+        auto* IdEvent = NewObject<UK2Node_CustomEvent>(IdGraph);
+        IdEvent->CustomFunctionName = TEXT("TidyBareKeysFlow");
+        IdGraph->AddNode(IdEvent, false, false); IdEvent->CreateNewGuid(); IdEvent->AllocateDefaultPins();
+        auto MakeKeyedCall = [IdGraph](const FGuid& Guid, int32 X)
+        {
+            auto* Call = NewObject<UK2Node_CallFunction>(IdGraph);
+            Call->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+            IdGraph->AddNode(Call, false, false); Call->NodeGuid = Guid; Call->AllocateDefaultPins();
+            Call->NodePosX = X; Call->NodePosY = 700;
+            return Call;
+        };
+        auto* KeyedA = MakeKeyedCall(FGuid(0xabcdef11, 1, 2, 3), 400);
+        auto* KeyedB = MakeKeyedCall(FGuid(0xabcdef22, 4, 5, 6), 100);
+        IdEvent->FindPinChecked(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(KeyedA->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+        KeyedA->FindPinChecked(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(KeyedB->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+        const FString Shared = TEXT("abcdef");
+        const TArray<UEdGraphNode*> Pair{KeyedA, KeyedB};
+        const FString Ambiguous = TurboMCPNodeId::AmbiguousIdMessage(Shared, Pair);
+        const FString EventId = TurboMCPNodeId::MakeForNode(IdEvent, true);
+        auto PlanIds = [&](const TArray<FString>& NodeIds, const FString& MainPath, const FString& WrapAfter, FString& OutError)
+        {
+            FTurboMCPGraphTidy::FPlan IdPlan;
+            return FTurboMCPGraphTidy::Plan(BP->GetPathName(), IdGraph->GetName(), true, false, NodeIds, IdPlan, OutError,
+                MainPath, 120.0, 100.0, 280.0, WrapAfter);
+        };
+        FString IdError;
+        TestFalse(TEXT("NodeIds refuses an ambiguous bare key"), PlanIds({Shared}, FString(), FString(), IdError));
+        TestTrue(TEXT("NodeIds uses the shared ambiguity text: ") + IdError, IdError.Contains(Ambiguous));
+        TestFalse(TEXT("WrapAfter refuses an ambiguous bare key"), PlanIds({}, FString(), Shared, IdError));
+        TestTrue(TEXT("WrapAfter uses the shared ambiguity text: ") + IdError, IdError.Contains(Ambiguous));
+        TestFalse(TEXT("MainPath refuses an ambiguous bare key"), PlanIds({}, EventId + TEXT(",") + Shared, FString(), IdError));
+        TestTrue(TEXT("MainPath uses the shared ambiguity text: ") + IdError, IdError.Contains(Ambiguous));
+        TestFalse(TEXT("NodeIds refuses a key that names no node"), PlanIds({TEXT("fedcba9")}, FString(), FString(), IdError));
+        TestTrue(TEXT("NodeIds uses the shared no-node text: ") + IdError, IdError.Contains(TEXT("names no node")));
+        // A unique bare key meets no identity refusal in any parameter.
+        auto ExpectResolved = [&](const TCHAR* What, const TArray<FString>& NodeIds, const FString& MainPath, const FString& WrapAfter)
+        {
+            FString Error;
+            PlanIds(NodeIds, MainPath, WrapAfter, Error);
+            TestFalse(FString::Printf(TEXT("%s accepts a unique bare key: %s"), What, *Error), Error.Contains(TEXT("names no node"))
+                || Error.Contains(TEXT(" is ambiguous: ")) || Error.Contains(TEXT("is not a node ID")));
+        };
+        ExpectResolved(TEXT("NodeIds"), {TEXT("abcdef1")}, FString(), FString());
+        ExpectResolved(TEXT("WrapAfter"), {}, FString(), TEXT("abcdef1"));
+        ExpectResolved(TEXT("MainPath"), {TEXT("abcdef1"), TEXT("abcdef2")}, EventId + TEXT(",abcdef1,abcdef2"), FString());
+    }
+
     AddInfo(TEXT("Before capture: ") + UTurboMCPLookToolset::LookTurboMCPCapture(BP->GetPathName(), Graph->GetName(), TEXT("neighbours"), MovingId, TEXT("1")));
     const FString Edit = UTurboMCPEditToolset::EditTurboMCPGraphTidy(BP->GetPathName(), Graph->GetName(), false, {MovingId});
     AddInfo(Edit);

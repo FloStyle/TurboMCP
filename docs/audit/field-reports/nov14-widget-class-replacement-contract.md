@@ -1,7 +1,21 @@
 # NOV05-16: placed widget class replacement
 
-Readiness: design review; no implementation assignment yet.
-Owner: integration owner. DSH paused; stock Unreal 5.8.4.
+Readiness: implemented for 2.1.0 on Unreal 5.9.0; not released.
+Owner: integration owner. The contract below was written for stock Unreal 5.8.4.
+
+## Status for 2.1.0
+
+`515cb041` and `ed0af166` add PreviewTurboMCPWidgetClassReplace and
+EditTurboMCPWidgetClassReplace for issue #9. The edit follows this contract
+and does not wrap the engine helper. test-widget-class-replace runs the native
+tests. The [2.1.0 plan](../../release-2.1.0.md) holds the evidence.
+
+Open:
+
+- The runtime migration from a ListView to a DynamicEntryBox: data population
+  and selection. The tools replace the designer widget only.
+- The native test covers the refusal of a UButton with a bound event to a
+  CommonUI button. No test covers an accepted CommonUI conversion.
 
 ## Required outcome
 

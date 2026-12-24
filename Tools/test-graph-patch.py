@@ -23,6 +23,7 @@ text twice must change the second time NOTHING AT ALL.
 
 import os
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -98,6 +99,93 @@ def pin_value(session, node_key, pin_name):
             value = stripped[len(pin_name):].strip().split(" ;")[0].strip()
             return value
     return None
+
+
+def edit_export(session):
+    """The complete edit export, which prints every pin-to-pin link with full node GUIDs."""
+    return session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad",
+                        {"asset": ASSET, "graphName": GRAPH, "format": "edit",
+                         "detail": "bodies", "offset": 0, "maxChars": 24000})
+
+
+def entry_and_call(document):
+    """(entry GUID, PrintString GUID, PrintString form text) from the edit export, or Nones."""
+    entries = re.findall(r'^\("Function\|Entry" ; ([a-f0-9]{32})\n', document, re.MULTILINE)
+    calls = list(re.finditer(r'^\("[^"\n]*PrintString" ; ([a-f0-9]{32})\n([\s\S]*?)^\)\n', document, re.MULTILINE))
+    if len(entries) != 1 or len(calls) != 1:
+        return None, None, None
+    return entries[0], calls[0].group(1), calls[0].group(2)
+
+
+def entry_linked(session, entry, call):
+    """True when the edit export shows the link entry:then -> call:execute."""
+    _, call_now, form = entry_and_call(edit_export(session))
+    return call_now == call and ('(-> %s:"then")' % entry) in (form or "")
+
+
+def run_link_checks(session, target_key):
+    """ARC06 and W03 on the fixture: break a link, then patch one literal and one link together."""
+    print()
+    print("=== LINKS: A BREAK, THEN ONE LITERAL AND ONE LINK IN ONE PATCH (W03) ===")
+    entry, call, form = entry_and_call(edit_export(session))
+    check("the edit export names the entry and the call", entry is not None and call is not None, form)
+    if entry is None:
+        return
+    check("the call key from the reader is the start of its GUID", call.startswith(target_key), "%s vs %s" % (call, target_key))
+    check("the fixture links the entry to the call", entry_linked(session, entry, call), form)
+
+    call_id = "/Game/Tests/%s.%s:%s:%s" % (ASSET, ASSET, GRAPH, target_key)
+    unlink = ('; tmcp-unlink-v1: {"fromNode":"%s","fromPin":"then","toNode":"%s","toPin":"execute"}\n'
+              % (entry, call_id))
+
+    def invoke(toolset, name, text):
+        return session.call(toolset, name, {"asset": ASSET, "graphName": GRAPH, "text": text})
+
+    preview = invoke(PREVIEW_TOOLSET, "PreviewTurboMCPGraphPatch", unlink)
+    print(preview[:700])
+    check("the break preview counts one broken link",
+          "0 link(s) would be made, 1 link(s) would be broken" in preview and "would UNLINK" in preview, preview[:500])
+    check("the break preview writes nothing", entry_linked(session, entry, call))
+    broken = invoke(EDIT_TOOLSET, "EditTurboMCPGraphPatch", unlink)
+    print(broken[:500])
+    check("the break edit reports the change", broken.startswith("changed:") and "1 link(s) broken" in broken, broken[:300])
+    check("THE EDIT EXPORT WITNESSES THE BREAK", not entry_linked(session, entry, call))
+
+    together = ('(Development|PrintString ; %s\n    InString "LinkedByMCP"\n    execute (-> %s:then)\n)\n'
+                % (call_id, entry))
+    preview = invoke(PREVIEW_TOOLSET, "PreviewTurboMCPGraphPatch", together)
+    check("the W03 preview counts the link", "1 link(s) would be made, 0 link(s) would be broken" in preview, preview[:500])
+    edited = invoke(EDIT_TOOLSET, "EditTurboMCPGraphPatch", together)
+    print(edited[:600])
+    check("the W03 edit writes the literal and the link together",
+          edited.startswith("changed:") and "1 pin value(s) written, 1 link(s) made" in edited, edited[:300])
+    check("THE EDIT EXPORT WITNESSES THE LINK", entry_linked(session, entry, call))
+    witnessed = pin_value(session, target_key, "InString")
+    check("THE READER WITNESSES THE LITERAL", witnessed is not None and "LinkedByMCP" in witnessed, witnessed)
+    again = invoke(EDIT_TOOLSET, "EditTurboMCPGraphPatch", together)
+    check("the same W03 patch again is unchanged", again.startswith("unchanged:") and "no transaction created" in again, again[:300])
+
+    refused = invoke(EDIT_TOOLSET, "EditTurboMCPGraphPatch",
+                     '(Development|PrintString ; %s\n    InString (-> %s:then)\n)\n' % (call_id, entry))
+    check("an execution output on a string input is refused by the schema",
+          "the schema refuses the link" in refused and not refused.startswith("changed:"), refused[:400])
+    check("the refused link changed nothing", entry_linked(session, entry, call))
+
+
+def run_native_link_test(session):
+    """`TurboMCP.GraphPatch.Links`: W03, W04, breaks, displacement and every link refusal on an owned fixture."""
+    print()
+    print("=== THE NATIVE LINK TEST ===")
+    support = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-widget-roundtrip.py"))
+    name = "TurboMCP.GraphPatch.Links"
+    session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw[:2000])
+    try:
+        entry, _ = support["parse_run_tests_report"](raw, name)
+        check("%s passes without a warning" % name, not entry["warnings"], entry["warnings"])
+    except Exception as error:  # noqa: BLE001 - the parser raises for a failed or missing test
+        check("%s passes" % name, False, str(error)[:500])
 
 
 def connect_with_fixture():
@@ -375,6 +463,10 @@ def main():
     check("no refusal changed anything on disk",
           fingerprint == fingerprint_after,
           "before %s, after %s" % (fingerprint, fingerprint_after))
+
+    # THE LINK EDITS (ARC06, W03, W04). They change the fixture again, so they run before the restore.
+    run_link_checks(session, target_key)
+    run_native_link_test(session)
 
     # ---------------------------------------------------------------------------------------------
     # THE FIXTURE IS GIVEN BACK, AND THIS IS NOT TIDINESS - IT IS WHAT KEEPS THE RUN GREEN.

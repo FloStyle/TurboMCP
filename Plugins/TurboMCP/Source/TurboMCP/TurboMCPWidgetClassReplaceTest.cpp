@@ -1,0 +1,359 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "Tools/TurboMCPToolsets.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetNavigation.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/BorderSlot.h"
+#include "Components/Button.h"
+#include "Components/EditableText.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
+#include "Components/Spacer.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Modules/ModuleManager.h"
+#include "TurboMCPEngineCompat.h"
+#include "TurboMCPWidgetClassReplace.h"
+#include "TurboMCPWidgetOps.h"
+#include "UObject/Package.h"
+#include "WidgetBlueprint.h"
+#if TURBOMCP_UE59_OR_LATER
+#include "Dom/JsonObject.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "ToolsetRegistry/ToolCallContext.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "UObject/StrongObjectPtr.h"
+#endif
+
+// One synthetic fixture: a leaf under a panel with a non-default slot and siblings, a compatible member call,
+// an unmatched authored value and an unmatched bound event.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceTest,
+	"TurboMCP.Widget.ClassReplace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+namespace TurboMCPWidgetClassReplaceTest
+{
+	FString TokenOf(const FString& Preview)
+	{
+		FString Token;
+		if (Preview.Split(TEXT("\nconfirm: "), nullptr, &Token)) Token = Token.Left(32);
+		return Token;
+	}
+
+	bool HasCode(const FString& Answer, const TCHAR* Code)
+	{
+		return Answer.Contains(FString::Printf(TEXT("\"code\": \"%s\""), Code));
+	}
+
+	TArray<FString> ChildNames(const UPanelWidget* Panel)
+	{
+		TArray<FString> Names;
+		for (int32 Index = 0; Panel && Index < Panel->GetChildrenCount(); ++Index) Names.Add(Panel->GetChildAt(Index)->GetName());
+		return Names;
+	}
+
+#if TURBOMCP_UE59_OR_LATER
+	/** Calls one edit tool through the registry with a capture buffer, as the 5.9 AI Assistant does. */
+	FString CallInCapture(const FString& Tool, const TMap<FString, FString>& Arguments, UTransactor* Capture, bool& bError)
+	{
+		const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		for (const TPair<FString, FString>& Argument : Arguments) Object->SetStringField(Argument.Key, Argument.Value);
+		FString Json;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Json);
+		FJsonSerializer::Serialize(Object, Writer);
+		UE::ToolsetRegistry::FToolCallContext Context;
+		Context.ToolCallId = TEXT("turbomcp-widget-class-replace-test");
+		Context.CaptureBuffer = Capture;
+		UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		bError = true;
+		if (Registry == nullptr) return TEXT("no toolset registry");
+		TFuture<TValueOrError<FString, FString>> Future = Registry->ExecuteTool(
+			UE::ToolsetRegistry::FToolDescriptor{TEXT("TurboMCP.TurboMCPEditToolset"), Tool}, Json, MoveTemp(Context));
+		if (!Future.IsReady()) return TEXT("the registry call did not complete in the calling frame");
+		TValueOrError<FString, FString> Result = Future.Get();
+		bError = Result.HasError();
+		return bError ? Result.GetError() : Result.GetValue();
+	}
+#endif
+}
+
+bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	if (!TestNotNull(TEXT("Editor"), GEditor) || !TestFalse(TEXT("No transaction is open"), GEditor->IsTransactionActive())) return false;
+	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_ClassReplace"), BPTYPE_Normal,
+		UUserWidget::StaticClass(), UVerticalBox::StaticClass(), TEXT("WidgetClassReplaceTest"), false);
+	if (!TestNotNull(TEXT("Widget fixture"), BP)) return false;
+	ON_SCOPE_EXIT
+	{
+		TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
+		BP->ClearFlags(RF_Public | RF_Standalone);
+		BP->MarkAsGarbage();
+		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+		Package->MarkAsGarbage();
+	};
+	UWidgetTree* Tree = BP->WidgetTree;
+	UVerticalBox* Root = Cast<UVerticalBox>(Tree->RootWidget);
+	if (!TestNotNull(TEXT("Vertical box root"), Root)) return false;
+	auto Place = [&](UWidget* Widget, bool bVariable)
+	{
+		Widget->bIsVariable = bVariable;
+		// The widget compiler expects a guid for each designer widget, not only for variables.
+		BP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
+		return Root->AddChildToVerticalBox(Widget);
+	};
+	UTextBlock* Header = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Header"));
+	Header->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.f, 0.f)));
+	Place(Header, false);
+	UTextBlock* Title = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
+	Title->SetText(FText::FromString(TEXT("Hello")));
+	// An owned subobject: the edit must duplicate it into the new widget.
+	Title->Navigation = NewObject<UWidgetNavigation>(Title, NAME_None, RF_Transactional);
+	Title->Navigation->Down.Rule = EUINavigationRule::Explicit;
+	Title->Navigation->Down.WidgetToFocus = TEXT("Buy");
+	UVerticalBoxSlot* TitleSlot = Place(Title, true);
+	TitleSlot->SetPadding(FMargin(4.f, 8.f, 12.f, 16.f));
+	TitleSlot->SetHorizontalAlignment(HAlign_Center);
+	USpacer* Footer = Tree->ConstructWidget<USpacer>(USpacer::StaticClass(), TEXT("Footer"));
+	Place(Footer, false);
+	UButton* Buy = Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Buy"));
+	Place(Buy, true);
+	if (BP->UbergraphPages.IsEmpty())
+	{
+		UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("EventGraph"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddUbergraphPage(BP, NewGraph);
+	}
+	FKismetEditorUtilities::CompileBlueprint(BP);
+	UEdGraph* Graph = BP->UbergraphPages[0];
+	const FString Asset = BP->GetPathName();
+
+	// A compatible member reference: Title -> SetText.
+	UK2Node_VariableGet* Getter = NewObject<UK2Node_VariableGet>(Graph, NAME_None, RF_Transactional);
+	Getter->VariableReference.SetSelfMember(TEXT("Title"));
+	Graph->AddNode(Getter, false, false);
+	Getter->CreateNewGuid();
+	Getter->AllocateDefaultPins();
+	UK2Node_CallFunction* SetText = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+	SetText->SetFromFunction(UTextBlock::StaticClass()->FindFunctionByName(TEXT("SetText")));
+	Graph->AddNode(SetText, false, false);
+	SetText->CreateNewGuid();
+	SetText->AllocateDefaultPins();
+	UEdGraphPin* Value = Getter->GetValuePin();
+	UEdGraphPin* Self = SetText->FindPin(UEdGraphSchema_K2::PN_Self);
+	if (!TestNotNull(TEXT("Getter value pin"), Value) || !TestNotNull(TEXT("SetText self pin"), Self)) return false;
+	Value->MakeLinkTo(Self);
+	const FGuid GetterGuid = Getter->NodeGuid;
+	const FGuid SetTextGuid = SetText->NodeGuid;
+	const FGuid SelfPinId = Self->PinId;
+	// An unsupported event conversion: Buy.OnClicked has no counterpart on a CommonUI button.
+	TestTrue(TEXT("Bound event fixture"), UTurboMCPEditToolset::EditTurboMCPWidgetEvent(Asset, Graph->GetName(), TEXT("Buy"), TEXT("OnClicked")).StartsWith(TEXT("changed")));
+	FKismetEditorUtilities::CompileBlueprint(BP);
+	TestTrue(TEXT("Fixture compiles"), BP->Status == BS_UpToDate || BP->Status == BS_UpToDateWithWarnings);
+	const FGuid TitleGuid = BP->WidgetVariableNameToGuidMap.FindRef(TEXT("Title"));
+	Package->SetDirtyFlag(false);
+
+	const FString TreeBefore = UTurboMCPReadToolset::ReadTurboMCPWidgetTree(Asset);
+	const int32 NodesBefore = Graph->Nodes.Num();
+	const FString EditableText = TEXT("/Script/UMG.EditableText");
+
+	// Refusals before any change.
+	const FString Property = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Header"), EditableText);
+	AddInfo(Property);
+	TestTrue(TEXT("An unmatched authored value refuses by name"), Property.StartsWith(TEXT("refused:")) && Property.Contains(TEXT("ColorAndOpacity"))
+		&& HasCode(Property, TEXT("widget_class_incompatible")) && Property.Contains(TEXT("\"refusal\": \"unsupported_kind\"")));
+	const FString Multi = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, Root->GetName(), TEXT("/Script/UMG.Border"));
+	AddInfo(Multi);
+	TestTrue(TEXT("Several children into a one-child panel refuse"), Multi.StartsWith(TEXT("refused:")) && Multi.Contains(TEXT("holds one child only"))
+		&& HasCode(Multi, TEXT("widget_replace_unsafe")) && Multi.Contains(TEXT("\"refusal\": \"unsafe_scope\"")));
+	const FString Leaf = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, Root->GetName(), TEXT("/Script/UMG.TextBlock"), TEXT("0"));
+	TestTrue(TEXT("A panel with children into a non-panel refuses"), Leaf.StartsWith(TEXT("refused:")) && Leaf.Contains(TEXT("is not a panel")));
+	TestTrue(TEXT("An abstract class refuses"), HasCode(UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Title"), TEXT("/Script/UMG.Widget")), TEXT("invalid_class")));
+	TestTrue(TEXT("A missing widget refuses"), HasCode(UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Missing"), EditableText), TEXT("widget_not_found")));
+	TestTrue(TEXT("The same class is unchanged"), UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Title"), TEXT("/Script/UMG.TextBlock")).StartsWith(TEXT("unchanged:")));
+	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
+	if (UClass* CommonClass = LoadClass<UUserWidget>(nullptr, TEXT("/Script/CommonUI.CommonButtonBase")))
+	{
+		UWidgetBlueprint* Common = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReplace"), BPTYPE_Normal, CommonClass, nullptr, TEXT("WidgetClassReplaceTest"), false);
+		if (TestNotNull(TEXT("CommonUI button fixture"), Common))
+		{
+			FKismetEditorUtilities::CompileBlueprint(Common);
+			Package->SetDirtyFlag(false);
+			const FString CommonPreview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Buy"), Common->GetPathName());
+			AddInfo(CommonPreview);
+			TestTrue(TEXT("A button and a CommonUI button are not interchangeable: the bound event refuses"), CommonPreview.StartsWith(TEXT("refused:"))
+				&& CommonPreview.Contains(TEXT("bound event OnClicked")) && HasCode(CommonPreview, TEXT("widget_class_incompatible")));
+		}
+	}
+	else
+		AddError(TEXT("CommonUI is not loaded, so the CommonUI refusal case cannot run."));
+
+	// The preview changes nothing.
+	const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText);
+	AddInfo(Preview);
+	const FString Token = TokenOf(Preview);
+	TestTrue(TEXT("The preview plans the replacement"), Preview.StartsWith(TEXT("preview:")) && Preview.Contains(TEXT("\"outcome\": \"planned\"")));
+	TestTrue(TEXT("The preview reports the copied value"), Preview.Contains(TEXT("property Text [FText]")) && Preview.Contains(TEXT("copied")));
+	TestTrue(TEXT("The preview reports the kept slot and index"), Preview.Contains(TEXT("index 1 of 4")) && Preview.Contains(TEXT("VerticalBoxSlot, kept")));
+	TestTrue(TEXT("The preview reports the converted member call"), Preview.Contains(TEXT("converted, calls EditableText.SetText")));
+	TestEqual(TEXT("The token has 32 hex digits"), Token.Len(), 32);
+	TestEqual(TEXT("The preview leaves the tree"), UTurboMCPReadToolset::ReadTurboMCPWidgetTree(Asset), TreeBefore);
+	TestEqual(TEXT("The preview leaves the graph"), Graph->Nodes.Num(), NodesBefore);
+	TestFalse(TEXT("The preview leaves the package clean"), Package->IsDirty());
+	TestEqual(TEXT("A second preview gives the same token"), TokenOf(UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText)), Token);
+
+	// A stale confirmation refuses without a change.
+	Title->SetText(FText::FromString(TEXT("Changed")));
+	const FString Stale = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, Token);
+	AddInfo(Stale);
+	TestTrue(TEXT("A stale token refuses"), Stale.StartsWith(TEXT("refused:")) && HasCode(Stale, TEXT("stale_preview")) && Stale.Contains(TEXT("\"refusal\": \"stale_state\"")));
+	TestTrue(TEXT("The stale refusal keeps the widget"), Tree->FindWidget(TEXT("Title")) == Title);
+	TestFalse(TEXT("The stale refusal leaves the package clean"), Package->IsDirty());
+	Title->SetText(FText::FromString(TEXT("Hello")));
+	Title->Navigation->Down.WidgetToFocus = TEXT("Header");
+	TestTrue(TEXT("A changed value of an owned subobject makes the token stale"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, Token), TEXT("stale_preview")));
+	Title->Navigation->Down.WidgetToFocus = TEXT("Buy");
+	TestTrue(TEXT("An empty token refuses"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, TEXT("")), TEXT("invalid_request")));
+
+	// Apply.
+	const FString Edited = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, Token);
+	AddInfo(Edited);
+	TestTrue(TEXT("The edit replaces the class"), Edited.StartsWith(TEXT("edited:")) && Edited.Contains(TEXT("\"outcome\": \"changed\"")) && Edited.Contains(TEXT("\"compile\": \"not_run\"")));
+	UEditableText* Replaced = Cast<UEditableText>(Tree->FindWidget(TEXT("Title")));
+	if (!TestNotNull(TEXT("The name now holds an EditableText"), Replaced)) return false;
+	TestTrue(TEXT("The parent slot object stays"), Replaced->Slot == TitleSlot && TitleSlot->Content == Replaced);
+	TestEqual(TEXT("The slot padding stays"), TitleSlot->GetPadding(), FMargin(4.f, 8.f, 12.f, 16.f));
+	TestTrue(TEXT("The slot alignment stays"), TitleSlot->GetHorizontalAlignment() == HAlign_Center);
+	TestEqual(TEXT("The sibling order stays"), ChildNames(Root), TArray<FString>{TEXT("Header"), TEXT("Title"), TEXT("Footer"), TEXT("Buy")});
+	TestTrue(TEXT("The variable flag stays"), Replaced->bIsVariable);
+	TestEqual(TEXT("The variable guid stays"), BP->WidgetVariableNameToGuidMap.FindRef(TEXT("Title")), TitleGuid);
+	TestEqual(TEXT("The authored text is copied"), Replaced->GetText().ToString(), FString(TEXT("Hello")));
+	TestTrue(TEXT("The navigation is a copy that the new widget owns"), Replaced->Navigation && Replaced->Navigation != Title->Navigation && Replaced->Navigation->GetOuter() == Replaced
+		&& Replaced->Navigation->Down.Rule == EUINavigationRule::Explicit && Replaced->Navigation->Down.WidgetToFocus == TEXT("Buy"));
+	TestTrue(TEXT("The old widget leaves the tree"), Title->GetOuter() == GetTransientPackage() && Title->Slot == nullptr);
+	TestTrue(TEXT("The getter node stays"), Graph->Nodes.Contains(Getter) && Getter->NodeGuid == GetterGuid);
+	TestTrue(TEXT("The member call stays and names the new class"), Graph->Nodes.Contains(SetText) && SetText->NodeGuid == SetTextGuid
+		&& SetText->FunctionReference.GetMemberParentClass() == UEditableText::StaticClass());
+	UEdGraphPin* SelfAfter = SetText->FindPin(UEdGraphSchema_K2::PN_Self);
+	TestTrue(TEXT("The self pin keeps its id and its link"), SelfAfter && SelfAfter->PinId == SelfPinId && Getter->GetValuePin() && Getter->GetValuePin()->LinkedTo.Contains(SelfAfter));
+
+	// Undo before the compile restores the old widget.
+	TestTrue(TEXT("One undo runs"), GEditor->UndoTransaction());
+	TestTrue(TEXT("The undo restores the old widget"), Tree->FindWidget(TEXT("Title")) == Title && Title->GetClass() == UTextBlock::StaticClass());
+	TestTrue(TEXT("The undo restores the slot"), Root->GetChildAt(1) == Title && Title->Slot == TitleSlot && TitleSlot->Content == Title);
+	TestTrue(TEXT("The undo restores the member call"), SetText->FunctionReference.GetMemberParentClass() == UTextBlock::StaticClass());
+	TestEqual(TEXT("The undo keeps the guid"), BP->WidgetVariableNameToGuidMap.FindRef(TEXT("Title")), TitleGuid);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
+	// A failed check runs the owned undo and restores the dirty flag, the converted call and the moved children.
+	auto FailEdit = [&](const FString& Widget, const FString& NewClass)
+	{
+		Package->SetDirtyFlag(false);
+		const FString Plan = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, Widget, NewClass);
+		TurboMCPWidgetClassReplace::bFailNextEditForTest = true;
+		const FString Failed = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, Widget, NewClass, TokenOf(Plan));
+		AddInfo(Failed);
+		TestTrue(Widget + TEXT(": the failed check reports a complete rollback"), Failed.StartsWith(TEXT("failed:")) && Failed.Contains(TEXT("\"rollback\": \"complete\""))
+			&& Failed.Contains(TEXT("\"changed\": false")) && Failed.Contains(TEXT("failed verification: test failpoint.")));
+		TestFalse(Widget + TEXT(": the rollback restores the clean package"), Package->IsDirty());
+	};
+	FailEdit(TEXT("Title"), EditableText);
+	TestTrue(TEXT("The rollback restores the widget and its call"), Tree->FindWidget(TEXT("Title")) == Title && SetText->FunctionReference.GetMemberParentClass() == UTextBlock::StaticClass());
+	FailEdit(Root->GetName(), TEXT("/Script/UMG.HorizontalBox"));
+	TestTrue(TEXT("The rollback restores the root panel and its children"), Tree->RootWidget == Root && Title->Slot == TitleSlot
+		&& ChildNames(Root) == TArray<FString>{TEXT("Header"), TEXT("Title"), TEXT("Footer"), TEXT("Buy")});
+
+	// Apply again, then compile separately.
+	const FString Again = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText);
+	TestTrue(TEXT("The second edit applies"), UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Title"), EditableText, TokenOf(Again)).StartsWith(TEXT("edited:")));
+	FKismetEditorUtilities::CompileBlueprint(BP);
+	TestTrue(TEXT("The separate compile succeeds"), BP->Status == BS_UpToDate || BP->Status == BS_UpToDateWithWarnings);
+	const FObjectProperty* Variable = FindFProperty<FObjectProperty>(BP->GeneratedClass, TEXT("Title"));
+	TestTrue(TEXT("The compiled variable has the new class"), Variable && Variable->PropertyClass == UEditableText::StaticClass());
+
+	const FString SizeBox = TEXT("/Script/UMG.SizeBox");
+
+	// A panel root with a new slot class: the children move in order with their authored slot values.
+	const FString RootName = Root->GetName();
+	const FString PanelPreview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, RootName, TEXT("/Script/UMG.HorizontalBox"));
+	AddInfo(PanelPreview);
+	TestTrue(TEXT("The root panel preview plans the slot conversion"), PanelPreview.StartsWith(TEXT("preview:")) && PanelPreview.Contains(TEXT("VerticalBoxSlot -> HorizontalBoxSlot")));
+	const FString PanelEdit = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, RootName, TEXT("/Script/UMG.HorizontalBox"), TokenOf(PanelPreview));
+	AddInfo(PanelEdit);
+	UHorizontalBox* NewRoot = Cast<UHorizontalBox>(Tree->RootWidget);
+	if (TestNotNull(TEXT("The root is a horizontal box"), NewRoot))
+	{
+		TestEqual(TEXT("The root keeps its name"), NewRoot->GetName(), RootName);
+		TestEqual(TEXT("The children keep their order"), ChildNames(NewRoot), TArray<FString>{TEXT("Header"), TEXT("Title"), TEXT("Footer"), TEXT("Buy")});
+		const UHorizontalBoxSlot* Moved = Cast<UHorizontalBoxSlot>(Tree->FindWidget(TEXT("Title"))->Slot);
+		TestTrue(TEXT("The authored slot values move to the new slot class"), Moved && Moved->GetPadding() == FMargin(4.f, 8.f, 12.f, 16.f) && Moved->GetHorizontalAlignment() == HAlign_Center);
+	}
+	FKismetEditorUtilities::CompileBlueprint(BP);
+	TestTrue(TEXT("The panel replacement compiles"), BP->Status == BS_UpToDate || BP->Status == BS_UpToDateWithWarnings);
+
+	// A panel with the same slot class: the new slot is a copy of the old slot, with every value.
+	if (NewRoot != nullptr && LoadClass<UWidget>(nullptr, TEXT("/Script/CommonUI.CommonBorder")) != nullptr)
+	{
+		UBorder* Frame = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Frame"));
+		UTextBlock* Inner = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Inner"));
+		for (UWidget* Widget : TArray<UWidget*>{Frame, Inner}) BP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
+		NewRoot->AddChildToHorizontalBox(Frame);
+		UBorderSlot* InnerSlot = Cast<UBorderSlot>(Frame->AddChild(Inner));
+		if (TestNotNull(TEXT("Border slot fixture"), InnerSlot)) InnerSlot->SetPadding(FMargin(7.f));
+		FKismetEditorUtilities::CompileBlueprint(BP);
+		const FString FramePreview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Frame"), TEXT("/Script/CommonUI.CommonBorder"));
+		AddInfo(FramePreview);
+		TestTrue(TEXT("The same slot class keeps every slot value"), FramePreview.Contains(TEXT("BorderSlot -> BorderSlot, every value copied")));
+		const FString FrameEdit = UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, TEXT("Frame"), TEXT("/Script/CommonUI.CommonBorder"), TokenOf(FramePreview));
+		AddInfo(FrameEdit);
+		TestTrue(TEXT("The same slot class edit applies"), FrameEdit.StartsWith(TEXT("edited:")));
+		const UBorderSlot* Moved = Cast<UBorderSlot>(Inner->Slot);
+		TestTrue(TEXT("The child gets a new slot of the same class with the old padding"), Moved && Moved != InnerSlot && Moved->GetPadding() == FMargin(7.f)
+			&& Tree->FindWidget(TEXT("Frame"))->GetClass()->GetPathName() == TEXT("/Script/CommonUI.CommonBorder"));
+	}
+	else
+		AddError(TEXT("CommonUI is not loaded, so the same slot class case cannot run."));
+
+#if TURBOMCP_UE59_OR_LATER
+	// Inside a 5.9 host undo capture the edit joins the capture, and one host undo restores the widget.
+	{
+		UWidget* FooterBefore = Tree->FindWidget(TEXT("Footer"));
+		const FString CapturePreview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(Asset, TEXT("Footer"), SizeBox);
+		TStrongObjectPtr<UTransBuffer> Capture(NewObject<UTransBuffer>(GetTransientPackage()));
+		Capture->Initialize(1 * 1024 * 1024);
+		bool bError = true;
+		const FString Captured = CallInCapture(TEXT("EditTurboMCPWidgetClassReplace"),
+			{{TEXT("asset"), Asset}, {TEXT("widget"), TEXT("Footer")}, {TEXT("newClass"), SizeBox}, {TEXT("confirm"), TokenOf(CapturePreview)}}, Capture.Get(), bError);
+		AddInfo(Captured.Left(600));
+		TestTrue(TEXT("The edit succeeds inside the host capture"), !bError && Captured.Contains(TEXT("edited:")));
+		TestTrue(TEXT("The capture edit replaces the class"), Cast<USizeBox>(Tree->FindWidget(TEXT("Footer"))) != nullptr);
+		TestEqual(TEXT("The capture holds one step"), Capture->GetQueueLength(), 1);
+		{
+			TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture.Get());
+			TestTrue(TEXT("One host undo runs"), Capture->Undo(false));
+		}
+		TestTrue(TEXT("The host undo restores the old widget"), Tree->FindWidget(TEXT("Footer")) == FooterBefore);
+	}
+#endif
+
+	const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCP.TurboMCPEditToolset"), TEXT("EditTurboMCPWidgetClassReplace"));
+	TestTrue(TEXT("The help names the confirm token"), Help.Contains(TEXT("confirm token")) && Help.Contains(TEXT("stale")));
+	return !HasAnyErrors();
+}
+#endif

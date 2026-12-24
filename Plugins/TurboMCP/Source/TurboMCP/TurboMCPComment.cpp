@@ -213,46 +213,30 @@ namespace
 
 		for (const FString& Key : InKeys)
 		{
-			// An ambiguous key is reported as missing, so a box never encloses a guessed node.
-			int32 KeyMatches = 0;
-			for (const UEdGraphNode* Node : InGraph->Nodes)
+			// A missing or ambiguous key is reported with the shared refusal text, so a box never
+			// encloses a guessed node.
+			FString KeyError;
+			const UEdGraphNode* Node = TurboMCPNodeId::SelectNode(InGraph, Key, KeyError);
+			if (Node == nullptr)
 			{
-				KeyMatches += TurboMCPNodeId::MatchesNode(Node, Key) ? 1 : 0;
-			}
-			if (KeyMatches != 1)
-			{
-				OutMissing.Add(KeyMatches > 1 ? Key + TEXT(" (ambiguous: use more key digits)") : Key);
+				OutMissing.Add(KeyError);
 				continue;
 			}
-			bool bFound = false;
-			for (UEdGraphNode* Node : InGraph->Nodes)
+			const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(Node);
+			if (!bAny)
 			{
-				if (TurboMCPNodeId::MatchesNode(Node, Key))
-				{
-					if (!bAny)
-					{
-						MinX = Node->NodePosX;
-						MinY = Node->NodePosY;
-						MaxRight = Node->NodePosX + FTurboMCPGraphTidy::AlignmentNodeSize(Node).X;
-						MaxBottom = Node->NodePosY + FTurboMCPGraphTidy::AlignmentNodeSize(Node).Y;
-						bAny = true;
-					}
-					else
-					{
-						MinX = FMath::Min<double>(MinX, Node->NodePosX);
-						MinY = FMath::Min<double>(MinY, Node->NodePosY);
-						MaxRight = FMath::Max<double>(
-							MaxRight, Node->NodePosX + FTurboMCPGraphTidy::AlignmentNodeSize(Node).X);
-						MaxBottom = FMath::Max<double>(
-							MaxBottom, Node->NodePosY + FTurboMCPGraphTidy::AlignmentNodeSize(Node).Y);
-					}
-					bFound = true;
-					break;
-				}
+				MinX = Node->NodePosX;
+				MinY = Node->NodePosY;
+				MaxRight = Node->NodePosX + Size.X;
+				MaxBottom = Node->NodePosY + Size.Y;
+				bAny = true;
 			}
-			if (!bFound)
+			else
 			{
-				OutMissing.Add(Key);
+				MinX = FMath::Min<double>(MinX, Node->NodePosX);
+				MinY = FMath::Min<double>(MinY, Node->NodePosY);
+				MaxRight = FMath::Max<double>(MaxRight, Node->NodePosX + Size.X);
+				MaxBottom = FMath::Max<double>(MaxBottom, Node->NodePosY + Size.Y);
 			}
 		}
 
@@ -396,17 +380,21 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
     { OutError = TEXT("refit requires one Box and explicit Nodes. Nothing changed."); return false; }
 	if (!OutPlan.BoxKey.IsEmpty())
 	{
-		UEdGraphNode* Match = nullptr;
-		for (UEdGraphNode* Node : Graph->Nodes)
-			if (Cast<UEdGraphNode_Comment>(Node) && TurboMCPNodeId::MatchesNode(Node, OutPlan.BoxKey))
-			{ if (Match) { OutError = TEXT("ambiguous comment ID: use more key digits or the full ID from ReadTurboMCPCommentList"); return false; } Match = Node; }
+		// The shared rule counts every node, so a box key that also fits an ordinary node is ambiguous.
+		FString BoxError;
+		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(Graph, OutPlan.BoxKey, BoxError);
+		if (Match != nullptr && !Match->IsA<UEdGraphNode_Comment>())
+		{
+			OutError = FString::Printf(TEXT("node ID '%s' names a node that is not a comment box."), *OutPlan.BoxKey);
+			return false;
+		}
 		if (!Match)
 		{
 			// Name the boxes that exist, as the other refusals name the real choices.
 			TArray<FString> BoxKeys;
 			for (const UEdGraphNode* Node : Graph->Nodes)
 				if (Cast<UEdGraphNode_Comment>(Node)) BoxKeys.Add(KeyOf(Node));
-			OutError = FString::Printf(TEXT("comment ID not found in the requested graph. Its boxes are: %s"),
+			OutError = FString::Printf(TEXT("%s Its boxes are: %s"), *BoxError,
 				BoxKeys.Num() > 0 ? *FString::Join(BoxKeys, TEXT(", ")) : TEXT("(none)"));
 			return false;
 		}
@@ -481,8 +469,9 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 		if (!ComputeEnclosingRect(Graph, OutPlan.NodeKeys, X, Y, Width, Height, Missing))
 		{
 			OutError = FString::Printf(
-				TEXT("none of the %d node key(s) are in %s. Its node keys are listed by ")
-				TEXT("ReadTurboMCPNodeFind."), OutPlan.NodeKeys.Num(), *OutPlan.GraphName);
+				TEXT("none of the %d node key(s) select one node in %s: %s Its node keys are listed by ")
+				TEXT("ReadTurboMCPNodeFind."), OutPlan.NodeKeys.Num(), *OutPlan.GraphName,
+				*FString::Join(Missing, TEXT(" ")));
 			return false;
 		}
 		if (Missing.Num() > 0)
@@ -490,8 +479,8 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 			// EVERY KEY IS CHECKED BEFORE ANYTHING IS MADE, so a typo in a list of ten does not
 			// produce a box around the other nine. `P8`.
 			OutError = FString::Printf(
-				TEXT("%d node key(s) are not in %s: %s. Nothing was created."),
-				Missing.Num(), *OutPlan.GraphName, *FString::Join(Missing, TEXT(", ")));
+				TEXT("%d node key(s) do not select one node in %s: %s Nothing was created."),
+				Missing.Num(), *OutPlan.GraphName, *FString::Join(Missing, TEXT(" ")));
 			return false;
 		}
 
@@ -574,7 +563,7 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 		TArray<FString> Missing;
 		if (!ComputeEnclosingRect(Graph, OutPlan.NodeKeys, OutPlan.Planned.X, OutPlan.Planned.Y,
 			OutPlan.Planned.Width, OutPlan.Planned.Height, Missing) || !Missing.IsEmpty())
-		{ OutError = TEXT("fit contains missing or invalid nodes; unchanged"); return false; }
+		{ OutError = TEXT("fit contains missing, ambiguous or invalid nodes; unchanged. ") + FString::Join(Missing, TEXT(" ")); return false; }
         if (OutPlan.Boxes.Num()!=1) { OutError=TEXT("explicit fit requires exactly one existing comment box"); return false; }
         if (!OutPlan.bRefit)
         {

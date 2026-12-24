@@ -411,16 +411,28 @@ def main():
     before_data = report_finding_count(before, "backward-data")
     after_data = report_finding_count(after, "backward-data")
     # Since df5b0770 (R04) R1 carries an exclusive pure producer with its consumer, and that move can turn a
-    # backward data wire from the carried node forward. The preview still lists such a wire under "left
-    # alone", because the list is made before the carry is planned. So only a listed wire whose producer is
-    # NOT carried is sure to stay; the layout report must still find at least that many.
+    # backward data wire forward. The preview counts the backward data wires on the layout that the edit
+    # writes, so its count must equal what the layout report still finds after the edit.
     carried = set(re.findall(r"R1-pure\s+(\w{6})\s", kit_preview))
     listed = re.findall(r"^\s+(\w{6})\.\w+ -> (\w{6})\.\w+\s*$", kit_preview, re.MULTILINE)
-    uncarried = [wire for wire in listed if wire[0] not in carried]
-    check("the DATA wire is still there afterwards, because no rule covers it",
-          len(uncarried) > 0 and before_data >= after_data >= len(uncarried),
-          "backward-data before %d, after %d; listed %s; carried %s"
-          % (before_data, after_data, listed, sorted(carried)))
+    left_alone = re.search(r"left alone: (\d+) backward DATA", kit_preview)
+    left_alone_count = int(left_alone.group(1)) if left_alone else 0
+    check("the preview lists exactly the backward DATA wires that the edit leaves",
+          len(listed) == min(left_alone_count, 12) and after_data == left_alone_count and after_data <= before_data,
+          "backward-data before %d, after %d; preview count %d; listed %s; carried %s"
+          % (before_data, after_data, left_alone_count, listed, sorted(carried)))
+    # Check 16, the part that TA-4 carries: the exclusive pure chain moves with its consumer and lands
+    # left of it. The cap of nine stays a skip below.
+    pure_moves = re.findall(r"R1-pure\s+(\w{6})\s+\w+\s+\((-?\d+),(-?\d+)\)\s*->\s*\((-?\d+),(-?\d+)\)",
+                            kit_preview)
+    consumer_x = min((int(m[4]) for m in r1_moves), default=None)
+    check("check 16: the carried pure chain lands left of the consumer that R1 moves",
+          bool(pure_moves) and consumer_x is not None and all(int(m[3]) < consumer_x for m in pure_moves),
+          "R1-pure moves %s; leftmost R1 target x %s" % (pure_moves, consumer_x))
+    edit_left_alone = re.search(r"left alone: (\d+) backward DATA", edited)
+    check("the edit reports the same left-alone count as the preview",
+          (int(edit_left_alone.group(1)) if edit_left_alone else 0) == left_alone_count,
+          edited[:600])
 
     # IDEMPOTENT ON ITS OWN OUTPUT: the shapes it repairs are gone, so a second pass has nothing to do. This
     # is the `already tidy` case reached from a graph that genuinely needed work, which is stronger than
@@ -456,11 +468,11 @@ def main():
     print(probe_preview)
     print()
     if probe_preview.startswith("error: Graph is missing"):
-        # The committed TA01_HandLaid.uasset (f21b85cc) is older than TA-5 (b0f8181e), so it has no
-        # BackwardProbe graph. Under the suite runner this suite restores the runner snapshot and cannot run the
-        # kit commandlet; the snapshot has the graph only when the same run includes test-kit-ta17-ta19.
-        print("    NOTE: the kit fixture has no BackwardProbe graph. Run this suite together with")
-        print("    test-kit-ta17-ta19, which rebuilds the kit before the runner takes its fixture snapshot.")
+        # The committed TA01_HandLaid.uasset carries BackwardProbe since its 5.9.0 rebuild. Under the suite
+        # runner this suite restores the runner snapshot and cannot run the kit commandlet, so an older asset
+        # on disk is the only cause of this answer.
+        print("    NOTE: the kit fixture on disk has no BackwardProbe graph. Rebuild it with")
+        print("    Tools/make-kit-assets.ps1 or run test-kit-ta17-ta19 in the same request.")
 
     # THE SHAPES ARE ASSERTED TO EXIST BEFORE THE PASS IS JUDGED. A check on a defect that is not there
     # proves nothing, and this fixture exists precisely to be the thing that IS there.
@@ -528,20 +540,11 @@ def main():
          "their passes. Building this shape was ATTEMPTED and is not solved.")
     skip("check 12: Force says WORSE in capitals",
          "needs a graph whose pass would be worse, for the same reason as check 11.")
-    skip("check 16: the pure chain moves as a unit, and MaxPureChain's cap is exercised by nine",
-         "`R1`'s PURE CARRY CANNOT BE REACHED, MEASURED AND NOT MERELY UNBUILT. `R1` moves the target to "
-         "`Source.PlannedX + Source.Width + 60` and the carry places the pure node at "
-         "`Target.PlannedX - Pure.Width - 60`, which substitutes to "
-         "`PureToX = Source.PlannedX + Source.Width - Pure.Width` - so the carried node lands ON THE "
-         "SOURCE'S OWN LEFT EDGE while the source is still there, because the push that would move it "
-         "runs AFTER the carry. With equal widths the rectangles coincide exactly and the overlap guard "
-         "refuses; narrowing the pure node only drives the pushed source onto it instead. SEVEN fixture "
-         "configurations were built and every one was refused, with a pure node present that satisfied "
-         "every STATED condition of the rule: `IsNodePure() == true`, one link, one consumer, not a "
-         "getter - and `R1 backward exec wires: 4 found, 3 node(s) moved, 0 pushed along` against "
-         "`R1 pure nodes carried with their consumer: 0`. This is a defect in the RULE, not a missing "
-         "fixture, and it is recorded in QUESTIONS.md rather than papered over with a fixture built to "
-         "make the number non-zero.")
+    skip("check 16: MaxPureChain's cap is exercised by a chain of nine",
+         "the R1 pure carry is reachable since df5b0770 (R04): it lifts the carried chain one row below "
+         "its consumer, and TA-4 carries its exclusive producers (see the R1-pure moves above). No kit "
+         "graph has an exclusive pure chain of nine nodes, so the cap refusal is not reached. "
+         "Recorded rather than asserted against a shape that no fixture carries.")
 
     print()
     print("  RECORDED: %d check(s) SKIPPED, not passed, each naming the shape no fixture can supply." % len(skips))

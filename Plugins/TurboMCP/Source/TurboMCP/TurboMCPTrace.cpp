@@ -177,6 +177,11 @@ namespace TurboMCPTrace
 		{
 			OutNode = nullptr;
 
+			if (!TurboMCPNodeId::NormaliseKey(InId).IsEmpty())
+			{
+				// Trace takes no graph, so a bare key cannot name one node.
+				return TurboMCPNodeId::BareKeyWithoutScopeMessage(InId);
+			}
 			const TurboMCPNodeId::FParsed Parsed = TurboMCPNodeId::Parse(InId);
 			if (!Parsed.IsComplete())
 			{
@@ -207,7 +212,7 @@ namespace TurboMCPTrace
 			const FName GraphName(*Parsed.GraphName, FNAME_Find);
 			const FName OuterFName(*OuterName, FNAME_Find);
 			TArray<UEdGraphNode*> KeyMatches;
-			TArray<const UEdGraphNode*, TInlineAllocator<2>> Matches;
+			TArray<UEdGraphNode*, TInlineAllocator<2>> Matches;
 			if (!GraphName.IsNone() && !OuterFName.IsNone())
 			{
 				for (TObjectIterator<UEdGraph> It; It; ++It)
@@ -224,7 +229,7 @@ namespace TurboMCPTrace
 						continue;
 					}
 					TurboMCPNodeId::FindNodesByKey(Graph, Parsed.NodeKey, KeyMatches);
-					for (const UEdGraphNode* Node : KeyMatches)
+					for (UEdGraphNode* Node : KeyMatches)
 					{
 						// The shared helper compares the asset part in both forms, so a copy of the graph in
 						// another asset or in the transient package does not match.
@@ -244,14 +249,7 @@ namespace TurboMCPTrace
 			}
 			if (Matches.Num() > 1)
 			{
-				FString Reason = FString::Printf(
-					TEXT("'%s' fits %d loaded nodes, so it is ambiguous. Arm the long form of one of them:"),
-					*InId, Matches.Num());
-				for (const UEdGraphNode* Node : Matches)
-				{
-					Reason += TEXT("\n    ") + TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true);
-				}
-				return Reason;
+				return TurboMCPNodeId::AmbiguousIdMessage(InId, Matches);
 			}
 
 			OutNode = Matches[0];

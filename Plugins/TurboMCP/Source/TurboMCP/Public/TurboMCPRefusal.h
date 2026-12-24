@@ -55,21 +55,25 @@ namespace TurboMCPRefusal
 	bool FromToken(FStringView Token, ETurboMCPRefusal& OutCode);
 
 	/**
-	 * Maps an ARC02 result `code` to a refusal code: the exact table first, then the suffix rules.
-	 * Never returns `None`, because the caller asks only for a refused or failed outcome. An unknown
-	 * code gives `Other`.
+	 * Maps an ARC02 result `code` to a refusal code: the exact table first, then the suffix rules,
+	 * then the prefix rules. Never returns `None`, because the caller asks only for a refused or
+	 * failed outcome. An unknown code gives `Other`.
 	 */
 	ETurboMCPRefusal FromResultCode(FStringView ResultCode);
+
+	/**
+	 * Maps the first line of a refusal text after its token, for example after `error:`, to a refusal code.
+	 * Reads at most 512 characters and ignores case. Returns `Other` when no phrase matches, never `None`.
+	 */
+	ETurboMCPRefusal FromRefusalText(FStringView Text);
 
 	/** `Blocked` when the editor state or the policy stopped the call, `Failed` for another code. */
 	ETurboMCPCallOutcome OutcomeOf(ETurboMCPRefusal Code);
 
 	/**
-	 * Classifies one tool answer as the recorder receives it, raw or in the engine `returnValue`
-	 * envelope. The last `tmcp-result-v1` line decides when it is present. Without it, an engine
-	 * error carrier gives `EngineError`, and a first token `error:`, `refused:` or `failed:` gives
-	 * `Other`. The rule ignores `unchanged:`, which also marks successful no-op answers.
-	 * The answer is only scanned: this function never changes it and never allocates.
+	 * Classifies one answer, raw or in the engine `returnValue` envelope: the last result line first, then the
+	 * engine error carrier, then `FromRefusalText` after `error:`, `refused:`, `failed:` or `unchanged` with
+	 * `refused`. A bare `unchanged:` also marks a no-op, so it gives `None`. Nothing is allocated.
 	 */
 	ETurboMCPRefusal FromToolAnswer(const FString& Answer, bool bErrorCarrier);
 }

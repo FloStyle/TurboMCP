@@ -40,15 +40,13 @@
 #include "Slate/WidgetRenderer.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPCaptureFiles.h"
 
 /** Lists editor kinds and captures their editor presentation. Module availability
  * is checked separately from opening an asset and rendering its editor widget.
  */
 namespace
 {
-	/** The folder every capture in this plugin writes to (`04_FORMATS.md` section 6). */
-	const TCHAR* const CaptureFolderName = TEXT("Captures");
-
 	/** The same 4096 edge cap every capture tool in this plugin applies. */
 	constexpr int32 AssetMaxEdge = 4096;
 
@@ -858,21 +856,12 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		return false;
 	}
 
-	const FString Folder = FPaths::Combine(
-		FPaths::ProjectSavedDir(), TEXT("TurboMCP"), CaptureFolderName);
-	IFileManager::Get().MakeDirectory(*Folder, /*Tree=*/true);
-
 	// Keep asset identity readable while preserving every capture as separate evidence.
 	const FString SafeAsset = FPaths::GetBaseFilename(Resolved.ObjectPath)
 		.Replace(TEXT(" "), TEXT("_"));
-	OutImagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(Folder,
-		FString::Printf(TEXT("%s_asset-editor_%dx%d_%s.png"), *SafeAsset, Width, Height,
-			*FGuid::NewGuid().ToString(EGuidFormats::Digits))));
-
-	if (!FFileHelper::SaveArrayToFile(PngData, *OutImagePath))
+	if (!TurboMCPCaptureFiles::Write(PngData,
+		FString::Printf(TEXT("%s_asset-editor_%dx%d"), *SafeAsset, Width, Height), OutImagePath, OutError))
 	{
-		OutError = FString::Printf(TEXT("could not write %s"), *OutImagePath);
-		OutImagePath.Empty();
 		return false;
 	}
 
