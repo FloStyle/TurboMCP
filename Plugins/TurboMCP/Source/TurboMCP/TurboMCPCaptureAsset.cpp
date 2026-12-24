@@ -12,6 +12,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/DataTable.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "GraphEditor.h"
@@ -88,6 +89,69 @@ namespace
 		}
 		return true;
 	}
+
+	/**
+	 * Records the active window, the keyboard focus, the active tab and each tab that another tab hides, then
+	 * puts them back at the end of its scope. Declare it before the guard that closes an editor: a closed tab
+	 * activates a neighbour, which is not always the tab that was in front.
+	 */
+	class FLayoutRestore
+	{
+	public:
+		FLayoutRestore()
+			: Window(FSlateApplication::Get().GetActiveTopLevelWindow())
+			, Focus(FSlateApplication::Get().GetKeyboardFocusedWidget())
+			, ActiveTab(FGlobalTabmanager::Get()->GetActiveTab())
+		{
+			Handle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateLambda(
+				[this](TSharedPtr<SDockTab>, TSharedPtr<SDockTab> Hidden)
+				{
+					if (Hidden.IsValid())
+					{
+						HiddenTabs.Add(Hidden);
+					}
+				}));
+		}
+
+		~FLayoutRestore()
+		{
+			FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(Handle);
+			// Newest first, so the tab that was in front before the call is activated last in its stack.
+			for (int32 Index = HiddenTabs.Num() - 1; Index >= 0; --Index)
+			{
+				const TSharedPtr<SDockTab> Tab = HiddenTabs[Index].Pin();
+				if (Tab.IsValid() && Tab->GetParentDockTabStack().IsValid() && !Tab->IsForeground())
+				{
+					Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+				}
+			}
+			FSlateApplication& Slate = FSlateApplication::Get();
+			const TSharedPtr<SWindow> PreviousWindow = Window.Pin();
+			if (PreviousWindow.IsValid() && PreviousWindow != Slate.GetActiveTopLevelWindow())
+			{
+				PreviousWindow->BringToFront();
+			}
+			const TSharedPtr<SWidget> PreviousFocus = Focus.Pin();
+			if (PreviousFocus.IsValid() && PreviousFocus != Slate.GetKeyboardFocusedWidget())
+			{
+				Slate.SetKeyboardFocus(PreviousFocus, EFocusCause::SetDirectly);
+			}
+			const TSharedPtr<SDockTab> PreviousTab = ActiveTab.Pin();
+			if (PreviousTab.IsValid())
+			{
+				FGlobalTabmanager::Get()->SetActiveTab(PreviousTab);
+			}
+		}
+
+		UE_NONCOPYABLE(FLayoutRestore);
+
+	private:
+		TWeakPtr<SWindow> Window;
+		TWeakPtr<SWidget> Focus;
+		TWeakPtr<SDockTab> ActiveTab;
+		TArray<TWeakPtr<SDockTab>> HiddenTabs;
+		FDelegateHandle Handle;
+	};
 
 	/**
 	 * The catalogue, in one place, so the support table and the per-kind decision cannot
@@ -486,6 +550,15 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		return false;
 	}
 
+	// The open action of a map replaces the level of the editor, and a map has no asset editor to capture.
+	if (Resolved.AssetClass == UWorld::StaticClass()->GetPathName())
+	{
+		OutError = FString::Printf(
+			TEXT("%s is a map. To open a map replaces the level of the editor, and a map has no asset editor. ")
+			TEXT("Nothing was opened. Mode=screen captures the active window."), *Resolved.ObjectPath);
+		return false;
+	}
+
 	UObject* Loaded = LoadObject<UObject>(nullptr, *Resolved.ObjectPath);
 	if (Loaded == nullptr)
 	{
@@ -512,20 +585,32 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		OutError = TEXT("Target=fit currently supports Material assets only. Use an empty Target to capture this asset editor at its current view.");
 		return false;
 	}
-	// A Look call leaves the open editors as they were. An editor that this call opens is
-	// closed again on every return path, after the capture. The guard is declared before the widget, so
-	// the widget reference is released before the close.
+	// A Look call leaves the open editors and the layout as they were, on every return path. These guards
+	// are declared before the widget, so the widget reference is released before an editor closes.
+	const FLayoutRestore LayoutRestore;
 	const bool bEditorWasOpen = AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) != nullptr;
 	const TWeakObjectPtr<UObject> WeakLoaded(Loaded);
+	const TArray<IAssetEditorInstance*> EditorsBefore = AssetEditors->GetAllOpenEditors();
 	ON_SCOPE_EXIT
 	{
-		if (bEditorWasOpen || !WeakLoaded.IsValid() || GEditor == nullptr)
+		UAssetEditorSubsystem* Editors = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (Editors == nullptr)
 		{
 			return;
 		}
-		if (UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		// Only the new editors close: a close by asset would also close an editor of a subobject that was open before.
+		bool bClosed = false;
+		for (IAssetEditorInstance* Editor : Editors->GetAllOpenEditors())
 		{
-			Editors->CloseAllEditorsForAsset(WeakLoaded.Get());
+			// One close can destroy another editor of the list, so each one is checked again.
+			if (!EditorsBefore.Contains(Editor) && Editors->GetAllOpenEditors().Contains(Editor))
+			{
+				Editor->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+				bClosed = true;
+			}
+		}
+		if (bClosed)
+		{
 			InOutDescription += TEXT("\neditor: opened for this capture and closed after it.");
 		}
 	};
@@ -608,17 +693,23 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		}
 	}
 
-	// The ticks can run editor code that closes the editor, so the toolkit is found
-	// again rather than used through the pointer taken before them.
-	Instance = WeakLoaded.IsValid() ? AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) : nullptr;
-	if (Instance == nullptr)
+	// A tick can run editor code that closes the editor, so the toolkit is found again after each tick.
+	const auto FindEditorAgain = [&]()
 	{
-		OutError = FString::Printf(
-			TEXT("the editor for %s closed while it was laid out for the capture. No image was written."),
-			*Resolved.ObjectPath);
+		Instance = WeakLoaded.IsValid() ? AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) : nullptr;
+		Toolkit = static_cast<FAssetEditorToolkit*>(Instance);
+		if (Instance == nullptr)
+		{
+			OutError = FString::Printf(
+				TEXT("the editor for %s closed while it was laid out for the capture. No image was written."),
+				*Resolved.ObjectPath);
+		}
+		return Instance != nullptr;
+	};
+	if (!FindEditorAgain())
+	{
 		return false;
 	}
-	Toolkit = static_cast<FAssetEditorToolkit*>(Instance);
 
 	// A fit capture changes the graph view of an editor that was already open. The
 	// view is restored on every return path after the capture.
@@ -707,6 +798,10 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		}
 		Editor->SetViewLocation(FVector2f(Bounds.GetCenter() - ViewSize / (2.0 * ActualZoom)), ActualZoom);
 		FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
+		if (!FindEditorAgain())
+		{
+			return false;
+		}
 		Widget->SlatePrepass(1.0f);
 		InOutDescription += TEXT("\nmaterial framing: fit all measured graph nodes; node positions and selection preserved; the graph view is restored or the editor closed after the capture.");
 	}
