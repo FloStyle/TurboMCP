@@ -945,6 +945,17 @@ public:
     static FString PreviewTurboMCPWidgetRemove(const FString& Asset, const FString& Widget);
 
     /**
+     * Preview a new class for one placed designer widget; nothing changes. Lists what the edit keeps, converts and blocks, and returns a confirm token.
+     * Kept: the name, the variable flag and its guid, the parent slot object with its values and index, the children in order, desired focus and navigation by name. Copied: each authored value whose property has the same name and type on the new class; an owned subobject is duplicated. Converted: graph nodes that call or read a member of the old class, and bound events, when the new class has the same member and signature. Blocked items stop the edit. Blocked: an authored value with no match; a reference with no match; a setter of the widget variable; a cast whose result changes; an animation of the widget; named slot content; a panel with children into a non-panel; several children into a one-child panel; a child slot value with no match in the new slot class. A designer ListView replacement never migrates runtime entries.
+     * Requires an idle editor outside PIE. Checks cover this Blueprint only, not external assets or child Blueprints.
+     * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
+     * @param Widget Required exact designer object name from ReadTurboMCPWidgetTree, for example TitleText. The root widget is allowed; named slot content is refused.
+     * @param NewClass Required concrete widget class: a native path such as /Script/UMG.RichTextBlock, or a compiled Widget Blueprint path or name such as /Game/UI/WBP_Card. Abstract, deprecated, non-widget and circular classes refuse.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+    static FString PreviewTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass);
+
+    /**
      * Copy one widget and its descendants into another Widget Blueprint.
      *
      * Widget names must be unused unless AutoRename is enabled. Copies widget properties, internal slots and the root slot layout; preserves direct/struct/array text identities. Designer bindings refuse. Graph logic and animations are not copied. Detected references outside the selected subtree refuse; prefer copying a common ancestor. Complex custom widget references and text map/set properties are not fully validated. Read the target tree and compile before saving.
@@ -2051,6 +2062,17 @@ public:
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetRemove(const FString& Asset, const FString& Widget);
+
+    /**
+     * Replace the class of one placed designer widget and keep its identity, in one undo transaction. Needs the confirm token of PreviewTurboMCPWidgetClassReplace.
+     * Plans again from the current state and refuses a stale token or any blocked item before a change. Stages the new widget off the tree and checks the copied values first. Then it keeps the name, the variable guid, the parent slot object and the index, moves the children in order, converts the listed graph references and runs one structural refresh. It checks the result. On a failed check the owned undo restores the old widget and the dirty flag; inside a host undo capture, the undo of the host restores it. No full compile, no save, no checkout. One undo restores the old widget; compile after an undo too. Compile with EditTurboMCPCompile before a save.
+     * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
+     * @param Widget Required exact designer object name from ReadTurboMCPWidgetTree, for example TitleText.
+     * @param NewClass Required: the same class value as in the preview, for example /Script/UMG.RichTextBlock.
+     * @param Confirm Required confirm token from the latest preview with the same arguments. A change to the tree, a listed value or a listed reference makes it stale.
+     */
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+    static FString EditTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm);
 
     /**
      * Rename an existing designer widget using Unreal's undoable editor operation. Requires an idle editor outside PIE.

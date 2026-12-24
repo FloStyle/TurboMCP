@@ -71,6 +71,7 @@ RESULT_CODE_RULES = (
     ("compile_required", "unsafe_scope"), ("editor_busy", "unsafe_scope"), ("editor_not_idle", "unsafe_scope"),
     ("registry_busy", "unsafe_scope"), ("source_connections_remaining", "verify_failed"),
     ("connection_refused", "engine_error"), ("inventory_registry_failed", "engine_error"),
+    ("widget_replace_unsafe", "unsafe_scope"), ("widget_class_incompatible", "unsupported_kind"),
 )
 SUFFIX_RULES = (
     ("_missing", "not_found"), ("_unresolved", "not_found"), ("_not_found", "not_found"),

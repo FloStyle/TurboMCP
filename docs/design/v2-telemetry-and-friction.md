@@ -129,6 +129,8 @@ Python reader `Tools/tmcp_result.py` accepts the key and rejects a value outside
 | `compile_required`, `editor_busy`, `editor_not_idle`, `registry_busy` | `unsafe_scope` |
 | `source_connections_remaining` | `verify_failed` |
 | `connection_refused`, `inventory_registry_failed` | `engine_error` |
+| `widget_replace_unsafe` | `unsafe_scope` |
+| `widget_class_incompatible` | `unsupported_kind` |
 | Any code that a token in 4.1 names exactly | That code |
 | Suffix `_missing`, `_unresolved`, `_not_found` | `not_found` |
 | Suffix `_ambiguous` | `ambiguous_id` |
