@@ -311,9 +311,8 @@ namespace
 			return Inner.IsValid() ? GetManifestEntryOf(*Inner) : nullptr;
 		}
 
-		// THE CLASS IS KEPT BY THE WRAPPER. A 5.9 handler does not give its class, so the class that
-		// `InstallTurboMCPCallRecording` matched by name is stored once and used for function lookup
-		// and the save check.
+		// A 5.9 handler does not give its class. The wrapper keeps the class that
+		// `InstallTurboMCPCallRecording` matched by name, for the function lookup and the save check.
 		virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override { return Inner->GetJsonSchema(); }
 
 		// 5.9 adds a per-call context. It is passed to the inner toolset unchanged, so that

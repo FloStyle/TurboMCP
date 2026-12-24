@@ -112,7 +112,9 @@ def main():
     check("a zero is reported, not hidden", "uses (out): 0" in none)
     check("the zero explains itself", "none." in none)
     check("it suggests the next step", "ReadTurboMCPBlueprintLoad" in none)
-    check("both directions are reported", "counts:" in none)
+    both = session.call(READ_TOOLSET, "ReadTurboMCPRefs", {"asset": NO_REFS, "direction": "both"})
+    check("both directions are reported", "uses (out):" in both and "not queried" not in both, both)
+    check("an explicit both gives the default answer", both == none, both)
 
     print()
     print("=== the registry caveat is stated ===")
