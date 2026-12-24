@@ -125,6 +125,12 @@ public:
 	static bool Plan(const FString& InAsset, ERead InKind, const FString& InOutputProperty,
 		bool bInIncludeInstanceOverrides, FPlan& OutPlan, FString& OutError);
 
+	/**
+	 * Compiles the unedited material and returns its errors, for a comparison after the edit. Call it before the
+	 * edit transaction: the compile marks the package dirty, and a clean package is clean again on return.
+	 */
+	static TArray<FString> BaselineCompileErrors(UMaterial* InMaterial);
+
 	/** `R-MAT-LABELS`. */
 	static FString RenderLabels(const FPlan& InPlan);
 

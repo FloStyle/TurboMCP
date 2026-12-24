@@ -625,7 +625,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 FString FTurboMCPMaterialBlocks::RenderPreview(const FPlan& InPlan)
 {
 	FString Out = FString::Printf(TEXT("preview: blocks in %s"), *InPlan.Asset);
-	Out += TEXT("\n; Preview recompiles materials for baseline errors and may run editor callbacks; it does not apply graph changes or save.");
+	Out += TEXT("\n; Preview loads the material but does not compile, apply graph changes or save.");
 	Out += FString::Printf(TEXT("\nblocks: %d comment box(es), %d expression(s), %d of them in no block"),
 		InPlan.BlockCount, InPlan.KeysBefore.Num(), InPlan.UnboxedExpressions);
 	Out += FString::Printf(TEXT("\nitems the edit would change: %d"), InPlan.ItemCount());
@@ -915,7 +915,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	// Compilation can invoke editor callbacks; preview and no-op edits must avoid it.
 	const FGuid StateIdBefore = InPlan.Material->StateId;
 	const TArray<FString> CompileErrorsBefore =
-		UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
+		FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
 	// Group graph changes in one transaction; rollback checks expression identities only.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialBlocks",

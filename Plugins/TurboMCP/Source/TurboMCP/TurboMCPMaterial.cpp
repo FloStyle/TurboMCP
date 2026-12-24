@@ -29,6 +29,7 @@
 #include "StaticParameterSet.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -686,6 +687,16 @@ TArray<FString> FTurboMCPMaterial::ConnectedOutputs(FPlan& InPlan)
 		}
 	}
 	return Out;
+}
+
+TArray<FString> FTurboMCPMaterial::BaselineCompileErrors(UMaterial* InMaterial)
+{
+	UPackage* Package = InMaterial->GetOutermost();
+	const bool bDirtyBefore = Package->IsDirty();
+	TArray<FString> Errors = UMaterialEditingLibrary::RecompileMaterial(InMaterial);
+	// The authored state is the same. Without this, the undo of the edit gives back a dirty package.
+	if (!bDirtyBefore) Package->SetDirtyFlag(false);
+	return Errors;
 }
 
 bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
