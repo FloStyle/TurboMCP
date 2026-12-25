@@ -8,6 +8,7 @@
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
@@ -85,6 +86,56 @@ bool FTurboMCPSaveTargetRefusalTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("the inner object keeps its flags"), Graph->HasAnyFlags(RF_Public | RF_Standalone));
 	TestTrue(TEXT("the asset stays unsaved"), BlueprintPackage->IsDirty() && !Files.FileExists(*BlueprintFile));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSaveExternalPackagesTest, "TurboMCP.Save.ExternalPackages",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPSaveExternalPackagesTest::RunTest(const FString& Parameters)
+{
+	IFileManager& Files = IFileManager::Get();
+	const FString MapName = TEXT("SaveExternalMap_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString MapPackageName = TEXT("/Game/Tests/") + MapName;
+	const FString MapFile = FPackageName::LongPackageNameToFilename(MapPackageName, FPackageName::GetMapPackageExtension());
+	const FString ActorsFolder = FPackageName::LongPackageNameToFilename(ULevel::GetExternalActorsPath(MapPackageName));
+	UPackage* MapPackage = CreatePackage(*MapPackageName);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/false, *MapName, MapPackage);
+	World->SetFlags(RF_Public | RF_Standalone);
+	FAssetRegistryModule::AssetCreated(World);
+	ON_SCOPE_EXIT
+	{
+		Files.Delete(*MapFile, false, /*bEvenReadOnly=*/true, /*bQuiet=*/true);
+		Files.DeleteDirectory(*ActorsFolder, /*bRequireExists=*/false, /*bTree=*/true);
+		FAssetRegistryModule::AssetDeleted(World);
+		for (UPackage* External : MapPackage->GetExternalPackages())
+		{
+			External->SetDirtyFlag(false);
+		}
+		World->ClearFlags(RF_Public | RF_Standalone);
+		World->DestroyWorld(/*bInformEngineOfWorld=*/false);
+		MapPackage->SetDirtyFlag(false);
+	};
+	World->PersistentLevel->SetUseExternalActors(true);
+	AActor* Actor = World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("the fixture has an actor"), Actor))
+	{
+		return false;
+	}
+	Actor->SetPackageExternal(true);
+	UPackage* ActorPackage = Actor->GetExternalPackage();
+	if (!TestTrue(TEXT("the actor has its own package"), ActorPackage != nullptr && ActorPackage != MapPackage))
+	{
+		return false;
+	}
+	ActorPackage->SetDirtyFlag(true);
+	MapPackage->SetDirtyFlag(true);
+
+	const FString Saved = UTurboMCPEditToolset::EditTurboMCPSave(World->GetPathName());
+	AddInfo(Saved);
+	TestTrue(TEXT("the level is saved"), Saved.StartsWith(TEXT("changed:")) && Files.FileExists(*MapFile));
+	TestFalse(TEXT("the save also writes the actor package"), ActorPackage->IsDirty());
+	TestTrue(TEXT("the answer names the actor package"), Saved.Contains(TEXT("also wrote 1 other package(s): ") + ActorPackage->GetName()));
 	return !HasAnyErrors();
 }
 

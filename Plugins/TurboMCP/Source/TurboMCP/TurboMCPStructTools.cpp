@@ -85,10 +85,11 @@ FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 	// Attempt checkout before editing; report failures without implying the asset was saved.
 	TArray<FString> Targets;
 	Targets.Add(Plan.ObjectPath);
-	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
-		FTurboMCPSourceControlWrite::Plan(Targets), TEXT("EditTurboMCPStructFields"));
+	const FTurboMCPWriteCheckoutPlan CheckoutPlan = FTurboMCPSourceControlWrite::Plan(Targets);
+	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(CheckoutPlan, TEXT("EditTurboMCPStructFields"));
 
 	FString Out = FTurboMCPStruct::ApplyFields(Plan);
+	Out += FTurboMCPSourceControlWrite::OutOfDateWarning(CheckoutPlan);
 	Out += TEXT("\n\n");
 	Out += CheckoutReport;
 	return Out;

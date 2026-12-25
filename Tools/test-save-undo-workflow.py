@@ -30,7 +30,7 @@ for toolset, tool, parameters in (
         raise RuntimeError("DirtyList help does not explain its map exclusion")
     if tool == "EditTurboMCPAssetUndo" and "confirmation" not in help_text.lower():
         raise RuntimeError("Undo help does not explain confirmation")
-NAMES = ("TurboMCP.Workflow.SaveUndo", "TurboMCP.Save.TargetRefusals")
+NAMES = ("TurboMCP.Workflow.SaveUndo", "TurboMCP.Save.TargetRefusals", "TurboMCP.Save.ExternalPackages")
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 for name in NAMES:
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
