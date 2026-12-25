@@ -550,7 +550,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 				// The engine never imports these fields from text, and a save drops their value.
 				if (FindFProperty<FProperty>(Struct, FName(*Edit.Name))->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated))
 				{
-					Out.Refusals.Add(FString::Printf(TEXT("field '%s' is transient or deprecated, so a table does not save its value"), *Edit.Name));
+					Out.Refusals.Add(FString::Printf(TEXT("field '%s' is not writable: it is transient or deprecated, so a table does not save its value"), *Edit.Name));
 					bValid = false;
 				}
 			}
