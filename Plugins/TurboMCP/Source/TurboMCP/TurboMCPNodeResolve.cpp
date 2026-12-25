@@ -597,6 +597,15 @@ FString NodeSearchLoadBlocker(IAssetRegistry& Registry, FName Seed, TSet<FName>&
     InOutSafe.Append(Seen);
     return FString();
 }
+
+/** Identifies the nodes that a cursor passed, so an edit before the cursor cannot shift the scan unseen. */
+uint32 PassedNodesDigest(const TArray<UEdGraphNode*>& InNodes, int32 InCount)
+{
+    uint32 Digest = 0;
+    for (int32 Index = 0; Index < InCount; ++Index)
+        Digest = FCrc::MemCrc32(&InNodes[Index]->NodeGuid, sizeof(FGuid), Digest);
+    return Digest;
+}
 }
 
 FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
@@ -727,19 +736,20 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         { return A.GetObjectPathString() < B.GetObjectPathString(); });
     if (EffectiveScope == TEXT("asset") && Candidates.IsEmpty()) return TEXT("error: the selected asset is not a registered or fully loaded Blueprint.");
 
-    // Bind continuation to the query and registry candidate set. Graph edits between
-    // calls still require restarting: this is an index cursor, not a frozen snapshot.
+    // Bind continuation to the query, the registry candidate set and the passed nodes of the
+    // current asset. This is an index cursor, not a frozen snapshot.
     FString Fingerprint = EffectiveScope + TEXT("|") + Asset + TEXT("|") + Words + TEXT("|") + GraphName
         + TEXT("|") + MatchMode + TEXT("|") + NodeClass + FString::Printf(TEXT("|%d|%d|%d"), IncludeLiterals, Recursive, CountOnly);
     for (const FAssetData& Candidate : Candidates) Fingerprint += TEXT("|") + Candidate.GetObjectPathString();
     const FString Revision = TurboMCPHash::Md5(Fingerprint);
     int32 AssetIndex = 0, NodeIndex = 0;
     int64 MatchedBefore = 0, SkippedBefore = 0;
+    uint32 NodesDigest = 0;
     if (!Cursor.IsEmpty() && Cursor != TEXT("first"))
     {
         TArray<FString> Parts;
         Cursor.ParseIntoArray(Parts, TEXT(":"), false);
-        if (Cursor.Len() > 160 || Parts.Num() != 5 || Parts[4] != Revision || !LexTryParseString(AssetIndex, *Parts[0])
+        if (Cursor.Len() > 160 || Parts.Num() != 6 || Parts[4] != Revision || !LexTryParseString(NodesDigest, *Parts[5]) || !LexTryParseString(AssetIndex, *Parts[0])
             || !LexTryParseString(NodeIndex, *Parts[1]) || !LexTryParseString(MatchedBefore, *Parts[2])
             || !LexTryParseString(SkippedBefore, *Parts[3]) || AssetIndex < 0 || AssetIndex >= Candidates.Num()
             || NodeIndex < 0 || MatchedBefore < 0 || MatchedBefore > MAX_int32 || SkippedBefore < 0 || SkippedBefore > AssetIndex)
@@ -800,7 +810,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         Graphs.Sort([](const UEdGraph& A, const UEdGraph& B) { return A.GetPathName() < B.GetPathName(); });
         TArray<UEdGraphNode*> Nodes;
         for (UEdGraph* Graph : Graphs) for (UEdGraphNode* Node : Graph->Nodes) if (Node) Nodes.Add(Node);
-        if (NodeIndex > Nodes.Num()) return TEXT("error: graph contents changed during pagination. Restart with an empty Cursor.");
+        // NodeIndex is not zero here only for the asset that the cursor names.
+        if (NodeIndex > Nodes.Num() || (NodeIndex > 0 && PassedNodesDigest(Nodes, NodeIndex) != NodesDigest)) return TEXT("error: graph contents changed during pagination. Restart with an empty Cursor.");
         while (NodeIndex < Nodes.Num())
         {
             if (Searched >= 10000) { bStop = true; break; }
@@ -839,7 +850,10 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
             if (bMatches) ++Matched;
         }
         if (NodeIndex == Nodes.Num()) { ++AssetIndex; NodeIndex = 0; }
+        NodesDigest = PassedNodesDigest(Nodes, NodeIndex);
     }
+    const FString NextCursor = FString::Printf(TEXT("%d:%d:%lld:%lld:%s:%u"), AssetIndex, NodeIndex,
+        static_cast<int64>(MatchedBefore) + Matched, static_cast<int64>(SkippedBefore) + Skipped, *Revision, NodesDigest);
     const bool bScanFinished = AssetIndex == Candidates.Num();
     const int64 TotalMatched = static_cast<int64>(MatchedBefore) + Matched;
     const int64 TotalSkipped = static_cast<int64>(SkippedBefore) + Skipped;
@@ -875,7 +889,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         Object->SetBoolField(TEXT("scan_finished"), bScanFinished);
         Object->SetBoolField(TEXT("complete"), bScanFinished && TotalSkipped == 0);
         if (bScanFinished) Object->SetField(TEXT("next_cursor"), MakeShared<FJsonValueNull>());
-        else Object->SetStringField(TEXT("next_cursor"), FString::Printf(TEXT("%d:%d:%lld:%lld:%s"), AssetIndex, NodeIndex, TotalMatched, TotalSkipped, *Revision));
+        else Object->SetStringField(TEXT("next_cursor"), NextCursor);
         Object->SetStringField(TEXT("scope_note"), ScopeNote);
         Object->SetStringField(TEXT("pagination_note"), TEXT("Follow every cursor without editing assets. matches_so_far is final only when scan_finished is true. Skips prevent exhaustive conclusions. This is not a frozen snapshot."));
         Object->SetStringField(TEXT("effects"), TEXT("No edit, compile, save, checkout, map load or PIE was requested. Loading may execute native load hooks; this is not a sandbox."));
@@ -893,7 +907,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     if (Matched == 0) Result += bScanFinished && TotalMatched == 0 && TotalSkipped == 0 ? TEXT("Nothing matched in the completed scan. Try fewer or broader terms.\n") : TEXT("No matches on this page; this is not proof of absence.\n");
     for (const FString& Line : Lines) Result += Line + TEXT("\n");
     for (const FString& Refusal : Refusals) Result += TEXT("skipped: ") + Refusal + TEXT("\n");
-    Result += bScanFinished ? TEXT("next_cursor: none\n") : FString::Printf(TEXT("next_cursor: %d:%d:%lld:%lld:%s\n"), AssetIndex, NodeIndex, TotalMatched, TotalSkipped, *Revision);
+    Result += bScanFinished ? TEXT("next_cursor: none\n") : TEXT("next_cursor: ") + NextCursor + TEXT("\n");
     Result += TEXT("Follow every cursor without editing assets. matches_so_far is a final total only when scan_finished=true; skipped assets prevent exhaustive conclusions. No edit, compile, save, checkout, map load or PIE was requested. Asset loading may execute native load hooks; this is not a sandbox.");
     return Result;
     };
