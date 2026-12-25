@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphReplace.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphReachability.h"
@@ -692,9 +693,9 @@ bool FTurboMCPGraphReplace::Execute(const FPlan& Plan, UBlueprint& Blueprint, UE
 FString FTurboMCPGraphReplace::RenderPreview(const FPlan& Plan)
 {
 	if (!Plan.bAcceptable())
-		return TEXT("unchanged: replacement refused; nothing would be written or removed\n  ")
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(Plan.Refusals, TEXT("\n"))), TEXT("unchanged: replacement refused; nothing would be written or removed\n  ")
 			+ FString::Join(Plan.Refusals, TEXT("\n  "))
-			+ TEXT("\nRead Format=edit and keep its complete header and every retained node form. Use tmcp-delete-v1 for each deletion.");
+			+ TEXT("\nRead Format=edit and keep its complete header and every retained node form. Use tmcp-delete-v1 for each deletion."));
 	FString Out = FString::Printf(TEXT("preview: replace %s in %s; %d addition(s), %d input update(s), %d explicit removal(s)"),
 		*Plan.Graph, *Plan.Asset, Plan.Positions.Num(), Plan.Updates.Num(), Plan.Removals.Num());
 	for (const auto& Addition : Plan.Positions)
@@ -754,7 +755,7 @@ bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString
 		const FString DebuggerIssue = RemovalDebuggerIssue(*Blueprint, *Node);
 		if (!DebuggerIssue.IsEmpty())
 		{
-			OutError = TEXT("unchanged: cannot delete ") + ReplaceId(Removal.Id) + TEXT(": ") + DebuggerIssue;
+			OutError = TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: cannot delete ") + ReplaceId(Removal.Id) + TEXT(": ") + DebuggerIssue);
 			return false;
 		}
 	}

@@ -7,6 +7,7 @@
 
 #include "TurboMCPFunction.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPBlueprintRead.h"
 
 #include "BlueprintEditorLibrary.h"
@@ -249,7 +250,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	const FString& InInputs, const FString& InOutputs)
 {
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: function creation requires an idle editor outside PIE and active transactions");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: function creation requires an idle editor outside PIE and active transactions"));
 	const FString Wanted = InName.TrimStartAndEnd();
 	if (Wanted.IsEmpty())
 	{
@@ -263,7 +264,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	if (!ParseSignature(InInputs, TEXT("input"), Inputs, SignatureWhy)
 		|| !ParseSignature(InOutputs, TEXT("output"), Outputs, SignatureWhy))
 	{
-		return FString::Printf(TEXT("unchanged: %s."), *SignatureWhy);
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: %s."), *SignatureWhy));
 	}
 
     // Inputs and outputs share one reflected function parameter namespace.
@@ -272,7 +273,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
     for (const FSignaturePin& Pin : Outputs)
     {
         if (ParameterNames.Contains(FName(*Pin.Name)))
-            return FString::Printf(TEXT("unchanged: parameter '%s' occurs in both inputs and outputs"), *Pin.Name);
+            return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: parameter '%s' occurs in both inputs and outputs"), *Pin.Name));
         ParameterNames.Add(FName(*Pin.Name));
     }
 
@@ -298,7 +299,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	{
 		// `bIsParentFunction` is its own opening word, because a caller who meant to override
 		// should not have to read the whole message to find that out.
-		return FString::Printf(TEXT("unchanged: %s"), *Check.Reason);
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: %s"), *Check.Reason));
 	}
 
 	UEdGraph* Graph = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, Wanted);
@@ -340,13 +341,13 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 		if (Blueprint->FunctionGraphs.Contains(Graph))
 			return FString::Printf(TEXT("partial: the editor created '%s' instead of '%s', and cleanup left that graph present. Inspect it before retrying; no save was requested."), *Actual, *Wanted);
 
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("unchanged: the engine would not create a function named '%s' and made ")
 			TEXT("'%s' instead, because something in the package still holds that name. The ")
 			TEXT("graph was removed again; other asset effects were not restored.%s If a function of that name ")
 			TEXT("was just removed, the package may not have released the name yet; read the ")
 			TEXT("functions back with ReadTurboMCPBlueprintLoad and try again."),
-			*Wanted, *Actual, *Extra);
+			*Wanted, *Actual, *Extra), ETurboMCPResultRollback::NotSupported);
 	}
 
 	// Add every signature pin before refreshing callers. Entry pins are outputs in the graph;
@@ -476,7 +477,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
 {
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: function removal requires an idle editor outside PIE and active transactions");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: function removal requires an idle editor outside PIE and active transactions"));
 	const FString Wanted = InName.TrimStartAndEnd();
 	if (Wanted.IsEmpty())
 	{
@@ -501,7 +502,7 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
     int32 Matches = 0;
     for (UEdGraph* Candidate : Blueprint->FunctionGraphs)
         if (Candidate && NameMatches(Candidate->GetFName(), Wanted)) ++Matches;
-    if (Matches > 1) return TEXT("unchanged: function name is ambiguous; no graph was removed");
+    if (Matches > 1) return TurboMCPRefuse(ETurboMCPRefusal::AmbiguousId, TEXT("unchanged: function name is ambiguous; no graph was removed"));
 
 	// Resolve only function graphs; never remove a same-named event graph.
 	for (UEdGraph* Graph : Blueprint->FunctionGraphs)
@@ -512,7 +513,7 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
 		}
 
         if (!Graph->bAllowDeletion)
-            return FString::Printf(TEXT("unchanged: function '%s' is protected against deletion; no graph was removed; save=not_requested"), *Graph->GetName());
+            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: function '%s' is protected against deletion; no graph was removed; save=not_requested"), *Graph->GetName()));
         const FString RemovedGraph = Graph->GetName();
 
 		// Use the stock editor removal path, including its editor and skeleton callbacks.
@@ -567,9 +568,9 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
 	}
 	Names.Sort();
 
-	return FString::Printf(
+	return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(
 		TEXT("unchanged: %s has no function named '%s', so nothing was removed. Its ")
 		TEXT("functions are: %s"),
 		*Resolved.ObjectPath, *Wanted,
-		Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
+		Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)")));
 }

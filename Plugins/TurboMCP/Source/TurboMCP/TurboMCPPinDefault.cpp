@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "Editor.h"
@@ -32,21 +33,21 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     const FString& GraphName, const FString& NodeId, const FString& PinName, const FString& Value)
 {
     if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
-        return TEXT("unchanged: refused; requires an idle editor outside an active transaction");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: refused; requires an idle editor outside an active transaction"));
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
     if (!Error.IsEmpty()) return Error;
     UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
-    if (!Blueprint) return TEXT("unchanged: refused; Blueprint could not be loaded");
+    if (!Blueprint) return TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: refused; Blueprint could not be loaded"));
     int32 GraphMatches = 0;
     UEdGraph* Graph = Blueprint ? TurboMCPNodeId::FindGraphByName(Blueprint, GraphName, GraphMatches) : nullptr;
-    if (!Graph || GraphMatches != 1) return TEXT("unchanged: refused; Blueprint/graph not found or ambiguous");
+    if (!Graph || GraphMatches != 1) return TurboMCPRefuse(GraphMatches > 1 ? ETurboMCPRefusal::AmbiguousId : ETurboMCPRefusal::NotFound, TEXT("unchanged: refused; graph not found or ambiguous; pass one exact graph name from ReadTurboMCPBlueprintLoad"));
     const UEdGraphSchema_K2* Schema = Cast<UEdGraphSchema_K2>(Graph->GetSchema());
-    if (!Schema) return TEXT("unchanged: refused; only K2 Blueprint graphs are supported");
+    if (!Schema) return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; only K2 Blueprint graphs are supported"));
     // The shared selection rule accepts the same IDs and bare keys as the other graph tools.
     FString NodeError;
     UEdGraphNode* Selected = TurboMCPNodeId::SelectNode(Graph, NodeId, NodeError);
-    if (!Selected) return TEXT("unchanged: refused; ") + NodeError;
+    if (!Selected) return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(NodeError), TEXT("unchanged: refused; ") + NodeError);
     UEdGraphPin* Pin = nullptr;
     if (UEdGraphNode* Node = Selected)
     {
@@ -55,31 +56,31 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
             if (Candidate && Candidate->Direction == EGPD_Input
                 && Candidate->PinName.ToString() == PinName)
             {
-                if (Pin) return TEXT("unchanged: refused; ambiguous pin identity");
+                if (Pin) return TurboMCPRefuse(ETurboMCPRefusal::AmbiguousId, TEXT("unchanged: refused; ambiguous pin identity"));
                 Pin = Candidate;
             }
         }
     }
     if (!Pin)
-        return FString::Printf(TEXT("unchanged: refused; input pin '%s' was not found on node '%s'; use the exact reader node ID and pin name, not a display label or numeric index"), *PinName, *NodeId);
+        return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(TEXT("unchanged: refused; input pin '%s' was not found on node '%s'; use the exact reader node ID and pin name, not a display label or numeric index"), *PinName, *NodeId));
     if (Pin->bOrphanedPin)
-        return TEXT("unchanged: refused; pin is orphaned; repair or reconstruct the node before setting its default");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; pin is orphaned; repair or reconstruct the node before setting its default"));
     if (Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-        return TEXT("unchanged: refused; execution pins accept connections, not literal defaults");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; execution pins accept connections, not literal defaults"));
     if (Pin->LinkedTo.Num())
-        return FString::Printf(TEXT("unchanged: refused; pin has %d connection(s); a literal default is inactive while connected"), Pin->LinkedTo.Num());
+        return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: refused; pin has %d connection(s); a literal default is inactive while connected"), Pin->LinkedTo.Num()));
     if (Pin->bDefaultValueIsReadOnly)
-        return TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection or the node's own editing operation");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection or the node's own editing operation"));
     if (Pin->bDefaultValueIsIgnored)
-        return TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection"));
     FString Parsed;
     TObjectPtr<UObject> Object = nullptr;
     FText Text;
     Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
     const FString Invalid = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
     if (!Invalid.IsEmpty())
-        return FString::Printf(TEXT("unchanged: refused; pin '%s' (category=%s, subcategory=%s) rejected the literal: %s"),
-            *Pin->PinName.ToString(), *Pin->PinType.PinCategory.ToString(), *Pin->PinType.PinSubCategory.ToString(), *Invalid);
+        return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: refused; pin '%s' (category=%s, subcategory=%s) rejected the literal: %s"),
+            *Pin->PinName.ToString(), *Pin->PinType.PinCategory.ToString(), *Pin->PinType.PinSubCategory.ToString(), *Invalid));
     if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;

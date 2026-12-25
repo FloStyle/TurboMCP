@@ -63,7 +63,8 @@ namespace TurboMCPRefusal
 
 	/**
 	 * Maps the first line of a refusal text after its token, for example after `error:`, to a refusal code.
-	 * Reads at most 512 characters and ignores case. Returns `Other` when no phrase matches, never `None`.
+	 * Reads at most 512 characters and ignores case, quoted values and content paths. Returns `Other` when no
+	 * phrase matches, never `None`.
 	 */
 	ETurboMCPRefusal FromRefusalText(FStringView Text);
 

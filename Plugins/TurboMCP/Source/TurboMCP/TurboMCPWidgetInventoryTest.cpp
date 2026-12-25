@@ -30,7 +30,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 namespace
 {
@@ -100,7 +100,7 @@ bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
     auto MakeWidget = [&](const FString& Parent, const TCHAR* Name)
     {
         UPackage* Package = MakePackage(Parent + TEXT("/") + Name);
-        UWidgetBlueprint* Widget = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, FName(Name),
+        UWidgetBlueprint* Widget = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, FName(Name),
             BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPInventory"), false);
         if (Widget)
         {
