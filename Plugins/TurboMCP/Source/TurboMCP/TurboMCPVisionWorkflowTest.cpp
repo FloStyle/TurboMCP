@@ -548,6 +548,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  const FString Refusal=Record(TEXT("Viewport requires explicit target"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),TEXT(""),TEXT("")));TestTrue(TEXT("Missing PIE target refuses"),Refusal.StartsWith(TEXT("error:")));
  ImageCheck(Record(TEXT("Editor screen"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""))));
  UWidgetBlueprint* WB=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
+ if(!TestNotNull(TEXT("Widget source"),WB))return false;
  auto* Subtree=WB->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("PurchasePanel"));
  WB->WidgetVariableNameToGuidMap.Add(Subtree->GetFName(),FGuid::NewGuid());
  auto* SubtreeSlot=CastChecked<UCanvasPanel>(WB->WidgetTree->RootWidget)->AddChildToCanvas(Subtree);SubtreeSlot->SetPosition(FVector2D(20,30));SubtreeSlot->SetSize(FVector2D(620,420));
@@ -563,8 +564,8 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  TestNull(TEXT("Subtree preview does not add widgets"),WidgetTarget->WidgetTree->FindWidget(Label->GetFName()));
  TestTrue(TEXT("Subtree edit"),Record(TEXT("Subtree edit"),UTurboMCPEditToolset::EditTurboMCPWidgetSubtreeCopy(WB->GetPathName(),Subtree->GetName(),WidgetTarget->GetPathName(),ParentName)).StartsWith(TEXT("edited:")));
  auto* CopiedPanel=Cast<UCanvasPanel>(WidgetTarget->WidgetTree->FindWidget(Subtree->GetFName()));
- if(CopiedPanel){TestEqual(TEXT("All ten child widgets copied"),CopiedPanel->GetChildrenCount(),10);auto* RootSlot=Cast<UCanvasPanelSlot>(CopiedPanel->Slot);if(RootSlot){TestEqual(TEXT("Subtree root position preserved"),RootSlot->GetPosition(),SubtreeSlot->GetPosition());TestEqual(TEXT("Subtree root size preserved"),RootSlot->GetSize(),SubtreeSlot->GetSize());}}
- TestNotNull(TEXT("Subtree panel exists"),CopiedPanel);
+ if(!TestNotNull(TEXT("Subtree panel exists"),CopiedPanel))return false;
+ TestEqual(TEXT("All ten child widgets copied"),CopiedPanel->GetChildrenCount(),10);auto* RootSlot=Cast<UCanvasPanelSlot>(CopiedPanel->Slot);if(RootSlot){TestEqual(TEXT("Subtree root position preserved"),RootSlot->GetPosition(),SubtreeSlot->GetPosition());TestEqual(TEXT("Subtree root size preserved"),RootSlot->GetSize(),SubtreeSlot->GetSize());}
  WidgetTarget->WidgetTree->ForEachWidget([&](UWidget* W){TestTrue(TEXT("Copied tree keeps a variable GUID for ")+W->GetName(),WidgetTarget->WidgetVariableNameToGuidMap.Contains(W->GetFName()));});
  auto* CopiedLabel=Cast<UTextBlock>(WidgetTarget->WidgetTree->FindWidget(Label->GetFName()));
  if(TestNotNull(TEXT("Copied label"),CopiedLabel)){
@@ -688,6 +689,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  const FString PropertyList=Record(TEXT("Widget property list"),UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(WidgetTarget->GetPathName(),TEXT("AddedNativeText"),TEXT("widget"),TEXT("")));
  TestTrue(TEXT("Property reader exposes visibility"),PropertyList.Contains(TEXT("Visibility")));
  UWidget* PropertyWidget=WidgetTarget->WidgetTree->FindWidget(TEXT("AddedNativeText"));
+ if(!TestNotNull(TEXT("Native child found"),PropertyWidget))return false;
  const ESlateVisibility OldVisibility=PropertyWidget->GetVisibility();
  TestTrue(TEXT("Property preview accepted"),Record(TEXT("Property preview"),UTurboMCPPreviewToolset::PreviewTurboMCPWidgetProperty(WidgetTarget->GetPathName(),TEXT("AddedNativeText"),TEXT("widget"),TEXT("Visibility"),TEXT("Hidden"))).StartsWith(TEXT("preview:")));
  TestEqual(TEXT("Property preview preserves value"),PropertyWidget->GetVisibility(),OldVisibility);
@@ -740,18 +742,12 @@ bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
  UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
   BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("Reference"), false);
  if (!TestNotNull(TEXT("Disposable Widget Blueprint"), BP)) return false;
- ON_SCOPE_EXIT
- {
-  // A dirty fixture stays loaded, and the next play session compiles it and reports its missing widget GUIDs.
-  BP->ClearFlags(RF_Public | RF_Standalone);
-  BP->MarkAsGarbage();
-  Package->SetDirtyFlag(false);
- };
  UCanvasPanel* Root = Cast<UCanvasPanel>(BP->WidgetTree->RootWidget);
  if (!TestNotNull(TEXT("Disposable canvas"), Root)) return false;
  UImage* Image = BP->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ReferenceImage"));
  UDynamicEntryBox* Entries = BP->WidgetTree->ConstructWidget<UDynamicEntryBox>(UDynamicEntryBox::StaticClass(), TEXT("ReferenceEntries"));
  Root->AddChild(Image); Root->AddChild(Entries);
+ for (const UWidget* Widget : {static_cast<UWidget*>(Image), static_cast<UWidget*>(Entries)}) BP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
  UTexture2D* Texture = NewObject<UTexture2D>(Package, TEXT("T_Reference"), RF_Public | RF_Standalone);
  FAssetRegistryModule::AssetCreated(Texture);
  const FString Asset = BP->GetPathName();
