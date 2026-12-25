@@ -108,6 +108,9 @@ namespace FTurboMCPDataTableRows
 		FString Text;
 	};
 
+	/** One named row of a plan, with its imported values. Private to the implementation. */
+	struct FSequenceRow;
+
 	/** What a plan found, whether or not it is acceptable. */
 	struct FPlan
 	{
@@ -116,6 +119,9 @@ namespace FTurboMCPDataTableRows
 
 		/** One entry per named row, in the order of first use. Empty when the plan has refusals. */
 		TArray<FRowFinal> Finals;
+
+		/** The rows that Apply writes, in the order of `Finals`. Null when the plan has refusals. */
+		TSharedPtr<TArray<FSequenceRow>> Sequence;
 
 		/** Every field a Set would change, INCLUDING the ones already at the requested value, flagged. */
 		TArray<FFieldChange> Changes;
@@ -148,7 +154,9 @@ namespace FTurboMCPDataTableRows
 
 	/**
 	 * Apply the final planned state of each row in one transaction, then RE-READ the rows back and compare.
-	 * The operations run again on the table as it is now. A result that differs from the plan is refused.
+	 * Writes the values that the plan imported, because a second import can give a text another key.
+	 * Refuses when a planned row appeared, disappeared or changed after the plan. Call Apply in the same call as
+	 * Plan: the plan does not keep the objects that its values name.
 	 * When no row changes, the report starts with `unchanged:` and no transaction is created.
 	 */
 	FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport);
