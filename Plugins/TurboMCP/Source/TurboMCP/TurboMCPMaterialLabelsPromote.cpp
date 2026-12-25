@@ -438,13 +438,15 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	}
 
 	// Compile only for an actual edit. Preview and unchanged calls never compile.
-	const TArray<FString> CompileErrorsBefore = UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
+	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
 	// Group edits in one transaction; failure paths request undo without verifying restoration.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialLabelsPromote",
 		"TurboMCP: promote values to labels"), nullptr);
 
 	UMaterial* Material = InPlan.Material;
+	// The new expressions change the collection of the material, so one undo must restore the material too.
+	Material->Modify();
 
 	int32 DeclarationsAdded = 0;
 	int32 DeclarationsReused = 0;

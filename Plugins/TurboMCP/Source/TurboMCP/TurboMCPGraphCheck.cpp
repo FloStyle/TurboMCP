@@ -39,6 +39,7 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Char.h"
+#include "Misc/ScopeExit.h"
 
 namespace
 {
@@ -454,6 +455,9 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 	// A reverse index from a type ID to a node that has it, so each form is resolved ONCE rather than
 	// scanning the graph per line. It is built from the live graph, so it cannot drift from the format.
 	TMap<FString, const UEdGraphNode*> NodeByTypeId;
+	// The pin checks of a form read its probe, so each probe lives until the check ends.
+	TArray<UEdGraphNode*> Probes;
+	ON_SCOPE_EXIT { for (UEdGraphNode* Probe : Probes) FTurboMCPNodeType::RetireProbe(Probe); };
 	for (const UEdGraphNode* Node : ReadOnlyGraph->Nodes)
 	{
 		if (Node == nullptr)
@@ -538,6 +542,7 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 				// graph without an instance already being present in it.
 				if (UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, TypeId, ProbeNote))
 				{
+					Probes.Add(Probe);
 					NodeForType = Probe;
 				}
 			}

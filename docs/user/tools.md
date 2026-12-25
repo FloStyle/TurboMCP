@@ -319,7 +319,7 @@ The confirmation token covers each listed item. A change to a slot content, a tr
 
 ### Change DataTable rows in order
 
-`PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`.
+`PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`. When no row changes, the edit answers `unchanged` and creates no undo step.
 
 | Request for one row | Result |
 | --- | --- |

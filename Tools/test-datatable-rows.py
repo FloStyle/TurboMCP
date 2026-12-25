@@ -302,7 +302,7 @@ def run_ordered_checks(session, field):
         check("F01: the preview names the final state of the row",
               ("%s: absent" % SCRATCH) in (preview or ""), (preview or "")[:400])
         edited = session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows", {"asset": TABLE, "rows": set_then_remove})
-        check("F01: the edit completes", (edited or "").startswith("written:"), (edited or "")[:300])
+        check("F01: the edit is unchanged", (edited or "").startswith("unchanged:"), (edited or "")[:300])
         _, count_after, rows_after = read_table_schema(session)
         check("F01: the reader shows no scratch row and the same rows",
               rows_after == rows_before and count_after == count_before, ", ".join(sorted(rows_after))[:200])
@@ -311,9 +311,9 @@ def run_ordered_checks(session, field):
         session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows", {"asset": TABLE, "rows": ["%s = %s=None" % (SCRATCH, field)]})
         remove_then_set = ["- %s" % SCRATCH, "%s = %s=None" % (SCRATCH, field)]
         preview = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPDataTableRows", {"asset": TABLE, "rows": remove_then_set})
-        check("F02: the preview names the replaced row", ("%s: replaced;" % SCRATCH) in (preview or ""), (preview or "")[:400])
+        check("F02: the preview says that the row keeps its value", ("%s: unchanged" % SCRATCH) in (preview or ""), (preview or "")[:400])
         edited = session.call(EDIT_TOOLSET, "EditTurboMCPDataTableRows", {"asset": TABLE, "rows": remove_then_set})
-        check("F02: the edit writes one row", (edited or "").startswith("written: 1 row(s) set, 0 removed"), (edited or "")[:300])
+        check("F02: the edit is unchanged", (edited or "").startswith("unchanged:"), (edited or "")[:300])
         _, count_after, rows_after = read_table_schema(session)
         check("F02: the reader shows the scratch row once", SCRATCH in rows_after and count_after == count_before + 1,
               "count %s, rows %s" % (count_after, ", ".join(sorted(rows_after))[:200]))

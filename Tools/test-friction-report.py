@@ -254,6 +254,7 @@ NO_OP_TEXTS = (
     "pin already has the requested default",
     "requested=%d; moved=0; already_matching=%d",
     "selected group has no links to outside nodes",
+    "the table already holds the requested result",
     "the text describes no node to create",
     "zero offset",
 )
