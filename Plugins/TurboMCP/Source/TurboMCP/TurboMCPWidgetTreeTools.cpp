@@ -289,7 +289,7 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
     for (const FName Name : Names)
         if (Blueprint->WidgetTree->FindWidget(Name))
-            return TEXT("partial: A requested widget remains after removal. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: A requested widget remains after removal. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested."), ETurboMCPResultRollback::NotSupported);
     return TEXT("edited: Removed the widget subtree.\n") + Scope + TEXT("\nStructural refresh requested; loaded dependent Blueprints may be affected. No full compile or save was requested. Compile and inspect the result before saving.");
 }
 }
@@ -421,11 +421,11 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
         return TEXT("error: Unreal did not confirm widget attachment: ") + Failure.ToString() + TEXT(" Inspect the tree before retrying; no save was requested.");
     if (Blueprint->WidgetTree->FindWidget(FName(*NewName)) != Created || Created->GetParent() != ParentWidget)
-        return TEXT("partial: Widget attachment could not be verified. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: Widget attachment could not be verified. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested."), ETurboMCPResultRollback::NotSupported);
     UPanelSlot* NewSlot = Created->Slot;
     if (!NewSlot || NewSlot->GetClass() != SlotClass)
-        return TEXT("partial: Widget was added, but its slot class differs from the planned class ") + SlotClass->GetPathName()
-            + TEXT(". No slot field was set. One undo removes the widget. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: Widget was added, but its slot class differs from the planned class ") + SlotClass->GetPathName()
+            + TEXT(". No slot field was set. One undo removes the widget. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested."), ETurboMCPResultRollback::NotSupported);
     FString SlotResult;
     if (!SlotRequests.IsEmpty())
     {
@@ -439,10 +439,10 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
             if (bUndone && Blueprint->WidgetTree->FindWidget(FName(*NewName)) == nullptr)
                 return TEXT("error: Slot fields were not all applied: ") + Error
                     + TEXT("\nThe owned undo removed the widget and its slot changes; rollback=complete. No save was requested.\n") + Details;
-            return TEXT("partial: Widget was added, but its slot fields were not all applied: ") + Error
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: Widget was added, but its slot fields were not all applied: ") + Error
                 + TEXT("\nThe rollback ") + (bUndone ? TEXT("did not remove the widget") : TEXT("could not run"))
                 + TEXT("; rollback=failed. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.\n") + Details
-                + TEXT("\nslot after add:\n") + SlotState;
+                + TEXT("\nslot after add:\n") + SlotState, ETurboMCPResultRollback::Failed);
         }
         FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
         SlotResult = FString::Printf(TEXT("\nslot fields set (%d), read back after editor notification:\n"), SlotRequests.Num()) + FString::Join(AppliedLines, TEXT("\n"));

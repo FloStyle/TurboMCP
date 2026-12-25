@@ -21,7 +21,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetAddSlotTest,
 bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
 {
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetSlotAdd_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_SlotAdd"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UOverlay::StaticClass());
     if (!Blueprint || !Blueprint->WidgetTree || !Blueprint->WidgetTree->RootWidget)
@@ -29,6 +28,14 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         AddError(TEXT("Overlay widget fixture creation failed."));
         return false;
     }
+    ON_SCOPE_EXIT
+    {
+        // A dirty fixture stays loaded, and the next play session compiles it.
+        Blueprint->ClearFlags(RF_Public | RF_Standalone);
+        Blueprint->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
     const FString Asset = Blueprint->GetPathName();
     const FString Root = Blueprint->WidgetTree->RootWidget->GetName();
     const FString Text = TEXT("/Script/UMG.TextBlock");
@@ -85,6 +92,12 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Z order stored"), CanvasSlot->GetZOrder(), 3);
         TestTrue(TEXT("Auto size stored"), CanvasSlot->GetAutoSize());
     }
+
+    // The engine reports each widget without a variable GUID at the next compile, for example at a play start.
+    Blueprint->WidgetTree->ForEachWidget([&](UWidget* Widget)
+    {
+        TestTrue(TEXT("The widget has a variable GUID: ") + Widget->GetName(), Blueprint->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()));
+    });
 
     const FString SlotRead = UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(Asset, TEXT("PlacedText"), TEXT("slot"), TEXT("ZOrderTypo"));
     TestTrue(TEXT("Existing slot writer names an unknown field"), SlotRead.StartsWith(TEXT("error:")) && SlotRead.Contains(TEXT("ZOrderTypo")));

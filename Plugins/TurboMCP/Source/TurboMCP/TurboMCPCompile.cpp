@@ -722,6 +722,11 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	{
 		return TurboMCPRefuse(ETurboMCPRefusal::ReadOnlyFile, Result);
 	}
+	if (SavedCount == 0)
+	{
+		// No write is confirmed, but a failed save can still have changed the file.
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Result, ETurboMCPResultRollback::NotSupported);
+	}
 	return Result;
 }
 

@@ -5,6 +5,7 @@
 #include "TurboMCPFunction.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
@@ -225,10 +226,10 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
         if(!UndoApplied) TurboMCPTransactionGuard::NoteHostUndo();
         // Undo success does not prove complete restoration of properties or callback effects.
         // Do not clear dirty state or report unchanged without a complete comparison.
-        return FString(UndoApplied
+        return TurboMCPFail(ETurboMCPRefusal::EngineError, FString(UndoApplied
             ? TEXT("partial\nrollback=applied; restoration=unverified\n")
             : TEXT("partial\nrollback=failed; restoration=unverified\n"))
-            + Error + TEXT("\ncompile=not_run; save=not_requested\nInspect the asset before retrying or saving.");
+            + Error + TEXT("\ncompile=not_run; save=not_requested\nInspect the asset before retrying or saving."), ETurboMCPResultRollback::Failed);
     }
     Graph->NotifyGraphChanged();
     const TSet<FGuid> StructureAfter=StructuralNodes(Graph);

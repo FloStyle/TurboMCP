@@ -35,20 +35,22 @@
 
 namespace
 {
-    void ApplyFieldDefault(UUserDefinedStruct* Struct, const FGuid& Guid,
+    // Returns false when the engine rejected the default.
+    bool ApplyFieldDefault(UUserDefinedStruct* Struct, const FGuid& Guid,
         const FTurboMCPStruct::FField& Field, TArray<FString>& Failures)
     {
         const FStructVariableDescription* Observed = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid);
-        if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::CaseSensitive)) return;
+        if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::CaseSensitive)) return true;
         // The engine setter ignores a change of only the letter case, so clear the old value first. A type
         // without an empty default keeps the old value, and for such a type the letter case has no effect.
         if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase))
             FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, FString());
         // A successful setter can normalize the text, for example 2 to 2.000000, so a true result is enough.
-        if (FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default)) return;
+        if (FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default)) return true;
         Observed = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid);
-        if (!Observed || !Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase))
-            Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
+        if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase)) return true;
+        Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
+        return false;
     }
     // The `Category` member of a field description is its pin type. The display category is metadata, as in C++.
     FString FieldCategory(const UUserDefinedStruct* Struct, const FGuid& Guid)
@@ -210,6 +212,34 @@ namespace
 		Change.OldDefault = Existing->DefaultValue;
 	}
 
+	/** True for the pin categories of the Blueprint schema. */
+	bool IsPinCategory(FName Category)
+	{
+		using K2 = UEdGraphSchema_K2;
+		static const TSet<FName> Known = { K2::PC_Boolean, K2::PC_Byte, K2::PC_Class, K2::PC_Delegate, K2::PC_Double, K2::PC_Enum,
+			K2::PC_FieldPath, K2::PC_Float, K2::PC_Int, K2::PC_Int64, K2::PC_Interface, K2::PC_MCDelegate, K2::PC_Name, K2::PC_Object,
+			K2::PC_Real, K2::PC_SoftClass, K2::PC_SoftObject, K2::PC_String, K2::PC_Struct, K2::PC_Text, K2::PC_Wildcard };
+		return Known.Contains(Category);
+	}
+
+	/** One line for each field. It marks a field whose stored type is unknown and names the repair. */
+	FString DescribeFields(const TArray<FTurboMCPStruct::FField>& Fields)
+	{
+		FString Out;
+		bool bDamaged = false;
+		for (const FTurboMCPStruct::FField& Field : Fields)
+		{
+			Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
+			if (Field.UnknownType.IsEmpty()) continue;
+			bDamaged = true;
+			Out += FString::Printf(TEXT("  (DAMAGED: the stored type '%s' is not a type, and Unreal compiles it as an integer)"), *Field.UnknownType);
+		}
+		if (bDamaged)
+			Out += TEXT("\nrepair: TurboMCP 2.0.0 wrote the category over the type of each damaged field. Set the type, the default and the ")
+				TEXT("category again, for example `Count: int, default=5, category=Item`. The struct does not store the old type.");
+		return Out;
+	}
+
 	/** The part of a change report that says what happens to the type and to the default of the field. */
 	FString DescribeTypeChange(const FTurboMCPStruct::FFieldChange& Change)
 	{
@@ -294,6 +324,7 @@ void FTurboMCPStruct::ReadFields(const UUserDefinedStruct* InStruct, TArray<FFie
 		// property, and the pin type is then not invented: the field says it is uncompiled.
 		const FProperty* Property = FStructureEditorUtils::GetPropertyByFriendlyName(InStruct, Field.Name);
 		Field.TypeText = Property != nullptr ? Property->GetCPPType() : FString(TEXT("(uncompiled)"));
+		if (!IsPinCategory(Description.Category)) { Field.UnknownType = Description.Category.ToString(); }
 
 		OutFields.Add(MoveTemp(Field));
 	}
@@ -729,11 +760,11 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	{
 		// REPORTED AS PARTIAL RATHER THAN DESCRIBED AS A SUCCESS. A caller told "3 of 4" can fix it; a caller told
 		// "created" cannot.
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %s was created but %d of %d field(s) could not be added: %s. ")
 			TEXT("An unsaved partial struct remains; inspect it before retrying or using EditTurboMCPStructFields; no rollback was attempted."),
 			*InPlan.AssetName, Failed.Num(), InPlan.Fields.Num(),
-			*FString::Join(Failed, TEXT(", ")));
+			*FString::Join(Failed, TEXT(", "))), ETurboMCPResultRollback::NotSupported);
 	}
 
 	// The creator's own boolean goes now, while `OldNum > 1` holds and the removal is therefore permitted.
@@ -848,7 +879,8 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes.");
 
-	return Out;
+	return OptionFailures.IsEmpty() ? Out
+		: TurboMCPFail(ETurboMCPRefusal::InvalidArgument, Out, ETurboMCPResultRollback::NotSupported);
 }
 
 bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InChanges,
@@ -1256,10 +1288,7 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 {
 	FString Out = FString::Printf(TEXT("preview: struct %s"), *InPlan.ObjectPath);
 	Out += FString::Printf(TEXT("\nfields now: %d"), InPlan.CurrentFields.Num());
-	for (const FField& Field : InPlan.CurrentFields)
-	{
-		Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
-	}
+	Out += DescribeFields(InPlan.CurrentFields);
 
 	Out += FString::Printf(TEXT("\nchanges: %d"), InPlan.Changes.Num());
 	for (const FFieldChange& Change : InPlan.Changes)
@@ -1314,8 +1343,11 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 	return Out;
 }
 
-FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
+FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal& OutFailure,
+	ETurboMCPResultRollback& OutRollback)
 {
+	OutFailure = ETurboMCPRefusal::None;
+	OutRollback = ETurboMCPResultRollback::NotNeeded;
 	// Struct editor operations compile and notify dependents; do not nest them in another edit.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
 		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested"));
@@ -1333,14 +1365,14 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 	const bool bWasDirty = Struct->GetOutermost()->IsDirty();
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
 	// One failed operation takes back the whole list, so the caller never gets a half-edited struct.
-	auto RollBack = [Struct, bWasDirty](const FString& Reason) -> FString
+	auto RollBack = [&](ETurboMCPRefusal Code, const FString& Reason) -> FString
 	{
-		if (!FTurboMCPRollback::EndAndUndoActiveTransaction())
-			return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: ") + Reason
-				+ TEXT(" The rollback failed, so other changes may remain. Inspect the unsaved struct before retrying or saving."), ETurboMCPResultRollback::Failed);
+		OutFailure = Code;
+		OutRollback = FTurboMCPRollback::EndAndUndoActiveTransaction() ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed;
+		if (OutRollback == ETurboMCPResultRollback::Failed)
+			return TEXT("partial: the rollback failed, so other changes may remain. Inspect the unsaved struct before retrying or saving. Cause: ") + Reason;
 		Struct->GetOutermost()->SetDirtyFlag(bWasDirty);
-		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("unchanged: ") + Reason
-			+ TEXT(" The complete edit was rolled back; save=not_requested."), ETurboMCPResultRollback::Complete);
+		return TEXT("unchanged: the complete edit was rolled back; save=not_requested. Cause: ") + Reason;
 	};
 
 	int32 Added = 0;
@@ -1348,6 +1380,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 	int32 Moved = 0;
 	int32 Removed = 0;
 	TArray<FString> Vanished;
+	int32 RejectedDefaults = 0;
 
 	for (const FFieldChange& Change : InPlan.Changes)
 	{
@@ -1419,7 +1452,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			{
 				if (!Change.Field.Default.IsEmpty())
 				{
-					ApplyFieldDefault(Struct, Guid, Change.Field, Vanished);
+					if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 				}
 				if (!Change.Field.Tooltip.IsEmpty())
 				{
@@ -1471,7 +1504,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 
 			if (!Change.Field.Default.IsEmpty())
 			{
-				ApplyFieldDefault(Struct, Guid, Change.Field, Vanished);
+				if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 			}
 			if (!Change.Field.Tooltip.IsEmpty())
 			{
@@ -1532,7 +1565,8 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			SeenNames.Add(Field.Name);
 		}
 
-		return RollBack(FString::Printf(
+		// `EditTurboMCPStructNew` gives the same code for a rejected default.
+		return RollBack(Vanished.Num() == RejectedDefaults ? ETurboMCPRefusal::InvalidArgument : ETurboMCPRefusal::VerifyFailed, FString::Printf(
 			TEXT("these field operations could not be completed: %s. ")
 			TEXT("Observed fields: %s. Completed operation counts: %d added, %d changed, %d moved, %d removed."),
 			*FString::Join(Vanished, TEXT(", ")),
@@ -1545,7 +1579,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 		if (Change.Op == EFieldOp::Add || Change.Op == EFieldOp::Change)
 			VerifyFieldOptions(Struct, GuidOfField(Struct, Change.Field.Name), Change.Field, Vanished);
 	if (!Vanished.IsEmpty())
-		return RollBack(FString::Printf(TEXT("requested settings were not applied: %s."), *FString::Join(Vanished, TEXT(", "))));
+		return RollBack(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("requested settings were not applied: %s."), *FString::Join(Vanished, TEXT(", "))));
 
 	// Compile the final field list; individual editor operations may also compile.
 	FStructureEditorUtils::CompileStructure(Struct);
@@ -1562,10 +1596,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 	Out += FString::Printf(TEXT("\nmoved: %d"), Moved);
 	Out += FString::Printf(TEXT("\nremoved: %d"), Removed);
 	Out += FString::Printf(TEXT("\nfields now: %d"), ReadBack.Num());
-	for (const FField& Field : ReadBack)
-	{
-		Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
-	}
+	Out += DescribeFields(ReadBack);
 	for (const FFieldChange& Change : InPlan.Changes)
 		if (Change.Op == EFieldOp::Change && Change.bTypeChanges && !Change.OldDefault.IsEmpty())
 			Out += TEXT("\nnote: ") + Change.Field.Name + DescribeTypeChange(Change);

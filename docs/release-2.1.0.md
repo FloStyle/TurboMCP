@@ -57,6 +57,16 @@ The merge to `main` closes #4, #64 and #69. Each other issue stays open, because
 - `PreviewTurboMCPLocalVars` and `EditTurboMCPLocalVars` refuse an empty graph name and list the functions.
 - One undo restores a function that `EditTurboMCPFunctionRemove` removed.
 
+### Repair struct fields that 2.0.0 edited with `category=`
+
+The option `category=` of `EditTurboMCPStructNew` and `EditTurboMCPStructFields` damaged fields in 2.0.0. It wrote the category text over the type of the field. Unreal then compiles the field as an integer, and the next edit of the struct can clear its default. 2.1.0 writes the category correctly, but it does not repair a saved struct.
+
+1. Find the fields. Each field that got `category=` from 2.0.0 is damaged. `PreviewTurboMCPStructFields` lists all fields of the struct, needs one change as input, and changes nothing. It marks each damaged field with `DAMAGED` and gives the stored text and the repair. One case has no mark: a category text that is also a type name, for example `Name` or `Text`. If the call log was on, search `TurboMCPCalls.jsonl` for `category=` to find such a field.
+2. Set the type, the default and the category again with `EditTurboMCPStructFields`, for example `Count: int, default=5, category=Item`. The tool cannot recover the old type or default, so take them from source control or from your notes.
+3. Save the struct, then compile the Blueprints that use it.
+
+`TurboMCP.Struct.Quality` does this repair on an integer field and on a string field.
+
 ## Evidence
 
 The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-24, on commit `d27d8c0d` (plugin tree `ec142be6`) and engine commit `3eff67728f3a`. Later commits on the branch change documents only.

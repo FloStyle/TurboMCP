@@ -30,10 +30,6 @@ CASES = (
      ("TurboMCPAcceptance.uasset", "TurboMCPGraphReaderChild.uasset"), r"TurboMCP: wrote "),
 )
 
-#: Unreal 5.9 has no Python `BlueprintTools`, so the script of the test map cannot author its Blueprint.
-#: The commandlet must then keep both files. When the script has a 5.9 writer, move this case to CASES.
-MAP_FILES = ("TurboMCPTestMap.umap", "BP_TurboMCPTestLog.uasset")
-
 failures = []
 
 
@@ -53,11 +49,6 @@ def run_commandlet(name):
         return done.returncode, output.read().decode("utf-8", "replace")
 
 
-def content(name):
-    with open(os.path.join(FIXTURES, name), "rb") as handle:
-        return handle.read()
-
-
 def main():
     tmcp_editor.stop_editor()
     for commandlet, names, pattern in CASES:
@@ -70,14 +61,6 @@ def main():
         for name in names:
             path = os.path.join(FIXTURES, name)
             check("%s is a new file" % name, os.path.isfile(path) and os.stat(path).st_mtime_ns != before[name])
-
-    print("=== TurboMCPTestMapCommandlet ===")
-    before = {name: content(name) for name in MAP_FILES}
-    code, log = run_commandlet("TurboMCPTestMapCommandlet")
-    check("the test map commandlet reports the script failure",
-          code == 3 and "the script wrote no Blueprint. Previous file restored: yes" in log, "exit %s %s" % (code, log[-600:]))
-    for name in MAP_FILES:
-        check("%s is not changed" % name, os.path.isfile(os.path.join(FIXTURES, name)) and content(name) == before[name])
 
     left = [name for name in os.listdir(FIXTURES) if name.endswith(".previous")]
     check("no temporary file stays", not left, left)

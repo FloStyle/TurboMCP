@@ -198,7 +198,7 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
         if(bIs!=InPlan.bIsVariable)
         {
             if(Changed>0) FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-            return FString::Printf(TEXT("partial: %d widget flag(s) changed before '%s' failed to reach the requested state. Inspect ReadTurboMCPWidgetTree before retrying. No rollback, full compile or save was performed."),Changed,*Widget->GetName());
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: %d widget flag(s) changed before '%s' failed to reach the requested state. Inspect ReadTurboMCPWidgetTree before retrying. No rollback, full compile or save was performed."),Changed,*Widget->GetName()), ETurboMCPResultRollback::NotSupported);
         }
         ++Changed;
 		Lines.Add(FString::Printf(TEXT("\n  %s: was %s, now %s"),

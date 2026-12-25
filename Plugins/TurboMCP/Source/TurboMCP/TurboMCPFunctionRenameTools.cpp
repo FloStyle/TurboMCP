@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
@@ -173,7 +174,7 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
         for(const auto& Override:Overrides) bRestored=bRestored && Override.Value->GetFName()==OldName;
         ForEachRepNotify(Affected,FName(*NewName),[&bRestored](UBlueprint&,FBPVariableDescription&){bRestored=false;});
         if(!bRestored)
-            return TEXT("partial: ")+Failure+TEXT(". The rollback ")+(bUndone?TEXT("did not restore every discovered reference"):TEXT("could not run"))+TEXT("; rollback=failed. Inspect and compile the listed assets before saving. Nothing saved.")+Summary;
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: ")+Failure+TEXT(". The rollback ")+(bUndone?TEXT("did not restore every discovered reference"):TEXT("could not run"))+TEXT("; rollback=failed. Inspect and compile the listed assets before saving. Nothing saved.")+Summary, ETurboMCPResultRollback::Failed);
         for(const TPair<UPackage*,bool>& Package:WasDirty) Package.Key->SetDirtyFlag(Package.Value);
         return TEXT("error: ")+Failure+TEXT(". The owned undo restored the function name and the discovered references; rollback=complete. Nothing saved.")+Summary;
     }
