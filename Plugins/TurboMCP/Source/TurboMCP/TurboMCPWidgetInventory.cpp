@@ -796,7 +796,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPWidgetInventory(const FString& Rules, 
             }
             ++LoadAttempts;
             Object = StaticLoadObject(UWidgetBlueprint::StaticClass(), nullptr, *Path, nullptr,
-                LOAD_DisableCompileOnLoad | LOAD_NoRedirects | LOAD_NoWarn);
+                LOAD_NoRedirects | LOAD_NoWarn);
         }
 
         TStrongObjectPtr<UWidgetBlueprint> Blueprint(Cast<UWidgetBlueprint>(Object));

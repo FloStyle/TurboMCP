@@ -1761,6 +1761,6 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 			Skipped.Num(), *FString::Join(Skipped, TEXT(", ")));
 	}
 
-	Out += TEXT("\n    ; the change is in memory and NOT saved. Call E-SAVE.");
+	Out += TEXT("\n    ; the change is in memory and NOT saved. Call EditTurboMCPSave.");
 	return Out;
 }
