@@ -187,9 +187,9 @@ public:
 		FString PlacementSourceState;
 
 		/**
-		 * The report of the scratch run that `Plan` made, when that run covers the final plan. Empty when another run is
-		 * necessary: an insertion moves existing nodes after the measurement. `PlacementSourceState` proves that the
-		 * graph is still the one that the run copied.
+		 * The report of the scratch run that `Plan` made. The run uses the positions from before the measurement. Empty
+		 * when another run is necessary: an insertion moves existing nodes after the measurement.
+		 * `PlacementSourceState` proves that the graph is still the one that the run copied.
 		 */
 		FString ScratchReport;
 
