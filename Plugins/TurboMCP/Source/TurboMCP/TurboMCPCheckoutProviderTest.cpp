@@ -5,6 +5,8 @@
 #include "Tools/TurboMCPToolsets.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -14,15 +16,18 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/SecureHash.h"
+#include "Settings/EditorLoadingSavingSettings.h"
 #include "SourceControlOperations.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/StrongObjectPtr.h"
+#include "WidgetBlueprint.h"
 #include "Widgets/SNullWidget.h"
 
 namespace
@@ -33,7 +38,7 @@ const TCHAR* const LockedByOther = TEXT("fake provider: the file is locked by an
 class FFakeState final : public ISourceControlState
 {
 public:
-	FFakeState(const FString& InFilename, bool bInCheckedOut) : Filename(InFilename), bCheckedOut(bInCheckedOut) {}
+	FFakeState(const FString& InFilename, bool bInCheckedOut, bool bInCurrent) : Filename(InFilename), bCheckedOut(bInCheckedOut), bCurrent(bInCurrent) {}
 	virtual int32 GetHistorySize() const override { return 0; }
 	virtual TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> GetHistoryItem(int32) const override { return nullptr; }
 	virtual TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> FindHistoryRevision(int32) const override { return nullptr; }
@@ -56,7 +61,7 @@ public:
 	virtual TArray<FString> GetCheckedOutBranches() const override { return {}; }
 	virtual FString GetOtherUserBranchCheckedOuts() const override { return FString(); }
 	virtual bool GetOtherBranchHeadModification(FString&, FString&, int32&) const override { return false; }
-	virtual bool IsCurrent() const override { return true; }
+	virtual bool IsCurrent() const override { return bCurrent; }
 	virtual bool IsSourceControlled() const override { return true; }
 	virtual bool IsAdded() const override { return false; }
 	virtual bool IsDeleted() const override { return false; }
@@ -72,6 +77,7 @@ private:
 	FString Filename;
 	FDateTime TimeStamp;
 	bool bCheckedOut;
+	bool bCurrent;
 };
 
 /** A provider with a lock command. It has no server, and it changes only the fixture file. */
@@ -84,7 +90,9 @@ public:
 	FString FixtureFile;
 	bool bAccept = false;
 	bool bCheckedOut = false;
+	bool bCurrent = true;
 	int32 Checkouts = 0;
+	TArray<FString> Added;
 
 	virtual void Init(bool) override {}
 	virtual void Close() override {}
@@ -101,7 +109,7 @@ public:
 	{
 		for (const FString& File : Files)
 		{
-			Out.Add(MakeShared<FFakeState, ESPMode::ThreadSafe>(File, bCheckedOut));
+			Out.Add(MakeShared<FFakeState, ESPMode::ThreadSafe>(File, bCheckedOut, bCurrent));
 		}
 		return ECommandResult::Succeeded;
 	}
@@ -115,6 +123,11 @@ public:
 	virtual ECommandResult::Type Execute(const FSourceControlOperationRef& Operation, FSourceControlChangelistPtr, const TArray<FString>& Files,
 		EConcurrency::Type, const FSourceControlOperationComplete&) override
 	{
+		if (Operation->GetName() == TEXT("MarkForAdd"))
+		{
+			Added.Append(Files);
+			return ECommandResult::Succeeded;
+		}
 		if (Operation->GetName() != TEXT("CheckOut"))
 		{
 			return ECommandResult::Failed;
@@ -238,6 +251,52 @@ bool FTurboMCPCheckoutProviderTest::RunTest(const FString& Parameters)
 	AddInfo(SecondSave);
 	TestEqual(TEXT("a checked out file gets no second checkout"), Provider.Checkouts, 3);
 	TestTrue(TEXT("the reason for no operation is stated"), SecondSave.Contains(TEXT("ALREADY checked out")));
+	const TCHAR* const OldRevision = TEXT("is not the latest revision in source control");
+	TestFalse(TEXT("a current file gets no warning"), SecondSave.Contains(OldRevision));
+
+	// An old revision is saved, and the answer warns before the save result.
+	Provider.bCurrent = false;
+	const FString OldSave = UTurboMCPEditToolset::EditTurboMCPSave(PackageName);
+	AddInfo(OldSave);
+	Provider.bCurrent = true;
+	TestTrue(TEXT("the save of an old revision is not refused"), OldSave.StartsWith(TEXT("changed:")));
+	const int32 WarningAt = OldSave.Find(OldRevision);
+	TestTrue(TEXT("the warning comes before the save result"), WarningAt != INDEX_NONE && WarningAt < OldSave.Find(TEXT("1 saved, 0 failed")));
+
+	// A new Widget Blueprint uses the direct package save, which has no automatic add of its own.
+	const FString WidgetName = TEXT("CheckoutWidget_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UPackage* WidgetPackage = CreatePackage(*(TEXT("/Game/Tests/") + WidgetName));
+	UBlueprint* Widget = FKismetEditorUtilities::CreateBlueprint(UUserWidget::StaticClass(), WidgetPackage, *WidgetName,
+		BPTYPE_Normal, UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPCheckoutProviderTest"));
+	if (!TestNotNull(TEXT("the widget fixture exists"), Widget))
+	{
+		return false;
+	}
+	FAssetRegistryModule::AssetCreated(Widget);
+	const FString WidgetFile = FPaths::ConvertRelativePathToFull(
+		FPackageName::LongPackageNameToFilename(WidgetPackage->GetName(), FPackageName::GetAssetPackageExtension()));
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*WidgetFile);
+		FAssetRegistryModule::AssetDeleted(Widget);
+		Widget->ClearFlags(RF_Public | RF_Standalone);
+		WidgetPackage->SetDirtyFlag(false);
+	};
+	{
+		// The engine never adds a file while this flag is set.
+		const TGuardValue<bool> NotTesting(GIsAutomationTesting, false);
+		UEditorLoadingSavingSettings* Settings = GetMutableDefault<UEditorLoadingSavingSettings>();
+		const bool bOldAutoAdd = Settings->bSCCAutoAddNewFiles;
+		Settings->bSCCAutoAddNewFiles = true;
+		ON_SCOPE_EXIT { Settings->bSCCAutoAddNewFiles = bOldAutoAdd; };
+		const FString WidgetSave = UTurboMCPEditToolset::EditTurboMCPSave(WidgetPackage->GetName());
+		AddInfo(WidgetSave);
+		TestTrue(TEXT("the new widget is saved"), WidgetSave.StartsWith(TEXT("changed:")));
+		TestTrue(TEXT("the answer states the add"), WidgetSave.Contains(TEXT("an add of the new file was requested")));
+		TestTrue(TEXT("the provider gets one add of the new file"), Provider.Added.Num() == 1 && FPaths::IsSamePath(Provider.Added[0], WidgetFile));
+		const FString Again = UTurboMCPEditToolset::EditTurboMCPSave(WidgetPackage->GetName());
+		TestTrue(TEXT("a second save requests no add"), Again.StartsWith(TEXT("changed:")) && Provider.Added.Num() == 1);
+	}
 	return !HasAnyErrors();
 }
 

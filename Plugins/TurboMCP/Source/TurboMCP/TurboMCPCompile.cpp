@@ -25,8 +25,10 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
@@ -525,8 +527,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 		return FTurboMCPAssetResolver::Resolve(Part, Target).IsEmpty()
 			&& !SaveTargetRefusal(Target, FindObject<UObject>(nullptr, *Target.ObjectPath), bWithoutThumbnail, Code).IsEmpty();
 	});
-	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
-		FTurboMCPSourceControlWrite::Plan(CheckoutParts),
+	const FTurboMCPWriteCheckoutPlan CheckoutPlan = FTurboMCPSourceControlWrite::Plan(CheckoutParts);
+	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(CheckoutPlan,
 		bWithoutThumbnail ? TEXT("EditTurboMCPSaveWithoutThumbnail") : TEXT("EditTurboMCPSave"));
 
 	// Warnings raised during the saves are counted and attributed, never pasted.
@@ -645,6 +647,23 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
             }
         }
 
+		// The engine adds a new file to source control only in its editor save, which the direct save below skips.
+		// The check needs the state before the write, because it accepts only a file that does not exist yet.
+		const bool bMarkForAdd = bSkipThumbnail && GEditor != nullptr
+			&& GEditor->IsPackageValidForAutoAdding(Package, WithoutThumbnailFileName);
+
+		// The save of a level also writes its changed external packages.
+		TArray<FString> OtherPackages;
+		const FDelegateHandle PackageSaved = UPackage::PackageSavedWithContextEvent.AddLambda(
+			[&OtherPackages, Package](const FString&, UPackage* Written, FObjectPostSaveContext)
+			{
+				if (Written != nullptr && Written != Package)
+				{
+					OtherPackages.AddUnique(Written->GetName());
+				}
+			});
+		ON_SCOPE_EXIT { UPackage::PackageSavedWithContextEvent.Remove(PackageSaved); };
+
 		bool bSaved = false;
 		if (AssetObject != nullptr)
 		{
@@ -692,6 +711,12 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 			Lines += bSkipThumbnail
 				? TEXT("\n    thumbnail drawing: skipped; package save callbacks still run")
 				: TEXT("\n    save path: editor asset save; thumbnail and save callbacks may run");
+			if (bMarkForAdd)
+			{
+				GEditor->AddDeferredMarkForAddFiles(MakeArrayView(&WithoutThumbnailFileName, 1));
+				GEditor->RunDeferredMarkForAddFiles();
+				Lines += TEXT("\n    source control: an add of the new file was requested");
+			}
 		}
 		else
 		{
@@ -725,6 +750,19 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
             ++FailedCount;
         }
 
+		if (!OtherPackages.IsEmpty())
+		{
+			constexpr int32 MaxOtherPackages = 20;
+			OtherPackages.Sort();
+			const int32 Shown = FMath::Min(OtherPackages.Num(), MaxOtherPackages);
+			Lines += FString::Printf(TEXT("\n    the save of %s also wrote %d other package(s): %s"), *Resolved.ObjectPath,
+				OtherPackages.Num(), *FString::Join(MakeArrayView(OtherPackages.GetData(), Shown), TEXT(", ")));
+			if (OtherPackages.Num() > Shown)
+			{
+				Lines += FString::Printf(TEXT(" and %d more"), OtherPackages.Num() - Shown);
+			}
+		}
+
 		if (WarningsHere > 0)
 		{
 			// P6: the count and the owning asset, never the log text.
@@ -752,6 +790,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 			SavedCount, Parts.Num());
 	}
 
+	// Before the details: a binary asset cannot be merged, so the user must see this before more work.
+	Result += FTurboMCPSourceControlWrite::OutOfDateWarning(CheckoutPlan);
 	Result += FString::Printf(TEXT("\n%d saved, %d failed"),
 		SavedCount, FailedCount);
 	if (RefusedCount > 0)
