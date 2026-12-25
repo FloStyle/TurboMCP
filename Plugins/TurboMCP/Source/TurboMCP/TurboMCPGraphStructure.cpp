@@ -675,6 +675,47 @@ namespace
 		return InPin != nullptr && InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
 	}
 
+	bool HasExecPin(const UEdGraphNode* InNode)
+	{
+		return InNode->Pins.ContainsByPredicate([](const UEdGraphPin* Pin) { return IsExecPin(Pin); });
+	}
+
+	/**
+	 * The unselected node that gives the selection its own result, or null.
+	 *
+	 * The walk stops at a node with an execution pin, because its outputs are stored values. This is why
+	 * `FBlueprintEditorUtils::CheckIfSelectionIsCycling` does not fit: it follows these nodes too, and it never
+	 * returns when two of them feed each other.
+	 */
+	const UEdGraphNode* FindCycleNode(const TSet<UEdGraphNode*>& InSelected)
+	{
+		TArray<const UEdGraphNode*> Pending(InSelected.Array());
+		TSet<const UEdGraphNode*> Visited;
+		while (!Pending.IsEmpty())
+		{
+			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+			const bool bOutside = !InSelected.Contains(Node);
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin == nullptr || Pin->Direction != EGPD_Input) continue;
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					const UEdGraphNode* Source = Linked ? Linked->GetOwningNode() : nullptr;
+					if (Source == nullptr) continue;
+					if (InSelected.Contains(Source))
+					{
+						if (bOutside) return Node;
+						continue;
+					}
+					bool bVisited = HasExecPin(Source);
+					if (!bVisited) Visited.Add(Source, &bVisited);
+					if (!bVisited) Pending.Add(Source);
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	/** Names a pin in a refusal or a warning. */
 	FString DescribePin(const UEdGraphPin* InPin)
 	{
@@ -942,6 +983,9 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		Copied.Index = Index;
 		OutPlan.Nodes.Add(Copied);
 	}
+
+	if (const UEdGraphNode* Between = FindCycleNode(SelectedSet))
+		OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection and gives a value back to it. The replacement call would need its own result. Select that node too, or select only the nodes on one side of it."), *KeyOf(Between)));
 
 	// ---- THE BOUNDARY, WHICH FOR A COLLAPSE IS WHAT BECOMES THE MEMBER'S SIGNATURE ----------------------
 	for (UEdGraphNode* Node : Selected)
