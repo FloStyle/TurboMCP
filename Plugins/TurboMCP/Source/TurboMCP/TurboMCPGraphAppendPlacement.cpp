@@ -440,6 +440,15 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
 		return true;
 	}
 
+    // Several links name the same node, and one search reads the complete graph.
+    TMap<FString, const UEdGraphNode*> NodesByKey;
+    auto NodeOf = [&NodesByKey, InGraph](const FString& Key)
+    {
+        if (const UEdGraphNode* const* Known = NodesByKey.Find(Key)) return *Known;
+        const UEdGraphNode* Found = TurboMCPGraphScratch::Find(const_cast<UEdGraph*>(InGraph), Key);
+        return NodesByKey.Add(Key, Found);
+    };
+
     // Components include data links: shared pure producers must never be duplicated.
     // Keep original form indices so preview and apply refer to the same input forms.
     if (bPerAnchor)
@@ -507,9 +516,7 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                 {
                     if (Link.FromFormIndex != INDEX_NONE || !Members.Contains(Link.ToFormIndex)
                         || !Forms[Link.ToFormIndex].ProbeExecInputs.Contains(Link.ToPin)) continue;
-                    const UEdGraphNode* Source = nullptr;
-                    for (const UEdGraphNode* Node : InGraph->Nodes)
-                        if (Node && TurboMCPNodeId::MakeForNode(Node, true) == Link.FromNodeKey) { Source = Node; break; }
+                    const UEdGraphNode* Source = NodeOf(Link.FromNodeKey);
                     const FPlannedPosition* Target = Positions.FindByPredicate([&](const FPlannedPosition& P) { return P.FormIndex == Link.ToFormIndex; });
                     if (!Source || !Target) { bCompatible = false; break; }
                     const int64 Width = FMath::Max<int64>(PlacementWidth, Forms[Link.ToFormIndex].MeasuredWidth);
@@ -618,10 +625,8 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                 && !InNodes[Link.ToFormIndex].bLinksToExisting
                 && InNodes[Link.ToFormIndex].ProbeExecInputs.Contains(Link.ToPin))
             {
-                for (const UEdGraphNode* Node : InGraph->Nodes)
-                    if (Node && TurboMCPNodeId::MakeForNode(Node, true) == Link.FromNodeKey)
-                    { Attachment = Node; AttachmentForm = Link.ToFormIndex; break; }
-                if (Attachment) break;
+                Attachment = NodeOf(Link.FromNodeKey);
+                if (Attachment) { AttachmentForm = Link.ToFormIndex; break; }
             }
     bool bDataAttachment = false;
     // A pure block has no execution attachment. Anchor its result before the
@@ -633,10 +638,8 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
             if (InNodes.IsValidIndex(Link.FromFormIndex) && !InNodes[Link.FromFormIndex].bLinksToExisting
                 && Link.ToFormIndex == INDEX_NONE)
             {
-                for (const UEdGraphNode* Node : InGraph->Nodes)
-                    if (Node && TurboMCPNodeId::MakeForNode(Node, true) == Link.ToNodeKey)
-                    { Attachment = Node; AttachmentForm = Link.FromFormIndex; bDataAttachment = true; break; }
-                if (Attachment) break;
+                Attachment = NodeOf(Link.ToNodeKey);
+                if (Attachment) { AttachmentForm = Link.FromFormIndex; bDataAttachment = true; break; }
             }
     // A comment box holds nodes by design, so a box around the attachment node is free space, not an obstacle.
     TArray<const UEdGraphNode*> Obstacles;
@@ -875,15 +878,13 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                     && InNodes[Link.FromFormIndex].ProbeExecOutputs.Contains(Link.FromPin);
                 if (!bIncoming && !bOutgoing) continue;
                 const FString& FixedKey = bIncoming ? Link.FromNodeKey : Link.ToNodeKey;
-                for (const UEdGraphNode* Node : InGraph->Nodes)
-                    if (Node && TurboMCPNodeId::MakeForNode(Node, true) == FixedKey)
+                if (const UEdGraphNode* Node = NodeOf(FixedKey))
                     {
                         const int64 IdealShift = bIncoming
                             ? static_cast<int64>(Node->NodePosX) + (Node->NodeWidth > 0 ? Node->NodeWidth : PlacementWidth)
                                 + PlacementHorizontalGap - X[Link.ToFormIndex]
                             : static_cast<int64>(Node->NodePosX) - PlacementHorizontalGap - X[Link.FromFormIndex] - CellWidth;
                         Boundaries.Add({IdealShift, bIncoming});
-                        break;
                     }
             }
             // Search around each fixed connection instead of pushing the block down
@@ -897,15 +898,13 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                 if (!bIncoming && !bOutgoing) continue;
                 const int32 Form = bIncoming ? Link.ToFormIndex : Link.FromFormIndex;
                 const FString& Key = bIncoming ? Link.FromNodeKey : Link.ToNodeKey;
-                for (const UEdGraphNode* Node : InGraph->Nodes)
-                    if (Node && TurboMCPNodeId::MakeForNode(Node, true) == Key)
+                if (const UEdGraphNode* Node = NodeOf(Key))
                     {
                         const int64 Width = Node->NodeWidth > 0 ? Node->NodeWidth : PlacementWidth;
                         const int64 IdealX = bIncoming
                             ? int64(Node->NodePosX) + Width + PlacementHorizontalGap - X[Form]
                             : int64(Node->NodePosX) - PlacementHorizontalGap - CellWidth - X[Form];
                         LocalAnchors.Add({IdealX, int64(Node->NodePosY) - Y[Form]});
-                        break;
                     }
             }
             bool bFoundLocal = false;
