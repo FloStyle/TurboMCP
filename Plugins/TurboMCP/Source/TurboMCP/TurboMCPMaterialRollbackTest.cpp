@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialBlocks.h"
 #include "TurboMCPMaterialLabelsPromote.h"
 #include "TurboMCPMaterialTidy.h"
@@ -338,6 +339,86 @@ bool FTurboMCPMaterialDeletedNodeUndoTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
     CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
     TestEqual(TEXT("A failed edit and garbage collection keep each deleted node and link"), State(), Before);
+    return !HasAnyErrors();
+}
+
+// One box holds two usages of one label, and an in-block reroute reads one of them. The merge deletes a usage, and the
+// reroute removal must then connect the reader to the usage that stays. Garbage collection clears a wrong link.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialMergedUsageSourceTest,
+    "TurboMCP.Material.MergedUsageSource",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPMaterialMergedUsageSourceTest::RunTest(const FString& Parameters)
+{
+    // The key order selects the usage that is deleted, so the reroute reads each of the two usages once.
+    for (const bool bReadDeleted : {false, true})
+    {
+        const FString Case = bReadDeleted ? TEXT("Reroute of the deleted usage: ") : TEXT("Reroute of the kept usage: ");
+        UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialMergedUsage_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+        const TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(Package, TEXT("M_MergedUsage"), RF_Public | RF_Standalone | RF_Transactional));
+        ON_SCOPE_EXIT
+        {
+            Material->ClearFlags(RF_Public | RF_Standalone);
+            Material->MarkAsGarbage();
+            Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+            Package->MarkAsGarbage();
+        };
+        Material->MaterialDomain = MD_UI;
+        FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
+        int32 NextX = 0;
+        auto Add = [&]<typename ExpressionType>(ExpressionType* Expression)
+        {
+            Expression->Material = Material.Get();
+            Expression->MaterialExpressionGuid = FGuid::NewGuid();
+            Expression->MaterialExpressionEditorX = NextX;
+            NextX += 300;
+            Collection.AddExpression(Expression);
+            return Expression;
+        };
+        auto* Box = NewObject<UMaterialExpressionComment>(Material.Get(), NAME_None, RF_Transactional);
+        Box->MaterialExpressionEditorX = -100; Box->MaterialExpressionEditorY = -100;
+        Box->SizeX = 4000; Box->SizeY = 600;
+        Collection.AddComment(Box);
+        auto* Value = Add(NewObject<UMaterialExpressionVectorParameter>(Material.Get(), NAME_None, RF_Transactional));
+        Value->ParameterName = TEXT("Channels");
+        auto* Declaration = Add(NewObject<UMaterialExpressionNamedRerouteDeclaration>(Material.Get(), NAME_None, RF_Transactional));
+        Declaration->Input.Connect(1, Value);
+        Declaration->SetEditableName(TEXT("Red"));
+        UMaterialExpressionNamedRerouteUsage* Usages[2];
+        for (UMaterialExpressionNamedRerouteUsage*& Usage : Usages)
+        {
+            Usage = Add(NewObject<UMaterialExpressionNamedRerouteUsage>(Material.Get(), NAME_None, RF_Transactional));
+            Usage->Declaration = Declaration;
+            Usage->DeclarationGuid = Declaration->VariableGuid;
+        }
+        if (FTurboMCPMaterial::KeyOf(Usages[1]) < FTurboMCPMaterial::KeyOf(Usages[0])) Swap(Usages[0], Usages[1]);
+        auto* Reroute = Add(NewObject<UMaterialExpressionReroute>(Material.Get(), NAME_None, RF_Transactional));
+        Reroute->Input.Connect(0, Usages[bReadDeleted ? 1 : 0]);
+        auto* Reader = Add(NewObject<UMaterialExpressionAdd>(Material.Get(), NAME_None, RF_Transactional));
+        Reader->A.Connect(0, Reroute);
+        Reader->B.Connect(0, Usages[bReadDeleted ? 0 : 1]);
+        Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Reader);
+        Material->PostEditChange();
+
+        const FString Asset = Material->GetPathName();
+        AddInfo(UTurboMCPPreviewToolset::PreviewTurboMCPMaterialBlocks(Asset));
+        const FString Done = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+        AddInfo(Done);
+        TestTrue(Case + TEXT("the edit succeeds"), Done.StartsWith(TEXT("changed:")));
+        TestEqual(Case + TEXT("one usage and the reroute are gone"), Material->GetExpressions().Num(), 4);
+        CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+        TestTrue(Case + TEXT("both inputs read the usage that stays"),
+            Reader->A.Expression == Usages[0] && Reader->B.Expression == Usages[0] && Usages[0]->Declaration == Declaration);
+
+        // The check after the edit must find a link to a node that is not in the material.
+        FTurboMCPMaterial::FPlan Read;
+        FString Error;
+        TestTrue(Case + TEXT("the material is read"), FTurboMCPMaterial::Plan(Asset, FTurboMCPMaterial::ERead::Blocks, FString(), false, Read, Error));
+        TestEqual(Case + TEXT("no input is detached"), FTurboMCPMaterial::DetachedInputs(Read).Num(), 0);
+        Reader->A.Expression = NewObject<UMaterialExpressionReroute>(Material.Get());
+        TestEqual(Case + TEXT("a detached input is found"), FTurboMCPMaterial::DetachedInputs(Read), TArray<FString>{FTurboMCPMaterial::KeyOf(Reader) + TEXT("#0")});
+        Reader->A.Expression = Usages[0];
+    }
     return !HasAnyErrors();
 }
 
