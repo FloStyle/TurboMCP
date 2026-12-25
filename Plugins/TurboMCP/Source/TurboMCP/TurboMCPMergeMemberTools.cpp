@@ -122,7 +122,7 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
     }
     for (const FBPVariableDescription& Local : Entries[0]->LocalVariables)
         if (Local.VarName == FName(*Name))
-            return Local.VarType == PinType && Local.DefaultValue == StoredDefault
+            return Local.VarType == PinType && Local.DefaultValue.Equals(StoredDefault, ESearchCase::CaseSensitive)
                 ? TEXT("unchanged: The function already declares this local with the same type and default. Nothing saved.")
                 : TEXT("error: A local with this name has a different type or default. Nothing changed.");
     for (UEdGraphNode* Node : Graph->Nodes)

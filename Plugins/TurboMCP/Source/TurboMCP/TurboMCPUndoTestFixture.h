@@ -16,6 +16,7 @@
 #include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPTransactionGuard.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 
 /**
  * Owns disposable assets and proves that one edit is one undo step (ARC05).
@@ -128,10 +129,23 @@ struct FTurboMCPUndoTestFixture
 		return [Blueprints]() -> FCompare
 		{
 			const TSharedRef<FTurboMCPSourceSnapshot> Snapshot = MakeShared<FTurboMCPSourceSnapshot>(Blueprints);
-			return [Snapshot]
+			return [Snapshot, Blueprints, Captured = NodeTexts(Blueprints)]
 			{
 				FString Difference;
-				return Snapshot->Matches(Difference) ? FString() : Difference;
+				if (Snapshot->Matches(Difference))
+				{
+					return FString();
+				}
+				// The snapshot names the object. The texts show which field of a node differs.
+				for (const TPair<FString, FString>& Node : NodeTexts(Blueprints))
+				{
+					const FString* const Before = Captured.Find(Node.Key);
+					if (Before && *Before != Node.Value)
+					{
+						Difference += TEXT("\ncaptured: ") + *Before + TEXT("\nnow: ") + Node.Value;
+					}
+				}
+				return Difference;
 			};
 		};
 	}
@@ -221,6 +235,35 @@ struct FTurboMCPUndoTestFixture
 	}
 
 private:
+	/** The properties and the pins of each node as text, by the path of the node. */
+	static TMap<FString, FString> NodeTexts(const TArray<UBlueprint*>& Blueprints)
+	{
+		TMap<FString, FString> Result;
+		for (const UBlueprint* const Blueprint : Blueprints)
+		{
+			TArray<UEdGraph*> Graphs;
+			Blueprint->GetAllGraphs(Graphs);
+			for (const UEdGraph* const Graph : Graphs)
+			{
+				for (UEdGraphNode* const Node : Graph->Nodes)
+				{
+					FString& Text = Result.Add(Node->GetPathName());
+					for (TFieldIterator<FProperty> It(Node->GetClass()); It; ++It)
+					{
+						FString Value;
+						It->ExportText_InContainer(0, Value, Node, nullptr, Node, PPF_None);
+						Text += It->GetName() + TEXT("=") + Value + TEXT("; ");
+					}
+					for (const UEdGraphPin* const Pin : Node->Pins)
+					{
+						Pin->ExportTextItem(Text, PPF_None);
+					}
+				}
+			}
+		}
+		return Result;
+	}
+
 	bool RunOneStep(const FString& Label, const TFunction<FString()>& Edit, int32 StepsBefore)
 	{
 		const FString Answer = Edit();
