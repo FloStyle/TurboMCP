@@ -5592,9 +5592,38 @@ bool FTurboMCPGraphTidy::TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, dou
     return true;
 }
 
+bool FTurboMCPGraphTidy::KeepsBoxMembers(const FPlan& InPlan, FString& OutError)
+{
+	using FRect = FTurboMCPLayoutReport::FRect;
+	const auto Rect = [](const double X, const double Y, const double Width, const double Height) { return FRect{X, Y, X + Width, Y + Height}; };
+	for (const FBox& Box : InPlan.Boxes)
+	{
+		const FRect Before = Rect(Box.X, Box.Y, Box.Width, Box.Height);
+		const FRect After = Rect(Box.PlannedX, Box.PlannedY, Box.PlannedWidth, Box.PlannedHeight);
+		const auto Acquires = [&](const FRect& InBefore, const FRect& InAfter, const TCHAR* What, const FString& Key)
+		{
+			if (!Contains(After, InAfter) || Contains(Before, InBefore)) return false;
+			OutError = FString::Printf(TEXT("Comment %s would grow around unrelated %s %s. Nothing changed. Make room to the right of the comment, or use LayoutMode=blocks, which moves complete sections."), *Box.Key, What, *Key);
+			return true;
+		};
+		for (const FNode& Node : InPlan.Nodes)
+		{
+			if (!Node.bIsComment && !Box.HasMember(Node)
+				&& Acquires(Rect(Node.X, Node.Y, Node.Width, Node.Height), Rect(Node.PlannedX, Node.PlannedY, Node.Width, Node.Height), TEXT("node"), Node.Key)) return false;
+		}
+		for (const FBox& Other : InPlan.Boxes)
+		{
+			if (&Other != &Box && Acquires(Rect(Other.X, Other.Y, Other.Width, Other.Height),
+				Rect(Other.PlannedX, Other.PlannedY, Other.PlannedWidth, Other.PlannedHeight), TEXT("comment"), Other.Key)) return false;
+		}
+	}
+	return true;
+}
+
 bool FTurboMCPGraphTidy::ValidateScopedBoxGrowth(const FPlan& InPlan, FString& OutError)
 {
-    if (InPlan.SelectedNodeKeys.IsEmpty()) return true;
+    // Blocks mode fits every box of the graph with its own, stricter test.
+    if (InPlan.SelectedNodeKeys.IsEmpty()) return InPlan.bCompactBlocks || KeepsBoxMembers(InPlan, OutError);
     auto OverlapArea = [](double AX, double AY, double AW, double AH,
                           double BX, double BY, double BW, double BH)
     {

@@ -5,6 +5,7 @@
 #include "EdGraphNode_Comment.h"
 #include "K2Node_Knot.h"
 #include "Misc/AutomationTest.h"
+#include "TurboMCPComment.h"
 #include "TurboMCPGraphTestFixture.h"
 
 namespace
@@ -65,6 +66,41 @@ bool FTurboMCPTidyBoxedFeedbackTest::RunTest(const FString&)
 		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps every node: %s"), Mode, *Again), F.State(), Before);
 		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps the box"), Mode), Box->NodeHeight, Height);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTidyBoxMembersTest, "TurboMCP.Graph.TidyBoxMembers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPTidyBoxMembersTest::RunTest(const FString&)
+{
+	FTurboMCPGraphTestFixture F(TEXT("BP_BoxMembers"));
+	UEdGraphNode* Previous = F.AddEvent(TEXT("Start"));
+	Place(Previous, 60, 80);
+	bool bLinked = true;
+	for (int32 Index = 1; Index < 4; ++Index)
+	{
+		UEdGraphNode* Next = F.AddPrint();
+		Place(Next, 60, 80 + 180 * Index);
+		bLinked &= F.Link(Previous, TEXT("then"), Next, TEXT("execute"));
+		Previous = Next;
+	}
+	TestTrue(TEXT("Links"), bLinked);
+	const UEdGraphNode_Comment* Growing = AddBox(F, FIntRect(0, 0, 500, 800));
+	const UEdGraphNode_Comment* Neighbour = AddBox(F, FIntRect(600, 100, 950, 400));
+	Place(F.AddEvent(TEXT("Other")), 650, 200);
+	const auto Members = [Growing, Neighbour]
+	{
+		TArray<FString> All, One;
+		for (const UEdGraphNode_Comment* Box : {Growing, Neighbour})
+		{
+			FTurboMCPComment::MembersOf(const_cast<UEdGraphNode_Comment*>(Box), One);
+			All.Append(One);
+			All.Add(TEXT("|"));
+		}
+		return FString::Join(All, TEXT(","));
+	};
+	const FString Before = Members();
+	const FString Edit = Tidy(F, TEXT("rows"));
+	TestEqual(TEXT("Each box keeps its members: ") + Edit, Members(), Before);
 	return true;
 }
 #endif
