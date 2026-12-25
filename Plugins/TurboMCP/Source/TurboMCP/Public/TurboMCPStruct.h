@@ -84,7 +84,7 @@ public:
 		/** The display name, which is the caller's key for this field. */
 		FString Name;
 
-		/** The type text exactly as the caller wrote it. */
+		/** The type text exactly as the caller wrote it. Empty in a change that keeps the type of the field. */
 		FString TypeText;
 
 		/** The default as text, or empty. Set through `ChangeVariableDefaultValue`. */
@@ -126,6 +126,15 @@ public:
 
 		/** The field to add, change or remove. For a reorder this is the field being MOVED. */
 		FField Field;
+
+		/** For a change: true when the named type differs from the pin type of the field. */
+		bool bTypeChanges = false;
+
+		/** For a type change without a new default: the default that the engine clears, or empty. */
+		FString OldDefault;
+
+		/** For a type change: true when `OldDefault` is valid for the new type and is written again. */
+		bool bKeepsDefault = false;
 
 		/** For a reorder: the field it is moved relative to. */
 		FString Anchor;
@@ -220,6 +229,11 @@ public:
 	/** The fields a user struct currently declares, in order, read from its editor data. */
 	static void ReadFields(const UUserDefinedStruct* InStruct, TArray<FField>& OutFields);
 
-	/** Parse a field list into fields, without touching any asset. Shared by both plans. */
-	static bool ParseFields(const FString& InFields, TArray<FField>& OutFields, FString& OutError);
+	/**
+	 * Parse a field list into fields, without touching any asset. Shared by both plans.
+	 *
+	 * With `bInTypeRequired` false, `Name: option=value` is accepted and `TypeText` stays empty.
+	 */
+	static bool ParseFields(const FString& InFields, TArray<FField>& OutFields, FString& OutError,
+		bool bInTypeRequired = true);
 };

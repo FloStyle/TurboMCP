@@ -12,7 +12,6 @@
 #include "TurboMCPTypeParser.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "BlueprintEditorLibrary.h"
 #include "Containers/UnrealString.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraph.h"
@@ -109,34 +108,6 @@ namespace
 		Out.Add(In.Mid(Start));
 	}
 
-	/** True when every angle bracket balances and none closes early. */
-	bool BracketsBalance(const FString& In, FString& OutWhy)
-	{
-		int32 Depth = 0;
-		for (const TCHAR Character : In)
-		{
-			if (Character == TEXT('<'))
-			{
-				++Depth;
-			}
-			else if (Character == TEXT('>'))
-			{
-				--Depth;
-				if (Depth < 0)
-				{
-					OutWhy = TEXT("a '>' closes before any '<' opens");
-					return false;
-				}
-			}
-		}
-		if (Depth != 0)
-		{
-			OutWhy = FString::Printf(TEXT("%d '<' is never closed"), Depth);
-			return false;
-		}
-		return true;
-	}
-
 	/** True when the string is usable as a display name for a struct field. */
 	bool IsValidFieldName(const FString& InName, FString& OutWhy)
 	{
@@ -170,287 +141,6 @@ namespace
 		return true;
 	}
 
-	/**
-	 * The basic type names a caller may write, against the PIN CATEGORY constant the engine's own
-	 * factory wants.
-	 *
-	 * *** THE ENGINE'S FACTORY TAKES `PC_*` CATEGORY NAMES, NOT THE WORDS A PERSON WRITES, AND IT
-	 * SILENTLY DEFAULTING TO `int` IS THE BUG THIS TABLE EXISTS TO AVOID. *** Read from
-	 * `BlueprintEditorLibrary.cpp:2105-2129`:
-	 *
-	 *     const TSet<FName> PrimitiveTypes = { PC_Boolean, PC_Byte, PC_Int, PC_Int64, PC_Real,
-	 *                                          PC_Name, PC_String, PC_Text };
-	 *     if(!PrimitiveTypes.Contains(TypeName))
-	 *     {
-	 *         UE_LOGF(..., "Primitive type: %ls not recognized, defaulting to int", ...);
-	 *         TypeName = UEdGraphSchema_K2::PC_Int;
-	 *     }
-	 *
-	 * SO `GetBasicTypeByName("float")`, `("double")` AND `("real")` ALL PRODUCE AN `int` - the words
-	 * are not category names - and the function's own doc comment confirms it returns `int` for an
-	 * invalid type. MEASURED: `Tools/test-struct.py` asked for `Alpha: double` and the tool reported
-	 * `compiled type 'int32' ... asked for 'int'`, because `double` had been mapped to the category
-	 * `int` two steps earlier by the engine, silently.
-	 *
-	 * `float` and `real` BOTH mean `PC_Real`, which is what the engine's own `PC_Real` branch gives a
-	 * `PC_Double` sub-category (`:2124-2127`) - so they are one type here exactly as they are one type
-	 * in the editor's menu.
-	 */
-	const TMap<FString, FName>& BasicTypeAliases()
-	{
-		static const TMap<FString, FName> Names = {
-			{ TEXT("bool"),   UEdGraphSchema_K2::PC_Boolean },
-			{ TEXT("byte"),   UEdGraphSchema_K2::PC_Byte },
-			{ TEXT("int"),    UEdGraphSchema_K2::PC_Int },
-			{ TEXT("int64"),  UEdGraphSchema_K2::PC_Int64 },
-			{ TEXT("float"),  UEdGraphSchema_K2::PC_Real },
-			{ TEXT("real"),   UEdGraphSchema_K2::PC_Real },
-			{ TEXT("double"), UEdGraphSchema_K2::PC_Real },
-			{ TEXT("name"),   UEdGraphSchema_K2::PC_Name },
-			{ TEXT("string"), UEdGraphSchema_K2::PC_String },
-			{ TEXT("text"),   UEdGraphSchema_K2::PC_Text },
-		};
-		return Names;
-	}
-
-	/**
-	 * True when the category the factory produced is the one that was asked for.
-	 *
-	 * THIS IS THE GUARD THE SILENT DEFAULT NEEDS. `GetBasicTypeByName` cannot report failure, so a
-	 * category that comes back different from the one requested means the engine substituted `int` for
-	 * a name it did not know - and handing that back as the caller's type would create a field of the
-	 * WRONG TYPE while reporting success. Refusing is the only honest answer.
-	 */
-	bool CategoryMatchesRequest(const FName& InRequested, const FName& InProduced)
-	{
-		if (InProduced == InRequested)
-		{
-			return true;
-		}
-		// The engine's `PC_Real` branch is the one case where the general helper is expected to
-		// answer with the integer category instead, so both are accepted for a real request.
-		if (InRequested == UEdGraphSchema_K2::PC_Real
-			&& InProduced == UEdGraphSchema_K2::PC_Int)
-		{
-			return true;
-		}
-		return false;
-	}
-
-	/** The struct names the engine's own type table carries, and their object paths. */
-	const TMap<FString, FString>& StructTypeAliases()
-	{
-		static const TMap<FString, FString> Names = {
-			{ TEXT("vector"),      TEXT("/Script/CoreUObject.Vector") },
-			{ TEXT("rotator"),     TEXT("/Script/CoreUObject.Rotator") },
-			{ TEXT("transform"),   TEXT("/Script/CoreUObject.Transform") },
-			{ TEXT("vector2d"),    TEXT("/Script/CoreUObject.Vector2D") },
-			{ TEXT("linearcolor"), TEXT("/Script/CoreUObject.LinearColor") },
-			{ TEXT("color"),       TEXT("/Script/CoreUObject.Color") },
-		};
-		return Names;
-	}
-
-	/** Sorted, so an error message's list does not change order between runs. */
-	FString AcceptedTypeList()
-	{
-		TArray<FString> Basic;
-		BasicTypeAliases().GetKeys(Basic);
-		Basic.Sort();
-
-		TArray<FString> Structs;
-		StructTypeAliases().GetKeys(Structs);
-		Structs.Sort();
-
-		return FString::Printf(
-			TEXT("Basic types: %s. Struct names: %s. Use a full path for enum/struct types or an object class, such as /Script/Engine.SoundBase; Array</Script/Engine.SoundBase> is an object-reference array."),
-			*FString::Join(Basic, TEXT(", ")), *FString::Join(Structs, TEXT(", ")));
-	}
-
-	/** Which container wrapper a type text carries, if any. */
-	enum class EContainer : uint8
-	{
-		None,
-		Array,
-		Set,
-		Map,
-	};
-
-	/**
-	 * Turn one type text into a pin type.
-	 *
-	 * The container is stripped FIRST and the inner type resolved, because `Array<Vector>` has to become an array OF
-	 * vector rather than an array of whatever the inner resolution happened to return.
-	 */
-	bool ResolveType(const FString& InType, FEdGraphPinType& OutPinType, FString& OutWhy)
-	{
-		const FString Text = Trim(InType);
-		if (Text.IsEmpty())
-		{
-			OutWhy = TEXT("no type given");
-			return false;
-		}
-
-		FString BracketWhy;
-		if (!BracketsBalance(Text, BracketWhy))
-		{
-			OutWhy = FString::Printf(TEXT("the type '%s' is not balanced: %s"), *Text, *BracketWhy);
-			return false;
-		}
-
-		EContainer Container = EContainer::None;
-		FString Inner = Text;
-		FString MapValue;
-
-		struct FWrapper
-		{
-			const TCHAR* Prefix;
-			EContainer Kind;
-		};
-		static const FWrapper Wrappers[] = {
-			{ TEXT("Array<"), EContainer::Array },
-			{ TEXT("Set<"),   EContainer::Set },
-			{ TEXT("Map<"),   EContainer::Map },
-		};
-
-		for (const FWrapper& Wrapper : Wrappers)
-		{
-			if (!Text.StartsWith(Wrapper.Prefix, ESearchCase::IgnoreCase))
-			{
-				continue;
-			}
-			if (!Text.EndsWith(TEXT(">")))
-			{
-				OutWhy = FString::Printf(
-					TEXT("the type '%s' opens '%s' but does not end with '>'"), *Text, Wrapper.Prefix);
-				return false;
-			}
-
-			Container = Wrapper.Kind;
-
-			const int32 PrefixLength = FCString::Strlen(Wrapper.Prefix);
-			Inner = Text.Mid(PrefixLength, Text.Len() - PrefixLength - 1);
-
-			if (Container == EContainer::Map)
-			{
-				TArray<FString> Sides;
-				SplitTopLevel(Inner, TEXT(','), Sides);
-				if (Sides.Num() != 2)
-				{
-					OutWhy = FString::Printf(
-						TEXT("a Map needs exactly two types, 'Map<Key, Value>', and '%s' has %d"),
-						*Text, Sides.Num());
-					return false;
-				}
-				Inner = Trim(Sides[0]);
-				MapValue = Trim(Sides[1]);
-			}
-			else
-			{
-				Inner = Trim(Inner);
-			}
-			break;
-		}
-
-		FEdGraphPinType Resolved;
-		const FString Lower = Inner.ToLower();
-
-		if (const FName* Alias = BasicTypeAliases().Find(Lower))
-		{
-			Resolved = UBlueprintEditorLibrary::GetBasicTypeByName(*Alias);
-			// `GetBasicTypeByName` CANNOT REPORT FAILURE - it substitutes and returns - so the answer
-			// is checked against what was asked for. See `CategoryMatchesRequest`.
-			if (!CategoryMatchesRequest(*Alias, Resolved.PinCategory))
-			{
-				OutWhy = FString::Printf(
-					TEXT("the engine substituted the type '%s' for '%s'. That should not happen for an ")
-					TEXT("accepted basic type and means this tool's type table is wrong, so nothing was ")
-					TEXT("created rather than a field of the wrong type."),
-					*Resolved.PinCategory.ToString(), *Inner);
-				return false;
-			}
-		}
-		else if (const FString* StructPath = StructTypeAliases().Find(Lower))
-		{
-			UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, **StructPath);
-			if (Struct == nullptr)
-			{
-				OutWhy = FString::Printf(
-					TEXT("the engine struct '%s' could not be found, which is an engine problem and not an ")
-					TEXT("input problem"), **StructPath);
-				return false;
-			}
-			Resolved = UBlueprintEditorLibrary::GetStructType(Struct);
-		}
-		else
-		{
-			// An enum or a struct ASSET, named by its path.
-			UObject* TypeObject = LoadObject<UObject>(nullptr, *Inner);
-			if (TypeObject == nullptr)
-			{
-				// A bare name with no path is the common mistake, so the accepted forms are listed rather than the
-				// failure left as a refused load.
-				OutWhy = FString::Printf(TEXT("'%s' is not a type. %s"), *Inner, *AcceptedTypeList());
-				return false;
-			}
-			if (UScriptStruct* AsStruct = Cast<UScriptStruct>(TypeObject))
-			{
-				Resolved = UBlueprintEditorLibrary::GetStructType(AsStruct);
-			}
-            else if (UClass* ObjectClass = Cast<UClass>(TypeObject))
-            {
-                Resolved.PinCategory = UEdGraphSchema_K2::PC_Object;
-                Resolved.PinSubCategoryObject = ObjectClass;
-            }
-			else if (UEnum* AsEnum = Cast<UEnum>(TypeObject))
-			{
-				// THERE IS NO `GetEnumType`. The engine's library carries basic, struct, class-reference and
-				// object-reference helpers and nothing for an enum, so the pin type is assembled directly: the
-				// category is the byte category and the enum itself is the sub-category object, which is the shape
-				// `EdGraphSchema_K2` reads back. Same rule as `TurboMCPVarsAdd.cpp:589-598`.
-				Resolved.PinCategory = UEdGraphSchema_K2::PC_Byte;
-				Resolved.PinSubCategoryObject = AsEnum;
-			}
-			else
-			{
-				OutWhy = FString::Printf(
-					TEXT("%s is a %s, but a field type path must identify an enum, struct or object class."),
-					*Inner, *TypeObject->GetClass()->GetName());
-				return false;
-			}
-		}
-
-		// The container wrappers are the engine's own, and replacing the inner type is what makes `Array<Vector>` an
-		// array OF vector. `GetMapType` also carries the value type into the terminal, which setting
-		// `ContainerType` alone does not do.
-		switch (Container)
-		{
-		case EContainer::Array:
-			Resolved = UBlueprintEditorLibrary::GetArrayType(Resolved);
-			break;
-		case EContainer::Set:
-			Resolved = UBlueprintEditorLibrary::GetSetType(Resolved);
-			break;
-		case EContainer::Map:
-		{
-			FEdGraphPinType ValueType;
-			FString ValueWhy;
-			if (!ResolveType(MapValue, ValueType, ValueWhy))
-			{
-				OutWhy = FString::Printf(TEXT("the Map's value type is wrong: %s"), *ValueWhy);
-				return false;
-			}
-			Resolved = UBlueprintEditorLibrary::GetMapType(Resolved, ValueType);
-			break;
-		}
-		default:
-			break;
-		}
-
-		OutPinType = Resolved;
-		return true;
-	}
-
 	/** The GUID of a field by its display name, or an invalid GUID when it is gone. */
 	FGuid GuidOfField(const UUserDefinedStruct* InStruct, const FString& InName)
 	{
@@ -466,61 +156,6 @@ namespace
 			}
 		}
 		return FGuid();
-	}
-
-	/**
-	 * True when a field's COMPILED type is what a type text asks for.
-	 *
-	 * *** THIS EXISTS BECAUSE `ChangeVariableType` RETURNS `false` FOR A NO-OP, WHICH IS NOT A
-	 * FAILURE. *** `StructureEditorUtils.cpp:413-426`:
-	 *
-	 *     const bool bChangedType = (VarDesc->ToPinType() != NewType);
-	 *     if (bChangedType) { ... return true; }
-	 *     ...
-	 *     return false;
-	 *
-	 * So asking for the type a field ALREADY has returns `false` - indistinguishable, at the call
-	 * site, from the `false` that means `CanHaveAMemberVariableOfType` refused the type
-	 * (`:404-408`). MEASURED: `Tools/test-struct.py` changing `Alpha` from `int` to `double` was
-	 * reported as "the struct changed between the plan and this call" while the change had in fact
-	 * been applied - the tool blamed the caller for the engine's "nothing to do" answer.
-	 *
-	 * The ambiguity is resolved by ASKING THE FIELD, not by reading the return value: the compiled
-	 * property is re-read and its C++ type compared to the property type the requested text would
-	 * produce. `float` and `real` name one type, so `RealType` is the requested C++ name where the
-	 * engine has a fixed spelling.
-	 */
-	bool TypeMatches(const UUserDefinedStruct* InStruct, const FString& InFieldName,
-		const FString& InTypeText)
-	{
-		const FProperty* Property = FStructureEditorUtils::GetPropertyByFriendlyName(InStruct, InFieldName);
-		if (Property == nullptr)
-		{
-			return false;
-		}
-
-		const FString Current = Property->GetCPPType();
-		const FString Lower = Trim(InTypeText).ToLower();
-
-		// The engine has one property type behind two names (`float` and `real`), so the requested
-		// text is mapped to the property C++ name before any comparison.
-		static const TMap<FString, FString> RequestedCppNames = {
-			{ TEXT("float"), TEXT("double") },
-			{ TEXT("real"),  TEXT("double") },
-		};
-
-		if (const FString* CppName = RequestedCppNames.Find(Lower))
-		{
-			return Current.Equals(*CppName, ESearchCase::IgnoreCase);
-		}
-
-		// Every other accepted spelling is either already the C++ name (`double`, `int64`,
-		// `FName`, `FString`, `FVector`, ...) or differs only in case (`int` -> `int32`,
-		// `bool` -> `bool`), so a case-insensitive containment of one in the other is the test.
-		// It is deliberately NOT an equality: `int` must match `int32`.
-		return Current.Equals(Lower, ESearchCase::IgnoreCase)
-			|| Current.ToLower().Contains(Lower)
-			|| Lower.Contains(Current.ToLower());
 	}
 
 	/**
@@ -550,6 +185,30 @@ namespace
 			}
 		}
 		return FString();
+	}
+
+	/** Records what a named type does to an existing field: the engine clears the default when the pin type differs. */
+	void PlanTypeChange(const UUserDefinedStruct* Struct, const FEdGraphPinType& NewType, FTurboMCPStruct::FFieldChange& Change)
+	{
+		const FStructVariableDescription* Existing = FStructureEditorUtils::GetVarDescByGuid(Struct, GuidOfField(Struct, Change.Field.Name));
+		if (!Existing) return;
+		const FEdGraphPinType OldType = Existing->ToPinType();
+		Change.bTypeChanges = OldType != NewType;
+		if (!Change.bTypeChanges || !Change.Field.Default.IsEmpty() || Existing->DefaultValue.IsEmpty()) return;
+		// Single and double precision read the same default text. Other type pairs do not, so their default is
+		// cleared as in the struct editor.
+		Change.bKeepsDefault = OldType.PinCategory == UEdGraphSchema_K2::PC_Real && NewType.PinCategory == UEdGraphSchema_K2::PC_Real
+			&& !OldType.IsContainer() && !NewType.IsContainer();
+		Change.OldDefault = Existing->DefaultValue;
+	}
+
+	/** The part of a change report that says what happens to the type and to the default of the field. */
+	FString DescribeTypeChange(const FTurboMCPStruct::FFieldChange& Change)
+	{
+		if (!Change.bTypeChanges) return TEXT(" (type kept)");
+		if (Change.OldDefault.IsEmpty()) return FString();
+		return Change.bKeepsDefault ? FString::Printf(TEXT(" (default %s kept)"), *Change.OldDefault)
+			: FString::Printf(TEXT(" (WARNING: the type change clears the default %s)"), *Change.OldDefault);
 	}
 
 	/**
@@ -719,7 +378,8 @@ void FTurboMCPStruct::FindReaders(const UUserDefinedStruct* InStruct,
 	});
 }
 
-bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFields, FString& OutError)
+bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFields, FString& OutError,
+	bool bInTypeRequired)
 {
 	OutError.Empty();
 	OutFields.Reset();
@@ -773,10 +433,12 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 		// part of the type, and an unknown one is refused rather than silently made part of the type text.
 		TArray<FString> Segments;
 		SplitTopLevel(Rest, TEXT(','), Segments);
-		Field.TypeText = Trim(Segments.Num() > 0 ? Segments[0] : FString());
+		// No type text contains '=', so a first segment with one is an option and the declaration names no type.
+		const bool bNamesType = !Segments[0].Contains(TEXT("="));
+		Field.TypeText = bNamesType ? Trim(Segments[0]) : FString();
 
 		TSet<FString> SeenOptions;
-		for (int32 Index = 1; Index < Segments.Num(); ++Index)
+		for (int32 Index = bNamesType ? 1 : 0; Index < Segments.Num(); ++Index)
 		{
 			const FString Segment = Trim(Segments[Index]);
 			if (Segment.IsEmpty())
@@ -834,8 +496,13 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 
 		if (Field.TypeText.IsEmpty())
 		{
-			OutError = FString::Printf(TEXT("field '%s' has no type after the ':'."), *Name);
-			return false;
+			if (bInTypeRequired || SeenOptions.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("field '%s' has no type after the ':'."), *Name);
+				return false;
+			}
+			OutFields.Add(MoveTemp(Field));
+			continue;
 		}
 
 		// THE TYPE IS RESOLVED WHILE PLANNING, so the Preview refuses the same input the Edit will. A preview that
@@ -1347,7 +1014,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 			// tools cannot disagree about what a field description means.
 			TArray<FField> Parsed;
 			FString ParseError;
-			if (!ParseFields(Item, Parsed, ParseError) || Parsed.Num() != 1)
+			if (!ParseFields(Item, Parsed, ParseError, /*bInTypeRequired=*/false) || Parsed.Num() != 1)
 			{
 				OutError = ParseError.IsEmpty()
 					? FString::Printf(TEXT("'%s' does not describe exactly one field."), *Item)
@@ -1380,22 +1047,33 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 	// EVERY CHECK IS HERE RATHER THAN IN `Apply`, so the Preview and the Edit refuse the same input.
 	TSet<FString> Touched;
-	for (const FFieldChange& Change : OutPlan.Changes)
+	for (FFieldChange& Change : OutPlan.Changes)
 	{
 		const FString& Name = Change.Field.Name;
 
-        if (Change.Op == EFieldOp::Add)
-        {
-            FEdGraphPinType PinType;
-            FString Reason;
-            if (!ResolveType(Change.Field.TypeText, PinType, Reason) ||
-                !FStructureEditorUtils::CanHaveAMemberVariableOfType(Struct, PinType, &Reason))
-            {
-                OutError = FString::Printf(TEXT("Cannot add field '%s' with type '%s': %s. Nothing changed."),
-                    *Name, *Change.Field.TypeText, Reason.IsEmpty() ? TEXT("Unreal rejected this member type") : *Reason);
-                return false;
-            }
-        }
+		if (Change.Op == EFieldOp::Add && Change.Field.TypeText.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("'%s' is not a field of %s, and a new field needs a type: '%s: Type'."),
+				*Name, *OutPlan.ObjectPath, *Name);
+			return false;
+		}
+		if ((Change.Op == EFieldOp::Add || Change.Op == EFieldOp::Change) && !Change.Field.TypeText.IsEmpty())
+		{
+			FEdGraphPinType PinType;
+			FString Reason;
+			if (!FTurboMCPTypeParser::Resolve(Change.Field.TypeText, PinType, Reason)
+				|| !FStructureEditorUtils::CanHaveAMemberVariableOfType(Struct, PinType, &Reason))
+			{
+				OutError = FString::Printf(TEXT("Cannot %s field '%s' with type '%s': %s. Nothing changed."),
+					Change.Op == EFieldOp::Add ? TEXT("add") : TEXT("change"), *Name, *Change.Field.TypeText,
+					Reason.IsEmpty() ? TEXT("Unreal rejected this member type") : *Reason);
+				return false;
+			}
+			if (Change.Op == EFieldOp::Change)
+			{
+				PlanTypeChange(Struct, PinType, Change);
+			}
+		}
 
 		if (Change.Op != EFieldOp::Add)
 		{
@@ -1555,8 +1233,14 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 			Out += FString::Printf(TEXT("\n  add    %s: %s"), *Change.Field.Name, *Change.Field.TypeText);
 			break;
 		case EFieldOp::Change:
-			Out += FString::Printf(TEXT("\n  change %s: -> %s"), *Change.Field.Name, *Change.Field.TypeText);
+		{
+			const FField* Current = InPlan.CurrentFields.FindByPredicate(
+				[&Change](const FField& Existing) { return Existing.Name == Change.Field.Name; });
+			const FString OldType = Current ? Current->TypeText : FString();
+			Out += FString::Printf(TEXT("\n  change %s: %s -> %s%s"), *Change.Field.Name, *OldType,
+				Change.Field.TypeText.IsEmpty() ? *OldType : *Change.Field.TypeText, *DescribeTypeChange(Change));
 			break;
+		}
 		case EFieldOp::Reorder:
 			Out += FString::Printf(TEXT("\n  move   %s %s %s"), *Change.Field.Name,
 				Change.bAbove ? TEXT("above") : TEXT("below"), *Change.Anchor);
@@ -1625,7 +1309,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 		{
 			FEdGraphPinType PinType;
 			FString TypeWhy;
-            if (!ResolveType(Change.Field.TypeText, PinType, TypeWhy) ||
+            if (!FTurboMCPTypeParser::Resolve(Change.Field.TypeText, PinType, TypeWhy) ||
                 !FStructureEditorUtils::CanHaveAMemberVariableOfType(Struct, PinType, &TypeWhy))
             {
                 Vanished.Add(FString::Printf(TEXT("%s (add type %s: %s)"), *Name, *Change.Field.TypeText,
@@ -1715,40 +1399,25 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 		{
 		case EFieldOp::Change:
 		{
-			FEdGraphPinType PinType;
-			FString TypeWhy;
-			if (!ResolveType(Change.Field.TypeText, PinType, TypeWhy))
+			if (Change.bTypeChanges)
 			{
-				Vanished.Add(Name);
-				continue;
-			}
-
-			// THE RETURN VALUE IS NOT THE TEST, BECAUSE IT CANNOT BE. `ChangeVariableType`
-			// returns `false` BOTH when the engine refuses the type AND when the field already
-			// has it (`StructureEditorUtils.cpp:413-426`), and those two need opposite answers.
-			// So the field is ASKED instead: a type that now compiles to what was requested is a
-			// success whether or not the call had work to do.
-			const bool bCallSucceeded = FStructureEditorUtils::ChangeVariableType(Struct, Guid, PinType);
-			if (!bCallSucceeded && !TypeMatches(Struct, Name, Change.Field.TypeText))
-			{
-				// THE ENGINE'S OWN WORDS ARE CARRIED OUT, because "the type was not changed" is not
-				// an answer a caller can act on. `CanHaveAMemberVariableOfType` is the predicate
-				// `ChangeVariableType` checks first (`:404`) and it fills a message naming the
-				// struct and the property it objected to.
-				FString EngineWhy;
-				FStructureEditorUtils::CanHaveAMemberVariableOfType(Struct, PinType, &EngineWhy);
-				// THE FIELD'S ACTUAL COMPILED TYPE IS CARRIED OUT, because "the type was not changed"
-				// is not something a caller can act on, and the engine's own message is empty for the
-				// "nothing to do" answer it gives a change to the type a field already has.
-				const FProperty* Current = FStructureEditorUtils::GetPropertyByFriendlyName(Struct, Name);
-				Vanished.Add(FString::Printf(
-					TEXT("%s (it compiles to '%s' and '%s' was asked for%s%s)"),
-					*Name,
-					Current != nullptr ? *Current->GetCPPType() : TEXT("(no property)"),
-					*Change.Field.TypeText,
-					EngineWhy.IsEmpty() ? TEXT("") : TEXT("; the engine said: "),
-					*EngineWhy));
-				continue;
+				// The plan compared the pin types, so the engine has work to do and a false result is a refusal.
+				FEdGraphPinType PinType;
+				FString TypeWhy;
+				if (!FTurboMCPTypeParser::Resolve(Change.Field.TypeText, PinType, TypeWhy)
+					|| !FStructureEditorUtils::ChangeVariableType(Struct, Guid, PinType))
+				{
+					FStructureEditorUtils::CanHaveAMemberVariableOfType(Struct, PinType, &TypeWhy);
+					Vanished.Add(FString::Printf(TEXT("%s (type '%s' was not applied%s%s)"), *Name, *Change.Field.TypeText,
+						TypeWhy.IsEmpty() ? TEXT("") : TEXT(": "), *TypeWhy));
+					continue;
+				}
+				if (Change.bKeepsDefault)
+				{
+					FField Kept = Change.Field;
+					Kept.Default = Change.OldDefault;
+					ApplyFieldDefault(Struct, Guid, Kept, Vanished);
+				}
 			}
 			++Changed;
 
@@ -1850,6 +1519,9 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 	{
 		Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
 	}
+	for (const FFieldChange& Change : InPlan.Changes)
+		if (Change.Op == EFieldOp::Change && Change.bTypeChanges && !Change.OldDefault.IsEmpty())
+			Out += TEXT("\nnote: ") + Change.Field.Name + DescribeTypeChange(Change);
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes.");
 

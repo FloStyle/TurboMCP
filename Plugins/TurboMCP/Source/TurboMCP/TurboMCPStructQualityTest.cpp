@@ -16,6 +16,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphSchema_K2.h"
 #include "Sound/SoundBase.h"
+#include "TurboMCPTypeParser.h"
+#include "Misc/ScopeExit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructQualityTest,
     "TurboMCP.Struct.Quality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -135,5 +137,63 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No implicit save"),FPackageName::DoesPackageExist(Path));
     return true;
 }
-#endif
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructFieldTypeTest,
+    "TurboMCP.Struct.FieldTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_FieldTypes_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
+        TEXT("Weight: float, default=5, Old: double, default=2.5, Count: int, default=3, Actor: object</Script/Engine.Actor>")).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* Struct = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT(".") + Name));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
+    auto Field = [&](const TCHAR* FieldName)
+    {
+        const FStructVariableDescription* Found = FStructureEditorUtils::GetVarDesc(Struct).FindByPredicate(
+            [&](const FStructVariableDescription& D) { return D.FriendlyName == FieldName; });
+        return Found ? *Found : FStructVariableDescription();
+    };
+    auto Edit = [&](const TCHAR* Changes)
+    {
+        // The preview and the edit resolve types with one parser, so they accept and refuse the same input.
+        const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path, Changes); AddInfo(Preview);
+        const FString Result = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Result);
+        TestEqual(FString::Printf(TEXT("Preview and edit agree: %s"), Changes), Preview.StartsWith(TEXT("preview:")), Result.StartsWith(TEXT("changed:")));
+        return Result;
+    };
+    const FEdGraphPinType Single = Field(TEXT("Weight")).ToPinType();
+    TestEqual(TEXT("float creates single precision"), Single.PinSubCategory, UEdGraphSchema_K2::PC_Float);
+    Edit(TEXT("Weight: float, tooltip=Kg"));
+    TestTrue(TEXT("The same type text keeps the pin type"), Field(TEXT("Weight")).ToPinType() == Single);
+    TestEqual(TEXT("The same type text keeps the default"), Field(TEXT("Weight")).DefaultValue, FString(TEXT("5")));
+    TestEqual(TEXT("Tooltip"), Field(TEXT("Weight")).ToolTip, FString(TEXT("Kg")));
+    // An older version stored float as double. An edit that names no type must not change such a field.
+    const FEdGraphPinType Double = Field(TEXT("Old")).ToPinType();
+    TestEqual(TEXT("double creates double precision"), Double.PinSubCategory, UEdGraphSchema_K2::PC_Double);
+    Edit(TEXT("Old: tooltip=Metres, category=Size"));
+    TestTrue(TEXT("An edit without a type keeps the pin type"), Field(TEXT("Old")).ToPinType() == Double);
+    TestEqual(TEXT("An edit without a type keeps the default"), Field(TEXT("Old")).DefaultValue, FString(TEXT("2.5")));
+    TestEqual(TEXT("An edit without a type applies its options"), Field(TEXT("Old")).ToolTip, FString(TEXT("Metres")));
+    TestTrue(TEXT("A precision change is reported"), Edit(TEXT("Old: float")).Contains(TEXT("default 2.5 kept")));
+    TestTrue(TEXT("A named float changes the precision"), Field(TEXT("Old")).ToPinType() == Single);
+    TestEqual(TEXT("A precision change keeps the default"), Field(TEXT("Old")).DefaultValue, FString(TEXT("2.5")));
+    TestTrue(TEXT("A cleared default is reported"), Edit(TEXT("Count: string")).Contains(TEXT("clears the default 3")));
+    // Creation accepts these types, so a change and an addition accept them too.
+    for (const TCHAR* Type : {TEXT("softobject</Script/Engine.Actor>"), TEXT("class</Script/Engine.Actor>"), TEXT("softclass</Script/Engine.Actor>"), TEXT("timerhandle")})
+    {
+        FEdGraphPinType Expected; FString Why;
+        TestTrue(TEXT("Type resolves"), FTurboMCPTypeParser::Resolve(Type, Expected, Why));
+        Edit(*FString::Printf(TEXT("Actor: %s"), Type));
+        TestTrue(FString::Printf(TEXT("Changed to %s"), Type), Field(TEXT("Actor")).ToPinType() == Expected);
+    }
+    Edit(TEXT("Added: softobject</Script/Engine.Actor>"));
+    TestEqual(TEXT("Added soft reference"), Field(TEXT("Added")).Category, UEdGraphSchema_K2::PC_SoftObject);
+    // A refused type stops the call before the first change.
+    TestFalse(TEXT("Recursive change refused"), Edit(*FString::Printf(TEXT("Early: int, Actor: %s"), *Struct->GetPathName())).StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("Nothing changed before the refusal"), Field(TEXT("Early")).FriendlyName.IsEmpty());
+    TestFalse(TEXT("A new field needs a type"), Edit(TEXT("NoType: tooltip=x")).StartsWith(TEXT("changed:")));
+    return true;
+}
+#endif
