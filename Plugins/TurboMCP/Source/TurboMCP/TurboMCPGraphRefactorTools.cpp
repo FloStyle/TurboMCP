@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPFunction.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "EdGraph/EdGraphPin.h"
@@ -249,6 +250,8 @@ bool BindNewEvent(UEdGraph* Graph,UEdGraph* Identity,const FString& TargetId,con
     if(OriginalBP && ((OriginalBP->SkeletonGeneratedClass && OriginalBP->SkeletonGeneratedClass->FindFunctionByName(Name))
         || (OriginalBP->GeneratedClass && OriginalBP->GeneratedClass->FindFunctionByName(Name))))
     { Error=TEXT("event name already exists as a function"); return false; }
+    if(OriginalBP && FTurboMCPFunction::IsMemberNameTaken(*OriginalBP,Name))
+    { Error=TEXT("event name already exists as a variable, component, dispatcher, macro or graph"); return false; }
     TArray<UEdGraph*> AllGraphs;
     if(OriginalBP) OriginalBP->GetAllGraphs(AllGraphs);
     for(UEdGraph* G:AllGraphs) if(G) for(UEdGraphNode* N:G->Nodes)

@@ -8,6 +8,8 @@
 #include "TurboMCPFunction.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
+#include "TurboMCPRollback.h"
+#include "ScopedTransaction.h"
 #include "TurboMCPBlueprintRead.h"
 
 #include "BlueprintEditorLibrary.h"
@@ -122,6 +124,14 @@ namespace
 	}
 }
 
+bool FTurboMCPFunction::IsMemberNameTaken(const UBlueprint& InBlueprint, FName InName)
+{
+	TSet<FName> Names;
+	FBlueprintEditorUtils::GetClassVariableList(&InBlueprint, Names, /*bIncludePrivateVars=*/true);
+	FBlueprintEditorUtils::GetAllGraphNames(&InBlueprint, Names);
+	return Names.Contains(InName);
+}
+
 FTurboMCPFunction::FNameCheck FTurboMCPFunction::CheckName(
 	UBlueprint* InBlueprint, const FString& InName)
 {
@@ -205,6 +215,13 @@ FTurboMCPFunction::FNameCheck FTurboMCPFunction::CheckName(
 				*InName, *Parent->GetName());
 			return Check;
 		}
+	}
+
+	if (IsMemberNameTaken(*InBlueprint, FName(*InName)))
+	{
+		Check.Reason = FString::Printf(
+			TEXT("'%s' is already the name of a variable, component, dispatcher, macro or graph of this Blueprint"), *InName);
+		return Check;
 	}
 
 	// OTHER USERS: a call node in any graph of this Blueprint that names the function, which
@@ -515,6 +532,10 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
         if (!Graph->bAllowDeletion)
             return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: function '%s' is protected against deletion; no graph was removed; save=not_requested"), *Graph->GetName()));
         const FString RemovedGraph = Graph->GetName();
+		const bool bWasDirty = Blueprint->GetOutermost()->IsDirty();
+		const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveFunction", "TurboMCP remove function"), nullptr);
+		Blueprint->Modify();
+		Graph->Modify();
 
 		// Use the stock editor removal path, including its editor and skeleton callbacks.
 		UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
@@ -524,14 +545,19 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
         for (UEdGraph* Candidate : Blueprint->FunctionGraphs)
             if (Candidate && NameMatches(Candidate->GetFName(), Wanted)) bStillPresent = true;
         if (bStillPresent)
-            return FString::Printf(TEXT("partial: function removal did not remove '%s'; inspect the graph before retrying; save=not_requested"), *Wanted);
+        {
+            if (!FTurboMCPRollback::EndAndUndoActiveTransaction())
+                return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: function removal did not remove '%s', and the rollback failed; inspect the graph before retrying; save=not_requested"), *Wanted), ETurboMCPResultRollback::Failed);
+            Blueprint->GetOutermost()->SetDirtyFlag(bWasDirty);
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("unchanged: Unreal did not remove function '%s'; the edit was rolled back; save=not_requested"), *Wanted), ETurboMCPResultRollback::Complete);
+        }
 		const FNameCheck AfterCheck = CheckName(Blueprint, Wanted);
 
 		FString Out = FString::Printf(TEXT("changed: removed function '%s' from %s"),
 			*RemovedGraph, *Resolved.ObjectPath);
 		Out += FString::Printf(TEXT("\nremoved: graph '%s'"), *RemovedGraph);
 		Out += TEXT("\n; The entire function graph and its nodes were removed. Callers and widget bindings were not repaired.");
-		Out += TEXT("\n; Editor callbacks and skeleton regeneration may have run. This tool does not perform a full compile or create a dedicated undo transaction.");
+		Out += TEXT("\n; Editor callbacks and skeleton regeneration may have run. This tool does not perform a full compile. One editor undo restores the function graph.");
 		Out += FString::Printf(TEXT("\nno function graph holds that name now: %s"),
 			TEXT("yes"));
 
