@@ -16,7 +16,9 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/DataTable.h"
 #include "Sound/SoundBase.h"
+#include "UObject/StructOnScope.h"
 #include "TurboMCPStruct.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPTestAssets.h"
@@ -251,6 +253,11 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestTrue(TEXT("Nothing changed before the refusal"), Field(TEXT("Early")).FriendlyName.IsEmpty());
     TestFalse(TEXT("A new field needs a type"), Edit(TEXT("NoType: tooltip=x")).StartsWith(TEXT("changed:")));
 
+    const FString Spun = Edit(TEXT("Spun: transform, default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=1,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"));
+    TestTrue(TEXT("The answer gives the stored text of a rotated transform"), Spun.Contains(TEXT("stored default of Spun: ") + Field(TEXT("Spun")).DefaultValue)
+        && Field(TEXT("Spun")).DefaultValue.Contains(TEXT("90.0")));
+    TestTrue(TEXT("Spun removed"), Edit(TEXT("remove:Spun")).StartsWith(TEXT("changed:")));
+
     // Another struct that contains this struct is a reader, so a removal needs force.
     const FString OuterPath = Path + TEXT("_Outer");
     TestTrue(TEXT("Outer struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(OuterPath,
@@ -259,6 +266,33 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     const FString NestedRemoval = Edit(TEXT("remove:Weight"));
     TestTrue(TEXT("The outer struct is reported"), !NestedRemoval.StartsWith(TEXT("changed:")) && NestedRemoval.Contains(OuterPath));
     TestFalse(TEXT("The field stays without force"), Field(TEXT("Weight")).FriendlyName.IsEmpty());
+
+    // The preview and the edit agree on a move without effect, on a removal of the last field and on a removed anchor.
+    const FString SmallPath = Path + TEXT("_Small");
+    TestTrue(TEXT("Small struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(SmallPath, TEXT("A: int, B: int, C: int")).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* Small = FindObject<UUserDefinedStruct>(nullptr, *(SmallPath + TEXT(".") + Name + TEXT("_Small")));
+    if (!TestNotNull(TEXT("Small struct exists"), Small)) return false;
+    ON_SCOPE_EXIT { Small->GetPackage()->SetDirtyFlag(false); };
+    auto Order = [Small]()
+    {
+        FString Out;
+        for (const FStructVariableDescription& D : FStructureEditorUtils::GetVarDesc(Small)) Out += D.FriendlyName;
+        return Out;
+    };
+    struct FListCase { const TCHAR* Changes; const TCHAR* Order; const TCHAR* Text; };
+    for (const FListCase& Case : {FListCase{TEXT("move:B, above=C"), TEXT("ABC"), TEXT("already in place: B")},
+        FListCase{TEXT("move:B, above=C, D: int"), TEXT("ABCD"), TEXT("already in place: B")},
+        FListCase{TEXT("remove:D, move:A, below=D"), TEXT("ABCD"), TEXT("because this list removes 'D'")},
+        FListCase{TEXT("remove:A, remove:B, remove:C, remove:D"), TEXT("ABCD"), TEXT("removing 'D' leaves")},
+        FListCase{TEXT("remove:A, remove:B, remove:C, remove:D, E: int"), TEXT("ABCD"), TEXT("'NewName: Type, remove:D'")},
+        FListCase{TEXT("E: int, remove:A, remove:B, remove:C, remove:D"), TEXT("E"), TEXT("removed: 4")}})
+    {
+        const FString Listed = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(SmallPath, Case.Changes); AddInfo(Listed);
+        const FString Done = UTurboMCPEditToolset::EditTurboMCPStructFields(SmallPath, Case.Changes); AddInfo(Done);
+        TestEqual(FString::Printf(TEXT("Preview and edit agree on the list: %s"), Case.Changes), Listed.StartsWith(TEXT("preview:")), Done.StartsWith(TEXT("changed:")));
+        TestTrue(FString::Printf(TEXT("The answer gives the reason: %s"), Case.Text), Done.Contains(Case.Text));
+        TestEqual(FString::Printf(TEXT("Fields after: %s"), Case.Changes), Order(), FString(Case.Order));
+    }
 
     // A plan that became stale: the first change succeeds, the second change does not find its field.
     FTurboMCPStruct::FPlanFields Plan;
@@ -272,6 +306,170 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestTrue(TEXT("The failure has a code and a rollback state"), Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
     TestTrue(TEXT("The complete edit is rolled back"), Stale.StartsWith(TEXT("unchanged:")) && Stale.Contains(TEXT("rolled back")));
     TestEqual(TEXT("The earlier change is taken back"), Number(TEXT("Weight")), 5.0);
+    return true;
+}
+
+// The compile of a struct marks each loaded dependent. A complete rollback must leave the dependents and their dirty
+// flags as they were.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructRollbackDependentsTest,
+    "TurboMCP.Struct.RollbackDependents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_Dependents_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
+    {
+        TestTrue(TEXT("Struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path + Suffix, Fields).StartsWith(TEXT("changed:")));
+        return FindObject<UUserDefinedStruct>(nullptr, *(Path + Suffix + TEXT(".") + Name + Suffix));
+    };
+    UUserDefinedStruct* Struct = MakeStruct(TEXT(""), TEXT("Weight: float, default=5, Count: int, default=3, Gone: int"));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    UUserDefinedStruct* Outer = MakeStruct(TEXT("_Outer"), TEXT("Inner: ") + Struct->GetPathName());
+    if (!TestNotNull(TEXT("Outer struct exists"), Outer)) return false;
+    auto Member = [Struct](const TCHAR* Friendly) { return FStructureEditorUtils::GetPropertyByFriendlyName(Struct, Friendly); };
+    // The outer struct has its own default for the inner struct.
+    const FString InnerDefault = FString::Printf(TEXT("(%s=42.000000,%s=11,%s=0)"), *Member(TEXT("Weight"))->GetName(), *Member(TEXT("Count"))->GetName(), *Member(TEXT("Gone"))->GetName());
+    TestTrue(TEXT("Outer default is set"), FStructureEditorUtils::ChangeVariableDefaultValue(Outer, FStructureEditorUtils::GetVarDesc(Outer)[0].VarGuid, InnerDefault));
+
+    auto MakeBlueprint = [&](const TCHAR* Suffix)
+    {
+        UBlueprint* Result = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), CreatePackage(*(Path + Suffix)),
+            TEXT("BP_StructDependent"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+        FEdGraphPinType StructType;
+        StructType.PinCategory = UEdGraphSchema_K2::PC_Struct; StructType.PinSubCategoryObject = Struct;
+        FBlueprintEditorUtils::AddMemberVariable(Result, TEXT("Settings"), StructType, InnerDefault);
+        FKismetEditorUtilities::CompileBlueprint(Result);
+        return Result;
+    };
+    UBlueprint* Clean = MakeBlueprint(TEXT("_Clean"));
+    UBlueprint* Changed = MakeBlueprint(TEXT("_Changed"));
+    UDataTable* Table = NewObject<UDataTable>(CreatePackage(*(Path + TEXT("_Table"))), TEXT("DT_StructDependent"), RF_Public | RF_Standalone | RF_Transactional);
+    Table->RowStruct = Struct;
+    {
+        FStructOnScope Row(Struct);
+        *Member(TEXT("Weight"))->ContainerPtrToValuePtr<float>(Row.GetStructMemory()) = 42.f;
+        Table->AddRow(TEXT("First"), Row.GetStructMemory(), Struct);
+    }
+    auto BlueprintValue = [](UBlueprint* Blueprint)
+    {
+        FString Out;
+        const FProperty* Settings = FindFProperty<FProperty>(Blueprint->GeneratedClass, TEXT("Settings"));
+        if (Settings) Settings->ExportText_InContainer(0, Out, Blueprint->GeneratedClass->GetDefaultObject(), nullptr, nullptr, PPF_None);
+        return Out;
+    };
+    auto OuterState = [Outer]()
+    {
+        FString Out;
+        FBlueprintEditorUtils::PropertyValueToString(*TFieldIterator<FProperty>(Outer), Outer->GetDefaultInstance(), Out, nullptr);
+        return FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue + TEXT(" | ") + Out;
+    };
+    UPackage* const CleanPackages[] = {Struct->GetPackage(), Outer->GetPackage(), Clean->GetPackage(), Table->GetPackage()};
+    ON_SCOPE_EXIT { for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false); Changed->GetPackage()->SetDirtyFlag(false); };
+
+    // While the inner field is a string, the engine cannot read the default of the outer struct. It says so two times,
+    // in the edit. The compile after the rollback must not add a third message.
+    AddExpectedMessage(TEXT("Cannot parse value. Property: Inner"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+    for (const TCHAR* Changes : {TEXT("Weight: default=7, New: int"), TEXT("Weight: string, default=Heavy"), TEXT("remove:Weight, force=4")})
+    {
+        const FString TableBefore = Table->GetTableAsCSV(), BlueprintBefore = BlueprintValue(Clean), OuterBefore = OuterState();
+        TestTrue(TEXT("The fixture has its own values"), TableBefore.Contains(TEXT("42")) && BlueprintBefore.Contains(TEXT("42")) && OuterBefore.Contains(TEXT("42")));
+        FTurboMCPStruct::FPlanFields Plan;
+        FString Error;
+        if (!TestTrue(TEXT("Plan"), FTurboMCPStruct::PlanFieldEdits(Path, FString(Changes) + TEXT(", Gone: tooltip=x"), Plan, Error))) { AddError(Error); return false; }
+        // The last change of the plan has no field, so the edit fails after its first changes.
+        Plan.Changes.Last().Field.Name = TEXT("NoField");
+        for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false);
+        Changed->GetPackage()->SetDirtyFlag(true);
+        ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+        ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+        const FString Failed = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Failed);
+        const FString When = FString(TEXT(" after the rollback of ")) + Changes;
+        TestTrue(TEXT("The rollback is complete") + When, Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
+        for (const UPackage* Package : CleanPackages) TestFalse(Package->GetName() + TEXT(" is clean") + When, Package->IsDirty());
+        TestTrue(TEXT("A package with an earlier change stays dirty") + When, Changed->GetPackage()->IsDirty());
+        TestEqual(TEXT("Data table rows") + When, Table->GetTableAsCSV(), TableBefore);
+        TestEqual(TEXT("Outer struct default") + When, OuterState(), OuterBefore);
+        TestEqual(TEXT("Blueprint value") + When, BlueprintValue(Clean), BlueprintBefore);
+        FKismetEditorUtilities::CompileBlueprint(Clean);
+        TestTrue(TEXT("Blueprint compiles") + When, Clean->Status != BS_Error);
+        TestEqual(TEXT("Compiled Blueprint value") + When, BlueprintValue(Clean), BlueprintBefore);
+    }
+    return true;
+}
+
+// The compiled properties, the stored fields and the default instance must agree after each undo, redo and rollback.
+// Each list starts with a default, because the engine then records a change reason that keeps the compiled properties.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructUndoLayoutTest,
+    "TurboMCP.Struct.UndoLayout", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructUndoLayoutTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_UndoLayout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
+        TEXT("Weight: float, default=5, Count: int, default=3, Label: string, default=Ready")).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* Struct = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT(".") + Name));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
+    // The compiled side has the names and the types of the properties and the values of the default instance.
+    auto Compiled = [Struct]()
+    {
+        FString Out;
+        for (TFieldIterator<FProperty> It(Struct); It; ++It)
+        {
+            FString Value;
+            FBlueprintEditorUtils::PropertyValueToString(*It, Struct->GetDefaultInstance(), Value, nullptr);
+            Out += FString::Printf(TEXT("%s %s = %s\n"), *It->GetCPPType(), *It->GetName(), *Value);
+        }
+        return Out;
+    };
+    auto Stored = [Struct]()
+    {
+        FString Out;
+        for (const FStructVariableDescription& D : FStructureEditorUtils::GetVarDesc(Struct))
+            Out += FString::Printf(TEXT("%s %s %s %s = %s\n"), *D.Category.ToString(), *D.VarName.ToString(), *D.FriendlyName, *D.ToolTip, *D.DefaultValue);
+        return Out;
+    };
+    auto CheckLayout = [&](const FString& When)
+    {
+        TArray<FName> Fields, Properties;
+        for (const FStructVariableDescription& D : FStructureEditorUtils::GetVarDesc(Struct)) Fields.Add(D.VarName);
+        for (TFieldIterator<FProperty> It(Struct); It; ++It) Properties.Add(It->GetFName());
+        TestTrue(When + TEXT(": each stored field has one compiled property, in the same order"), Fields == Properties);
+    };
+    for (const TCHAR* Changes : {TEXT("Weight: default=7, New: int, default=4"), TEXT("Weight: default=7, Count: string, default=Three"),
+        TEXT("Weight: default=7, remove:Count"), TEXT("Weight: default=7, move:Label, above=Weight"), TEXT("Weight: default=7, tooltip=Kg")})
+    {
+        const FString CompiledBefore = Compiled(), StoredBefore = Stored();
+        const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Edited);
+        TestTrue(FString::Printf(TEXT("Edited: %s"), Changes), Edited.StartsWith(TEXT("changed:")));
+        CheckLayout(FString(TEXT("Edit of ")) + Changes);
+        const FString CompiledAfter = Compiled(), StoredAfter = Stored();
+        TestTrue(TEXT("Undo runs"), GEditor->UndoTransaction());
+        CheckLayout(FString(TEXT("Undo of ")) + Changes);
+        TestEqual(FString(TEXT("Undo restores the compiled fields and defaults: ")) + Changes, Compiled(), CompiledBefore);
+        TestEqual(FString(TEXT("Undo restores the stored fields: ")) + Changes, Stored(), StoredBefore);
+        TestTrue(TEXT("Redo runs"), GEditor->RedoTransaction());
+        CheckLayout(FString(TEXT("Redo of ")) + Changes);
+        TestEqual(FString(TEXT("Redo gives the compiled fields and defaults: ")) + Changes, Compiled(), CompiledAfter);
+        TestEqual(FString(TEXT("Redo gives the stored fields: ")) + Changes, Stored(), StoredAfter);
+        TestTrue(TEXT("Second undo runs"), GEditor->UndoTransaction());
+
+        // The same list with a last change that fails: its field goes away after the plan.
+        TestTrue(TEXT("Field for the failure"), UTurboMCPEditToolset::EditTurboMCPStructFields(Path, TEXT("Gone: int")).StartsWith(TEXT("changed:")));
+        FTurboMCPStruct::FPlanFields Plan;
+        FString Error;
+        if (!TestTrue(TEXT("Plan"), FTurboMCPStruct::PlanFieldEdits(Path, FString(Changes) + TEXT(", Gone: tooltip=x"), Plan, Error))) { AddError(Error); return false; }
+        const FStructVariableDescription* Gone = FStructureEditorUtils::GetVarDesc(Struct).FindByPredicate([](const FStructVariableDescription& D) { return D.FriendlyName == TEXT("Gone"); });
+        TestTrue(TEXT("The field goes away"), Gone && FStructureEditorUtils::RemoveVariable(Struct, FGuid(Gone->VarGuid)));
+        const FString CompiledStale = Compiled(), StoredStale = Stored();
+        ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+        ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+        const FString Failed = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Failed);
+        TestTrue(TEXT("The failure reports a complete rollback"), Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
+        CheckLayout(FString(TEXT("Rollback of ")) + Changes);
+        TestEqual(FString(TEXT("Rollback restores the compiled fields and defaults: ")) + Changes, Compiled(), CompiledStale);
+        TestEqual(FString(TEXT("Rollback restores the stored fields: ")) + Changes, Stored(), StoredStale);
+    }
     return true;
 }
 #endif

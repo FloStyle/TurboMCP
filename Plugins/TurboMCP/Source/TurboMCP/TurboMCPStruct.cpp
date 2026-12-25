@@ -22,12 +22,14 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataTable.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -75,6 +77,97 @@ namespace
         if (!Field.Category.IsEmpty() && !FieldCategory(Struct, Guid).Equals(Field.Category, ESearchCase::CaseSensitive))
             Failures.Add(Field.Name + TEXT(" (requested category was not applied)"));
     }
+
+	/**
+	 * The stored fields of a struct, with each default as the compiled default instance holds it.
+	 * Empty when the compiled properties do not agree with the stored fields.
+	 */
+	FString StateOf(const UUserDefinedStruct* Struct)
+	{
+		const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
+		FString Out;
+		int32 Index = 0;
+		for (TFieldIterator<FProperty> It(Struct, EFieldIteratorFlags::ExcludeSuper); It; ++It, ++Index)
+		{
+			if (!Fields.IsValidIndex(Index) || Fields[Index].VarName != It->GetFName()) return FString();
+			FStructVariableDescription Field = Fields[Index];
+			// A compile writes these three again, so their stored text can differ for an equal struct.
+			Field.bInvalidMember = false;
+			Field.CurrentDefaultValue.Reset();
+			Field.DefaultValue.Reset();
+			if (const uint8* Defaults = Struct->GetDefaultInstance())
+				FBlueprintEditorUtils::PropertyValueToString(*It, Defaults, Field.DefaultValue, nullptr);
+			FStructVariableDescription::StaticStruct()->ExportText(Out, &Field, nullptr, nullptr, PPF_None, nullptr);
+			Out += TEXT("\n");
+		}
+		return Index == Fields.Num() ? Out : FString();
+	}
+
+	/**
+	 * What a rolled back struct edit must leave as it was outside the struct itself.
+	 *
+	 * Each compile of a user struct marks the packages of its dependents. The undo gives data tables their rows, and
+	 * a Blueprint keeps its values until its next compile. Another user struct stores the default of its member as
+	 * text. The compile writes this text again without a record, so the undo does not restore it.
+	 */
+	struct FDependentState
+	{
+		struct FOuterStruct
+		{
+			TWeakObjectPtr<UUserDefinedStruct> Struct;
+			FString State;
+			TArray<FString> Defaults;
+		};
+		TSet<TObjectKey<UPackage>> Dirty;
+		TArray<FOuterStruct> OuterStructs;
+
+		explicit FDependentState(const UUserDefinedStruct* Edited)
+		{
+			for (TObjectIterator<UPackage> It; It; ++It)
+				if (It->IsDirty()) Dirty.Add(*It);
+			for (TObjectIterator<UUserDefinedStruct> It; It; ++It)
+			{
+				if (*It == Edited || !It->IsAsset() || It->EditorData == nullptr) continue;
+				const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(*It);
+				const bool bHasUserStruct = Fields.ContainsByPredicate([](const FStructVariableDescription& Field)
+				{
+					return Cast<UUserDefinedStruct>(Field.SubCategoryObject.Get()) || Cast<UUserDefinedStruct>(Field.PinValueType.TerminalSubCategoryObject.Get());
+				});
+				if (!bHasUserStruct) continue;
+				FOuterStruct& Outer = OuterStructs.AddDefaulted_GetRef();
+				Outer.Struct = *It;
+				Outer.State = StateOf(*It);
+				Outer.Defaults.Reserve(Fields.Num());
+				for (const FStructVariableDescription& Field : Fields) Outer.Defaults.Add(Field.DefaultValue);
+			}
+		}
+
+		/** Call after the undo. Makes clean the packages that only this edit marked. Returns the structs that stay different. */
+		FString Restore() const
+		{
+			for (const FOuterStruct& Outer : OuterStructs)
+			{
+				UUserDefinedStruct* const Struct = Outer.Struct.Get();
+				if (Struct == nullptr || StateOf(Struct) == Outer.State) continue;
+				TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
+				if (Fields.Num() != Outer.Defaults.Num()) continue;
+				for (int32 Index = 0; Index < Fields.Num(); ++Index) Fields[Index].DefaultValue = Outer.Defaults[Index];
+				FStructureEditorUtils::OnStructureChanged(Struct);
+			}
+			FString Different;
+			TSet<const UPackage*> Keep;
+			for (const FOuterStruct& Outer : OuterStructs)
+			{
+				const UUserDefinedStruct* const Struct = Outer.Struct.Get();
+				if (Struct == nullptr || StateOf(Struct) == Outer.State) continue;
+				Keep.Add(Struct->GetPackage());
+				Different += TEXT(" ") + Struct->GetPathName();
+			}
+			for (TObjectIterator<UPackage> It; It; ++It)
+				if (It->IsDirty() && !Dirty.Contains(*It) && !Keep.Contains(*It)) It->SetDirtyFlag(false);
+			return Different;
+		}
+	};
 
 	/** Trims, so every comparison below is against a trimmed string. */
 	FString Trim(const FString& In)
@@ -247,6 +340,20 @@ namespace
 		if (Change.OldDefault.IsEmpty()) return FString();
 		return Change.bKeepsDefault ? FString::Printf(TEXT(" (default %s kept)"), *Change.OldDefault)
 			: FString::Printf(TEXT(" (WARNING: the type change clears the default %s)"), *Change.OldDefault);
+	}
+
+	/** The default as the struct will store it. The plan writes some texts in the form that the compiler reads. */
+	FString DescribeNewDefault(const FTurboMCPStruct::FField& Field)
+	{
+		return Field.Default.IsEmpty() ? FString() : TEXT("  default=") + Field.Default;
+	}
+
+	/** One line for each requested default, with the text that the struct stores now. */
+	FString DescribeStoredDefault(const UUserDefinedStruct* Struct, const FString& Name, const FTurboMCPStruct::FField& Requested)
+	{
+		const FStructVariableDescription* Stored = Requested.Default.IsEmpty() ? nullptr
+			: FStructureEditorUtils::GetVarDescByGuid(Struct, GuidOfField(Struct, Name));
+		return Stored ? FString::Printf(TEXT("\nstored default of %s: %s"), *Name, *Stored->DefaultValue) : FString();
 	}
 
 	/**
@@ -526,7 +633,7 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 			}
 			else if (LowerKey == TEXT("category"))
 			{
-				// Apply stores this as FName; refuse before any struct mutation.
+				// The details panel makes a name from the category text, so the text has the limit of a name.
 				if (OptionValue.Len() >= NAME_SIZE)
 				{
 					OutError = FString::Printf(TEXT("category on field '%s' exceeds the maximum name length of %d characters."), *Name, NAME_SIZE - 1);
@@ -876,6 +983,8 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	{
 		Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
 	}
+	for (int32 Index = 0; Index < InPlan.Fields.Num(); ++Index)
+		Out += DescribeStoredDefault(Struct, GivenNames.IsValidIndex(Index) ? GivenNames[Index] : InPlan.Fields[Index].Name, InPlan.Fields[Index]);
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes.");
 
@@ -1105,6 +1214,9 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 	// EVERY CHECK IS HERE RATHER THAN IN `Apply`, so the Preview and the Edit refuse the same input.
 	TSet<FString> Touched;
+	// The edit applies the list in order, so these two follow the struct through the list.
+	int32 FieldCount = OutPlan.CurrentFields.Num();
+	TSet<FString> RemovedEarlier;
 	for (FFieldChange& Change : OutPlan.Changes)
 	{
 		const FString& Name = Change.Field.Name;
@@ -1211,6 +1323,13 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 					*Change.Anchor, *OutPlan.ObjectPath, *Name, *FString::Join(Real, TEXT(", ")));
 				return false;
 			}
+			if (RemovedEarlier.Contains(Change.Anchor))
+			{
+				OutError = FString::Printf(
+					TEXT("'%s' cannot be moved relative to '%s', because this list removes '%s' before the move. ")
+					TEXT("Put the move first or name another field."), *Name, *Change.Anchor, *Change.Anchor);
+				return false;
+			}
 		}
 
 		if (Touched.Contains(Name))
@@ -1220,6 +1339,23 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 			return false;
 		}
 		Touched.Add(Name);
+
+		if (Change.Op == EFieldOp::Add)
+		{
+			++FieldCount;
+		}
+		else if (Change.Op == EFieldOp::Remove)
+		{
+			RemovedEarlier.Add(Name);
+			if (--FieldCount == 0)
+			{
+				OutError = FString::Printf(
+					TEXT("removing '%s' leaves %s without a field, and Unreal keeps at least one field in a user struct. ")
+					TEXT("Put the new field before this removal in the list: 'NewName: Type, remove:%s'."),
+					*Name, *OutPlan.ObjectPath, *Name);
+				return false;
+			}
+		}
 	}
 
 	// THE LOADED READERS OF EVERY REMOVAL, MEASURED HERE SO THE PREVIEW AND THE EDIT SEE ONE NUMBER.
@@ -1296,15 +1432,15 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 		switch (Change.Op)
 		{
 		case EFieldOp::Add:
-			Out += FString::Printf(TEXT("\n  add    %s: %s"), *Change.Field.Name, *Change.Field.TypeText);
+			Out += FString::Printf(TEXT("\n  add    %s: %s%s"), *Change.Field.Name, *Change.Field.TypeText, *DescribeNewDefault(Change.Field));
 			break;
 		case EFieldOp::Change:
 		{
 			const FField* Current = InPlan.CurrentFields.FindByPredicate(
 				[&Change](const FField& Existing) { return Existing.Name == Change.Field.Name; });
 			const FString OldType = Current ? Current->TypeText : FString();
-			Out += FString::Printf(TEXT("\n  change %s: %s -> %s%s"), *Change.Field.Name, *OldType,
-				Change.Field.TypeText.IsEmpty() ? *OldType : *Change.Field.TypeText, *DescribeTypeChange(Change));
+			Out += FString::Printf(TEXT("\n  change %s: %s -> %s%s%s"), *Change.Field.Name, *OldType,
+				Change.Field.TypeText.IsEmpty() ? *OldType : *Change.Field.TypeText, *DescribeTypeChange(Change), *DescribeNewDefault(Change.Field));
 			break;
 		}
 		case EFieldOp::Reorder:
@@ -1362,8 +1498,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
-	const bool bWasDirty = Struct->GetOutermost()->IsDirty();
+	const FDependentState Dependents(Struct);
+	const FString StateBefore = StateOf(Struct);
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
+	// The engine records the struct one time, with the change reason of that moment, and the undo compiles with this
+	// reason. When the first operation sets a default, the undo keeps the compiled fields of the edit.
+	FStructureEditorUtils::ModifyStructData(Struct);
 	// One failed operation takes back the whole list, so the caller never gets a half-edited struct.
 	auto RollBack = [&](ETurboMCPRefusal Code, const FString& Reason) -> FString
 	{
@@ -1371,7 +1511,18 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 		OutRollback = FTurboMCPRollback::EndAndUndoActiveTransaction() ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed;
 		if (OutRollback == ETurboMCPResultRollback::Failed)
 			return TEXT("partial: the rollback failed, so other changes may remain. Inspect the unsaved struct before retrying or saving. Cause: ") + Reason;
-		Struct->GetOutermost()->SetDirtyFlag(bWasDirty);
+		// An empty state means that the compiled fields were already wrong before the edit, so there is nothing to compare.
+		if (!StateBefore.IsEmpty() && StateOf(Struct) != StateBefore)
+		{
+			OutRollback = ETurboMCPResultRollback::Failed;
+			return TEXT("partial: the undo ran, but the fields of the struct are not the same as before. Do not save the struct. Reload it from disk. Cause: ") + Reason;
+		}
+		if (const FString Different = Dependents.Restore(); !Different.IsEmpty())
+		{
+			OutRollback = ETurboMCPResultRollback::Failed;
+			return FString::Printf(TEXT("partial: the struct is the same as before, but these structs that contain it are not:%s. ")
+				TEXT("Do not save them. Reload them from disk. Cause: %s"), *Different, *Reason);
+		}
 		return TEXT("unchanged: the complete edit was rolled back; save=not_requested. Cause: ") + Reason;
 	};
 
@@ -1379,6 +1530,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	int32 Changed = 0;
 	int32 Moved = 0;
 	int32 Removed = 0;
+	TArray<FString> InPlace;
 	TArray<FString> Vanished;
 	int32 RejectedDefaults = 0;
 
@@ -1527,6 +1679,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			const FStructureEditorUtils::EMovePosition Position = Change.bAbove
 				? FStructureEditorUtils::PositionAbove
 				: FStructureEditorUtils::PositionBelow;
+			// Both fields exist, so a false answer means that the field already has this position.
+			if (!FStructureEditorUtils::CanMoveVariable(Struct, Guid, AnchorGuid, Position))
+			{
+				InPlace.Add(Name);
+				break;
+			}
 			if (!FStructureEditorUtils::MoveVariable(Struct, Guid, AnchorGuid, Position))
 			{
 				Vanished.Add(Name);
@@ -1538,7 +1696,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 		case EFieldOp::Remove:
 			if (!FStructureEditorUtils::RemoveVariable(Struct, Guid))
 			{
-				Vanished.Add(Name);
+				Vanished.Add(Name + TEXT(" (Unreal did not remove it; a user struct keeps at least one field)"));
 				continue;
 			}
 			++Removed;
@@ -1594,9 +1752,13 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	Out += FString::Printf(TEXT("\nadded: %d"), Added);
 	Out += FString::Printf(TEXT("\nchanged: %d"), Changed);
 	Out += FString::Printf(TEXT("\nmoved: %d"), Moved);
+	if (!InPlace.IsEmpty())
+		Out += TEXT("\nalready in place: ") + FString::Join(InPlace, TEXT(", "));
 	Out += FString::Printf(TEXT("\nremoved: %d"), Removed);
 	Out += FString::Printf(TEXT("\nfields now: %d"), ReadBack.Num());
 	Out += DescribeFields(ReadBack);
+	for (const FFieldChange& Change : InPlan.Changes)
+		Out += DescribeStoredDefault(Struct, Change.Field.Name, Change.Field);
 	for (const FFieldChange& Change : InPlan.Changes)
 		if (Change.Op == EFieldOp::Change && Change.bTypeChanges && !Change.OldDefault.IsEmpty())
 			Out += TEXT("\nnote: ") + Change.Field.Name + DescribeTypeChange(Change);

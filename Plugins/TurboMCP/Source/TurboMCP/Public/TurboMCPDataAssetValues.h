@@ -29,20 +29,27 @@ private:
     void* Data;
 };
 
-/** Parse only scalar/value-struct text. Object references use ResolveReference instead.
+/** ImportValue for a scalar or a value struct only. Object references use ResolveReference instead.
  * Refusal may alter temporary storage, but never touches live property memory.
  */
-bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error);
+bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error, TArray<FString>* Notes = nullptr);
 
 /** Import property text of any value shape, containers included, into temporary storage.
- * Refuses before the import when a struct value names a field that its struct does not have.
- * The engine skips such a field without a message, so the import alone cannot detect it.
- * A struct with a native text importer is not checked for unknown fields.
- * Refuses after the import on any importer message, trailing text, a non-finite number,
- * or a container whose element count differs from the text (an empty element or a duplicate key).
- * Error names the unknown fields and the valid fields. Never touches live property memory.
+ * A struct field that the text does not name keeps the value that Temporary has.
+ * The engine importer reports no message for a bad struct member or an unresolved reference. So the
+ * function checks each leaf value separately, before the import and against the imported value.
+ * Refuses an unknown field, a value that does not parse, trailing text and a non-finite number.
+ * Also refuses an unknown enum value, an empty element, a duplicate key and an unresolved object or
+ * class path. The text None, () or an empty text clears a reference.
+ * A soft path to a missing asset is legal. Notes then receives one line that names the asset.
+ * Error names each refused part. Refusal may alter Temporary, but never touches live property memory.
+ * PortFlags needs PPF_Delimited when the text comes from a field list: a string then needs quotes.
  */
-bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error);
+bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error,
+    int32 PortFlags = 0, TArray<FString>* Notes = nullptr);
+
+/** True when both values are equal, with letter case. FProperty::Identical ignores the case of FString and FName. */
+bool SameValue(const FProperty* Property, const void* A, const void* B);
 
 /** Resolve an exact object path without loading or constructing anything. Keys are external
  * references; values marked instanced must already belong to Owner. The retained reference

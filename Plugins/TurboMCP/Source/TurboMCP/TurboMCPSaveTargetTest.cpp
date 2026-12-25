@@ -88,6 +88,23 @@ bool FTurboMCPSaveTargetRefusalTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("the inner object keeps its flags"), Graph->HasAnyFlags(RF_Public | RF_Standalone));
 	TestTrue(TEXT("the asset stays unsaved"), BlueprintPackage->IsDirty() && !Files.FileExists(*BlueprintFile));
+
+	// No write starts for a name that does not exist, so the answer must not say that a file can be different.
+	const FString Unknown = TEXT("SaveTargetUnknown_") + Suffix;
+	for (const FString& Name : { Unknown, TEXT("/Game/Tests/") + Unknown + TEXT(".") + Unknown })
+	{
+		for (const FString& Missing : { UTurboMCPEditToolset::EditTurboMCPSave(Name), UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Name) })
+		{
+			AddInfo(Missing);
+			TestTrue(TEXT("an unknown name is refused"), Missing.StartsWith(TEXT("unchanged: nothing was saved, 1 asset(s) refused before the write")));
+			TestTrue(TEXT("the refusal has the code of a missing asset"), Missing.Contains(TEXT("\"refusal\": \"not_found\"")) && Missing.Contains(TEXT("\"changed\": false")));
+			TestFalse(TEXT("the answer does not say that the disk changed"), Missing.Contains(TEXT("disk may have changed")));
+		}
+	}
+	const FString Mixed = UTurboMCPEditToolset::EditTurboMCPSave(World->GetPathName() + TEXT(",") + Unknown);
+	AddInfo(Mixed);
+	TestTrue(TEXT("a save beside an unknown name counts one refusal"), Mixed.StartsWith(TEXT("changed: saved 1 of 2 asset(s)"))
+		&& Mixed.Contains(TEXT("\n1 saved, 0 failed, 1 refused")));
 	return !HasAnyErrors();
 }
 
