@@ -832,7 +832,7 @@ namespace
 					{
 						if (Leaves(Outputs[Index]))
 						{
-							Refusals.Add(FString::Printf(TEXT("Execution output %s reaches %s, which follows the selection. The new function returns there, so output %s would never execute. Select the nodes of one output only."),
+							Refusals.Add(FString::Printf(TEXT("Execution output %s reaches %s, which follows the selection. The collapse would change which nodes execute: the new function returns there, and output %s does not execute. Select the nodes of one output only."),
 								*DescribePin(Outputs[Index]), *Next, *DescribePin(Outputs[Index + 1])));
 						}
 					}
@@ -873,7 +873,7 @@ namespace
 
 		void RefuseEnd(const FString& InEnd)
 		{
-			Refusals.Add(FString::Printf(TEXT("%s, so the flow stops there. After the collapse, the flow would continue to %s, which follows the selection. Link the pin to the node that must follow, or change the selection so that no node follows it."), *InEnd, *Next));
+			Refusals.Add(FString::Printf(TEXT("%s, so the flow stops there. The collapse would change this: the flow would continue to %s, which follows the selection. Link the pin to the node that must follow, or change the selection so that no node follows it."), *InEnd, *Next));
 		}
 
 		const TSet<UEdGraphNode*>& Selected;
@@ -1079,7 +1079,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		if (Cast<UK2Node_BaseAsyncTask>(Node) || Cast<UK2Node_Timeline>(Node))
 			OutPlan.Refusals.Add(TEXT("Async-task and timeline nodes require an event graph and cannot be extracted into a function."));
 		if (Node->IsA<UK2Node_MultiGate>() || Node->IsA<UK2Node_DoOnceMultiInput>())
-			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' keeps its state between two executions. A function resets that state at each call. Leave the node out of the selection."), *KeyOf(Node)));
+			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' keeps its state between two executions. A function resets that state at each call, so the collapse would change the behavior. Leave the node out of the selection."), *KeyOf(Node)));
 		if (Cast<UK2Node_MacroInstance>(Node))
 			OutPlan.Refusals.Add(TEXT("Macro instances require expanded-body analysis and cannot be collapsed by this tool yet."));
 		if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
@@ -1090,7 +1090,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		}
 		FString Known;
 		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !Node->CanPasteHere(Probe.Graph))
-			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' (%s) cannot be placed in a function graph. Leave it out of the selection."), *KeyOf(Node), *Node->GetClass()->GetName()));
+			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' (%s) is not supported in a function graph. Leave it out of the selection."), *KeyOf(Node), *Node->GetClass()->GetName()));
 		for (UEdGraphPin* Pin : Node->Pins)
 		{
 			if (!Pin) continue;
