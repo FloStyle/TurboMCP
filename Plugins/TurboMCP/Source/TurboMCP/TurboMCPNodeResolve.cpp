@@ -330,7 +330,7 @@ namespace
 
 FString UTurboMCPReadToolset::ReadTurboMCPNodeResolve(const FString& NodeIds)
 {
-	const TArray<FString> Parts = FTurboMCPAssetResolver::SplitList(NodeIds);
+	const TArray<FString> Parts = TurboMCPNodeId::SplitList(NodeIds);
 	if (Parts.Num() == 0)
 	{
 		return TEXT("error: no node ID given. Pass one or more IDs separated by ")

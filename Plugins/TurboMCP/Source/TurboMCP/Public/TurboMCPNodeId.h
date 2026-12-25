@@ -128,6 +128,16 @@ namespace TurboMCPNodeId
 	int32 FindNodesByKey(const UEdGraph* InGraph, const FString& InKey,
 		TArray<UEdGraphNode*>& OutMatches);
 
+	/** Removes the quotes that `Make` puts around a graph name. A name without quotes is returned unchanged. */
+	FString UnquoteName(const FString& InName);
+
+	/**
+	 * Splits a list of node IDs or graph names on `,` or `|` into trimmed, non-empty parts.
+	 *
+	 * A separator inside double quotes is part of the name. The parts keep their quotes.
+	 */
+	TArray<FString> SplitList(const FString& InRaw);
+
 	/**
 	 * The shortest key length that is unique for this node inside its graph.
 	 *

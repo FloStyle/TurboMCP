@@ -17,6 +17,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPBlueprintJson.h"
 #include "TurboMCPBlueprintRead.h"
+#include "TurboMCPNodeId.h"
 #include "TurboMCPWidgetTree.h"
 
 /**
@@ -97,7 +98,13 @@ FString UTurboMCPReadToolset::ReadTurboMCPBlueprintLoad(
 	FTurboMCPBlueprintRead::FRequest Request;
 	Request.Detail = DetailLevel;
 	Request.TokenBudgetChars = BudgetChars;
-	Request.GraphFilter = FTurboMCPAssetResolver::SplitList(GraphFilter == TEXT("*") ? FString() : GraphFilter);
+	if (GraphFilter != TEXT("*"))
+	{
+		for (const FString& Name : TurboMCPNodeId::SplitList(GraphFilter))
+		{
+			Request.GraphFilter.Add(TurboMCPNodeId::UnquoteName(Name));
+		}
+	}
 
 	// Accumulate per-asset results before formatting the summary counts.
 	FString Result;

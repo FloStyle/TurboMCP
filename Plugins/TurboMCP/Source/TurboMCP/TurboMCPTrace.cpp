@@ -280,18 +280,9 @@ namespace TurboMCPTrace
 			return false;
 		}
 
-		if (!NodeId.IsEmpty())
+		for (const FString& Id : TurboMCPNodeId::SplitList(NodeId))
 		{
-			TArray<FString> Parts;
-			NodeId.ParseIntoArray(Parts, TEXT(","), /*InCullEmpty=*/true);
-			for (FString& Part : Parts)
-			{
-				const FString Trimmed = Part.TrimStartAndEnd();
-				if (!Trimmed.IsEmpty())
-				{
-					OutPlan.NodeIds.AddUnique(Trimmed);
-				}
-			}
+			OutPlan.NodeIds.AddUnique(Id);
 		}
 
 		if (OutPlan.Action == TEXT("arm"))
