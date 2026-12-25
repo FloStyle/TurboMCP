@@ -942,6 +942,8 @@ def record_routing_candidate(call, evidence, persist, case='J2'):
     row['undo_restored'] = read_positions(call, asset, graph) == row['before_positions'] and read_complete_graph(call, asset, graph) == row['before_graph']
     record_wire_checks(evidence, 'routing ' + case, row['preview_geometry'],
                        row['after_positions'] if case == 'cascade' else None, 300)
+    if case == 'cascade' and row['edit_measures']['diagonal execution length']['after'] != 0:
+        evidence['wire_problems'].append('routing cascade: an execution wire stays diagonal')
     persist()
     if not row['undo_restored']:
         raise RuntimeError('Routing undo did not restore original graph and coordinates')
