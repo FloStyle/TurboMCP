@@ -530,8 +530,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		}
 	}
 
-	Material->PostEditChange();
-
+	// This call also runs PostEditChange. A separate PostEditChange compiles the material one more time.
 	TArray<FString> CompileErrorsAfter = UMaterialEditingLibrary::RecompileMaterial(Material);
 
 	FString ReadError;

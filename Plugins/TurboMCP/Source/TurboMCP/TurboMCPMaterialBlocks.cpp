@@ -1231,8 +1231,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		++ReroutesRemoved;
 	}
 
-	Material->PostEditChange();
-
+	// This call also runs PostEditChange. A separate PostEditChange compiles the material one more time.
 	TArray<FString> const CompileErrorsAfter = UMaterialEditingLibrary::RecompileMaterial(Material);
 
 	FTurboMCPMaterial::FPlan ReadAfter;

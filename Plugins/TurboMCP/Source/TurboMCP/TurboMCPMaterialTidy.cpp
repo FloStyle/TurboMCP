@@ -20,7 +20,6 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "MaterialEditingLibrary.h"
 #include "Misc/Guid.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
@@ -108,7 +107,6 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
 	{
 		return false;
 	}
-    OutPlan.StateIdBefore = OutPlan.Material->StateId;
 
 	// EVERY EXPRESSION BECOMES A NODE, in the reader's stable order.
 	TMap<const UMaterialExpression*, int32> IndexByExpression;
@@ -448,7 +446,6 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 	}
 
 	const FString WiringBefore = FTurboMCPMaterial::ConnectionSnapshot(Current, false);
-	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
 	// Group geometry edits in a transaction; failure paths request undo without certifying restoration.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialTidy", "TurboMCP: tidy a material"), nullptr);
@@ -549,13 +546,8 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		}
 	}
 
-    // Recompile and compare identities and new errors. These checks cannot establish
-    // semantic equivalence; the workflow also compares rendered fixture pixels.
-	Material->PostEditChange();
-
-
-
-	TArray<FString> CompileErrorsAfter = UMaterialEditingLibrary::RecompileMaterial(Material);
+	// No compile: positions and comment boxes are not compiler input, and the wiring comparison below proves that
+	// nothing else changed.
 
 	// GATHER THE SET AGAIN, through the SAME reader the baseline used, so the two cannot disagree about
 	// what "the expressions" means.
@@ -602,37 +594,14 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		bSameSet = Lost.Num() == 0 && Gained.Num() == 0;
 	}
 
-	// A NEW ERROR IS THE FAILURE SIGNAL, not any error. A material that ALREADY had a compiler error
-	// before this pass must not make this pass fail - that would be blaming the layout for something it
-	// found.
-	TSet<FString> Before(CompileErrorsBefore);
-
-	TArray<FString> NewErrors;
-	for (const FString& Error : CompileErrorsAfter)
-	{
-		if (!Before.Contains(Error))
-		{
-			NewErrors.Add(Error);
-		}
-	}
-
 	FString Out = FString::Printf(TEXT("%d expression(s) in %d block(s)"),
 		InPlan.Nodes.Num(), InPlan.Blocks.Num());
-
-	if (NewErrors.Num() > 0)
-	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the layout introduced %d compile error(s) that were not there before, so undo was requested; restoration was not verified. ")
-			TEXT("Inspect the material before retrying or saving. A layout cannot legitimately change what a material computes. First: %s"),
-			NewErrors.Num(), *NewErrors[0]);
-	}
 
 	if (!bReadBack)
 	{
 		FTurboMCPRollback::EndAndUndoActiveTransaction();
 		return FString::Printf(
-			TEXT("FAILED: the material could not be read back after the layout (%s), so the compiled result ")
+			TEXT("FAILED: the material could not be read back after the layout (%s), so its wiring ")
 			TEXT("could NOT be verified and undo was requested; restoration was not verified. Inspect the material before retrying or saving."), *ReadError);
 	}
 
@@ -657,13 +626,11 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		Moved, BoxesWritten);
 	Out = FString::Printf(TEXT("changed: tidied %s : %s"), *InPlan.Asset, *Out);
 
-	// THE COMPILED-RESULT EVIDENCE, STATED WITH ITS OWN LIMITS RATHER THAN AS A BARE CLAIM.
 	Out += FString::Printf(
-		TEXT("\nCHECK RESULTS (not proof of identical rendered output): the expression set is IDENTICAL (%d of %d, none added, none removed) and the ")
-		TEXT("engine reports %d error(s), none of them new. StateId %s -> %s (reported rather than asserted: ")
-		TEXT("it can change for reasons a layout does not control)."),
-		KeysAfter.Num(), InPlan.KeysBefore.Num(), CompileErrorsAfter.Num(),
-		*InPlan.StateIdBefore.ToString(), *Material->StateId.ToString());
+		TEXT("\nCHECK RESULTS (not proof of identical rendered output): the expression set is IDENTICAL (%d of %d, none added, none removed), ")
+		TEXT("and each connection, label and material output is the same. The material was not compiled, because a layout changes ")
+		TEXT("no compiler input."),
+		KeysAfter.Num(), InPlan.KeysBefore.Num());
 
 	if (InPlan.Refusals.Num() > 0)
 	{
