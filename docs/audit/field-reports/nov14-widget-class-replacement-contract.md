@@ -10,12 +10,16 @@ EditTurboMCPWidgetClassReplace for issue #9. The edit follows this contract
 and does not wrap the engine helper. test-widget-class-replace runs the native
 tests. The [2.1.0 plan](../../release-2.1.0.md) holds the evidence.
 
+Named slot content and widget animations move with the widget when the new
+class has a match. The native tests cover an accepted CommonUI conversion
+(TextBlock to CommonTextBlock) and a refused one (a bound UButton event to a
+CommonUI button).
+
 Open:
 
 - The runtime migration from a ListView to a DynamicEntryBox: data population
-  and selection. The tools replace the designer widget only.
-- The native test covers the refusal of a UButton with a bound event to a
-  CommonUI button. No test covers an accepted CommonUI conversion.
+  and selection. The tools refuse this replacement, name each loss and give
+  the manual steps.
 
 ## Required outcome
 

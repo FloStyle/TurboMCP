@@ -18,5 +18,8 @@ namespace TurboMCPWidgetClassReplace
 	 * test can drive the rollback through the real edit. The edit clears the flag. Game thread only.
 	 */
 	extern bool bFailNextEditForTest;
+
+	/** Makes the next edit fail after the new widget enters the tree and before its content moves. The edit clears the flag. Game thread only. */
+	extern bool bFailNextEditMidwayForTest;
 #endif
 }
