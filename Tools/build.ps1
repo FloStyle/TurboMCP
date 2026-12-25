@@ -6,18 +6,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 <#
 .SYNOPSIS
-    Builds the plugin's editor target, with NO PATH OF ANYONE'S MACHINE in it.
+    Builds the plugin's editor target.
 
 .DESCRIPTION
-    The README used to tell a reader to run
-
-        & cmd.exe /c "cd /d C:\UnrealEngine && Engine\Build\BatchFiles\Build.bat ..."
-
-    WHICH IS ONE MACHINE'S LAYOUT WRITTEN AS AN INSTRUCTION. This script does the same thing and finds the
-    engine the way the rest of `Tools/` does: the `-Engine` argument, then `TURBOMCP_ENGINE`, then
-    `UE_ROOT`, then the Epic launcher registry, then the conventional source-build locations - AND IT
-    PREFERS THE ONE WHOSE VERSION MATCHES THE PIN IN `engine.lock.json`, because a machine can have several engines and a build
-    against the wrong one fails inside the engine's own headers.
+    Finds the engine from -Engine, the environment or workspace.local.json. Refuses an engine that
+    does not match engine.lock.json.
 
     IT ALSO STOPS THE EDITOR FIRST, because the running editor holds `UnrealEditor-TurboMCP.dll` open and
     the link step fails with `LNK1104` - a message about a file lock that reads like a build error.
