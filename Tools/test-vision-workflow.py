@@ -12,6 +12,10 @@ before = set(folder.glob('*/vision-review.txt'))
 s = Session(); s.connect()
 # A focused review must not rerun unrelated mutation/PIE scenarios.
 import os
+def focused_run():
+    """End a focused run whose checks passed. It is no pass, because the main case of the suite did not run."""
+    print('RESULT: BLOCKED (focused run; its checks passed, and the suite did not run)')
+    raise SystemExit(3)
 if os.environ.get('TMCP_SLATE_VISIBILITY_ONLY') == '1':
     name = 'TurboMCP.Workflow.SlateVisibility'
     evidence = folder / 'slate-visibility.txt'
@@ -23,8 +27,7 @@ if os.environ.get('TMCP_SLATE_VISIBILITY_ONLY') == '1':
     if evidence.exists(): print(evidence.read_text(encoding='utf-8-sig'))
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh visibility evidence missing')
-    print('RESULT: PASS reproduction; stock visibility mismatch remains unresolved')
-    raise SystemExit(0)
+    focused_run()
 
 if os.environ.get('TMCP_PIE_STOP_ONLY') == '1':
     name = 'TurboMCP.Workflow.PIEStop'
@@ -40,8 +43,7 @@ if os.environ.get('TMCP_PIE_STOP_ONLY') == '1':
         raise RuntimeError('Teardown script error replaced the outer RunTests result: ' + result)
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh PIE stop evidence missing')
-    print('RESULT: PASS; the stock stop result and the outer report keep their values after a teardown script error')
-    raise SystemExit(0)
+    focused_run()
 
 if os.environ.get('TMCP_RENAME_HELP_ONLY') == '1':
     evidence = []
@@ -59,8 +61,7 @@ if os.environ.get('TMCP_RENAME_HELP_ONLY') == '1':
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'function-rename-help.txt').write_text('\n\n'.join(evidence), encoding='utf-8')
     print('\n\n'.join(evidence))
-    print('RESULT: PASS focused function rename live help; no mutation or PIE scenarios run')
-    raise SystemExit(0)
+    focused_run()
 
 # Audit the live registered help, not just C++ comments or generated docs.
 help_specs = {
@@ -104,11 +105,11 @@ def common_play():
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh CommonUI evidence missing')
     print('IGNORED TELEMETRY WARNINGS:', check_play_reports(evidence.read_text(encoding='utf-8-sig')))
-    print('RESULT: PASS CommonUI controller workflow')
+    print('CommonUI controller workflow passed')
 import os
 if os.environ.get('TURBOMCP_VISION_SCENARIO') == 'commonui' or os.environ.get('TMCP_COMMON_PLAY_ONLY') == '1':
     common_play()
-    raise SystemExit(0)
+    focused_run()
 
 raw = s.call(support['AUTO_TOOLSET'], 'RunTests', {'testNames':['TurboMCP.Workflow.Vision']})
 print(raw)

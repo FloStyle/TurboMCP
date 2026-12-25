@@ -98,6 +98,15 @@ def commands(request, engine):
     return steps
 
 
+def child_environment(inherited):
+    """The caller's environment without automation overrides and common credential variables.
+
+    A TMCP_* variable of an earlier focused run would make a suite skip its main case.
+    """
+    return {k:v for k,v in inherited.items() if not k.upper().startswith(('TURBOMCP_','TMCP_'))
+            and not any(w in k.upper() for w in ('TOKEN','SECRET','PASSWORD','API_KEY','AUTHORIZATION'))}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile',choices=['fast','offline','persistence-native',*ENGINE_PROFILES],default='fast')
@@ -128,8 +137,7 @@ def main():
     if not consumer:
         run.mkdir(parents=True)
         run_created=True
-    # Remove inherited automation overrides and common credential variables from children.
-    env={k:v for k,v in os.environ.items() if not k.startswith('TURBOMCP_') and not any(w in k.upper() for w in ('TOKEN','SECRET','PASSWORD','API_KEY','AUTHORIZATION'))}
+    env=child_environment(os.environ)
     env['PYTHONIOENCODING']='utf-8';env['MSBUILDDISABLENODEREUSE']='1'
     context={'repo':canonical(ROOT),'engine':engine,'pid':os.getpid(),'token':secrets.token_hex(32)}
     context_path=run/'context.json'

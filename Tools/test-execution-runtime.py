@@ -44,6 +44,9 @@ class ConsumerAdmissionTests(unittest.TestCase):
                     'archive_sha256': '2'*64, 'manifest_sha256': '3'*64}
         plan = {'schema': 1, 'commit': head, 'tree_digest': 'fixture', 'profile': 'consumer',
                 'suites': [], 'max_seconds': 60, 'consumer_artifact': artifact}
+        self.assertEqual(executor.child_environment({
+            'TMCP_LAYOUT_HANDOFF_ONLY': '1', 'TURBOMCP_RUNNER_SUITE_TIMEOUT': '5', 'SOME_TOKEN': 'x', 'PATH': 'kept'}),
+            {'PATH': 'kept'})
         with patch.object(executor, 'identity', return_value='fixture'):
             executor.validate_request(plan)
             self.assertEqual(executor.commands(plan, 'engine'), [
