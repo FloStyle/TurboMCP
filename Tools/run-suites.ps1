@@ -221,7 +221,7 @@ function Resolve-SuiteVerdict {
     $outputCaptured = ($output.Count -gt 0 -and ($output -join '').Trim().Length -gt 0)
     return New-TurboMCPVerdict -Suite $SuiteName -Verdict $verdict `
         -ExitCode $Run.ExitCode -TimedOut ([bool]$Run.TimedOut) `
-        -OutputCaptured $outputCaptured -LogPath $logPath
+        -OutputCaptured $outputCaptured -LogPath $logPath -Skipped (Get-TurboMCPSkipCount -Output $output)
 }
 
 function Start-EditorAndWait {
@@ -787,7 +787,7 @@ Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 $fullClock.Stop()
 
 Write-Output '=== SUMMARY ==='
-$passed = 0; $failed = 0; $blocked = 0; $timedOut = 0
+$passed = 0; $failed = 0; $blocked = 0; $timedOut = 0; $skippedChecks = 0
 foreach ($name in $Results.Keys) {
     $r = $Results[$name]
     $accept = Test-TurboMCPVerdictAcceptance $r
@@ -797,19 +797,19 @@ foreach ($name in $Results.Keys) {
     else { $failed++ }
     $mark = if ($accept.Accepted) { 'PASS' } elseif ($accept.Kind -eq 'blocked') { 'BLOCKED' } else { 'FAIL' }
     $detail = if ($accept.Accepted) { '' } else { ' <- ' + ($accept.Reasons -join '; ') }
+    if ($r.Skipped -gt 0) { $detail += "  [$($r.Skipped) check(s) skipped, not passed]"; $skippedChecks += $r.Skipped }
     $where = if ($r.LogPath) { "  [log: $($r.LogPath)]" } else { '' }
     Write-Output ("  {0,-7} {1,-28} {2}{3}{4}" -f $mark, $name, $r.Verdict, $detail, $where)
 }
-Write-Output ("  passed {0}, failed {1}, blocked {2}, timed out {3}, of {4}" -f `
-    $passed, $failed, $blocked, $timedOut, $Results.Count)
+Write-Output ("  passed {0}, failed {1}, blocked {2}, timed out {3}, of {4}; skipped checks {5}" -f `
+    $passed, $failed, $blocked, $timedOut, $Results.Count, $skippedChecks)
 
 # ---------------------------------------------------------------------------------------------
 # *** A MACHINE-READABLE ARTIFACT, BECAUSE A HUMAN-READ SUMMARY IS NOT A RELEASE MANIFEST. ***
 #
 # The release gate needs to be checked, and a checker that parses a formatted line is a checker that breaks
 # when the line is reworded. Each suite's verdict, exit code, timeout state, whether its output was captured,
-# and the path of its preserved log are written as JSON. `Tools/check-suite-manifest.py` reads it back and
-# refuses a manifest that contains a required suite which did not pass.
+# and the path of its preserved log are written as JSON.
 $manifestPath = Join-Path $script:SuiteLogRoot 'manifest.json'
 $manifestWritten = $false
 try {
@@ -829,6 +829,7 @@ try {
             reasons         = @($accept.Reasons)
             logPath         = $r.LogPath
             detail          = $r.Detail
+            skippedChecks   = $r.Skipped
         }
     }
     $manifest = [pscustomobject]@{
@@ -838,6 +839,7 @@ try {
         failed        = $failed
         blocked       = $blocked
         timedOut      = $timedOut
+        skippedChecks = $skippedChecks
         total         = $Results.Count
         suites        = $manifestSuites
     }

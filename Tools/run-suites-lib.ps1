@@ -46,7 +46,8 @@ function New-TurboMCPVerdict {
         [bool] $OutputCaptured = $true,
         [bool] $OutputTruncated = $false,
         [string] $LogPath = '',
-        [string] $Detail = ''
+        [string] $Detail = '',
+        [int] $Skipped = 0
     )
 
     [pscustomobject]@{
@@ -58,7 +59,23 @@ function New-TurboMCPVerdict {
         OutputTruncated = $OutputTruncated
         LogPath         = $LogPath
         Detail          = $Detail
+        Skipped         = $Skipped
     }
+}
+
+function Get-TurboMCPSkipCount {
+    <#
+    .SYNOPSIS
+        How many checks a suite printed as skipped.
+
+    .DESCRIPTION
+        A suite prints one `  SKIP <check>` line for each check that it could not run. A skip does not change the
+        verdict, but the summary and the manifest must show it, because a skipped check is not a pass. One space
+        after SKIP is part of the form: the knot preview prints `  SKIP  <wire>` for a wire that it leaves.
+    #>
+    [CmdletBinding()]
+    param([string[]] $Output)
+    return @($Output | Where-Object { $_ -cmatch '^\s+SKIP \S' }).Count
 }
 
 function Get-TurboMCPVerdict {

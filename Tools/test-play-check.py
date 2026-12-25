@@ -49,7 +49,6 @@ READ_TOOLSET = "TurboMCP.TurboMCPReadToolset"
 TOOL = "ReadTurboMCPPlayCheck"
 
 failures = []
-skips = []
 # A ONE-ELEMENT LIST RATHER THAN A MODULE-LEVEL `global` COUNTER, because `check` only ever increments and a
 # closure over a list cannot be accidentally rebound the way a bare assignment inside the function could.
 passed_checks = [0]
@@ -77,12 +76,6 @@ def run_native(session, name):
         check("the native test %s passes" % name, False, str(exc)[:240])
     else:
         check("the native test %s passes" % name, True)
-
-
-def skip(name, why):
-    print("  SKIP %s" % name)
-    print("       %s" % why)
-    skips.append(name)
 
 
 def call(session, seconds, map_path=""):
@@ -332,8 +325,8 @@ def main():
     # it makes the count agree with the log rather than only with itself. The counts are required to MATCH
     # rather than merely to be non-negative, which is why the offsets are taken around the same window.
     if log_path is None:
-        skip("the engine's own log was cross-checked against the report",
-             "no editor log file was found under TestProject/Saved/Logs, so there is nothing to cross-check.")
+        # The editor that answers these calls always writes this file.
+        check("an editor log file exists under TestProject/Saved/Logs for the cross-check", False)
     else:
         log_warnings, log_errors, _ = engine_log_counts(log_offset)
         reported_warnings = int(counts.group(1)) if counts else -1
@@ -368,19 +361,13 @@ def main():
           counts2 is not None and counts2.group(1) == "0" and counts2.group(2) == "0", final2[:240])
 
     print()
-    if skips:
-        print("  RECORDED: %d check(s) SKIPPED, not passed:" % len(skips))
-        for name in skips:
-            print("    %s" % name)
-        print()
-
     # THE COUNT IS COMPUTED, NOT PINNED. A hard-coded total drifts the moment a check is added or moved, and
     # this suite is the one place where "never pin a count" cannot apply to the RESULT LINE either.
     total = passed_checks[0] + len(failures)
     if failures:
         print("RESULT: FAIL (%d) -> %s" % (len(failures), ", ".join(failures)))
         return 1
-    print("RESULT: PASS (%d check(s) run, %d SKIPPED)" % (total, len(skips)))
+    print("RESULT: PASS (%d check(s) run)" % total)
     return 0
 
 
