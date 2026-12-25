@@ -99,7 +99,7 @@ server. The [design](../design/v2-telemetry-and-friction.md) lists what was veri
 
 ## Without telemetry: the local report
 
-1. Enable the call log in the TurboMCP panel (**Record every tool call**).
+1. Check that **Record every tool call** is selected in the TurboMCP panel. It is selected by default.
 2. Work with the agent.
 3. From a checkout of the TurboMCP repository, run:
 
@@ -112,7 +112,23 @@ The table shows calls, refusals by code, fallbacks, retries and oversize respons
 report hashes engine tool names; add `--show-engine-names` for a local diagnosis. To turn the
 statistics and a session report into issue drafts, follow [the feedback flow](../feedback-flow.md).
 
-The call log itself can contain project information in arguments and results. Keep it local.
+## The call log
+
+The call log is on by default when TurboMCP is enabled. It is a local file. TurboMCP does not send
+it, and the telemetry events above never contain its text.
+
+| Item | Value |
+| --- | --- |
+| Files | `Saved/Logs/TurboMCPCalls.jsonl` and one older file, `TurboMCPCalls.jsonl.1`, in the project directory |
+| Size | 4 MB for each file, and 16 KB for each record. A longer text is cut |
+| Each record | Time, session identifier, toolset, tool, duration, result size, error flag and refusal code |
+| Also, for a TurboMCP tool | The arguments and the start of the result. Both can contain asset names, paths and other project text |
+
+To turn the log off, clear **Record every tool call** in the TurboMCP panel or in **Editor
+Preferences > Plugins > TurboMCP**. The change applies immediately and stays after a restart. Only
+your user and project change. The existing files stay on disk; delete them if you do not want them.
+
+Do not share the files without a review of their content.
 
 ## Refusal codes
 
