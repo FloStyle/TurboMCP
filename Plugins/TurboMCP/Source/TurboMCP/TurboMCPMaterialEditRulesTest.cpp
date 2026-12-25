@@ -318,6 +318,7 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         Declaration->SetEditableName(Free[0]);
         const FString Planned = Preview();
         AddInfo(Planned);
+        TestTrue(TEXT("The preview tells what a failed edit does"), Planned.Contains(TEXT("A failed edit is undone, and the answer says if the graph is the same as before.")));
         const TArray<FString> Names = NamesOf(Planned, PreviewPrefix);
         const FString Edit = bBlocks ? UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset) : UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset);
         AddInfo(Edit);

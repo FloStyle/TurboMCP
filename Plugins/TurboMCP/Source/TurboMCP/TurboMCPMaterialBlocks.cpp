@@ -693,7 +693,7 @@ FString FTurboMCPMaterialBlocks::RenderPreview(const FPlan& InPlan)
 	Out += FString::Printf(
 		TEXT("\n\nthis edit ADDS %d label(s), MERGES %d usage group(s) and REMOVES %d reroute(s). It changes ")
 		TEXT("the listed graph elements; expression identities and compile errors are checked afterwards. ")
-		TEXT("Failure requests undo; full restoration is not verified."),
+		TEXT("A failed edit is undone, and the answer says if the graph is the same as before."),
 		InPlan.Crossings.Num(), InPlan.Merges.Num(), InPlan.InBlockReroutes.Num());
 	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
 	{
