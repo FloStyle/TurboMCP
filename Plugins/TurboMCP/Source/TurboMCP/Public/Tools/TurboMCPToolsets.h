@@ -1558,7 +1558,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 
 	/**
 	 * Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions, instances or materials with a collapsed graph.
-	 * Uses estimated expression sizes. Matching expression identities and compile errors do not prove identical rendered output.
+	 * Uses estimated expression sizes. Matching expression identities and connections do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; name their parent explicitly.
 	 * @param Force Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty.
 	 */
@@ -2635,8 +2635,8 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 		const FString& Text);
 
 	/**
-	 * Move material expressions and write comment boxes in an undo transaction; recompiles before and after layout and runs editor callbacks, but does not save; failure cleanup is attempted, not certified restoration; refused for a material with a collapsed graph and while the material is open in an asset editor.
-	 * Uses estimated expression sizes. Matching expression identities and compile errors do not prove identical rendered output.
+	 * Move material expressions and write comment boxes in an undo transaction; does not compile or save; failure cleanup is attempted, not certified restoration; refused for a material with a collapsed graph and while the material is open in an asset editor.
+	 * Uses estimated expression sizes. Matching expression identities and connections do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; name their parent explicitly.
 	 * @param Force Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty.
 	 */

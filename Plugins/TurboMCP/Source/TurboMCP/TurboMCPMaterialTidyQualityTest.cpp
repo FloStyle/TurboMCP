@@ -139,7 +139,9 @@ bool FTurboMCPMaterialTidyQualityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Stale plan refuses"), FTurboMCPMaterialTidy::Apply(Plan).StartsWith(TEXT("error:")));
     TestEqual(TEXT("Refusal preserves intervening edit"), Readers[0]->A.OutputIndex, 3);
     Readers[0]->A.OutputIndex = 1;
+    const FGuid ApplyState = Material->StateId;
     TestTrue(TEXT("Tidy applies"), FTurboMCPMaterialTidy::Apply(Plan).StartsWith(TEXT("changed:")));
+    TestEqual(TEXT("Layout edit does not compile"), Material->StateId, ApplyState);
     for (int32 Index = 0; Index < Readers.Num(); ++Index)
     {
         TestTrue(TEXT("Reader source preserved"), Readers[Index]->A.Expression == Value);

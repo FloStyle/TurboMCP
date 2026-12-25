@@ -20,8 +20,8 @@ class UMaterialFunctionInterface;
 
 /**
  * Plans left-to-right dependency columns and one descriptive comment box per column.
- * Preview loads a Material without compiling or editing it. Apply uses a transaction,
- * recompiles before and after changes, and checks expression identities and new errors.
+ * Preview loads a Material without editing it. Apply uses a transaction and checks the expression
+ * identities and the wiring. Neither compiles, because a layout changes no compiler input.
  * Those checks do not prove identical rendered output or guaranteed rollback.
  * Node bounds are estimates; existing boxes outside planned column edges are preserved.
  */
@@ -152,18 +152,6 @@ public:
 		/** The comment boxes that already existed, so a report can say what it kept. */
 		int32 ExistingBoxes = 0;
 
-		/**
-		 * The engine's compiled-state identifier BEFORE the layout.
-		 *
-		 * REPORTED RATHER THAN ASSERTED, because it can legitimately change for reasons that have nothing
-		 * to do with a layout - a background shader compile, a platform switch. The assertion rests on
-		 * the expression set instead.
-		 */
-		FGuid StateIdBefore;
-
-		/** The recompiler's own error lines before the layout, so a NEW error is what is refused. */
-		TArray<FString> CompileErrorsBefore;
-
 		/** True when the engine substituted a size for at least one expression. */
 		bool bUsedFallbackGeometry = false;
 
@@ -193,10 +181,10 @@ public:
 	static FString RenderPreview(const FPlan& InPlan);
 
 	/**
-	 * Writes the layout and checks expression identities and new compiler errors.
+	 * Writes the layout and checks the expression identities and the wiring. Does not compile.
 	 *
-	 * Returns the report. A layout that added or removed an expression, or that introduced a compile
-	 * error, is REPORTED AS A FAILURE with the difference named - never as a success with a note.
+	 * Returns the report. A layout that added or removed an expression, or that changed a connection, is
+	 * REPORTED AS A FAILURE with the difference named - never as a success with a note.
 	 */
 	static FString Apply(const FPlan& InPlan);
 };
