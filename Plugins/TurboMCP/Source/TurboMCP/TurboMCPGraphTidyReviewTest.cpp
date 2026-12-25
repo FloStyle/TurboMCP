@@ -103,4 +103,32 @@ bool FTurboMCPTidyBoxMembersTest::RunTest(const FString&)
 	TestEqual(TEXT("Each box keeps its members: ") + Edit, Members(), Before);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTidyChainCornerTest, "TurboMCP.Graph.TidyChainCorner", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPTidyChainCornerTest::RunTest(const FString&)
+{
+	FTurboMCPGraphTestFixture F(TEXT("BP_ChainCorner"));
+	TArray<UEdGraphNode*> Middle;
+	for (int32 Chain = 0; Chain < 3; ++Chain)
+	{
+		const int32 Y = Chain * 1500;
+		TArray<UEdGraphNode*> Nodes{F.AddEvent(*FString::Printf(TEXT("Start%d"), Chain)), F.AddPrint(), F.AddPrint()};
+		Place(Nodes[0], 100, Y);
+		Place(Nodes[1], 1300, Y + 350);
+		Place(Nodes[2], 2500, Y + 90);
+		TestTrue(TEXT("Links"), F.Link(Nodes[0], TEXT("then"), Nodes[1], TEXT("execute")) && F.Link(Nodes[1], TEXT("then"), Nodes[2], TEXT("execute")));
+		if (Chain == 1) Middle = Nodes;
+	}
+	TArray<FString> Ids;
+	for (const UEdGraphNode* Node : Middle) Ids.Add(F.Id(Node));
+	for (const TCHAR* Mode : {TEXT("rows"), TEXT("blocks")})
+	{
+		const FString Edit = Tidy(F, Mode, Ids);
+		FIntPoint Corner(MAX_int32, MAX_int32);
+		for (const UEdGraphNode* Node : Middle) Corner = Corner.ComponentMin(FIntPoint(Node->NodePosX, Node->NodePosY));
+		TestEqual(FString::Printf(TEXT("%s: the chain keeps its corner: %s"), Mode, *Edit), Corner, FIntPoint(100, 1500));
+		TestTrue(FString::Printf(TEXT("%s: the chain is compact"), Mode), Middle[2]->NodePosX < 1500);
+	}
+	return true;
+}
 #endif
