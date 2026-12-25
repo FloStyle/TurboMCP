@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "Tools" / "run-suites.ps1"
@@ -110,7 +111,7 @@ def main():
         return 1
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="tmcp-runner-verdicts-"))
-    fake = work / "fake-suites"
+    fake = work / "fake suites"  # The space is a case: the runner must quote the path of a suite.
     logs = work / "logs"
     fake.mkdir()
     logs.mkdir()
@@ -137,6 +138,13 @@ import sys
 print("  ok a check that passed")
 print("RESULT: PASS")
 sys.exit(0)
+''')
+    # The third line is tool output (a wire that the knot preview leaves), not a skipped check.
+    write_fake(fake, "test-fake-skip", '''\
+print("  ok a check that passed")
+print("  SKIP a check that needs a missing fixture")
+print("  SKIP  ABC123.then -> DEF456.execute")
+print("RESULT: PASS (1 check(s) run, 1 SKIPPED)")
 ''')
     # Three exit 0 children whose output contains a pass, but whose verdict is not a pass.
     write_fake(fake, "test-fake-fail-then-pass", '''\
@@ -191,6 +199,15 @@ sys.exit(0)
         record("H07 exactly one case executed", manifest is not None and manifest.get("total") == 1,
                "total: %s" % (manifest or {}).get("total"))
 
+        code, out, manifest = run_runner(fake, "test-fake-skip,test-fake-pass", log_root=logs)
+        entry = suite_entry(manifest, "test-fake-skip")
+        record("H07 a skipped check is counted in the manifest and the summary",
+               code == 0 and entry is not None and entry.get("skippedChecks") == 1
+               and manifest.get("skippedChecks") == 1
+               and suite_entry(manifest, "test-fake-pass").get("skippedChecks") == 0
+               and "[1 check(s) skipped, not passed]" in out and "skipped checks 1" in out,
+               str(entry))
+
         # --- H02: a blocked-only run -------------------------------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-blocked", log_root=logs)
         entry = suite_entry(manifest, "test-fake-blocked")
@@ -210,6 +227,9 @@ sys.exit(0)
                "manifest total: %s" % ((manifest or {}).get("total")))
 
         code, out, manifest = run_runner(fake, "test-fake-pass,test-fake-nosuchsuite", log_root=logs)
+        for request in ("all", None):
+            refused, _, _ = run_runner(fake, request, log_root=logs)
+            record("H03 a request for all suites is refused: %s" % request, refused == 2, "exit %d" % refused)
         record("H03 valid plus unknown refused", code == 2, "exit %d" % code)
         record("H03 valid plus unknown refused before execution",
                manifest is None or manifest.get("total") in (0, None),
@@ -255,6 +275,18 @@ sys.exit(0)
         if entry and entry.get("logPath") and pathlib.Path(entry["logPath"]).is_file():
             text = pathlib.Path(entry["logPath"]).read_text(encoding="utf-8", errors="replace")
             record("H05 partial output is in the log", "will never finish" in text)
+
+        # --- H05: the catalog gives the deadline of a suite, and the override can only shorten it ---
+        rows = [{"id": "test-fake-hang", "timeout_seconds": 2}, {"id": "test-fake-pass", "timeout_seconds": 90}]
+        (fake / "catalog.json").write_text(json.dumps({"suites": rows}), encoding="utf-8")
+        started = time.monotonic()
+        code, out, manifest = run_runner(fake, "test-fake-hang", log_root=logs, timeout_s=500)
+        elapsed = time.monotonic() - started
+        entry = suite_entry(manifest, "test-fake-hang")
+        record("H05 the catalog deadline stops a suite, and a longer override does not extend it",
+               code != 0 and entry is not None and entry.get("timedOut") is True and elapsed < 120,
+               "%.0f s" % elapsed)
+        (fake / "catalog.json").unlink()
 
         # --- the child tree, not the machine ------------------------------------------------------
         unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])

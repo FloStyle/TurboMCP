@@ -68,6 +68,12 @@ def main():
         print("       %s" % exc)
         loaded = False
     check("validate-repo.py loads", loaded)
+    if loaded:
+        native = "".join('IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTest,\n "%s", Flags)' % name
+                         for name in ("TurboMCP.A.Whole", "TurboMCP.B.Joined", "TurboMCP.C.Missing"))
+        scripts = ['run("TurboMCP.A.Whole")', '["TurboMCP.B." + name for name in ("Joined",)]', '"Missing"']
+        check("a native test that no suite starts is found",
+              module.unreached_native_tests(native, scripts) == ["TurboMCP.C.Missing"])
 
     if failures:
         print("FAIL: %d check(s)" % len(failures))

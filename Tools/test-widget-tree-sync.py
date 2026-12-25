@@ -176,12 +176,7 @@ def main():
     # so the tree must print them in THAT order. `D-48`: "a dialect that cannot express order would
     # silently reorder children on a round trip."
     # ---------------------------------------------------------------------------------------------
-    print_order = [name_of(w) for _, w in widgets]
     child_names = [name_of(w) for d, w in widgets if d > 0]
-    sorted_by_print = sorted(child_names, key=lambda n: print_order.index(n))
-    check("the children are printed in slot order rather than sorted or reversed",
-          child_names == sorted_by_print,
-          "children in print order: %s" % child_names)
 
     # AND IF THE CARD HAS THE CHILDREN THE KIT ADDS, THE ORDER IS THE KIT'S ORDER. Asserted ONLY when
     # they are present, because the fixture is shared and other suites rebuild it - a hard demand on a
