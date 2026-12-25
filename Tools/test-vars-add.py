@@ -43,7 +43,7 @@ def main():
     print()
     check("the preview names the asset", ASSET in preview)
     check("preview states target validation limits", "not the target Blueprint or existing names" in preview)
-    check("preview warns about partial changes", "can leave a partial list" in preview)
+    check("preview states the undo of a failed list", "An editor failure undoes the whole list" in preview)
     check("preview distinguishes full compilation", "does not perform a full compile or save" in preview)
 
     check("the preview counts the variables", "add 3 variable(s)" in preview)

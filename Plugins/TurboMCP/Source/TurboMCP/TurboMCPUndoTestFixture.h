@@ -19,7 +19,7 @@
 
 /**
  * Owns disposable assets and proves that one edit is one undo step (ARC05).
- * The destructor releases each asset, so nothing stays loaded for the next test.
+ * The destructor empties the undo history of the editor and proves that no asset stays loaded for the next test.
  */
 struct FTurboMCPUndoTestFixture
 {
@@ -41,16 +41,25 @@ struct FTurboMCPUndoTestFixture
 
 	~FTurboMCPUndoTestFixture()
 	{
+		TArray<TWeakObjectPtr<UObject>> Released;
+		Released.Reserve(Assets.Num());
 		for (UObject* const Asset : Assets)
 		{
 			FAssetRegistryModule::AssetDeleted(Asset);
 			Asset->ClearFlags(RF_Public | RF_Standalone);
-			Asset->MarkAsGarbage();
+			Released.Emplace(Asset);
 		}
 		for (UPackage* const Package : Packages)
 		{
 			Package->SetDirtyFlag(false); // Disposable, unsaved fixtures only.
-			Package->MarkAsGarbage();
+		}
+		// The undo records keep the assets alive. `MarkAsGarbage` would also release them, but the collector then clears
+		// each reference to them, and one run crashed in the collector at such a cleared reference.
+		GEditor->ResetTransaction(INVTEXT("TurboMCP undo test ends"));
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		for (const TWeakObjectPtr<UObject>& Asset : Released)
+		{
+			Test.TestFalse(TEXT("An asset of the test stays loaded: ") + GetNameSafe(Asset.Get()), Asset.IsValid());
 		}
 	}
 

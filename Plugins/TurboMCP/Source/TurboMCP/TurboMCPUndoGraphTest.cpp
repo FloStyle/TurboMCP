@@ -150,6 +150,8 @@ bool FTurboMCPUndoGraphTest::RunTest(const FString& Parameters)
 	{
 		Node->SetFromProperty(Destroyed, true, AActor::StaticClass());
 	});
+	// The first compile completes the new node. The state after an undo must be the state of a compiled asset.
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
 	auto BindNew = [&]
 	{
 		return UTurboMCPEditToolset::EditTurboMCPBindNewEvent(Asset, TEXT("Bindings"), Id(Bind), Bind->GetDelegatePin()->PinName.ToString(), TEXT("HandleDestroyed"));
