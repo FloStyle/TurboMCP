@@ -2309,8 +2309,8 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Does not change function signatures, compile, save or prove runtime behavior.
      * Preview validates a temporary graph; edit replans against the current graph.
      * A successful preview is not a reservation or a guarantee of later success.
-     * Live edits use a transaction. Failures attempt undo and report whether it
-     * completed; complete restoration is unverified, so inspect before retrying.
+     * Live edits use a transaction. A failure undoes the edit and compares the
+     * graph with its state before the edit; rollback=complete means that it is equal.
      * Success verifies created nodes and requested links, and reports their IDs.
      * Repeating new node forms creates another set of nodes; this is not idempotent.
      * Local labels name the PRECEDING node form. Prefer `(TypeId) ; label Name` for a pinless node,

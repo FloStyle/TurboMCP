@@ -6,7 +6,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -326,6 +326,9 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     const bool bDirtyBefore = B->GetOutermost()->IsDirty();
     Out.bDirtyBefore = bDirtyBefore;
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
+    // A joined transaction belongs to the caller, and the caller verifies its own rollback.
+    TOptional<FTurboMCPSourceSnapshot> Snapshot;
+    if (!bJoinCallerTransaction) Snapshot.Emplace(B, G);
     TUniquePtr<FScopedTransaction> Tx;
     if (!bJoinCallerTransaction)
         Tx = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"), nullptr);
@@ -344,24 +347,26 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     }
     auto FailEdit = [&]()
     {
-        bool Restored = false;
-        if (!bJoinCallerTransaction && OwnedId.IsValid() && Buffer && Buffer->ActiveCount == OwnedDepth)
+        // The state is unknown until the comparison with the snapshot.
+        Out.Rollback = ETurboMCPResultRollback::Failed;
+        Out.bChanged = true;
+        Out.Changed = 2;
+        DirtyGuard.bKeepChange = true;
+        if (bJoinCallerTransaction) return;
+        ETurboMCPUndo Undo = ETurboMCPUndo::Failed;
+        if (Buffer->ActiveCount == OwnedDepth)
         {
             Tx.Reset(); // Finalize exactly once before undoing our own record.
-            const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-            const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-            Restored = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+            Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
         }
-        // A joined transaction belongs to the caller, and the caller reports its own rollback.
-        if (!bJoinCallerTransaction && !Restored) TurboMCPTransactionGuard::NoteHostUndo();
-        // Undo returning true does not verify restoration of graph or callback state.
-        Out.Rollback = ETurboMCPResultRollback::Failed;
-        Out.bChanged = true; // Conservatively retain potentially modified state.
-        Out.Changed = 2; // Unknown until independent read-back verifies restoration.
-        DirtyGuard.bKeepChange = true;
-        Error += Restored
-            ? TEXT("; undo completed, but restoration was not verified; changes may remain. Inspect the graph before retrying. compile=not_run; save=not_requested")
-            : TEXT("; rollback was not completed; changes may remain. Inspect and restore the graph before retrying. compile=not_run; save=not_requested");
+        bool bRestored = false;
+        Error += TEXT("\n") + Snapshot->VerifyUndo(Undo, bRestored);
+        if (bRestored)
+        {
+            Out.Rollback = ETurboMCPResultRollback::Complete;
+            Out.bChanged = false;
+            Out.Changed = 0;
+        }
     };
 	B->Modify();
 	G->Modify();
