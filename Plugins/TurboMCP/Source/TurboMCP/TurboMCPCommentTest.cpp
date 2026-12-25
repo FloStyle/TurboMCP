@@ -104,6 +104,14 @@ bool FTurboMCPCommentTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A refused color changes nothing"), Outer->CommentColor.ToFColor(true) == FColor(0x3A, 0x6E, 0xA5));
 	TestTrue(TEXT("The other box keeps its stored color"), Inner->CommentColor == InnerColor);
 
+	const FString OuterKey = TurboMCPNodeId::MakeForNode(Outer, true);
+	const FString Recased = UTurboMCPEditToolset::EditTurboMCPComment(Blueprint->GetPathName(), Graph->GetName(), TEXT("set"), FString(), OuterKey, TEXT("OUTER"));
+	AddInfo(Recased);
+	TestTrue(TEXT("A change of letter case only is a change"), Recased.StartsWith(TEXT("changed:")) && Recased.Contains(TEXT("text: \"Outer\" -> \"OUTER\"")));
+	TestTrue(TEXT("The box has the new letter case"), Outer->NodeComment.Equals(TEXT("OUTER"), ESearchCase::CaseSensitive));
+	TestTrue(TEXT("The same text again changes nothing"), UTurboMCPEditToolset::EditTurboMCPComment(Blueprint->GetPathName(), Graph->GetName(),
+		TEXT("set"), FString(), OuterKey, TEXT("OUTER")).StartsWith(TEXT("unchanged:")));
+
 	// The inner box is empty and larger than each node, so only its rectangle can keep it inside.
 	const FString One = Edit(TEXT("fit"), Outer);
 	AddInfo(One);
