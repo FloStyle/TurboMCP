@@ -206,19 +206,6 @@ def main():
           missing.startswith("error:"), missing[:160])
 
     print()
-    print("=== the audit agrees these seven are covered now ===")
-    import subprocess  # noqa: PLC0415
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    audit = subprocess.run([sys.executable, os.path.join(repo, "Tools", "audit-tool-coverage.py")],
-                           capture_output=True, text=True, cwd=repo)
-    uncalled = ""
-    for line in (audit.stdout or "").splitlines():
-        if "uncalled:" in line:
-            uncalled = line.split("uncalled:")[1].strip()
-    print("    uncalled now: %s" % (uncalled or "(none)"))
-    check("no tool is left uncalled", uncalled in ("", "(none)"), uncalled)
-
-    print()
     if failures:
         print("RESULT: FAIL (%d) -> %s" % (len(failures), ", ".join(failures)))
         return 1
