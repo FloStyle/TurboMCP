@@ -12,7 +12,7 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphFixBackward"), (EDI
         if phrase not in help_text:
             raise RuntimeError(f"{tool} help lacks {phrase}: {help_text}")
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-for name in ("TurboMCP.Graph.BackwardReview", "TurboMCP.Graph.BackwardReroute"):
+for name in ("TurboMCP.Graph.BackwardReview", "TurboMCP.Graph.BackwardReroute", "TurboMCP.Graph.BackwardAnswer"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     support["parse_run_tests_report"](raw, name)

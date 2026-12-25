@@ -101,6 +101,9 @@ namespace
 	/** How many refusals the preview prints before it caps (`P6`). */
 	constexpr int32 MaxListedRefusals = 20;
 
+	/** How many moves the preview prints before it caps. */
+	constexpr int32 MaxListedMoves = 60;
+
 	/** How many keys a capped list NAMES. The count printed beside it is the total, and the report
 	 *  says when the two differ - a capped list printed as though it were complete is a wrong count. */
 	constexpr int32 MaxListedKeys = 12;
@@ -473,10 +476,27 @@ namespace
 	/** Appends a refusal, capped so a large graph cannot produce an unbounded answer (`P6`). */
 	void AddRefusal(FTurboMCPGraphFixBackward::FPlan& InOutPlan, const FString& InRefusal)
 	{
+		++InOutPlan.RefusalCount;
 		if (InOutPlan.Refusals.Num() < MaxListedRefusals)
 		{
 			InOutPlan.Refusals.Add(InRefusal);
 		}
+	}
+
+	/** The refusals of a plan with their total, or an empty text. */
+	FString RenderRefusals(const FTurboMCPGraphFixBackward::FPlan& InPlan)
+	{
+		if (InPlan.RefusalCount == 0) return FString();
+		FString Out = FString::Printf(TEXT("\n    refused (%d):"), InPlan.RefusalCount);
+		for (const FString& Refusal : InPlan.Refusals)
+		{
+			Out += FString::Printf(TEXT("\n      %s"), *Refusal);
+		}
+		if (InPlan.RefusalCount > InPlan.Refusals.Num())
+		{
+			Out += FString::Printf(TEXT("\n      (%d more not listed)"), InPlan.RefusalCount - InPlan.Refusals.Num());
+		}
+		return Out;
 	}
 }
 
@@ -1287,7 +1307,9 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				NearestDistance), /*bInPushed=*/false);
 	}
 
-    // Measurement was required before planning; reuse that geometry for pin alignment.
+    // Only a node that a rule moved is aligned. The caller did not ask to change the other nodes.
+    TSet<FString> MovedKeys;
+    for (const FMove& Move : OutPlan.Moves) MovedKeys.Add(Move.Key);
     // Alignment is conservative: preserve X, membership and collision guards.
     // Process exec from left to right, then pure producers from right to left.
     TArray<UEdGraphNode*> AlignNodes;
@@ -1298,7 +1320,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
     {
         UEdGraphNode* Live=AlignNodes[Kind?AlignNodes.Num()-1-Step:Step];
         const int32 I=IndexOfKey(Index,KeyOf(Live));
-        if (!Nodes.IsValidIndex(I) || Nodes[I].bUnreachable || Nodes[I].bIsKnot || Nodes[I].bIsPure != bool(Kind)) continue;
+        if (!Nodes.IsValidIndex(I) || Nodes[I].bUnreachable || Nodes[I].bIsKnot || Nodes[I].bIsPure != bool(Kind) || !MovedKeys.Contains(Nodes[I].Key)) continue;
         FNode& N=Nodes[I]; const UEdGraphPin* Own=nullptr; const UEdGraphPin* Peer=nullptr;
         for (const UEdGraphPin* P : Live->Pins)
         {
@@ -1485,23 +1507,20 @@ FString FTurboMCPGraphFixBackward::RenderPreview(const FPlan& InPlan)
 		}
 	}
 
-	if (InPlan.Refusals.Num() > 0)
-	{
-		Out += FString::Printf(TEXT("\n    refused (%d):"), InPlan.Refusals.Num());
-		for (const FString& Refusal : InPlan.Refusals)
-		{
-			Out += FString::Printf(TEXT("\n      %s"), *Refusal);
-		}
-	}
+	Out += RenderRefusals(InPlan);
 
 	if (InPlan.Moves.Num() > 0)
 	{
 		Out += TEXT("\n    the moves, in the order they would be applied:");
-		for (const FMove& Move : InPlan.Moves)
+		for (const FMove& Move : MakeArrayView(InPlan.Moves).Left(MaxListedMoves))
 		{
 			Out += FString::Printf(TEXT("\n      %-9s %s %s (%.0f,%.0f) -> (%.0f,%.0f)  %s"),
 				*Move.Rule, *Move.Key, *Move.ClassName, Move.FromX, Move.FromY, Move.ToX, Move.ToY,
 				*Move.Reason);
+		}
+		if (InPlan.Moves.Num() > MaxListedMoves)
+		{
+			Out += FString::Printf(TEXT("\n      (%d more moves not listed)"), InPlan.Moves.Num() - MaxListedMoves);
 		}
 	}
 
@@ -1533,12 +1552,12 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 		{
 			return FString::Printf(
 				TEXT("unchanged: no supported safe movement planned in %s of %s. Inspect the preview for remaining findings and refusals. Estimated wire length %.0f -> %.0f"),
-				*InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireLengthAfter);
+				*InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireLengthAfter) + RenderRefusals(InPlan);
 		}
 
 		return FString::Printf(
 			TEXT("unchanged: %s would be no better (wire length %.0f -> %.0f), so NOTHING was written and the graph is exactly as it was."),
-			*InPlan.GraphName, InPlan.WireLengthBefore, InPlan.WireLengthAfter);
+			*InPlan.GraphName, InPlan.WireLengthBefore, InPlan.WireLengthAfter) + RenderRefusals(InPlan);
 	}
 
 	// RESOLVE THE GRAPH AGAIN. `Plan`'s work is done and the graph is looked up fresh for the write, so a
@@ -1694,6 +1713,8 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 			TEXT("\n    left alone: %d backward DATA wire(s) that stay backward in the layout that the edit writes"),
 			InPlan.UncoveredDataWiresTotal);
 	}
+
+	Out += RenderRefusals(InPlan);
 
 	// THE RE-MEASURE IS REPORTED BESIDE THE PLANNED ONE, and a mismatch is a WARNING rather than a
 	// silence, because it means a planned position did not survive the write.

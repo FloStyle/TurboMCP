@@ -93,7 +93,8 @@ public:
 	/** One planned move, BY KEY rather than by pointer. */
 	struct FMove
 	{
-		/** Which rule asked for it, as a stable identifier: `R1`, `R1-push`, `R1-pure`, `R2`, `R3`. */
+		/** Which rule asked for it, as a stable identifier: `R1`, `R1-push`, `R1-pure`, `R2`, `R3`, and
+		 *  `alignment` for a node of these rules that is then put level with its wire. */
 		FString Rule;
 
 		FString Key;
@@ -122,8 +123,9 @@ public:
 		TArray<FBox> Boxes;
 		TArray<FMove> Moves;
 
-		/** Why a particular node was not moved, so the report can say rather than omit. */
+		/** Why a particular node was not moved. The list is capped, and `RefusalCount` is the total. */
 		TArray<FString> Refusals;
+		int32 RefusalCount = 0;
 
 		/** `backward-data` wires that stay backward in the layout the edit writes: the planned layout
 		 *  when the edit applies, else the current one. CAPPED, so it can be shorter than the count
