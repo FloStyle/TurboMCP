@@ -264,6 +264,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		LinksBySource.FindOrAdd(FTurboMCPMaterial::ConnectionKey(Link.SourceConnection)).Add(&Link);
 	}
 
+    TSet<FName> NamesInUse = FTurboMCPMaterial::LabelNamesInUse(Read);
     TArray<FString> Sources;
     LinksBySource.GetKeys(Sources);
     Sources.Sort();
@@ -302,6 +303,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
             Crossing.ProposedName += TEXT("_") + (OutputName.IsNone()
                 ? FString::FromInt(Crossing.SourceConnection.OutputIndex) : FTurboMCPMaterial::LabelNameFrom(OutputName.ToString()));
         }
+        Crossing.ProposedName = FTurboMCPMaterial::UniqueLabelName(Crossing.ProposedName, NamesInUse);
 
 		TArray<int32> SortedBlocks = Blocks.Array();
 		SortedBlocks.Sort([](int32 A, int32 B) { return A < B; });
@@ -945,6 +947,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 
 	TArray<FString> PlannedAdds;
 	TArray<FString> PlannedRemovals;
+	FString LabelLines;
 
 	for (const FCrossing& Crossing : InPlan.Crossings)
 	{
@@ -981,6 +984,8 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		{
 			Declaration->SetEditableName(Crossing.ProposedName);
 		}
+		LabelLines += FString::Printf(TEXT("\n@%s <- %s (read from %d block(s))"),
+			*Declaration->GetEditableName(), *Crossing.SourceKey, Crossing.ReaderBlocks.Num());
 
 		// THE DECLARATION READS THE VALUE IT NAMES. Without this the node forwards nothing, so every
 		// reader retargeted to it would compile to an unconnected input - a silently wrong material.
@@ -1327,11 +1332,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		TEXT("removed, %d input(s) retargeted"),
 		LabelsAdded, UsagesCreated, UsagesRemoved, ReroutesRemoved, InputsRetargeted);
 
-	for (const FCrossing& Crossing : InPlan.Crossings)
-	{
-		Out += FString::Printf(TEXT("\n@%s <- %s (read from %d block(s))"),
-			*Crossing.ProposedName, *Crossing.SourceKey, Crossing.ReaderBlocks.Num());
-	}
+	Out += LabelLines;
 	for (const FMerge& Merge : InPlan.Merges)
 	{
 		Out += FString::Printf(TEXT("\n@%s: %d usage node(s) merged in block %d"),

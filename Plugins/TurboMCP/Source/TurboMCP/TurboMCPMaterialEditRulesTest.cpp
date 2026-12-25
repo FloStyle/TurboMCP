@@ -13,6 +13,7 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -182,6 +183,64 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Each reader gets the original value through the label"),
                 Usage && Usage->Declaration && Usage->Declaration->Input.Expression == Value && Usage->Declaration->Input.OutputIndex == 1);
         }
+    }
+
+    // Two values with one caption, and a label that already has the first name: each name of a preview and of an
+    // answer is a declared label.
+    for (const bool bBlocks : {false, true})
+    {
+        FFixture Fixture;
+        Fixture.AddBox(1000, -50, 700, 1200, TEXT("First"));
+        Fixture.AddBox(2000, -50, 700, 1200, TEXT("Second"));
+        auto* Taken = Fixture.Add<UMaterialExpressionVectorParameter>(0, 0);
+        Taken->ParameterName = TEXT("Taken");
+        auto* Declaration = Fixture.Add<UMaterialExpressionNamedRerouteDeclaration>(400, 0);
+        Declaration->Input.Connect(0, Taken);
+        UMaterialExpression* Values[2];
+        for (int32 Index = 0; Index < 2; ++Index) Values[Index] = Fixture.Add<UMaterialExpressionMultiply>(0, 500 + Index * 500);
+        UMaterialExpressionAdd* Readers[2];
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            Readers[Index] = Fixture.Add<UMaterialExpressionAdd>(1050 + Index * 1000, 0);
+            Readers[Index]->A.Connect(0, Values[0]);
+            Readers[Index]->B.Connect(0, Values[1]);
+        }
+        auto* Result = Fixture.Add<UMaterialExpressionAdd>(3000, 0);
+        Result->A.Connect(0, Readers[0]);
+        Result->B.Connect(0, Readers[1]);
+        const FString Asset = Fixture.Finish(Result);
+        auto Preview = [&]() { return bBlocks ? UTurboMCPPreviewToolset::PreviewTurboMCPMaterialBlocks(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialLabelPromote(Asset); };
+        auto NamesOf = [](const FString& Text, const TCHAR* Prefix)
+        {
+            TArray<FString> Lines, Names;
+            Text.ParseIntoArrayLines(Lines);
+            for (const FString& Line : Lines)
+            {
+                FString Name = Line.TrimStart();
+                if (!Name.RemoveFromStart(Prefix)) continue;
+                Name.Split(TEXT(" "), &Name, nullptr);
+                Names.Add(Name);
+            }
+            return Names;
+        };
+        const TCHAR* PreviewPrefix = bBlocks ? TEXT("+ @") : TEXT("LABEL @");
+        // The first proposed name is taken by a label of the author.
+        const TArray<FString> Free = NamesOf(Preview(), PreviewPrefix);
+        if (!TestEqual(TEXT("Two labels are planned"), Free.Num(), 2)) return false;
+        Declaration->SetEditableName(Free[0]);
+        const FString Planned = Preview();
+        AddInfo(Planned);
+        const TArray<FString> Names = NamesOf(Planned, PreviewPrefix);
+        const FString Edit = bBlocks ? UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset) : UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset);
+        AddInfo(Edit);
+        TestTrue(TEXT("The edit with repeated captions succeeds"), Edit.StartsWith(TEXT("changed:")));
+        TestTrue(TEXT("The answer has the names of the preview"), NamesOf(Edit, TEXT("@")) == Names);
+        TSet<FString> Declared;
+        for (UMaterialExpression* Expression : Fixture.Material->GetExpressions())
+            if (const auto* Label = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression)) Declared.Add(Label->GetEditableName());
+        TestEqual(TEXT("Three different labels exist"), Declared.Num(), 3);
+        for (const FString& Name : Names)
+            TestTrue(TEXT("Each announced name is a new, declared label: ") + Name, Declared.Contains(Name) && Name != Free[0]);
     }
 
     // A texture parameter that a material function declares can be set on an instance.

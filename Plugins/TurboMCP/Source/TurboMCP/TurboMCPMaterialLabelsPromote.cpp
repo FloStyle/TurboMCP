@@ -181,6 +181,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 	Sources.Sort();
 
 	OutPlan.ValuesExamined = Sources.Num();
+	TSet<FName> NamesInUse = FTurboMCPMaterial::LabelNamesInUse(Read);
 
 	for (const FString& SourceKey : Sources)
 	{
@@ -213,7 +214,6 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Name += TEXT("_") + Outputs[OutputIndex].OutputName.ToString();
 		else
 			Name += FString::Printf(TEXT("_Output%d"), OutputIndex);
-		Promotion.ProposedName = FTurboMCPMaterial::LabelNameFrom(Name);
 
 		if (UMaterialExpressionNamedRerouteDeclaration* const* Existing =
 				DeclarationsBySource.Find(SourceKey))
@@ -221,6 +221,10 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Promotion.bAlreadyDeclared = true;
 			Promotion.ExistingDeclaration = *Existing;
 			Promotion.ProposedName = (*Existing)->GetEditableName();
+		}
+		else
+		{
+			Promotion.ProposedName = FTurboMCPMaterial::UniqueLabelName(FTurboMCPMaterial::LabelNameFrom(Name), NamesInUse);
 		}
 
 		OutPlan.InputsToRetarget += Promotion.Consumers.Num();
@@ -404,6 +408,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	int32 UsagesCreated = 0;
 
 	TArray<FString> PlannedDeclarations;
+	FString LabelLines;
 
 	for (const FPromotion& Promotion : InPlan.Promotions)
 	{
@@ -451,6 +456,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 				Declaration->SetEditableName(Promotion.ProposedName);
 			}
 		}
+
+		LabelLines += FString::Printf(TEXT("\n@%s <- %s (%d reader(s))"),
+			*Declaration->GetEditableName(), *Promotion.SourceKey, Promotion.DistinctReaders);
 
 		if (!Promotion.bAlreadyDeclared)
 		{
@@ -631,11 +639,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		TEXT("\n%d declaration(s) added, %d reused, %d usage node(s), %d input(s) retargeted"),
 		DeclarationsAdded, DeclarationsReused, UsagesCreated, InputsRetargeted);
 
-	for (const FPromotion& Promotion : InPlan.Promotions)
-	{
-		Out += FString::Printf(TEXT("\n@%s <- %s (%d reader(s))"),
-			*Promotion.ProposedName, *Promotion.SourceKey, Promotion.DistinctReaders);
-	}
+	Out += LabelLines;
 
 	// THE COMPILED-RESULT EVIDENCE, STATED WITH ITS OWN LIMITS RATHER THAN AS A BARE CLAIM.
 	Out += FString::Printf(
