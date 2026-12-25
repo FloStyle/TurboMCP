@@ -305,9 +305,6 @@ public:
         const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error);
 
 private:
-    /** False with an error when a planned box contains a node or a box that it does not contain now. */
-    static bool KeepsBoxMembers(const FPlan& InPlan, FString& OutError);
-
     /** One layout pass of Plan. With bAllowColumns, a compact lane moves up into columns that are free. */
     static bool PlanLayout(const FString& InAsset, const FString& InGraphName, bool bInForce, bool bInMergeGetters,
         const TArray<FString>& InNodeIds, FPlan& OutPlan, FString& OutError, const FString& MainPath,

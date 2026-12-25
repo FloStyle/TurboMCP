@@ -413,13 +413,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	{
 		for (const FRect& OtherRect : BoxRects)
 		{
-			const bool bContains = Encloses(OtherRect, BoxRect);
-			const bool bIdentical =
-				OtherRect.MinX == BoxRect.MinX && OtherRect.MinY == BoxRect.MinY
-				&& OtherRect.Width() == BoxRect.Width()
-				&& OtherRect.Height() == BoxRect.Height();
-
-			if (bContains && !bIdentical)
+			// Two equal rectangles enclose each other. Neither one is nested.
+			if (Encloses(OtherRect, BoxRect) && !Encloses(BoxRect, OtherRect))
 			{
 				++Report.NestedBoxCount;
 				break;
@@ -748,14 +743,12 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
     {
         const UEdGraphNode* BoxNode=Boxes[BoxIndex];
         const FRect Bounds=BoxRects[BoxIndex]; double OccupiedArea=0; int32 Members=0;
-        const auto IsSame = [](const FRect& A, const FRect& B)
-        { return A.MinX == B.MinX && A.MinY == B.MinY && A.MaxX == B.MaxX && A.MaxY == B.MaxY; };
         InnerBoxes.Reset();
         for (int32 Index = 0; Index < BoxRects.Num(); ++Index)
             if (Index != BoxIndex && Encloses(Bounds, BoxRects[Index])) InnerBoxes.Add(BoxRects[Index]);
         ChildBoxes.Reset();
         for (const FRect& R : InnerBoxes)
-            if (!IsSame(Bounds, R) && !InnerBoxes.ContainsByPredicate([&](const FRect& Other) { return Encloses(Other, R) && !IsSame(Other, R); }))
+            if (!Encloses(R, Bounds) && !InnerBoxes.ContainsByPredicate([&R](const FRect& Other) { return Encloses(Other, R) && !Encloses(R, Other); }))
                 ChildBoxes.Add(R);
         for (const FRect& Child : ChildBoxes) OccupiedArea += Child.Width() * Child.Height();
         for(const FRect& R:FlowRects)

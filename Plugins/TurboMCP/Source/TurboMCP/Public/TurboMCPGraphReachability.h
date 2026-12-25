@@ -26,4 +26,7 @@ namespace TurboMCPGraphReachability
 	 * by graph readers, dead-node previews and layout reports.
 	 */
 	void MarkReachable(const UEdGraph* InGraph, TSet<const UEdGraphNode*>& OutReachable);
+
+	/** True when the node has an execution pin. False for null. */
+	bool HasExecPin(const UEdGraphNode* InNode);
 }
