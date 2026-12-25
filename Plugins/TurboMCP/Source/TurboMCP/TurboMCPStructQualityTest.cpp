@@ -16,6 +16,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphSchema_K2.h"
 #include "Sound/SoundBase.h"
+#include "TurboMCPStruct.h"
 #include "TurboMCPTypeParser.h"
 #include "Misc/ScopeExit.h"
 
@@ -84,7 +85,11 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Undo keeps the default"),CountDefault(),FString(TEXT("5")));
     TestTrue(TEXT("Default set before the rejected edit"),Edit(TEXT("Count: int, default=7")).StartsWith(TEXT("changed:")));
     const FString RejectedDefault=Edit(TEXT("Count: int, default=not_an_integer"));
-    TestTrue(TEXT("Rejected default reports partial"),RejectedDefault.StartsWith(TEXT("partial:")));
+    TestTrue(TEXT("Rejected default is refused before the edit"),RejectedDefault.StartsWith(TEXT("error:")) && RejectedDefault.Contains(TEXT("invalid default")));
+    TestTrue(TEXT("Preview refuses the same default"),UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path,TEXT("Count: default=not_an_integer")).Contains(TEXT("invalid default")));
+    TestTrue(TEXT("String default set"),Edit(TEXT("Label: default=Hello")).StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("A change of letter case is accepted"),Edit(TEXT("Label: default=HELLO")).StartsWith(TEXT("changed:")));
+    for (const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Label")) TestTrue(TEXT("The new letter case is stored"),D.DefaultValue.Equals(TEXT("HELLO"),ESearchCase::CaseSensitive));
     // F04: the refused text must not replace the stored default.
     TestEqual(TEXT("Rejected default keeps the stored default"),CountDefault(),FString(TEXT("7")));
     // A new struct takes the category the same way.
@@ -99,7 +104,7 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("New field default"),Amount.DefaultValue,FString(TEXT("3")));
     }
     const FString InvalidNew=UTurboMCPEditToolset::EditTurboMCPStructNew(Path+TEXT("_InvalidDefault"),TEXT("Count: int, default=not_an_integer")); AddInfo(InvalidNew);
-    TestTrue(TEXT("Rejected new default reports partial"),InvalidNew.StartsWith(TEXT("partial:")));
+    TestTrue(TEXT("Rejected new default creates no struct"),InvalidNew.StartsWith(TEXT("error:")) && !FindObject<UUserDefinedStruct>(nullptr,*(Path+TEXT("_InvalidDefault.")+Name+TEXT("_InvalidDefault"))));
     UPackage* DependentPackage = CreatePackage(*(Path + TEXT("_Dependent")));
     UBlueprint* Dependent = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), DependentPackage,
         TEXT("BP_StructDependent"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -194,6 +199,25 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestFalse(TEXT("Recursive change refused"), Edit(*FString::Printf(TEXT("Early: int, Actor: %s"), *Struct->GetPathName())).StartsWith(TEXT("changed:")));
     TestTrue(TEXT("Nothing changed before the refusal"), Field(TEXT("Early")).FriendlyName.IsEmpty());
     TestFalse(TEXT("A new field needs a type"), Edit(TEXT("NoType: tooltip=x")).StartsWith(TEXT("changed:")));
+
+    // Another struct that contains this struct is a reader, so a removal needs force.
+    const FString OuterPath = Path + TEXT("_Outer");
+    TestTrue(TEXT("Outer struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(OuterPath,
+        FString::Printf(TEXT("Inner: %s"), *Struct->GetPathName())).StartsWith(TEXT("changed:")));
+    if (UPackage* OuterPackage = FindPackage(nullptr, *OuterPath)) OuterPackage->SetDirtyFlag(false);
+    const FString NestedRemoval = Edit(TEXT("remove:Weight"));
+    TestTrue(TEXT("The outer struct is reported"), !NestedRemoval.StartsWith(TEXT("changed:")) && NestedRemoval.Contains(OuterPath));
+    TestFalse(TEXT("The field stays without force"), Field(TEXT("Weight")).FriendlyName.IsEmpty());
+
+    // A plan that became stale: the first change succeeds, the second change does not find its field.
+    FTurboMCPStruct::FPlanFields Plan;
+    FString Error;
+    TestTrue(TEXT("Stale plan is made"), FTurboMCPStruct::PlanFieldEdits(Path, TEXT("Weight: default=9, remove:Added, force=1"), Plan, Error));
+    AddInfo(Error);
+    FStructureEditorUtils::RemoveVariable(Struct, Field(TEXT("Added")).VarGuid);
+    const FString Stale = FTurboMCPStruct::ApplyFields(Plan); AddInfo(Stale);
+    TestTrue(TEXT("The complete edit is rolled back"), Stale.StartsWith(TEXT("unchanged:")) && Stale.Contains(TEXT("rolled back")));
+    TestEqual(TEXT("The earlier change is taken back"), Field(TEXT("Weight")).DefaultValue, FString(TEXT("5")));
     return true;
 }
 #endif
