@@ -337,6 +337,16 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A second batch edit is accepted"), UTurboMCPEditToolset::EditTurboMCPBatchEdit(Payload).StartsWith(TEXT("changed")));
     TestTrue(TEXT("The undo of the second batch edit runs"), GEditor->UndoTransaction(false) && ControlSnapshot.Matches(Difference));
 
+    // The undo invalidates the dependency cache of a compiled asset. That is no source difference and needs no recovery.
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    Ops.Reset();
+    if (!TestTrue(TEXT("Compiled baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString CompiledResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure on a compiled asset: ") + CompiledResult);
+    TestTrue(TEXT("Compiled baseline restoration verified"), CompiledResult.StartsWith(TEXT("unchanged"))
+        && CompiledResult.Contains(TEXT("recoveryRequired=false")));
+
     // Repeat against an already dirty asset: restoration must not erase prior work.
     Package->SetDirtyFlag(true);
     Ops.Reset();
