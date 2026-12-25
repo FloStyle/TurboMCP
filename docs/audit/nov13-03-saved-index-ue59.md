@@ -111,7 +111,7 @@ A script read the `FiBData` tag of each package in `Engine/Content` and `Engine/
 `Tools/test-node-search-json.py` runs both C++ automation tests.
 
 - `TurboMCP.Read.SavedSearchTag`: fields and filters on a tag that the engine writer makes, each text type, the older layouts, bad versions, sizes, counts, lengths, depths and JSON forms, truncated tags, and 3000 tags with changed characters.
-- `TurboMCP.Read.SavedSearchSkippedAssets`: a saved map and three saved Blueprints that refer to it. One is a candidate, one has a string table text, one has an empty tag. The test checks the rows, the counts, that no asset loads, and that no fixture package is in memory after the search.
+- `TurboMCP.Read.SavedSearchSkippedAssets`: a saved map, a redirector to the map, and three saved Blueprints that refer to the redirector. The engine refuses to save a Blueprint with a direct reference to another map. One is a candidate, one has a string table text, one has an empty tag. The test checks the rows, the counts, that no asset loads, and that no fixture package is in memory after the search.
 
 At each engine upgrade, run both tests. The first test uses the engine writer, so it fails when a text layout changes.
 
