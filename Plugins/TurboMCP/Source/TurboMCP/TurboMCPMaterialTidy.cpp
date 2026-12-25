@@ -104,6 +104,10 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
         OutError = TEXT("Material functions are not supported by Material Tidy. Pass a Material asset.");
         return false;
     }
+	if (OutError = FTurboMCPMaterial::CollapsedGraphRefusal(Read); !OutError.IsEmpty())
+	{
+		return false;
+	}
     OutPlan.StateIdBefore = OutPlan.Material->StateId;
 
 	// EVERY EXPRESSION BECOMES A NODE, in the reader's stable order.

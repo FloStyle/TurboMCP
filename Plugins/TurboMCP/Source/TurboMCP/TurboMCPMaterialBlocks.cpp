@@ -189,6 +189,11 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		return false;
 	}
 
+	if (OutError = FTurboMCPMaterial::CollapsedGraphRefusal(Read); !OutError.IsEmpty())
+	{
+		return false;
+	}
+
 	// Planning only inspects the loaded graph. Compilation belongs to Apply, not preview.
 
 	for (UMaterialExpression* Expression : Read.Expressions)

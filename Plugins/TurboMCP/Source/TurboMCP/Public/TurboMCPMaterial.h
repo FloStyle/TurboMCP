@@ -139,6 +139,14 @@ public:
 	 */
 	static FString OpenEditorRefusal(const UObject* InAsset);
 
+	/**
+	 * Why the graph edits must not run on this material: it has a collapsed graph. Empty when it has none.
+	 *
+	 * The collapsed node shares its inputs with hidden reroutes, so an edit counts one input two times and can
+	 * delete a reroute that the node needs. New nodes would also go to the wrong graph.
+	 */
+	static FString CollapsedGraphRefusal(const FPlan& InPlan);
+
 	/** One exact value: the expression, its output and its mask. Two outputs of one expression are two values. */
 	static FString ConnectionKey(const FExpressionInput& InInput);
 
