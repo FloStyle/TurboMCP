@@ -391,4 +391,74 @@ bool FTurboMCPWidgetTreeEditRemoveTest::RunTest(const FString& Parameters)
 		Fixture.BP->GeneratedClass->GetDefaultObject<UUserWidget>()->GetDesiredFocusWidgetName(), FName(TEXT("Inner")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditFlagsTest,
+	"TurboMCP.WidgetTreeEdit.FlagsAndBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditFlagsTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+	UTextBlock* First = Fixture.Place<UTextBlock>(TEXT("First"), false);
+	UTextBlock* Second = Fixture.Place<UTextBlock>(TEXT("Second"), false);
+	UButton* Buy = Fixture.Place<UButton>(TEXT("Buy"), true);
+	FDelegateEditorBinding& Missing = Fixture.BP->Bindings.AddDefaulted_GetRef();
+	Missing.ObjectName = TEXT("Gone");
+	Missing.PropertyName = TEXT("Text");
+	FDelegateEditorBinding& Unbindable = Fixture.BP->Bindings.AddDefaulted_GetRef();
+	Unbindable.ObjectName = TEXT("First");
+	Unbindable.PropertyName = TEXT("NotADelegate");
+	auto EditFlags = [&](const TCHAR* Widgets, bool bVariable) { return UTurboMCPEditToolset::EditTurboMCPWidgetsAsVars(Fixture.Asset, Widgets, bVariable); };
+	auto EditBindings = [&]() { return UTurboMCPEditToolset::EditTurboMCPWidgetRetarget(Fixture.Asset); };
+	auto CheckRefused = [&](const TCHAR* When)
+	{
+		const FString Flags = EditFlags(TEXT("First,Second"), true);
+		TestTrue(FString::Printf(TEXT("%s, the flag edit is refused: %s"), When, *Flags), Flags.StartsWith(TEXT("unchanged:")) && !First->bIsVariable);
+		const FString Bindings = EditBindings();
+		TestTrue(FString::Printf(TEXT("%s, the binding edit is refused: %s"), When, *Bindings), Bindings.StartsWith(TEXT("unchanged:")) && Fixture.BP->Bindings.Num() == 2);
+	};
+	{
+		// A queued play request counts as a play session. The cancel below runs before the editor starts it.
+		GEditor->RequestPlaySession(FRequestPlaySessionParams());
+		TestTrue(TEXT("A play session is in progress"), GEditor->IsPlaySessionInProgress());
+		CheckRefused(TEXT("During play"));
+		GEditor->CancelRequestPlaySession();
+		TestFalse(TEXT("The play request is cancelled"), GEditor->IsPlaySessionInProgress());
+	}
+	{
+		FScopedTransaction Foreign(NSLOCTEXT("TurboMCPTest", "Foreign", "Edit of another tool"));
+		CheckRefused(TEXT("In a foreign transaction"));
+		Foreign.Cancel();
+	}
+
+	int32 Changes = 0;
+	const FDelegateHandle Handle = Fixture.BP->OnChanged().AddLambda([&Changes](UBlueprint*) { ++Changes; });
+	const FString Set = EditFlags(TEXT("First,Second"), true);
+	Fixture.BP->OnChanged().Remove(Handle);
+	TestTrue(TEXT("The flag edit succeeds: ") + Set, Set.StartsWith(TEXT("changed:")) && First->bIsVariable && Second->bIsVariable);
+	TestEqual(TEXT("Two flags cause one Blueprint change"), Changes, 1);
+	TestNotNull(TEXT("The skeleton has the new variable"), Fixture.BP->SkeletonGeneratedClass->FindPropertyByName(TEXT("Second")));
+	FString Undone = Fixture.Undo();
+	TestTrue(TEXT("The asset undo accepts the flag edit: ") + Undone, Undone.StartsWith(TEXT("changed:")));
+	TestTrue(TEXT("One undo restores both flags"), !First->bIsVariable && !Second->bIsVariable);
+
+	Fixture.BP->Status = BS_UpToDate;
+	const FString Removed = EditBindings();
+	TestTrue(TEXT("The binding edit succeeds: ") + Removed, Removed.StartsWith(TEXT("changed:")) && Fixture.BP->Bindings.IsEmpty());
+	TestTrue(TEXT("A missing widget has its own reason"), Removed.Contains(TEXT("Gone.Text, because the widget does not exist")));
+	TestTrue(TEXT("A missing delegate has its own reason"), Removed.Contains(TEXT("First.NotADelegate, because the widget's current class")));
+	TestTrue(TEXT("The Blueprint needs a compile"), Fixture.BP->Status == BS_Dirty);
+	Undone = Fixture.Undo();
+	TestTrue(TEXT("The asset undo accepts the binding edit: ") + Undone, Undone.StartsWith(TEXT("changed:")));
+	TestEqual(TEXT("One undo restores the bindings"), Fixture.BP->Bindings.Num(), 2);
+
+	Fixture.BP->Bindings.Reset();
+	Fixture.Compile();
+	const FString Event = UTurboMCPEditToolset::EditTurboMCPWidgetEvent(Fixture.Asset, Fixture.BP->UbergraphPages[0]->GetName(), TEXT("Buy"), TEXT("OnClicked"));
+	TestTrue(TEXT("Bound event fixture: ") + Event, Event.StartsWith(TEXT("changed")));
+	const FString Off = EditFlags(TEXT("Buy"), false);
+	TestTrue(TEXT("A widget with a designer event keeps its variable: ") + Off, Off.StartsWith(TEXT("unchanged:")) && Buy->bIsVariable);
+	TestTrue(TEXT("The refusal names the event"), Off.Contains(TEXT("designer event OnClicked")));
+	return !HasAnyErrors();
+}
 #endif

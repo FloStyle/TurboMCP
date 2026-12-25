@@ -149,13 +149,19 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
         TArray<FString> References;
         for(UWidget* Widget:Targets) if(Widget->bIsVariable)
             for(UEdGraph* Graph:Graphs) if(Graph) for(UEdGraphNode* Node:Graph->Nodes)
-                if(const UK2Node_Variable* Variable=Cast<UK2Node_Variable>(Node))
-                    if(Variable->VariableReference.IsSelfContext() && Variable->VariableReference.GetMemberName()==Widget->GetFName())
-                        References.Add(FString::Printf(TEXT("%s: %s"),*Widget->GetName(),*TurboMCPNodeId::MakeForNode(Node,true)));
+            {
+                const UK2Node_Variable* Variable=Cast<UK2Node_Variable>(Node);
+                // The node binds the event through the generated variable. Without it, the event no longer runs.
+                const UK2Node_ComponentBoundEvent* Event=Cast<UK2Node_ComponentBoundEvent>(Node);
+                if(Variable && Variable->VariableReference.IsSelfContext() && Variable->VariableReference.GetMemberName()==Widget->GetFName())
+                    References.Add(FString::Printf(TEXT("%s: %s"),*Widget->GetName(),*TurboMCPNodeId::MakeForNode(Node,true)));
+                else if(Event && Event->GetComponentPropertyName()==Widget->GetFName())
+                    References.Add(FString::Printf(TEXT("%s: designer event %s, node %s"),*Widget->GetName(),*Event->DelegatePropertyName.ToString(),*TurboMCPNodeId::MakeForNode(Node,true)));
+            }
         if(!References.IsEmpty())
         {
             References.Sort();
-            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: no widget flags changed. Existing graph references use the requested widget variables: %s. Repair or remove those references before disabling Is Variable. This check covers self-variable nodes in this Blueprint, not external or dynamic references."),*FString::Join(References,TEXT("; "))));
+            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: no widget flags changed. Existing graph references use the requested widget variables: %s. Repair or remove those references before disabling Is Variable. This check covers self-variable and designer event nodes in this Blueprint, not external or dynamic references."),*FString::Join(References,TEXT("; "))));
         }
     }
 
