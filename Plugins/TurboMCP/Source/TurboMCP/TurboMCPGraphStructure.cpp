@@ -29,6 +29,7 @@
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_BaseAsyncTask.h"
@@ -43,6 +44,7 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "EdGraphNode_Comment.h"
+#include "TurboMCPGraphText.h"
 #include "TurboMCPGraphTidy.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
@@ -1209,6 +1211,10 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         for (UEdGraphPin* Other:Pin->LinkedTo) if (Other && Set.Contains(Other->GetOwningNode())) State.Internal.Add(Other);
         OriginalPins.Add(MoveTemp(State));
     }
+    FString Body;
+    TArray<FString> Issues;
+    const FString Before=FTurboMCPGraphText::EditSnapshot(*Blueprint,*Source,Body,Issues);
+    const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CollapseFunction","Collapse nodes to function"), nullptr);
     Blueprint->Modify();Source->Modify();
     for (UEdGraphNode* Node:Source->Nodes) if(Node) Node->Modify();
@@ -1216,7 +1222,21 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint,Destination,true,nullptr);
     UK2Node_FunctionEntry* Entry=nullptr;
     for (UEdGraphNode* Node:Destination->Nodes) if(auto* Found=Cast<UK2Node_FunctionEntry>(Node)) Entry=Found;
-    auto Fail=[&]() { Error=TEXT("partial: Function extraction failed after mutation. Nothing saved. Undo and inspect the source and new function before continuing."); return false; };
+    auto Fail=[&]()
+    {
+        const bool Undone=FTurboMCPRollback::EndAndUndoActiveTransaction();
+        if (!Undone || Before.IsEmpty() || Blueprint->FunctionGraphs.Contains(Destination)
+            || FTurboMCPGraphText::EditSnapshot(*Blueprint,*Source,Body,Issues)!=Before)
+        {
+            Error=TEXT("partial: Function extraction failed, and the rollback is not verified. Nothing saved. Inspect the source graph and the new function before you continue.");
+            return false;
+        }
+        // The skeleton class still has the new function, and its name would refuse a second try.
+        FKismetEditorUtilities::GenerateBlueprintSkeleton(Blueprint,true);
+        Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
+        Error=TurboMCPRefuse(ETurboMCPRefusal::VerifyFailed,TEXT("unchanged: Function extraction failed. The rollback restored the source graph and removed the new function. Nothing saved."));
+        return false;
+    };
     if (!Entry) return Fail();
     if (Pure) Entry->SetExtraFlags(Entry->GetExtraFlags()|FUNC_BlueprintPure);
     UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination,NAME_None,RF_Transactional);
@@ -1293,12 +1313,14 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
             ++PlacementAttempts;
             if (Fits(X,Y)) {Call->NodePosX=X;Call->NodePosY=Y;Placed=true;}
         }
-    if (!Placed)
-    {
-        Error=TEXT("partial: Function extracted, but the bounded placement search found no clear position for the replacement call in the original selection region. Nothing saved. Undo or arrange the call before continuing.");
-        return false;
-    }
     Source->NotifyGraphChanged();
+#if WITH_DEV_AUTOMATION_TESTS
+    if (FTurboMCPGraphStructure::bFailNextCollapseForTest)
+    {
+        FTurboMCPGraphStructure::bFailNextCollapseForTest=false;
+        return Fail();
+    }
+#endif
     for (const FOriginalPin& State:OriginalPins)
     {
         if (State.Pin->DefaultValue!=State.Value || State.Pin->DefaultObject!=State.Object || !State.Pin->DefaultTextValue.EqualTo(State.Text)) return Fail();
@@ -1318,9 +1340,15 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         if (Boundary.Inside->LinkedTo.Contains(Boundary.Outside) || Boundary.Outside->LinkedTo.Contains(Boundary.Inside)) return Fail();
     }
     Report=FString::Printf(TEXT("changed: Extracted %d nodes into function '%s'; replacement call: %s. Nothing saved. Compile and inspect both graphs before saving."),Selected.Num(),*Plan.MemberName,*KeyOf(Call));
+    // The position does not change the behavior, so it is no reason to refuse the collapse.
+    if (!Placed) Report+=TEXT("\nwarning: the area of the selection has no clear position for the replacement call, so the call overlaps another node. Move it, or tidy the graph.");
     return true;
 }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+bool FTurboMCPGraphStructure::bFailNextCollapseForTest = false;
+#endif
 
 bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FString& OutError)
 {

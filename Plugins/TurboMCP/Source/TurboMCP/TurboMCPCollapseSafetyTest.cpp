@@ -30,6 +30,8 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPGraphStructure.h"
+#include "TurboMCPGraphText.h"
 #include "TurboMCPNodeId.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
@@ -423,6 +425,46 @@ bool FTurboMCPCopyMembersTest::RunTest(const FString&)
 		const FString Answer = Copy({Call});
 		TestTrue(TEXT("Dispatcher of the target: ") + Answer, Answer.StartsWith(TEXT("changed")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseFailureTest, "TurboMCP.Workflow.CollapseFailure", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseFailureTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	UK2Node_VariableSet* First = F.Set(TEXT("A"), TEXT("1"));
+	UK2Node_VariableSet* Middle = F.Set(TEXT("B"), TEXT("2"));
+	UK2Node_VariableSet* Last = F.Set(TEXT("A"), TEXT("3"));
+	F.Link(F.Entry, ThenPin, First, ExecPin);
+	F.Link(First, ThenPin, Middle, ExecPin);
+	F.Link(Middle, ThenPin, Last, ExecPin);
+	F.Link(Last, ThenPin, F.Result, ExecPin);
+	// Each position in the area of the middle node touches a neighbour.
+	First->NodePosX = 900;
+	Middle->NodePosX = 1000;
+	Last->NodePosX = 1060;
+	const auto State = [&F]
+	{
+		FString Body;
+		TArray<FString> Issues;
+		return FTurboMCPGraphText::EditSnapshot(*F.Blueprint, *F.Graph, Body, Issues);
+	};
+	const FString Before = State();
+	const int32 Functions = F.Blueprint->FunctionGraphs.Num();
+	F.Package->SetDirtyFlag(false);
+	FTurboMCPGraphStructure::bFailNextCollapseForTest = true;
+	const FString Failed = F.Edit({Middle});
+	TestTrue(TEXT("A failed collapse is rolled back: ") + Failed, Failed.Contains(TEXT("unchanged: Function extraction failed")));
+	TestEqual(TEXT("The source graph is restored"), State(), Before);
+	TestEqual(TEXT("The new function is gone"), F.Blueprint->FunctionGraphs.Num(), Functions);
+	TestTrue(TEXT("The middle node is back"), Middle->GetGraph() == F.Graph && First->FindPinChecked(ThenPin)->LinkedTo.Contains(Middle->GetExecPin()));
+	TestFalse(TEXT("The package stays clean"), F.Package->IsDirty());
+
+	const FString Edit = F.Edit({Middle});
+	TestTrue(TEXT("A second try with the same name completes, with a warning: ") + Edit,
+		Edit.StartsWith(TEXT("changed:")) && Edit.Contains(TEXT("no clear position")));
+	const UK2Node_CallFunction* Call = F.Replacement();
+	if (TestNotNull(TEXT("Replacement call"), Call)) TestEqual(TEXT("The call is at the corner of the selection"), Call->NodePosX, 1000);
 	return true;
 }
 #endif
