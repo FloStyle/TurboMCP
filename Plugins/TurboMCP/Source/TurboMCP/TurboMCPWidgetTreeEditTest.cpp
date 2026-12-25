@@ -271,6 +271,56 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditStyleTextTest,
+	"TurboMCP.WidgetTreeEdit.StyleText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditStyleTextTest::RunTest(const FString& Parameters)
+{
+	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
+	UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
+	if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
+	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/StyleText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+	};
+	UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, Package, TEXT("BS_Text"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("StyleTextTest"));
+	FEdGraphPinType PinType;
+	PinType.PinCategory = UEdGraphSchema_K2::PC_String;
+	FBlueprintEditorUtils::AddMemberVariable(Style, TEXT("Label"), PinType, TEXT("Regular"));
+	PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
+	FBlueprintEditorUtils::AddMemberVariable(Style, TEXT("Kind"), PinType, TEXT("Plain"));
+	FKismetEditorUtilities::CompileBlueprint(Style);
+	const FString Asset = Style->GetPathName();
+	auto Edit = [&Asset](const TCHAR* Property, const FString& Value) { return UTurboMCPEditToolset::EditTurboMCPCommonButtonStyle(Asset, Property, Value); };
+	auto Value = [&Asset](const TCHAR* Property)
+	{
+		FString Text;
+		UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Asset, Property).Split(TEXT("\nvalue: "), nullptr, &Text);
+		return Text;
+	};
+
+	// The engine importer gives no message for these members, and the other members get their values.
+	const FString Before = Value(TEXT("ButtonPadding"));
+	for (const TCHAR* Bad : {TEXT("(Lef=5,Top=6)"), TEXT("(Left=wide,Top=6)"), TEXT("(Left=,Top=6)")})
+	{
+		const FString Answer = Edit(TEXT("ButtonPadding"), Bad);
+		TestTrue(FString::Printf(TEXT("%s is refused: %s"), Bad, *Answer), Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("Nothing changed.")));
+	}
+	TestTrue(TEXT("The answer names the unknown member"), Edit(TEXT("ButtonPadding"), TEXT("(Lef=5)")).Contains(TEXT("no field Lef")));
+	TestEqual(TEXT("A refusal keeps the value"), Value(TEXT("ButtonPadding")), Before);
+	TestTrue(TEXT("A partial value is accepted"), Edit(TEXT("ButtonPadding"), TEXT("(Left=5)")).StartsWith(TEXT("edited:")));
+
+	const FString Upper = Edit(TEXT("Label"), TEXT("REGULAR"));
+	TestTrue(TEXT("A change of letter case only is a change: ") + Upper, Upper.StartsWith(TEXT("edited:")));
+	TestTrue(TEXT("The style has the new letter case"), Value(TEXT("Label")).StartsWith(TEXT("REGULAR"), ESearchCase::CaseSensitive));
+	TestTrue(TEXT("The same value is unchanged"), Edit(TEXT("Label"), TEXT("REGULAR")).StartsWith(TEXT("unchanged:")));
+
+	// The engine stops the editor for a name of 1024 characters or more.
+	const FString Long = Edit(TEXT("Kind"), FString::ChrN(1100, TEXT('a')));
+	TestTrue(TEXT("A long name is refused: ") + Long.Left(400), Long.StartsWith(TEXT("error:")) && Long.Contains(TEXT("a name or a path has at most")));
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditBindWidgetTest,
 	"TurboMCP.WidgetTreeEdit.BindWidgetName", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditBindWidgetTest::RunTest(const FString& Parameters)

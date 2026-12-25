@@ -3,8 +3,9 @@
 """Check the designer tree edits, their undo and the scans that load Widget Blueprints.
 
 Each native case builds its own disposable fixtures: a rename with animation bindings, scans that load an
-asset, a shared style with child styles, a C++ BindWidget name, an add after an undo, a removal with its
-references, variable flags and bindings, a NoClear property, an abstract preview and inherited named slots.
+asset, a shared style with child styles, bad style texts, a C++ BindWidget name, an add after an undo, a
+removal with its references, variable flags and bindings, a NoClear property, an abstract preview and
+inherited named slots.
 """
 import os
 import runpy
@@ -17,7 +18,7 @@ from tmcp import Session  # noqa: E402
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NATIVE_CASES = ["TurboMCP.WidgetTreeEdit." + name for name in (
-    "RenameAnimation", "ScanLoadsCompiled", "StyleChildren", "BindWidgetName", "AddAfterUndo", "Remove",
+    "RenameAnimation", "ScanLoadsCompiled", "StyleChildren", "StyleText", "BindWidgetName", "AddAfterUndo", "Remove",
     "FlagsAndBindings", "NoClear", "AbstractPreview", "InheritedNamedSlot")]
 
 
