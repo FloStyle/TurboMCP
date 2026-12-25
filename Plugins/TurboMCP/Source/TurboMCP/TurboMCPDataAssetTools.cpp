@@ -240,7 +240,7 @@ FString FindDataAssetForRead(const FString& Selector, FPropertyReadTarget& Targe
             return LoadError;
         Target.bLoadAttempted = true;
         Object = StaticLoadObject(UDataAsset::StaticClass(), nullptr, *Resolved.ObjectPath, {},
-            LOAD_DisableCompileOnLoad | LOAD_NoRedirects | LOAD_NoWarn);
+            LOAD_NoRedirects | LOAD_NoWarn);
     }
     if (!IsValid(Object) || !Object->IsA<UDataAsset>() || Object->HasAnyFlags(PendingLoadFlags) ||
         Object->GetOuter() != Object->GetOutermost() ||
