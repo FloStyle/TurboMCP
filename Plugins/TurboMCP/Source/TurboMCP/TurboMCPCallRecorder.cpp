@@ -450,7 +450,7 @@ namespace
                             : TEXT("\ndirty_packages: before snapshot unavailable off game thread; changes cannot be attributed to this call");
                         if (!Delta.IsEmpty())
                         {
-                            if (Result.HasError()) Result = MakeError(Result.GetError() + Delta);
+                            if (Result.HasError()) Result = MakeError(InsertDirtyReport(Result.GetError(), Delta));
                             else Result = MakeValue(AppendDirtyReport(Result.GetValue(), Delta));
                         }
                     }

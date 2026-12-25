@@ -649,12 +649,12 @@ namespace
 	}
 
 	/**
-	 * Finds the refusal token at the start of an answer without a result line, and the text after it.
-	 * Counts `unchanged` only before `refused`, because a bare `unchanged:` also marks a no-op.
+	 * The position of the first character of the tool text in an answer, raw or in the engine envelope.
+	 * INDEX_NONE for JSON text that is not the envelope. `bOutEnveloped` tells that the text is JSON-escaped.
 	 */
-	bool FindLegacyRefusal(const FString& Answer, FStringView& OutBody)
+	int32 FindToolText(FStringView Text, bool& bOutEnveloped)
 	{
-		const FStringView Text(Answer);
+		bOutEnveloped = false;
 		int32 Cursor = 0;
 		auto SkipSpace = [&Text, &Cursor]()
 		{
@@ -669,30 +669,101 @@ namespace
 		};
 
 		SkipSpace();
-		if (At(TEXT('{')))
+		if (!At(TEXT('{')))
 		{
-			// The engine envelope puts the tool text in "returnValue". The search window is short
-			// because the key is the first member, condensed or printed with indentation.
-			const FStringView EnvelopeKey = TEXTVIEW("\"returnValue\"");
-			const int32 KeyAt = Text.Mid(Cursor, 64).Find(EnvelopeKey);
-			if (KeyAt == INDEX_NONE)
-			{
-				return false;
-			}
-			Cursor += KeyAt + EnvelopeKey.Len();
-			SkipSpace();
-			if (!At(TEXT(':')))
-			{
-				return false;
-			}
-			++Cursor;
-			SkipSpace();
-			if (!At(TEXT('"')))
-			{
-				return false;
-			}
-			++Cursor;
+			return Cursor;
 		}
+		// The engine envelope puts the tool text in "returnValue". The search window is short
+		// because the key is the first member, condensed or printed with indentation.
+		const FStringView EnvelopeKey = TEXTVIEW("\"returnValue\"");
+		const int32 KeyAt = Text.Mid(Cursor, 64).Find(EnvelopeKey);
+		if (KeyAt == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+		Cursor += KeyAt + EnvelopeKey.Len();
+		SkipSpace();
+		if (!At(TEXT(':')))
+		{
+			return INDEX_NONE;
+		}
+		++Cursor;
+		SkipSpace();
+		if (!At(TEXT('"')))
+		{
+			return INDEX_NONE;
+		}
+		bOutEnveloped = true;
+		return Cursor + 1;
+	}
+
+	/** True when a line of the tool text starts at `Position`. */
+	bool IsLineStart(FStringView Text, int32 ToolTextStart, int32 Position, bool bEnveloped)
+	{
+		if (Position <= ToolTextStart)
+		{
+			return Position == ToolTextStart;
+		}
+		if (!bEnveloped)
+		{
+			return Text[Position - 1] == TEXT('\n');
+		}
+		if (Text[Position - 1] != TEXT('n'))
+		{
+			return false;
+		}
+		// An even number of backslashes is escaped content, for example a line that a log excerpt quotes.
+		int32 Backslashes = 0;
+		for (int32 Index = Position - 2; Index >= ToolTextStart && Text[Index] == TEXT('\\'); --Index)
+		{
+			++Backslashes;
+		}
+		return Backslashes % 2 == 1;
+	}
+
+	/** True when only blank lines follow the line at `Position` in the tool text. */
+	bool IsLastLine(FStringView Text, int32 Position, bool bEnveloped)
+	{
+		bool bLineEnded = false;
+		for (int32 Index = Position; Index < Text.Len(); ++Index)
+		{
+			TCHAR Character = Text[Index];
+			if (bEnveloped && Character == TEXT('"'))
+			{
+				return true;
+			}
+			if (bEnveloped && Character == TEXT('\\') && ++Index < Text.Len())
+			{
+				Character = Text[Index] == TEXT('n') || Text[Index] == TEXT('r') ? TEXT('\n')
+					: Text[Index] == TEXT('t') ? TEXT('\t') : Text[Index];
+			}
+			if (Character == TEXT('\n') || Character == TEXT('\r'))
+			{
+				bLineEnded = true;
+			}
+			else if (bLineEnded && !FChar::IsWhitespace(Character))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Finds the refusal token at the start of an answer without a result line, and the text after it.
+	 * Counts `unchanged` only before `refused`, because a bare `unchanged:` also marks a no-op.
+	 */
+	bool FindLegacyRefusal(FStringView Text, int32 ToolTextStart, FStringView& OutBody)
+	{
+		if (ToolTextStart == INDEX_NONE)
+		{
+			return false;
+		}
+		int32 Cursor = ToolTextStart;
+		auto At = [&Text, &Cursor](TCHAR Character)
+		{
+			return Cursor < Text.Len() && Text[Cursor] == Character;
+		};
 
 		const FStringView Token = ReadWord(Text, Cursor);
 		if (Token.Equals(TEXT("unchanged"), ESearchCase::CaseSensitive))
@@ -851,12 +922,16 @@ namespace TurboMCPRefusal
 
 	ETurboMCPRefusal FromToolAnswer(const FString& Answer, bool bErrorCarrier)
 	{
-		// Search from the end: the authoritative line is the last one (ARC02), and a body may quote
-		// an older line.
+		const FStringView Text(Answer);
+		bool bEnveloped = false;
+		const int32 ToolTextStart = FindToolText(Text, bEnveloped);
+
+		// Only the last line is authoritative (ARC02). A body can quote the result line of another call.
 		const int32 Marker = Answer.Find(TEXT("; tmcp-result-v1:"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-		if (Marker != INDEX_NONE)
+		if (Marker != INDEX_NONE && ToolTextStart != INDEX_NONE
+			&& IsLineStart(Text, ToolTextStart, Marker, bEnveloped) && IsLastLine(Text, Marker, bEnveloped))
 		{
-			const FStringView Line = FStringView(Answer).Mid(Marker);
+			const FStringView Line = Text.Mid(Marker);
 			const FStringView Outcome = ReadKey(Line, TEXTVIEW("outcome"));
 			if (Outcome.Equals(TEXT("refused"), ESearchCase::CaseSensitive)
 				|| Outcome.Equals(TEXT("failed"), ESearchCase::CaseSensitive))
@@ -880,6 +955,6 @@ namespace TurboMCPRefusal
 		}
 
 		FStringView Body;
-		return FindLegacyRefusal(Answer, Body) ? FromRefusalText(Body) : ETurboMCPRefusal::None;
+		return FindLegacyRefusal(Text, ToolTextStart, Body) ? FromRefusalText(Body) : ETurboMCPRefusal::None;
 	}
 }
