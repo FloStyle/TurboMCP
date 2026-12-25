@@ -271,4 +271,39 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The own field does not reach the base"), Has(Base, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditBindWidgetTest,
+	"TurboMCP.WidgetTreeEdit.BindWidgetName", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditBindWidgetTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	const FBlueprintableFixture Blueprintable;
+	const FString Text = TEXT("/Script/UMG.TextBlock");
+	{
+		FFixture Fixture(UTurboMCPWidgetTreeEditFixture::StaticClass());
+		if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+		const FString Root = Fixture.Root->GetName();
+		const FString Wrong = UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Fixture.Asset, Root, TEXT("/Script/UMG.Button"), TEXT("Title"));
+		TestTrue(TEXT("A wrong class is refused with the needed class: ") + Wrong, Wrong.StartsWith(TEXT("unchanged:")) && Wrong.Contains(Text));
+		TestNull(TEXT("The refusal adds nothing"), Fixture.Find(TEXT("Title")));
+		const FString Member = UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Fixture.Asset, Root, Text, TEXT("Required"));
+		TestTrue(TEXT("Another member name is still refused: ") + Member, Member.StartsWith(TEXT("error: Name conflicts")));
+		const FString Added = UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Fixture.Asset, Root, Text, TEXT("Title"));
+		TestTrue(TEXT("The BindWidget name is accepted: ") + Added, Added.StartsWith(TEXT("edited:")));
+		Fixture.Compile();
+		TestTrue(TEXT("The bound widget compiles"), Fixture.IsCompiled());
+	}
+	FFixture Fixture(UTurboMCPWidgetTreeEditFixture::StaticClass());
+	if (!TestNotNull(TEXT("Rename fixture"), Fixture.BP)) return false;
+	Fixture.Place<UTextBlock>(TEXT("Label"), true);
+	Fixture.Place<UButton>(TEXT("Buy"), true);
+	const FString Wrong = UTurboMCPEditToolset::EditTurboMCPWidgetRename(Fixture.Asset, TEXT("Buy"), TEXT("Title"));
+	TestTrue(TEXT("A rename of a wrong class is refused with the needed class: ") + Wrong, Wrong.StartsWith(TEXT("unchanged:")) && Wrong.Contains(Text));
+	const FString Renamed = UTurboMCPEditToolset::EditTurboMCPWidgetRename(Fixture.Asset, TEXT("Label"), TEXT("Title"));
+	TestTrue(TEXT("A rename to the BindWidget name is accepted: ") + Renamed, Renamed.StartsWith(TEXT("edited:")));
+	TestNotNull(TEXT("The tree has the new name"), Fixture.Find(TEXT("Title")));
+	Fixture.Compile();
+	TestTrue(TEXT("The renamed widget compiles"), Fixture.IsCompiled());
+	return !HasAnyErrors();
+}
 #endif

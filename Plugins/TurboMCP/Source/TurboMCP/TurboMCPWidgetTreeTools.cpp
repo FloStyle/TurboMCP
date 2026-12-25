@@ -43,6 +43,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "WidgetBlueprintEditorUtils.h"
 #include "UObject/ObjectRedirector.h"
 #include "Engine/World.h"
 #include "Dom/JsonObject.h"
@@ -64,6 +65,21 @@ FString UTurboMCPReadToolset::ReadTurboMCPWidgetTree(const FString& Asset)
 
 namespace
 {
+/** The BindWidget property of the parent class with this name, or null. The widget compiler looks for a widget with this name. */
+const FObjectPropertyBase* FindBindWidgetProperty(const UWidgetBlueprint* Blueprint, FName Name, bool& bOutOptional)
+{
+    bOutOptional = false;
+    const FObjectPropertyBase* Property = Blueprint->ParentClass ? CastField<FObjectPropertyBase>(Blueprint->ParentClass->FindPropertyByName(Name)) : nullptr;
+    return Property && Property->PropertyClass && FWidgetBlueprintEditorUtils::IsBindWidgetProperty(Property, bOutOptional) ? Property : nullptr;
+}
+
+/** Refuses a widget class that the BindWidget property cannot hold. */
+FString RefuseBindWidgetClass(const FObjectPropertyBase* Property, const UClass* WidgetClass)
+{
+    return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: %s is a BindWidget property of %s and needs the class %s. The widget has the class %s. Use a widget of the needed class, or choose another name. Nothing changed."),
+        *Property->GetName(), *Property->GetOwnerClass()->GetPathName(), *Property->PropertyClass->GetPathName(), *WidgetClass->GetPathName()));
+}
+
 /** Renames the widget in every animation binding, for the widget itself and for its slot. Needs an open transaction. */
 void RenameAnimationBindings(UWidgetBlueprint* Blueprint, FName From, FName To)
 {
@@ -121,8 +137,12 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     if (Target->GetFName() == FName(*Name))
         return FString::Printf(TEXT("unchanged: Widget is already named %s (names are case-insensitive)."), *OldName);
     FKismetNameValidator Validator(Blueprint, Target->GetFName());
-    if (Blueprint->WidgetTree->FindWidget(FName(*Name)) || Validator.IsValid(Name) != EValidatorResult::Ok)
+    bool bOptional = false;
+    const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, FName(*Name), bOptional);
+    // The validator reports an inherited BindWidget property as a used name, but the widget must have this name.
+    if (Blueprint->WidgetTree->FindWidget(FName(*Name)) || (!BindWidget && Validator.IsValid(Name) != EValidatorResult::Ok))
         return TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier. Nothing changed.");
+    if (BindWidget && !Target->IsA(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Target->GetClass());
     // The stock operation updates designer bindings, navigation, desired focus and graph references, and
     // requests the structural refresh. Its transaction nests in this one, so one undo reverts everything.
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRename", "Rename designer widget"), nullptr);
@@ -275,7 +295,10 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, ParentWidget, Failure))
         return TEXT("error: Parent cannot accept a child: ") + Failure.ToString() + TEXT(" Nothing changed.");
     FKismetNameValidator Validator(Blueprint);
-    if (Validator.IsValid(NewName) != EValidatorResult::Ok ||
+    bool bOptional = false;
+    const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, FName(*NewName), bOptional);
+    // The validator reports an inherited BindWidget property as a used name, but the widget must have this name.
+    if ((!BindWidget && Validator.IsValid(NewName) != EValidatorResult::Ok) ||
         StaticFindObject(UObject::StaticClass(), Blueprint->WidgetTree, *NewName))
         return TEXT("error: Name conflicts with a widget, Blueprint member, reserved name or tree object. Choose an unused identifier. Nothing changed.");
     UClass* Class = nullptr;
@@ -294,6 +317,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     }
     if (!Class || !Class->IsChildOf(UWidget::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
         return TEXT("error: WidgetClass must be a concrete, current widget class. Nothing changed.");
+    if (BindWidget && !Class->IsChildOf(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Class);
     // Traverse class ancestry and designer dependencies before constructing anything.
     // This also catches an indirect dependency back to the destination Blueprint.
     TArray<UClass*> Pending { Class };
