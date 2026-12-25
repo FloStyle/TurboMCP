@@ -212,7 +212,7 @@ namespace
 			}
 			// THE SMALLEST BOX WINS, so a nested box owns its own nodes and a node
 			// is never in two boxes at once. Two boxes reported as one region is a
-			// different tool's job (`L-LAYOUT-REPORT` reports nesting).
+			// different tool's job (`LookTurboMCPLayoutReport` reports nesting).
 			const double Area = (Box.MaxX - Box.MinX) * (Box.MaxY - Box.MinY);
 			if (Best == INDEX_NONE || Area < BestArea)
 			{
@@ -270,7 +270,7 @@ void TurboMCPCaptureSelector::CollectCommentBoxes(UEdGraph* InGraph, TArray<FBox
 	});
 
 	// The index is assigned AFTER the sort, because an index has to mean the same
-	// thing in `L-CAPTURE` as it does in `L-LAYOUT-REPORT`, and that listing is
+	// thing in `L-CAPTURE` as it does in `LookTurboMCPLayoutReport`, and that listing is
 	// ordered top to bottom then left to right.
 	for (int32 Index = 0; Index < OutBoxes.Num(); ++Index)
 	{
@@ -386,7 +386,7 @@ bool TurboMCPCaptureSelector::Resolve(
 		{
 			OutWhy = FString::Printf(
 				TEXT("mode neighbours needs a target node ID. Pass one in the form ")
-				TEXT("AssetName:GraphName:NodeKey, or an ID printed by R-NODE-FIND."));
+				TEXT("AssetName:GraphName:NodeKey, or an ID printed by ReadTurboMCPNodeFind."));
 			return false;
 		}
 
@@ -434,7 +434,7 @@ bool TurboMCPCaptureSelector::Resolve(
 		{
 			OutWhy = FString::Printf(
 				TEXT("mode box-neighbours needs a target. Pass a comment box index, the ")
-				TEXT("index from L-LAYOUT-REPORT, in Target, and the number of linked boxes ")
+				TEXT("index from LookTurboMCPLayoutReport, in Target, and the number of linked boxes ")
 				TEXT("in Size. Pass size 0 for the box alone."));
 			return false;
 		}
@@ -442,7 +442,7 @@ bool TurboMCPCaptureSelector::Resolve(
 		{
 			OutWhy = FString::Printf(
 				TEXT("'%s' is not a comment box index. Mode box-neighbours takes a whole ")
-				TEXT("number, the index from L-LAYOUT-REPORT."), *InTarget);
+				TEXT("number, the index from LookTurboMCPLayoutReport."), *InTarget);
 			return false;
 		}
 
@@ -457,7 +457,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			// this mode uses. Never a silent fallback to the whole graph.
 			OutWhy = FString::Printf(
 				TEXT("asked for box %d, this graph has %d comment box(es). Boxes are ")
-				TEXT("numbered from 0 in the order L-LAYOUT-REPORT lists them, top to ")
+				TEXT("numbered from 0 in the order LookTurboMCPLayoutReport lists them, top to ")
 				TEXT("bottom then left to right."),
 				Wanted, Boxes.Num());
 			return false;
@@ -578,7 +578,7 @@ bool TurboMCPCaptureSelector::Resolve(
 
 		OutSelection.Definition = FString::Printf(
 			TEXT("box-neighbours: the space and the bounds are the GRAPH SPACE rectangles of ")
-			TEXT("the comment boxes, taken from the same rectangle L-LAYOUT-REPORT uses for a ")
+			TEXT("the comment boxes, taken from the same rectangle LookTurboMCPLayoutReport uses for a ")
 			TEXT("node. A node belongs to the SMALLEST box that contains it, so a node is ")
 			TEXT("never in two boxes at once. Two boxes are neighbours when at least one node ")
 			TEXT("in one is linked to a node in the other, a knot does not count as a step ")
@@ -590,7 +590,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			TEXT("\n%s")
 			TEXT("\nrefused combinations: a box derived from the CURRENT SELECTION and a box ")
 			TEXT("derived from a PRIOR CAPTURE are both refused, because neither is a box ")
-			TEXT("index L-LAYOUT-REPORT printed and an index that means something else is a ")
+			TEXT("index LookTurboMCPLayoutReport printed and an index that means something else is a ")
 			TEXT("silent lie. Pass the index in Target."),
 			Wanted, InHops, InBoxes.Num(), NodeCount,
 			*FString::Join(BoxLines, TEXT(", ")));
