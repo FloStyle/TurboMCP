@@ -26,6 +26,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
+#include "Misc/ScopeExit.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -692,8 +693,10 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 			TEXT("error: could not create the package %s."), *InPlan.PackagePath);
 	}
 
-	// ONE TRANSACTION, so the work is one undo step (`P4`).
-	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"), nullptr);
+	// An undo cannot remove a new asset: it takes only the field data away and keeps the struct.
+	// The struct utilities open their own transactions, so one outer transaction collects them and leaves no undo step.
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"), nullptr);
+	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
 
 	// *** THE ENGINE'S OWN CREATOR, NOT A HAND-BUILT `UUserDefinedStruct`, AND THIS ONE CALL IS THE WHOLE
 	// MEASUREMENT. *** `CreateUserDefinedStruct` installs the `UUserDefinedStructEditorData` that `AddVariable`
@@ -877,7 +880,8 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 		Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
 	}
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
-		TEXT("unsaved changes will be lost when the editor closes.");
+		TEXT("unsaved changes will be lost when the editor closes. ")
+		TEXT("A new asset has no undo step; use EditTurboMCPAssetDelete to remove it.");
 
 	return OptionFailures.IsEmpty() ? Out
 		: TurboMCPFail(ETurboMCPRefusal::InvalidArgument, Out, ETurboMCPResultRollback::NotSupported);
