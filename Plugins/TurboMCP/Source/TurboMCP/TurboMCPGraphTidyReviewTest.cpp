@@ -171,6 +171,7 @@ bool FTurboMCPTidyStatusTest::RunTest(const FString&)
 		const FString Edit = Tidy(F, TEXT("rows"));
 		TestTrue(TEXT("The tidy runs: ") + Edit, Edit.StartsWith(TEXT("changed")));
 		TestEqual(TEXT("Only a shared getter gives a new node"), F.Graph->Nodes.Num() > Nodes, bSharedGetter);
+		TestEqual(TEXT("The answer states which readers are copied"), Edit.Contains(TEXT("Member variable getters are not copied")), bSharedGetter);
 		TestEqual(TEXT("Only a new node asks for a compile"), F.Blueprint->Status == BS_Dirty, bSharedGetter);
 	}
 	return true;
