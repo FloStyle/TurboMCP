@@ -681,56 +681,24 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 	}
 
-	TArray<const UEdGraphNode*> Disconnected;
+	// One finding for each node, so that the scope and the pages of the report apply to each node. The text says
+	// whether the logic exists somewhere else, which tells an unfinished node from a duplicate.
+	TSet<FString> ReportedSignatures;
 	for (const UEdGraphNode* Node : FlowNodes)
 	{
-		if (!Reachable.Contains(Node))
-		{
-			Disconnected.Add(Node);
-		}
-	}
-
-	const bool bDisconnectedInScope = InScope == nullptr || Disconnected.ContainsByPredicate([InScope](const UEdGraphNode* Node) { return InScope->Contains(Node); });
-	if (Disconnected.Num() > 0) ++Report.GraphFindingCount;
-	if (Disconnected.Num() > 0 && bDisconnectedInScope)
-	{
-		FFinding Finding;
+		if (Reachable.Contains(Node)) continue;
+		const FString Signature = LogicSignature(Node);
+		bool bAlreadyReported = false;
+		ReportedSignatures.Add(Signature, &bAlreadyReported);
+		if (!CountFinding(Node)) continue;
+		const TCHAR* Copy = ConnectedSignatures.Contains(Signature) ? TEXT("repeats logic that exists in the connected graph")
+			: bAlreadyReported ? TEXT("duplicates another disconnected node's logic")
+			: TEXT("logic not present in the connected graph");
+		FFinding& Finding = Report.Findings.AddDefaulted_GetRef();
 		Finding.Kind = TEXT("disconnected");
-		Finding.Detail = FString::Printf(
-			TEXT("%d node(s) cannot be reached from any node without an incoming link:"),
-			Disconnected.Num());
-
-		// One line per node, with whether its logic already exists in the connected
-		// graph. That is what turns a list of orphans into a decision.
-		TSet<FString> ReportedSignatures;
-		for (const UEdGraphNode* Node : Disconnected)
-		{
-			const FString Id = TurboMCPNodeId::MakeForNode(Node);
-			const FString Signature = LogicSignature(Node);
-			const bool bRepeats = ConnectedSignatures.Contains(Signature);
-			const bool bAlreadyListed = ReportedSignatures.Contains(Signature);
-
-			Finding.NodeIds.Add(Id);
-
-			FString Line = FString::Printf(TEXT("\n      %s  %s"),
-				*Id, *TurboMCPNodeId::GetNodeTitle(Node));
-			if (bRepeats)
-			{
-				Line += TEXT("  [repeats logic that exists in the connected graph]");
-			}
-			else if (bAlreadyListed)
-			{
-				Line += TEXT("  [duplicates another disconnected node's logic]");
-			}
-			else
-			{
-				Line += TEXT("  [logic not present in the connected graph]");
-			}
-			Finding.Detail += Line;
-			ReportedSignatures.Add(Signature);
-		}
-
-		Report.Findings.Add(MoveTemp(Finding));
+		const FString& Id = Finding.NodeIds.Add_GetRef(TurboMCPNodeId::MakeForNode(Node));
+		Finding.Detail = FString::Printf(TEXT("%s  %s cannot be reached from any node without an incoming link  [%s]"),
+			*Id, *TurboMCPNodeId::GetNodeTitle(Node), Copy);
 	}
 
     // Review candidates only: an empty override/custom event can be intentional.

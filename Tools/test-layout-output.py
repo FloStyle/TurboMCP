@@ -7,7 +7,7 @@ session = Session()
 session.connect()
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-for name in ("TurboMCP.Layout.ReportScope",):
+for name in ("TurboMCP.Layout.ReportScope", "TurboMCP.Layout.ReportDisconnected"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     support["parse_run_tests_report"](raw, name)
