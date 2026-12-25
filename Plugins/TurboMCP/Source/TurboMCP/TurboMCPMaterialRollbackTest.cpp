@@ -416,7 +416,8 @@ bool FTurboMCPMaterialMergedUsageSourceTest::RunTest(const FString& Parameters)
         TestTrue(Case + TEXT("the material is read"), FTurboMCPMaterial::Plan(Asset, FTurboMCPMaterial::ERead::Blocks, FString(), false, Read, Error));
         TestEqual(Case + TEXT("no input is detached"), FTurboMCPMaterial::DetachedInputs(Read).Num(), 0);
         Reader->A.Expression = NewObject<UMaterialExpressionReroute>(Material.Get());
-        TestEqual(Case + TEXT("a detached input is found"), FTurboMCPMaterial::DetachedInputs(Read), TArray<FString>{FTurboMCPMaterial::KeyOf(Reader) + TEXT("#0")});
+        const TArray<FString> Detached = FTurboMCPMaterial::DetachedInputs(Read);
+        TestTrue(Case + TEXT("a detached input is found"), Detached.Num() == 1 && Detached[0] == FTurboMCPMaterial::KeyOf(Reader) + TEXT("#0"));
         Reader->A.Expression = Usages[0];
     }
     return !HasAnyErrors();
