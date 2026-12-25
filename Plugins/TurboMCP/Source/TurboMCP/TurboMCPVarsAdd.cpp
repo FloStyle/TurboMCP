@@ -7,6 +7,9 @@
 
 #include "TurboMCPVarsAdd.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "ScopedTransaction.h"
 #include "TurboMCPResult.h"
 #include "UObject/UnrealType.h"
 #include "Kismet2/Kismet2NameValidators.h"
@@ -665,16 +668,15 @@ FString FTurboMCPVarsAdd::RenderPreview(const FPlan& InPlan)
 	}
 
 	Out += TEXT("\n; Preview validates declaration syntax and referenced types, not the target Blueprint or existing names. Defaults are checked by importing Unreal property text into temporary storage.");
-	Out += TEXT("\n; Edit checks names before adding variables, but an editor failure can leave a partial list. No automatic rollback is performed.");
+	Out += TEXT("\n; Edit checks names before adding variables. An editor failure undoes the whole list. One editor undo removes all variables of one edit.");
 	Out += TEXT("\n; Edit may regenerate the skeleton repeatedly and run editor callbacks; it does not perform a full compile or save.");
 	return Out;
 }
 
 FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 {
-    // Stock AddMemberVariable performs structural compilation; never put it inside rollback scope.
     if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: variable creation requires an idle editor outside a transaction; structural compilation cannot be rolled back safely"));
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: variable creation requires an idle editor outside PIE and active transactions"));
     if (InPlan.Variables.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: no variables requested"));
 
 	FTurboMCPAssetResolver::FResolved Resolved;
@@ -735,12 +737,14 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
     if (!TypeError.IsEmpty()) return TEXT("error: ") + TypeError + TEXT(" No variables were added.");
 
     // Type resolution above is read-only. Do not partially apply a list with an invalid later type.
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "VarsAdd", "TurboMCP add variables"), nullptr);
+    Blueprint->Modify();
     for (int32 Index = 0; Index < InPlan.Variables.Num(); ++Index)
     {
         const FVar& Variable = InPlan.Variables[Index];
         if (!FBlueprintEditorUtils::AddMemberVariable(Blueprint, FName(*Variable.Name), ResolvedTypes[Index], Variable.Default))
-            return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("%s: engine refused variable '%s'; added=%d; rollback=not_attempted; structural compilation may have run; inspect before retrying"),
-                Added ? TEXT("partial") : TEXT("unchanged"), *Variable.Name, Added), ETurboMCPResultRollback::NotSupported);
+            return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("the engine refused variable '%s' after %d added variable(s)."), *Variable.Name, Added), FTurboMCPRollback::EndAndUndo());
         ++Added;
     }
 
@@ -757,7 +761,7 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 		if (Description == nullptr)
 		{
-			return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: added %d variable(s), but metadata for %s could not be applied because its description is missing. Inspect the Blueprint before retrying; changes are not saved."), Added, *Variable.Name), ETurboMCPResultRollback::NotSupported);
+			return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("the description of variable '%s' is missing after the add."), *Variable.Name), FTurboMCPRollback::EndAndUndo());
 		}
 
 		if (!Variable.Category.IsEmpty())
@@ -842,18 +846,16 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 		}
 	}
 
-	FString Out = FString::Printf(TEXT("%s: added %d variable(s) to %s"),
-		Missing.IsEmpty() ? TEXT("changed") : TEXT("partial"), Added, *Resolved.ObjectPath);
+	FString Failure;
+	if (!Missing.IsEmpty()) Failure = FString::Printf(TEXT("the Blueprint does not have these variables after the add: %s."), *FString::Join(Missing, TEXT(", ")));
+	if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+		return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
+
+	FString Out = FString::Printf(TEXT("changed: added %d variable(s) to %s"), Added, *Resolved.ObjectPath);
 	Out += FString::Printf(TEXT("\nread back from the Blueprint: %d of %d"),
 		Confirmed, InPlan.Variables.Num());
 
-	if (Missing.Num() > 0)
-	{
-		Out += FString::Printf(TEXT("\nNOT found after the add: %s"),
-			*FString::Join(Missing, TEXT(", ")));
-	}
-
 	Out += TEXT("\n; Changes are in memory and are not saved. Read-back checks names only, not defaults, flags or full compilation.");
-	Out += TEXT("\n; Review the variables, then use EditTurboMCPCompile and EditTurboMCPSave as needed. No automatic rollback or dedicated undo transaction is provided.");
-	return Missing.IsEmpty() ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
+	Out += TEXT("\n; Review the variables, then use EditTurboMCPCompile and EditTurboMCPSave as needed. One editor undo removes all of them.");
+	return Out;
 }
