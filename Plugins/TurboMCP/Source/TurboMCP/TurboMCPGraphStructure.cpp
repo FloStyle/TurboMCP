@@ -1219,7 +1219,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     auto Fail=[&]() { Error=TEXT("partial: Function extraction failed after mutation. Nothing saved. Undo and inspect the source and new function before continuing."); return false; };
     if (!Entry) return Fail();
     if (Pure) Entry->SetExtraFlags(Entry->GetExtraFlags()|FUNC_BlueprintPure);
-    UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination);
+    UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination,NAME_None,RF_Transactional);
     Destination->AddNode(Result,false,false);Result->CreateNewGuid();Result->AllocateDefaultPins();
     for (const auto& Pair:ParameterNames)
     {
@@ -1227,7 +1227,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         if (!Endpoint->CreateUserDefinedPin(Pair.Value,Pair.Key->PinType,Pair.Key->Direction==EGPD_Input?EGPD_Output:EGPD_Input)) return Fail();
     }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-    UK2Node_CallFunction* Call=NewObject<UK2Node_CallFunction>(Source);
+    UK2Node_CallFunction* Call=NewObject<UK2Node_CallFunction>(Source,NAME_None,RF_Transactional);
     Call->FunctionReference.SetSelfMember(FName(*Plan.MemberName));Source->AddNode(Call,false,false);Call->CreateNewGuid();Call->AllocateDefaultPins();
     Call->NodePosX=Left;Call->NodePosY=Top;
     const UEdGraphSchema_K2* Schema=GetDefault<UEdGraphSchema_K2>();

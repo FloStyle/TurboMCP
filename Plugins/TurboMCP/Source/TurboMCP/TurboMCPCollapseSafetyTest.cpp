@@ -24,6 +24,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
 #include "UObject/Package.h"
@@ -172,6 +174,17 @@ namespace
 			Object->ProcessEvent(Function, Parameters.GetStructMemory());
 			return FString::Printf(TEXT("%d,%d,%d"), Properties[0]->GetPropertyValue_InContainer(Object),
 				Properties[1]->GetPropertyValue_InContainer(Object), Properties[2]->GetPropertyValue_InContainer(Object));
+		}
+
+		/** The call that replaced the selection, or null. */
+		UK2Node_CallFunction* Replacement() const
+		{
+			for (UEdGraphNode* Node : Graph->Nodes)
+			{
+				UK2Node_CallFunction* Found = Cast<UK2Node_CallFunction>(Node);
+				if (Found && Found->FunctionReference.GetMemberName() == FName(*(GraphName + TEXT("Part")))) return Found;
+			}
+			return nullptr;
 		}
 
 		FAutomationTestBase& Test;
@@ -332,6 +345,37 @@ bool FTurboMCPCollapseNodesTest::RunTest(const FString&)
 		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
 		First->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Second->FindPinChecked(TEXT("A")));
 		F.TestRefused(TEXT("Animation graph"), {First}, TEXT("Graph 'Poses' is not an event graph"));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseUndoTest, "TurboMCP.Workflow.CollapseUndo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseUndoTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+	F.Link(F.Entry, ThenPin, SetA, ExecPin);
+	F.Link(SetA, ThenPin, F.Result, ExecPin);
+	const FString Edit = F.Edit({SetA});
+	UK2Node_CallFunction* Call = F.Replacement();
+	if (!TestTrue(TEXT("Collapse: ") + Edit, Edit.StartsWith(TEXT("changed:"))) || !TestNotNull(TEXT("Replacement call"), Call)) return false;
+	TArray<UEdGraphNode*> Made{Call};
+	for (UEdGraphNode* Node : F.Blueprint->FunctionGraphs.Last()->Nodes)
+	{
+		if (Node->IsA<UK2Node_FunctionResult>()) Made.Add(Node);
+	}
+	TestEqual(TEXT("The call and the Return node are found"), Made.Num(), 2);
+	for (UEdGraphNode* Node : Made)
+	{
+		TestTrue(Node->GetName() + TEXT(" supports undo"), Node->HasAnyFlags(RF_Transactional));
+		const int32 Before = Node->NodePosX;
+		{
+			const FScopedTransaction Transaction(FText::FromString(TEXT("Move a node of a collapse")));
+			Node->Modify();
+			Node->NodePosX = Before + 200;
+		}
+		GEditor->UndoTransaction();
+		TestEqual(Node->GetName() + TEXT(" position after undo"), Node->NodePosX, Before);
 	}
 	return true;
 }
