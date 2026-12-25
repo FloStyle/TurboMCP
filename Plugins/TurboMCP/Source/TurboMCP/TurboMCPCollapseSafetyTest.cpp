@@ -31,11 +31,11 @@
 #include "Misc/AutomationTest.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphStructure.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeId.h"
-#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
 
@@ -48,7 +48,6 @@ namespace
 	/** One transient Blueprint with a function graph and the integer variables A, B and Next. */
 	struct FCollapseFixture
 	{
-		FTurboMCPTestAssets TestAssets;
 		explicit FCollapseFixture(FAutomationTestBase& InTest, UClass* InParent = AActor::StaticClass()) : Test(InTest)
 		{
 			Package = CreatePackage(*(TEXT("/Game/Tests/CollapseSafety_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -196,6 +195,7 @@ namespace
 			return nullptr;
 		}
 
+		FTurboMCPTestAssets TestAssets;
 		FAutomationTestBase& Test;
 		UPackage* Package = nullptr;
 		UBlueprint* Blueprint = nullptr;
