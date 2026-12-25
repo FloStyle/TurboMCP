@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
@@ -912,6 +913,7 @@ namespace
         Captures.Sort([](const FLocalCapture& A, const FLocalCapture& B) { return A.Depth < B.Depth; });
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         if (!Buffer) return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("editor undo is unavailable"));
+        FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
         TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
         // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
         const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
@@ -920,13 +922,8 @@ namespace
         auto Fail = [&](const FString& Why)
         {
             Transaction.Reset();
-            const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-            const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-            const bool bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-            if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-            return TEXT("error: local promotion failed: ") + Why
-                + (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo could not be applied"))
-                + TEXT("; changes may remain; inspect the Blueprint before retrying; compilation may have run; save=not_requested");
+            return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, TEXT("local promotion failed: ") + Why,
+                FTurboMCPRollback::UndoEndedTransaction(OwnedId));
         };
         Blueprint->Modify(); Graph->Modify();
         for (UEdGraphNode* Node : Graph->Nodes) if (Node) Node->Modify();
@@ -996,6 +993,7 @@ namespace
         FCompilerResultsLog CompileLog;
         {
             TGuardValue<ITransaction*> SuppressCompilerUndo(GUndo,nullptr);
+            Snapshot.bCompileRan = true;
             FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::None, &CompileLog);
         }
         if (CompileLog.NumErrors || CompileLog.NumWarnings || Blueprint->Status != BS_UpToDate)
@@ -1029,6 +1027,8 @@ namespace
             UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
             if (!Tail || !Successor || !Tail->LinkedTo.Contains(Successor) || !Successor->LinkedTo.Contains(Tail)) return Fail(TEXT("post-compile execution continuation verification failed"));
         }
+        FString TestCause;
+        if (FTurboMCPSourceSnapshot::TakeTestFailure(TestCause)) return Fail(TestCause);
         Blueprint->MarkPackageDirty();
         Transaction.Reset();
         return FString::Printf(TEXT("changed: assigned %d selected value(s) at validated entry/body anchors and replaced their consumers with local getters; original calculations and existing node positions were preserved; compile=passed; save=not_requested"), Captures.Num());
@@ -1287,10 +1287,29 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
         && ExecutionRefusal.Contains(TEXT("exactly one connected execution successor")));
     TestEqual(TEXT("Entry refusal creates no locals"), CurrentEntries[0]->LocalVariables.Num(), 0);
     Start->MakeLinkTo(Continuation);
-    const FString Failure = ApplyLocalPlan(Plan, true);
-    AddInfo(Failure);
-    TestTrue(TEXT("Post-rewire failure reports unverified restoration"), Failure.Contains(TEXT("owned undo applied; restoration is unverified")));
-    TestFalse(TEXT("Owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
+    // One failure before the full compile and one after it. The undo must give the exact source state back each time.
+    ON_SCOPE_EXIT { FTurboMCPSourceSnapshot::bFailNextEditForTest = false; };
+    for (const bool bAfterCompile : { false, true })
+    {
+        const FString Label = bAfterCompile ? TEXT("Failure after the compile: ") : TEXT("Failure before the compile: ");
+        // The promotion refuses a Blueprint that is not compiled, and the undo of the first failure leaves it so.
+        if (!Compile()) return false;
+        const bool bDirty = bAfterCompile;
+        Blueprint->GetOutermost()->SetDirtyFlag(bDirty);
+        const FTurboMCPSourceSnapshot BeforeFailure(Blueprint);
+        FTurboMCPSourceSnapshot::bFailNextEditForTest = bAfterCompile;
+        const FString Failure = ApplyLocalPlan(Plan, !bAfterCompile);
+        AddInfo(Failure);
+        TestFalse(Label + TEXT("the edit reached the forced failure"), FTurboMCPSourceSnapshot::bFailNextEditForTest);
+        TestTrue(Label + TEXT("the answer proves the restoration"), Failure.StartsWith(TEXT("unchanged\nerror: local promotion failed: "))
+            && Failure.Contains(TEXT("\nunchanged: rollback=complete; ")) && Failure.Contains(TEXT("\"rollback\": \"complete\"")));
+        TestTrue(Label + TEXT("the answer states the compile"), Failure.Contains(bAfterCompile ? TEXT("compile=run_before_the_undo") : TEXT("compile=not_run")));
+        FString Difference;
+        const bool bEqual = BeforeFailure.Matches(Difference);
+        TestTrue(Label + TEXT("the full Blueprint is equal. ") + Difference, bEqual);
+        TestEqual(Label + TEXT("the dirty flag is equal"), Blueprint->GetOutermost()->IsDirty(), bDirty);
+        TestFalse(Label + TEXT("the owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
+    }
     TestEqual(TEXT("Failure restores node count"), Graph->Nodes.Num(), OriginalCount);
     TArray<UK2Node_FunctionEntry*> RestoredEntries;
     Graph->GetNodesOfClass(RestoredEntries);

@@ -392,6 +392,8 @@ UNCODED_PARTIALS = {
     ("TurboMCPDataTableRows.cpp", "partial"): "the tool adds the restoration report, then the result line",
     ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
     ("TurboMCPStruct.cpp", "partial: the rollback failed"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the undo ran"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the struct is the same"): "the tool adds the checkout report, then the result line",
 }
 PARTIAL_CODED = re.compile(r"\bTurboMCP(?:Refuse|Fail|Partial)\(")
 
@@ -447,7 +449,8 @@ class PartialSiteTests(unittest.TestCase):
                 if not allowed:
                     missing.append("%s:%d %s" % (path.name, line, text[:80]))
         self.assertEqual(missing, [], "use TurboMCPPartial, TurboMCPFail or TurboMCPRefuse")
-        self.assertGreater(count, 50, "the scan must still find the sites")
+        # A floor against a scan that finds nothing. Tools that share one failure answer lower the count.
+        self.assertGreater(count, 40, "the scan must still find the sites")
         self.assertEqual(sorted(set(UNCODED_PARTIALS) - used), [], "stale entries in UNCODED_PARTIALS")
 
     def test_the_scan_finds_a_new_site(self):

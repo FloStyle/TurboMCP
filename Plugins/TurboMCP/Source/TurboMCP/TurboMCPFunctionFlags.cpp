@@ -4,7 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPResult.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -15,6 +15,7 @@
 #include "K2Node_MacroInstance.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CreateDelegate.h"
+#include "K2Node_Event.h"
 #include "UObject/UObjectIterator.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
@@ -107,7 +108,8 @@ FString InspectCallers(FPlan& Plan)
     {
         UBlueprint* Blueprint = *It;
         if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject)) continue;
-        if (Blueprint != Plan.Blueprint && DerivesFrom(Blueprint->ParentClass, Plan.Blueprint))
+        const bool bChild = Blueprint != Plan.Blueprint && DerivesFrom(Blueprint->ParentClass, Plan.Blueprint);
+        if (bChild)
             for (UEdGraph* Graph : Blueprint->FunctionGraphs)
                 if (Graph && Graph->GetFName() == Plan.Graph->GetFName())
                     return TEXT("error: A child Blueprint overrides this function: ") + Blueprint->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
@@ -118,6 +120,9 @@ FString InspectCallers(FPlan& Plan)
             if (!Graph) continue;
             for (UEdGraphNode* Node : Graph->Nodes)
             {
+                if (const UK2Node_Event* Event = bChild ? Cast<UK2Node_Event>(Node) : nullptr;
+                    Event && Event->bOverrideFunction && Event->GetFunctionName() == Plan.Graph->GetFName())
+                    return TEXT("error: A child Blueprint overrides this function with an event node: ") + Event->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
                 if (UK2Node_CreateDelegate* Delegate = Cast<UK2Node_CreateDelegate>(Node))
                     if (Delegate->GetFunctionName() == Plan.Graph->GetFName() && DerivesFrom(Delegate->GetScopeClass(), Plan.Blueprint))
                         return TEXT("error: A delegate references this function: ") + Delegate->GetPathName() + TEXT(". Delegate-contract conversion is not supported. Nothing changed.");
@@ -218,8 +223,7 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
             }
         }
     }
-    TArray<bool> WasDirty;
-    for (UBlueprint* Blueprint : Plan.Affected) WasDirty.Add(Blueprint->GetOutermost()->IsDirty());
+    const FTurboMCPSourceSnapshot Snapshot(Plan.Affected);
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "FunctionFlags", "Change Blueprint function flags"), nullptr);
     for (UBlueprint* Blueprint : Plan.Affected) Blueprint->Modify();
     Plan.Graph->Modify();
@@ -231,15 +235,10 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
     // Use the editor's signature propagation, rather than changing only the
     // generated UFunction and leaving serialized entry flags inconsistent.
     GetDefault<UEdGraphSchema_K2>()->HandleParameterDefaultValueChanged(Plan.Entry);
+    FString Failure = TEXT("Preservation checks failed after the flag change.");
     auto RollBack = [&]() -> FString
     {
-        const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction()
-            && ((Plan.Entry->GetFunctionFlags() & FUNC_BlueprintPure) != 0) == Plan.WasPure
-            && ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) == Plan.WasConst;
-        if (!bUndone)
-            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: Flags were changed, but preservation checks failed, and the rollback failed. Partial changes may remain; nothing saved. Inspect affected assets before continuing.") + Details, ETurboMCPResultRollback::Failed);
-        for (int32 Index = 0; Index < Plan.Affected.Num(); ++Index) Plan.Affected[Index]->GetOutermost()->SetDirtyFlag(WasDirty[Index]);
-        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: Preservation checks failed after the flag change. The edit was rolled back; nothing saved.") + Details, ETurboMCPResultRollback::Complete);
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure + Details, FTurboMCPRollback::EndAndUndo());
     };
     if (((Plan.Entry->GetFunctionFlags() & FUNC_BlueprintPure) != 0) != Plan.Pure ||
         ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) != Plan.Const) return RollBack();
@@ -261,6 +260,7 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
             if (!Other || !Pin->LinkedTo.Contains(Other) || !Other->LinkedTo.Contains(Pin)) return RollBack();
         }
     }
+    if (FTurboMCPSourceSnapshot::TakeTestFailure(Failure)) return RollBack();
     return TEXT("edited: Function flags changed in memory; existing links, defaults and positions were preserved. Nothing saved.") + Details + Limits;
 }
 

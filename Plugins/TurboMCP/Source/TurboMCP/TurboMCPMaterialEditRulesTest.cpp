@@ -227,6 +227,79 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         }
     }
 
+    // Two usage nodes of one label in a block are merged. The edit removes the second one, which is also the source of
+    // a new label (two blocks read it) or of a reroute that the edit removes.
+    for (const bool bReroute : {false, true})
+    {
+        const FString Label = bReroute ? TEXT("Merge and reroute: ") : TEXT("Merge and new label: ");
+        FFixture Fixture;
+        Fixture.AddBox(0, 0, 1000, 1000, TEXT("First"));
+        Fixture.AddBox(1300, 0, 1000, 1000, TEXT("Second"));
+        auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(-1000, 0);
+        Value->ParameterName = TEXT("Channels");
+        auto* Declaration = Fixture.Add<UMaterialExpressionNamedRerouteDeclaration>(-600, 0);
+        Declaration->SetEditableName(TEXT("Shared"));
+        Declaration->Input.Connect(1, Value);
+        UMaterialExpressionNamedRerouteUsage* Usages[2];
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            Usages[Index] = Fixture.Add<UMaterialExpressionNamedRerouteUsage>(50, 50 + Index * 300);
+            Usages[Index]->Declaration = Declaration;
+            Usages[Index]->DeclarationGuid = Declaration->VariableGuid;
+        }
+        // The merge keeps the first key.
+        if (FTurboMCPMaterial::KeyOf(Usages[1]) < FTurboMCPMaterial::KeyOf(Usages[0])) Swap(Usages[0], Usages[1]);
+        auto* Near = Fixture.Add<UMaterialExpressionAdd>(600, 50);
+        Near->A.Connect(0, Usages[0]);
+        auto* Far = Fixture.Add<UMaterialExpressionAdd>(1900, 50);
+        if (bReroute)
+        {
+            auto* Reroute = Fixture.Add<UMaterialExpressionReroute>(400, 350);
+            Reroute->Input.Connect(0, Usages[1]);
+            Near->B.Connect(0, Reroute);
+            Far->A.Connect(0, Near);
+        }
+        else
+        {
+            Near->B.Connect(0, Usages[1]);
+            Far->A.Connect(0, Usages[1]);
+            Far->B.Connect(0, Near);
+        }
+        const FString Asset = Fixture.Finish(Far);
+        AddInfo(UTurboMCPPreviewToolset::PreviewTurboMCPMaterialBlocks(Asset));
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+        AddInfo(Edit);
+        TestTrue(Label + TEXT("the edit succeeds"), Edit.StartsWith(TEXT("changed:")));
+
+        const TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Fixture.Material->GetExpressions();
+        for (const UMaterialExpression* Expression : Expressions)
+            if (const auto* Declared = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
+                TestTrue(Label + TEXT("each label has a value: ") + Declared->GetEditableName(), Expressions.Contains(Declared->Input.Expression));
+        // The end of a link, through labels and reroutes. Null when a node of the path is not in the material.
+        auto Trace = [Expressions](FExpressionInput Input)
+        {
+            for (int32 Step = 0; Step < 16 && Expressions.Contains(Input.Expression); ++Step)
+            {
+                if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Input.Expression))
+                {
+                    if (!Expressions.Contains(Usage->Declaration)) break;
+                    Input = Usage->Declaration->Input;
+                }
+                else if (const auto* Plain = Cast<UMaterialExpressionReroute>(Input.Expression)) Input = Plain->Input;
+                else return Input;
+            }
+            return FExpressionInput();
+        };
+        TArray<FExpressionInput> Readers = {Near->A, Near->B};
+        if (!bReroute) Readers.Add(Far->A);
+        for (const FExpressionInput& Reader : Readers)
+        {
+            const FExpressionInput End = Trace(Reader);
+            TestTrue(Label + TEXT("each reader gets the original value"), End.Expression == Value && End.OutputIndex == 1);
+        }
+        TestTrue(Label + TEXT("a second edit has no work"), UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset).StartsWith(TEXT("unchanged:")));
+    }
+
     // A value that one other block reads keeps its wire, and the answer does not deny the wire.
     {
         FFixture Fixture;
@@ -321,6 +394,7 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         Declaration->SetEditableName(Free[0]);
         const FString Planned = Preview();
         AddInfo(Planned);
+        TestTrue(TEXT("The preview tells what a failed edit does"), Planned.Contains(TEXT("A failed edit is undone, and the answer says if the graph is the same as before.")));
         const TArray<FString> Names = NamesOf(Planned, PreviewPrefix);
         const FString Edit = bBlocks ? UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset) : UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset);
         AddInfo(Edit);
@@ -365,6 +439,38 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         UTexture* Effective = nullptr;
         TestTrue(TEXT("The function parameter is set"), Edit.StartsWith(TEXT("changed:"))
             && Instance->GetTextureParameterValue(FMaterialParameterInfo(TEXT("FunctionSurface")), Effective) && Effective == Replacement);
+    }
+
+    // Readers in two boxes read one usage node, or the declaration. The value has a label, so it gets no second one.
+    for (const bool bReadUsage : {false, true})
+    {
+        FFixture Fixture;
+        Fixture.AddBox(0, 0, 600, 600, TEXT("First"));
+        Fixture.AddBox(1000, 0, 600, 600, TEXT("Second"));
+        auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(-1200, 0);
+        Value->ParameterName = TEXT("Channels");
+        auto* Declaration = Fixture.Add<UMaterialExpressionNamedRerouteDeclaration>(-900, 0);
+        Declaration->SetEditableName(TEXT("Red"));
+        Declaration->Input.Connect(1, Value);
+        UMaterialExpression* Label = Declaration;
+        if (bReadUsage)
+        {
+            auto* Usage = Fixture.Add<UMaterialExpressionNamedRerouteUsage>(-600, 0);
+            Usage->Declaration = Declaration;
+            Usage->DeclarationGuid = Declaration->VariableGuid;
+            Label = Usage;
+        }
+        auto* Near = Fixture.Add<UMaterialExpressionAdd>(300, 100);
+        Near->A.Connect(0, Label);
+        auto* Far = Fixture.Add<UMaterialExpressionAdd>(1300, 100);
+        Far->A.Connect(0, Label);
+        Far->B.Connect(0, Near);
+        const FString Asset = Fixture.Finish(Far);
+        const int32 Count = Fixture.Material->GetExpressions().Num();
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+        AddInfo(Edit);
+        TestTrue(TEXT("A value with a label gets no second label"), Edit.StartsWith(TEXT("unchanged:"))
+            && Fixture.Material->GetExpressions().Num() == Count && Near->A.Expression == Label && Far->A.Expression == Label);
     }
 
     return !HasAnyErrors();

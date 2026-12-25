@@ -436,7 +436,8 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("graphName"), GraphName}, {TEXT("text"), Text}}, Capture.Get());
 		FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = false;
 		AddInfo(TEXT("a4: ") + Out.Text.Left(600));
-		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: injected failure after the literals and before the links")));
+		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: rollback=not_confirmed"))
+			&& Out.Text.Contains(TEXT("injected failure after the literals and before the links")));
 		TestTrue(TEXT("a4: the recorder adds the host undo line to the answer"),
 			Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
 		TestEqual(TEXT("a4: the failed patch left its literal for the host"), Source->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("patch-failed")));
@@ -491,9 +492,13 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("b2: the guard accepts the host capture"),
 					TurboMCPTransactionGuard::IsInsideHostCapture() && !TurboMCPTransactionGuard::IsForeignTransactionActive());
 				FString Report, Error;
-				TestFalse(TEXT("b2: the append core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false, false));
+				TestFalse(TEXT("b2: the append core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false));
 				AddInfo(TEXT("b2: ") + Error);
-				TestTrue(TEXT("b2: the failure says that its rollback failed"), Error.Contains(TEXT("rollback failed")));
+				TestTrue(TEXT("b2: the failure keeps its cause and its line number"),
+					Error.StartsWith(TEXT("line 2: ")) && Error.Contains(TEXT("has no pin named 'MissingPinForHostCaptureTest'")));
+				TestTrue(TEXT("b2: the failure says that its rollback did not run"), Error.Contains(TEXT("\npartial: rollback=not_confirmed; ")));
+				TestTrue(TEXT("b2: the last line is the result line"),
+					Error.Contains(TEXT("\n; tmcp-result-v1:")) && Error.Contains(TEXT("\"rollback\": \"not_supported\"")));
 				TestFalse(TEXT("b2: the failure does not claim an unchanged graph"), Error.StartsWith(TEXT("unchanged")));
 				TestTrue(TEXT("b2: the host capture is still installed"), GEditor->Trans == Capture.Get());
 				TestEqual(TEXT("b2: only the host capture transaction is open"), Capture->ActiveCount, 1);

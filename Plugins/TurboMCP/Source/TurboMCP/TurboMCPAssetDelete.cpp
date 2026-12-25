@@ -5,6 +5,8 @@
 #include "Editor.h"
 #include "AssetDeleteModel.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "BlueprintActionDatabase.h"
+#include "Misc/ScopeExit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Engine/Blueprint.h"
 #include "Engine/World.h"
@@ -105,6 +107,13 @@ FString DeleteAsset(bool Apply, const FString& AssetPath, const FString& Confirm
         const FDeleteConfirmation* Pending = Confirmations.Find(Confirmation);
         if (!Pending || Pending->Identity != Identity) return Refuse(TEXT("Preview again: confirmation is missing, expired or stale."));
     }
+    // The node menu database of the editor holds the functions of each loaded Blueprint. These cache references are
+    // no use of the asset, and the stock delete also releases them before its scan. `OnAssetsPreDelete` does the same,
+    // but other listeners change live objects, and this call can still refuse or be a preview.
+    FBlueprintActionDatabase* const Actions = FBlueprintActionDatabase::TryGet();
+    const TWeakObjectPtr<UObject> WeakTarget(Target);
+    const bool bReleasedActions = Actions && Actions->ClearAssetActions(Target);
+    ON_SCOPE_EXIT { if (bReleasedActions && WeakTarget.IsValid()) Actions->RefreshAssetActions(WeakTarget.Get()); };
     // Never reuse a preview model: construction collects garbage and the scan
     // must observe current live, disk and undo references before mutation.
     FAssetDeleteModel Model(TArray<UObject*>{Target});

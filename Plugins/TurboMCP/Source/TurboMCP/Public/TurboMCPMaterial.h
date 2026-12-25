@@ -159,6 +159,13 @@ public:
 	static FString ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout = true);
 
 	/**
+	 * The inputs and material outputs that point to an expression outside the collection of the asset.
+	 *
+	 * The compiler accepts such a link, and the next garbage collection or save clears it without a message.
+	 */
+	static TArray<FString> DetachedInputs(const FPlan& InPlan);
+
+	/**
 	 * Undoes the open transaction of a failed graph edit, then reads the material again and compares it.
 	 *
 	 * Returns the line for the answer: what the undo did, and whether the graph is the same as before the edit.

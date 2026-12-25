@@ -114,6 +114,8 @@ namespace
 			}
 		}
 
+		for (const FString& Note : Plan.Notes) Out += TEXT("\nnote: ") + Note;
+
 		// REFUSALS LAST, SO A PREVIEW WITH ANY IS UNMISTAKABLE, and spelled `error:` so both the preview and the
 		// edit surface the same wording - the spec requires that a Preview and its Edit twin REFUSE THE SAME INPUT.
 		for (const FString& Refusal : Plan.Refusals)

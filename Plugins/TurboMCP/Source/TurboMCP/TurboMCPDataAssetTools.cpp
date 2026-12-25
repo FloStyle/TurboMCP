@@ -6,6 +6,7 @@
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPResult.h"
+#include "TurboMCPNameLength.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Dom/JsonObject.h"
@@ -123,7 +124,8 @@ bool ResolveField(UObject* Asset, const FString& Path, FTarget& Target, FString&
     Target.Owner = Asset;
     for (int32 Index = 0; Index < Parts.Num(); ++Index)
     {
-        FProperty* Property = Parts[Index].IsEmpty() ? nullptr : FindFProperty<FProperty>(Type, *Parts[Index]);
+        // A name that is too long stops the editor when the engine makes an FName from it.
+        FProperty* Property = Parts[Index].IsEmpty() || !TurboMCPNameLength::Fits(Parts[Index]) ? nullptr : FindFProperty<FProperty>(Type, *Parts[Index]);
         if (bReadOnly ? !Readable(Property) : !Editable(Property))
         {
             Error = (bReadOnly ? TEXT("Missing or unreadable property: ") : TEXT("Missing or non-editable property: ")) + Parts[Index];
@@ -668,11 +670,12 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
     TUniquePtr<FValue> ChildKey;
     FString ChildDescription;
     FString ArrayDescription;
+    TArray<FString> Notes;
     TArray<FStoredField> ChildInitialFields;
     auto Parse = [&](FProperty* Property, const FString& Input, bool IsKey, void* Out, TStrongObjectPtr<UObject>& Held)
     {
         if (CastField<FObjectPropertyBase>(Property)) return TurboMCPDataAssetValues::ResolveReference(Property, Input, Asset, IsKey, Out, Held, Error);
-        return TurboMCPDataAssetValues::ParseValue(Property, Input, Out, Error);
+        return TurboMCPDataAssetValues::ParseValue(Property, Input, Out, Error, &Notes);
     };
     if (Operation == TEXT("set") || Operation == TEXT("child_set"))
     {
@@ -705,7 +708,9 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
                 return Refuse(TEXT("Use numeric property text for an integer array element."));
             }
             FValue Element(Array->Inner);
-            if (!Value.IsEmpty() && !Parse(Array->Inner, Value, false, Element.Get(), HeldValue)) return Refuse(Error);
+            // The importer of a single string keeps the quotes, and the help names "" as the empty string.
+            const bool bEmptyString = CastField<FStrProperty>(Array->Inner) && Value == TEXT("\"\"");
+            if (!Value.IsEmpty() && !bEmptyString && !Parse(Array->Inner, Value, false, Element.Get(), HeldValue)) return Refuse(Error);
             Elements.InsertValues(static_cast<int32>(Index), 1);
             Array->Inner->CopyCompleteValue(Elements.GetRawPtr(static_cast<int32>(Index)), Element.Get());
         }
@@ -718,8 +723,12 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         if (!Map || Key.IsEmpty()) return Refuse(TEXT("Map operations require a map property and a nonempty Key."));
         const bool Remove = Operation == TEXT("map_remove");
         if (Remove && !Value.IsEmpty()) return Refuse(TEXT("Value must be empty for map_remove."));
-        FValue ParsedKey(Map->KeyProp), ParsedValue(Map->ValueProp);
+        FValue ParsedKey(Map->KeyProp);
         if (!Parse(Map->KeyProp, Key, true, ParsedKey.Get(), HeldKey)) return Refuse(Error);
+        // A partial struct value must keep the other members of the entry that has this key.
+        FScriptMapHelper Entries(Map, Target.Address);
+        const int32 Existing = Entries.FindMapIndexWithKey(ParsedKey.Get());
+        FValue ParsedValue(Map->ValueProp, Existing == INDEX_NONE ? nullptr : Entries.GetValuePtr(Existing));
         if (!Remove && !Parse(Map->ValueProp, Value, false, ParsedValue.Get(), HeldValue)) return Refuse(Error);
         TurboMCPDataAssetValues::PlanMapEntry(Map, Target.Address, ParsedKey.Get(), ParsedValue.Get(), Remove, Planned.Get());
     }
@@ -752,7 +761,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
             if (Item.Key != TEXT("class") && Item.Key != TEXT("fields")) return Refuse(TEXT("Unknown create_child option: ") + FString(*Item.Key));
         FString ClassPath;
         if (!Spec->TryGetStringField(TEXT("class"), ClassPath)) return Refuse(TEXT("create_child requires a class path string."));
-        UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+        UClass* Class = TurboMCPNameLength::Fits(ClassPath) ? FindObject<UClass>(nullptr, *ClassPath) : nullptr;
         if (!Class || Class->GetPathName() != ClassPath || !Class->IsChildOf(ChildProperty->PropertyClass) ||
             !Class->HasAnyClassFlags(CLASS_EditInlineNew) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
             return Refuse(TEXT("Class must be loaded, exact, concrete, EditInlineNew and compatible with the property."));
@@ -764,11 +773,12 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
             if (!Spec->TryGetObjectField(TEXT("fields"), Fields)) return Refuse(TEXT("fields must be a JSON object whose values are Unreal property-text strings."));
             for (const auto& Item : (*Fields)->Values)
             {
-                FProperty* Field = FindFProperty<FProperty>(Class, *Item.Key);
+                FProperty* Field = TurboMCPNameLength::Fits(FString(*Item.Key)) ? FindFProperty<FProperty>(Class, *Item.Key) : nullptr;
                 FString Input;
                 if (!Editable(Field) || !Item.Value->TryGetString(Input)) return Refuse(TEXT("Each initial field must be an editable reflected field with a string value: ") + FString(*Item.Key));
-                FValue Parsed(Field);
-                if (!TurboMCPDataAssetValues::ParseValue(Field, Input, Parsed.Get(), Error)) return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
+                // A partial struct value must keep the members that the class sets, so start from the class default.
+                FValue Parsed(Field, Field->ContainerPtrToValuePtr<void>(Class->GetDefaultObject()));
+                if (!TurboMCPDataAssetValues::ParseValue(Field, Input, Parsed.Get(), Error, &Notes)) return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
                 ChildInitialFields.Add({nullptr, Field, MakeUnique<FValue>(Field, Parsed.Get())});
             }
         }
@@ -794,10 +804,12 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         }
     }
     else return Refuse(TEXT("Operation must be set, array_remove, array_insert, map_upsert, map_remove, create_child or child_set."));
+    FString NoteText;
+    for (const FString& Note : Notes) NoteText += TEXT("\nnote: ") + Note;
     const FString Proposed = Export(Target.Property, Planned.Get(), Target.Owner);
-    const FString Detail = Header + TEXT("\nproperty: ") + Path + TEXT("\noperation: ") + Operation + ArrayDescription + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Proposed + ChildDescription + SelectedChild;
+    const FString Detail = Header + TEXT("\nproperty: ") + Path + TEXT("\noperation: ") + Operation + ArrayDescription + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Proposed + ChildDescription + SelectedChild + NoteText;
     if (Mode == 1) { Result.Outcome = ETurboMCPResultOutcome::Planned; return Respond(TEXT("preview: Validated temporary values; live properties unchanged.\n") + Detail); }
-    if (Target.Property->Identical(Target.Address, Planned.Get(), PPF_None))
+    if (TurboMCPDataAssetValues::SameValue(Target.Property, Target.Address, Planned.Get()))
     { Result.Outcome = ETurboMCPResultOutcome::Unchanged; return Respond(TEXT("unchanged: The requested value is already present.\n") + Detail); }
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "DataAssetProperty", "Edit data-asset property"), nullptr);
     Asset->SetFlags(RF_Transactional); Asset->Modify();
@@ -835,7 +847,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         // notification snapshot is taken. Compare those values against the parsed request too.
         if (CreatedChild.IsValid())
             for (const FStoredField& Field : ChildInitialFields)
-                Verified = Verified && Field.Property->Identical(Field.Value->Get(), Field.Property->ContainerPtrToValuePtr<void>(CreatedChild.Get()), PPF_None);
+                Verified = Verified && TurboMCPDataAssetValues::SameValue(Field.Property, Field.Value->Get(), Field.Property->ContainerPtrToValuePtr<void>(CreatedChild.Get()));
         }
     }
     Result.Effects.Add(TEXT("edit_notifications_may_execute_project_code"));
@@ -857,7 +869,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
     Asset->MarkPackageDirty();
     FSnapshot Final(Asset);
     Result.Outcome = ETurboMCPResultOutcome::Changed; Result.SetChanged(true);
-    return Respond(TEXT("edited: Property updated and readback verified. Not saved.\n") + Header + TEXT("\nproperty: ") + Path + TEXT("\noperation: ") + Operation + ArrayDescription + SelectedChild + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Export(Target.Property, Target.Address, Target.Owner) + (CreatedChild.IsValid() ? TEXT("\ncreated_object: ") + CreatedChild->GetPathName() : FString()) + TEXT("\ncurrent_revision: ") + Final.Revision + TEXT("\ndirty: ") + (Asset->GetOutermost()->IsDirty() ? TEXT("true") : TEXT("false")) + TEXT("\nProject edit notifications ran; external callback effects are outside this asset snapshot."));
+    return Respond(TEXT("edited: Property updated and readback verified. Not saved.\n") + Header + TEXT("\nproperty: ") + Path + TEXT("\noperation: ") + Operation + ArrayDescription + SelectedChild + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Export(Target.Property, Target.Address, Target.Owner) + NoteText + (CreatedChild.IsValid() ? TEXT("\ncreated_object: ") + CreatedChild->GetPathName() : FString()) + TEXT("\ncurrent_revision: ") + Final.Revision + TEXT("\ndirty: ") + (Asset->GetOutermost()->IsDirty() ? TEXT("true") : TEXT("false")) + TEXT("\nProject edit notifications ran; external callback effects are outside this asset snapshot."));
 }
 }
 FString UTurboMCPReadToolset::ReadTurboMCPDataAssetProperty(const FString& Asset, const FString& Property,
