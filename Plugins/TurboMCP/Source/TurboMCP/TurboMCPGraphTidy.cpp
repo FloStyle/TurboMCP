@@ -113,6 +113,15 @@ namespace
         return Clip(A.X,B.X-A.X,L,R) && Clip(A.Y,B.Y-A.Y,T,Bottom);
     }
 
+    // Shared endpoints and collinear runs are not crossings.
+    bool TidySegmentsCross(const FVector2D& P, const FVector2D& Q, const FVector2D& R, const FVector2D& S)
+    {
+        auto Cross=[](const FVector2D& U,const FVector2D& V){return U.X*V.Y-U.Y*V.X;};
+        const double C0=Cross(Q-P,R-P),C1=Cross(Q-P,S-P),C2=Cross(S-R,P-R),C3=Cross(S-R,Q-R);
+        return ((C0>0.001 && C1<-0.001)||(C0<-0.001 && C1>0.001))
+            && ((C2>0.001 && C3<-0.001)||(C2<-0.001 && C3>0.001));
+    }
+
     struct FStructuralQuality
     {
         int32 Overlaps=0;
@@ -2398,17 +2407,22 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                 PackLanes(false);
                 if(bPackColumns && MembersOfLane.Num()>1)
                 {
-                    // Count each node that an execution curve of this row passes without a link to it.
+                    // Count each node that an execution curve of this row passes without a link to it, and
+                    // each pair of execution wires that cross.
                     auto CountCrossings=[&]()
                     {
                         int32 Count=0;
+                        TArray<TPair<FVector2D,FVector2D>> Chords;
                         for(const FWire& W:OutPlan.Wires)
                         {
                             if(!W.OutputPin || !W.InputPin || W.bControlFeedback || W.OutputPin->PinType.PinCategory!=TEXT("exec")
                                 || !LaneOf.Contains(W.SourceNodeIndex) || !LaneOf.Contains(W.TargetNodeIndex)) continue;
                             const FNode& S=OutPlan.Nodes[W.SourceNodeIndex]; const FNode& T=OutPlan.Nodes[W.TargetNodeIndex];
-                            const auto Curve=TidySplineSegments(AlignmentPinPosition(W.OutputPin)+FVector2D(S.PlannedX-S.X,S.PlannedY-S.Y),
-                                AlignmentPinPosition(W.InputPin)+FVector2D(T.PlannedX-T.X,T.PlannedY-T.Y));
+                            const FVector2D Start=AlignmentPinPosition(W.OutputPin)+FVector2D(S.PlannedX-S.X,S.PlannedY-S.Y);
+                            const FVector2D End=AlignmentPinPosition(W.InputPin)+FVector2D(T.PlannedX-T.X,T.PlannedY-T.Y);
+                            for(const auto& Chord:Chords) if(TidySegmentsCross(Start,End,Chord.Key,Chord.Value)) ++Count;
+                            Chords.Emplace(Start,End);
+                            const auto Curve=TidySplineSegments(Start,End);
                             for(int32 I:Free)
                             {
                                 if(RowOf[I]!=Row || I==W.SourceNodeIndex || I==W.TargetNodeIndex) continue;
@@ -5831,13 +5845,6 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 }
         int32 BestCrossings=MAX_int32,BestSplineCrossings=MAX_int32;
         double BestLength=TNumericLimits<double>::Max();
-        auto ProperCrossing=[](const FVector2D& P,const FVector2D& Q,const FVector2D& R,const FVector2D& S)
-        {
-            auto Cross=[](const FVector2D& U,const FVector2D& V){return U.X*V.Y-U.Y*V.X;};
-            const double C0=Cross(Q-P,R-P),C1=Cross(Q-P,S-P),C2=Cross(S-R,P-R),C3=Cross(S-R,Q-R);
-            return ((C0>0.001 && C1<-0.001)||(C0<-0.001 && C1>0.001))
-                && ((C2>0.001 && C3<-0.001)||(C2<-0.001 && C3>0.001));
-        };
         // The other execution wires do not change while this wire is planned, so read them once.
         TArray<TPair<FVector2D,FVector2D>> OtherChords,OtherSplines;
         if (Wire.OutputPin->PinType.PinCategory==TEXT("exec"))
@@ -5854,8 +5861,14 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
             }
         // The blocker of the candidate that got furthest is the reason a skipped route reports.
         int32 BlockedStep=-1; const TCHAR* BlockedKind=nullptr; FObstacle BlockedBy{0,0,0,0,INDEX_NONE};
-        for(TArray<FVector2D>& Candidate:Candidates)
+        // The first candidates are the vertical drops. A constant reader sits 4 units under the last segment,
+        // so when no candidate is clear, try the drops again with a reroute that can touch the top of a node.
+        const int32 DropCount=Wire.OutputPin->PinType.PinCategory==TEXT("exec")?VerticalChannels.Num():0;
+        for(int32 Try=0;Try<Candidates.Num()+DropCount;++Try)
         {
+            const bool bTouch=Try>=Candidates.Num();
+            if(bTouch && !Route.KnotPositions.IsEmpty()) break;
+            TArray<FVector2D>& Candidate=Candidates[bTouch?Try-Candidates.Num():Try];
             const TCHAR* HitKind=nullptr; FObstacle HitBy{0,0,0,0,INDEX_NONE}; int32 HitStep=-1;
             auto Fail=[&](int32 Step,const TCHAR* Kind,const FObstacle* Obstacle)
             {
@@ -5916,7 +5929,8 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                     }
                     if(!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || P.X<MIN_int32 || P.X>MAX_int32 || P.Y<MIN_int32 || P.Y>MAX_int32) bClear=false;
                     for(const FObstacle& Obstacle:Obstacles)
-                        if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B && P.Y+KnotSize.Y>Obstacle.T) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
+                        if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B
+                            && P.Y+KnotSize.Y>Obstacle.T+(bTouch && Obstacle.NodeIndex!=INDEX_NONE?8:0)) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
                     Previous=P+OutputOffset;
                 }
             }
@@ -5928,7 +5942,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
             for(int32 I=0;I<=Candidate.Num() && bClear && Crossings<=BestCrossings;++I)
             {
                 const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
-                for(const auto& Other:OtherChords) if(ProperCrossing(Previous,Next,Other.Key,Other.Value)) ++Crossings;
+                for(const auto& Other:OtherChords) if(TidySegmentsCross(Previous,Next,Other.Key,Other.Value)) ++Crossings;
                 if(I<Candidate.Num()) Previous=Candidate[I]+OutputOffset;
             }
             // The native spline keeps horizontal tangents on a vertical drop. Its sampled curve breaks
@@ -5939,7 +5953,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
             {
                 const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
                 for(const auto& Curve:TidySplineSegments(Previous,Next))
-                    for(const auto& Other:OtherSplines) if(ProperCrossing(Curve.Key,Curve.Value,Other.Key,Other.Value)) ++SplineCrossings;
+                    for(const auto& Other:OtherSplines) if(TidySegmentsCross(Curve.Key,Curve.Value,Other.Key,Other.Value)) ++SplineCrossings;
                 if(I<Candidate.Num()) Previous=Candidate[I]+OutputOffset;
             }
             if(bClear && (Crossings<BestCrossings || (Crossings==BestCrossings
