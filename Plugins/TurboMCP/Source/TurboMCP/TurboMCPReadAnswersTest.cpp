@@ -137,19 +137,23 @@ bool FTurboMCPReadAnswersCastTest::RunTest(const FString& Parameters)
 	for (UBlueprint* Blueprint : { First, Second }) FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
 
 	UEdGraph* Graph = User->UbergraphPages[0];
-	FString Qualified, Plain;
+	FString Qualified, Note;
+	TArray<FString> Plain;
 	for (const FString& Id : FTurboMCPNodeType::AvailableTypeIds(User, Graph))
 	{
-		if (!Id.Contains(TEXT("Cast")) || !Id.Contains(Name) || Id.Contains(TEXT("Class"))) continue;
-		if (!Id.Contains(TEXT("@"))) Plain = Id;
-		else if (Id.EndsWith(Second->GetPathName()) || Id.EndsWith(Second->GeneratedClass->GetPathName())) Qualified = Id;
+		// The asset name is also in the IDs of its variables and functions, so select the cast title.
+		if (!Id.Contains(TEXT("CastTo") + Name)) continue;
+		if (!Id.Contains(TEXT("@"))) Plain.Add(Id);
+		else if (!Id.Contains(Name + TEXT("Class")) && (Id.EndsWith(Second->GetPathName()) || Id.EndsWith(Second->GeneratedClass->GetPathName()))) Qualified = Id;
 	}
 	if (!TestFalse(TEXT("A plain cast ID exists"), Plain.IsEmpty())
 		|| !TestFalse(TEXT("A cast ID with the owner of the second class exists"), Qualified.IsEmpty())) return false;
 
-	FString Note;
-	TestNull(TEXT("The ambiguous ID creates nothing"), FTurboMCPNodeType::BuildProbeNode(User, Graph, Plain, Note));
-	TestTrue(TEXT("The refusal names both owners: ") + Note, Note.Contains(TEXT("/A/")) && Note.Contains(TEXT("/B/")));
+	for (const FString& Id : Plain)
+	{
+		TestNull(TEXT("The ambiguous ID creates nothing: ") + Id, FTurboMCPNodeType::BuildProbeNode(User, Graph, Id, Note));
+		TestTrue(TEXT("The refusal names both owners: ") + Note, Note.Contains(TEXT("/A/")) && Note.Contains(TEXT("/B/")));
+	}
 	UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(User, Graph, Qualified, Note);
 	const UK2Node_DynamicCast* Cast = ::Cast<UK2Node_DynamicCast>(Probe);
 	if (TestNotNull(TEXT("The ID with an owner creates a cast"), Cast))
