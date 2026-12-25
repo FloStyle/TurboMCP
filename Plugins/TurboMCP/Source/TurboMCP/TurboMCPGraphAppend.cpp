@@ -1856,6 +1856,11 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
             return false;
         }
     }
+    // The editor menu does the same after it creates a node. The next call then sees a new event in the skeleton class.
+    // It is the last step, so a failure above leaves the skeleton class as it was.
+    if (!bScratch && Created.ContainsByPredicate([](const UEdGraphNode* Node)
+        { const UK2Node* K2Node = Cast<UK2Node>(Node); return K2Node && K2Node->NodeCausesStructuralBlueprintChange(); }))
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
     Out += TEXT("\nnew_execution_nodes=structurally_reachable; runtime_behavior=not_verified");
     Out += RenderExistingGeometry(InPlan);
 	OutReport = Out;
