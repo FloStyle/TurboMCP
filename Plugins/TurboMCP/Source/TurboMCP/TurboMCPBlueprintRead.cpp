@@ -844,6 +844,15 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 		}
 	}
 
+	// Replication calls a RepNotify function, so no node shows this reference.
+	for (const FBPVariableDescription& Variable : InBlueprint->NewVariables)
+	{
+		if (!Variable.RepNotifyFunc.IsNone())
+		{
+			CalledFunctions.Add(Variable.RepNotifyFunc.ToString());
+		}
+	}
+
 #if WITH_EDITORONLY_DATA
 	if (const UWidgetBlueprint* WidgetBlueprint = InGraphs.Num() == InTotalGraphCount
 		? Cast<UWidgetBlueprint>(InBlueprint) : nullptr)
