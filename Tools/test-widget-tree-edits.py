@@ -17,7 +17,8 @@ from tmcp import Session  # noqa: E402
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NATIVE_CASES = ["TurboMCP.WidgetTreeEdit." + name for name in (
-    "RenameAnimation", "ScanLoadsCompiled", "StyleChildren", "BindWidgetName", "AddAfterUndo", "Remove")]
+    "RenameAnimation", "ScanLoadsCompiled", "StyleChildren", "BindWidgetName", "AddAfterUndo", "Remove",
+    "FlagsAndBindings")]
 
 
 def main():
