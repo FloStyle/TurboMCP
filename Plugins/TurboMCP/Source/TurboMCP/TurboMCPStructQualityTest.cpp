@@ -363,6 +363,9 @@ bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
     UPackage* const CleanPackages[] = {Struct->GetPackage(), Outer->GetPackage(), Clean->GetPackage(), Table->GetPackage()};
     ON_SCOPE_EXIT { for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false); Changed->GetPackage()->SetDirtyFlag(false); };
 
+    // While the inner field is a string, the engine cannot read the default of the outer struct. It says so two times,
+    // in the edit. The compile after the rollback must not add a third message.
+    AddExpectedMessage(TEXT("Cannot parse value. Property: Inner"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
     for (const TCHAR* Changes : {TEXT("Weight: default=7, New: int"), TEXT("Weight: string, default=Heavy"), TEXT("remove:Weight, force=4")})
     {
         const FString TableBefore = Table->GetTableAsCSV(), BlueprintBefore = BlueprintValue(Clean), OuterBefore = OuterState();
