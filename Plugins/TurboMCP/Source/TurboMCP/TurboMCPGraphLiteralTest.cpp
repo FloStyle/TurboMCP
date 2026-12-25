@@ -177,4 +177,28 @@ bool FTurboMCPNamedNodeTypeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A new node does not get the pins of a live node"), AppendPreview(F, NewArray).Contains(TEXT("[2]' is not a pin of")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAppendExistingValueTest, "TurboMCP.GraphLiterals.AppendOnExistingNode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPAppendExistingValueTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("AppendExistingValue"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* Print = F.AddPrint();
+	TestTrue(TEXT("Fixture linked"), F.Link(Event, TEXT("then"), Print, TEXT("execute")));
+	const FString NewPrint = FString::Printf(TEXT("(\"%s\" ; label Added\n execute (-> %s:then)\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Print), *F.Id(Print));
+	const FString Before = F.State();
+	const FString Text = Form(F, Print, TEXT(" InString \"other\"")) + NewPrint;
+	const FString Preview = AppendPreview(F, Text);
+	AddInfo(Preview);
+	TestTrue(TEXT("Preview refuses a new value on an existing node"), Preview.Contains(TEXT("line 2")) && Preview.Contains(TEXT("PreviewTurboMCPGraphPatch")));
+	TestTrue(TEXT("Edit refuses a new value on an existing node"), Append(F, Text).Contains(TEXT("PreviewTurboMCPGraphPatch")));
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	const FString Same = Append(F, Form(F, Print, TEXT(" InString \"Hello\"")) + NewPrint);
+	AddInfo(Same);
+	TestTrue(TEXT("The value that the node has is accepted"), Same.StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
 #endif
