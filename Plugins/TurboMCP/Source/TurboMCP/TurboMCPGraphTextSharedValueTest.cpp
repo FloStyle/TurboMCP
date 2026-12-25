@@ -237,7 +237,7 @@ namespace
 
 	UK2Node_CallFunction* AddBuildString(UEdGraph* InGraph)
 	{
-		// Pinned 5.8 has BuildString_Double (DisplayName "Build String (Float)").
+		// Unreal 5.9 has BuildString_Double (DisplayName "Build String (Float)").
 		// There is no BuildString_Float symbol in this engine source.
 		return AddCall(InGraph,
 			UKismetStringLibrary::StaticClass()->FindFunctionByName(TEXT("BuildString_Double")));
