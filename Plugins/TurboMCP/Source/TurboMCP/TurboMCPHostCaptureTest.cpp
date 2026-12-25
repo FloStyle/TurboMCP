@@ -407,7 +407,8 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 				TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("graphName"), GraphName}, {TEXT("text"), Text}}, Capture.Get());
 			FTurboMCPGraphReplace::bFailNextApplyForTest = false;
 			AddInfo(TEXT("a3: ") + Out.Text.Left(600));
-			TestTrue(TEXT("a3: the replace fails after its change"), Out.bReady && Out.Text.Contains(TEXT("partial: injected post-removal regression failure")));
+			TestTrue(TEXT("a3: the replace fails after its change"), Out.bReady && Out.Text.Contains(TEXT("partial: rollback=not_confirmed"))
+				&& Out.Text.Contains(TEXT("injected post-removal regression failure")));
 			// The answer comes in the engine envelope, where a line break is escaped.
 			TestTrue(TEXT("a3: the recorder adds the host undo line to the answer"),
 				Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
@@ -734,6 +735,18 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		CheckPath(TEXT("d4 DataTableRows"), Table, TEXT("EditTurboMCPDataTableRows"), TArray<FArgument>{
 			{TEXT("asset"), Table->GetPathName()}, ArrayArgument(TEXT("rows"), {TEXT("Existing = Count=7")})},
 			TEXT("written: 1 row(s) set"), NoPreparation, [&]() { return Table->GetTableAsString(); });
+	}
+
+	// (e) A reload would reset the capture buffer, so a revert is refused before it reads the confirmation.
+	{
+		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+		const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPAssetRevert"),
+			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("confirm"), TEXT("DISCARD")}}, Capture.Get());
+		AddInfo(TEXT("e: ") + Out.Text.Left(400));
+		TestTrue(TEXT("e: the revert is refused in the host capture"), Out.Text.Contains(TEXT("inside the undo capture of the host"))
+			&& Out.Text.Contains(TEXT("no reload was attempted")));
+		TestTrue(TEXT("e: the asset is not reloaded"), FindObject<UBlueprint>(nullptr, *Asset) == Blueprint);
+		CheckEditorUntouched(TEXT("e"));
 	}
 
 	CheckEditorUntouched(TEXT("end"));

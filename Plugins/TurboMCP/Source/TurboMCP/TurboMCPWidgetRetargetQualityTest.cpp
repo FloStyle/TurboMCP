@@ -24,10 +24,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetRetargetQualityTest,
 bool FTurboMCPWidgetRetargetQualityTest::RunTest(const FString& Parameters)
 {
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/Retarget_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_Retarget"),
         BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("RetargetReview"), false);
     if (!TestNotNull(TEXT("Fixture created"), BP)) return false;
+    ON_SCOPE_EXIT
+    {
+        // A dirty fixture stays loaded, and the next play session compiles it and reports its missing widget GUIDs.
+        BP->ClearFlags(RF_Public | RF_Standalone);
+        BP->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
     UCanvasPanel* Root = CastChecked<UCanvasPanel>(BP->WidgetTree->RootWidget);
     Root->AddChild(BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label")));
     Root->AddChild(BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button")));

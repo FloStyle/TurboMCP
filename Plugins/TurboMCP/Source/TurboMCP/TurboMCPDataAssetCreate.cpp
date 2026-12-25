@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPResult.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -160,13 +161,13 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     if (!AddToSourceControl) return Output + TEXT("\nsource_control_add: not requested");
     ISourceControlModule& SourceControl = ISourceControlModule::Get();
     if (!SourceControl.IsEnabled() || !SourceControl.GetProvider().IsAvailable())
-        return Output + TEXT("\nsource_control_add: not attempted (provider unavailable)\npartial: the asset was created and saved, but not added to source control.");
+        return TurboMCPPartial(ETurboMCPRefusal::UnsafeScope, Output + TEXT("\nsource_control_add: not attempted (provider unavailable)\npartial: the asset was created and saved, but not added to source control."), /*bChanged=*/true);
     ISourceControlProvider& Provider = SourceControl.GetProvider();
     const TSharedRef<FMarkForAdd, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FMarkForAdd>();
     const ECommandResult::Type AddResult = Provider.Execute(Operation, Filename);
     const FSourceControlStatePtr State = Provider.GetState(Filename, EStateCacheUsage::ForceUpdate);
     if (AddResult != ECommandResult::Succeeded || !State.IsValid() || !State->IsAdded())
-        return Output + TEXT("\nsource_control_add: failed or unverified\npartial: the saved asset is preserved. Check the provider state; no checkout or submit was requested.");
+        return TurboMCPPartial(ETurboMCPRefusal::VerifyFailed, Output + TEXT("\nsource_control_add: failed or unverified\npartial: the saved asset is preserved. Check the provider state; no checkout or submit was requested."), /*bChanged=*/true);
     return Output + TEXT("\nsource_control_add: verified open for add\nNo checkout or submit was requested.");
 }
 }

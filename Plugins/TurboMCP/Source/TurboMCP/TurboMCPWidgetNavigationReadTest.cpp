@@ -36,6 +36,7 @@ bool FTurboMCPWidgetNavigationReadTest::RunTest(const FString& Parameters)
     {
         FAssetRegistryModule::AssetDeleted(Blueprint);
         Blueprint->ClearFlags(RF_Public | RF_Standalone);
+        Blueprint->MarkAsGarbage();
         Package->SetDirtyFlag(false);
     };
 

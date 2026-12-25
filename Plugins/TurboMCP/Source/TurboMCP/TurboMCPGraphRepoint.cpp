@@ -6,12 +6,13 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Engine/Blueprint.h"
+#include "K2Node_ComponentBoundEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -118,6 +119,22 @@ bool FTurboMCPGraphRepoint::PlanOnGraph(UBlueprint* B,UEdGraph* G,UEdGraph* Iden
  ON_SCOPE_EXIT { if(Out.bCreateTarget) FTurboMCPNodeType::RetireProbe(Target); };
  if (!TargetNodeId.IsEmpty()) { Target=Locate(TargetNodeId); if (!Target) { Out.Refusals.Add(TEXT("target: ")+(IdError.IsEmpty()?TEXT("node is missing from the preview copy"):IdError)); return true; } }
  else { FString Note; Target=FTurboMCPNodeType::BuildProbeNode(B,G,TargetTypeId,Note); Out.bCreateTarget=true; if (!Target) { Out.Refusals.Add(FString::Printf(TEXT("could not build target type '%s': %s"),*TargetTypeId,*Note)); return true; } }
+ if (const UK2Node_ComponentBoundEvent* Wanted = Out.bCreateTarget ? Cast<UK2Node_ComponentBoundEvent>(Target) : nullptr)
+ {
+  // The edit refuses a second binding of one delegate. An earlier operation of a batch can add or remove it in the copy.
+  bool bExists = false;
+  for (const UEdGraphNode* Node : G->Nodes)
+  {
+   const UK2Node_ComponentBoundEvent* Event = Cast<UK2Node_ComponentBoundEvent>(Node);
+   bExists |= Event && Event->ComponentPropertyName == Wanted->ComponentPropertyName && Event->DelegatePropertyName == Wanted->DelegatePropertyName;
+  }
+  if (const UBlueprint* Live = FBlueprintEditorUtils::FindBlueprintForGraph(IdentityGraph); !bExists && Live)
+  {
+   const UK2Node_ComponentBoundEvent* Event = FKismetEditorUtilities::FindBoundEventForComponent(Live, Wanted->DelegatePropertyName, Wanted->ComponentPropertyName);
+   bExists = Event && Event->GetGraph() != IdentityGraph;
+  }
+  if (bExists) { Out.Refusals.Add(FString::Printf(TEXT("the Blueprint already has the bound event '%s'; pass its node ID as targetNodeId"), *TargetTypeId)); return true; }
+ }
  if (Target == Source) { Out.Refusals.Add(TEXT("source and target must be different nodes; deleting the source must not delete the target")); return true; }
  UEdGraphPin* TargetOut=FindPin(Target,TargetPin,EGPD_Output); if (!TargetOut) {
   TArray<FString> Outputs; for (UEdGraphPin* P:Target->Pins) if(P&&P->Direction==EGPD_Output) Outputs.Add(P->PinName.ToString());
@@ -309,6 +326,9 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     const bool bDirtyBefore = B->GetOutermost()->IsDirty();
     Out.bDirtyBefore = bDirtyBefore;
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
+    // A joined transaction belongs to the caller, and the caller verifies its own rollback.
+    TOptional<FTurboMCPSourceSnapshot> Snapshot;
+    if (!bJoinCallerTransaction) Snapshot.Emplace(B, G);
     TUniquePtr<FScopedTransaction> Tx;
     if (!bJoinCallerTransaction)
         Tx = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"), nullptr);
@@ -327,24 +347,26 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     }
     auto FailEdit = [&]()
     {
-        bool Restored = false;
-        if (!bJoinCallerTransaction && OwnedId.IsValid() && Buffer && Buffer->ActiveCount == OwnedDepth)
+        // The state is unknown until the comparison with the snapshot.
+        Out.Rollback = ETurboMCPResultRollback::Failed;
+        Out.bChanged = true;
+        Out.Changed = 2;
+        DirtyGuard.bKeepChange = true;
+        if (bJoinCallerTransaction) return;
+        ETurboMCPUndo Undo = ETurboMCPUndo::Failed;
+        if (Buffer->ActiveCount == OwnedDepth)
         {
             Tx.Reset(); // Finalize exactly once before undoing our own record.
-            const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-            const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-            Restored = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+            Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
         }
-        // A joined transaction belongs to the caller, and the caller reports its own rollback.
-        if (!bJoinCallerTransaction && !Restored) TurboMCPTransactionGuard::NoteHostUndo();
-        // Undo returning true does not verify restoration of graph or callback state.
-        Out.Rollback = ETurboMCPResultRollback::Failed;
-        Out.bChanged = true; // Conservatively retain potentially modified state.
-        Out.Changed = 2; // Unknown until independent read-back verifies restoration.
-        DirtyGuard.bKeepChange = true;
-        Error += Restored
-            ? TEXT("; undo completed, but restoration was not verified; changes may remain. Inspect the graph before retrying. compile=not_run; save=not_requested")
-            : TEXT("; rollback was not completed; changes may remain. Inspect and restore the graph before retrying. compile=not_run; save=not_requested");
+        bool bRestored = false;
+        Error += TEXT("\n") + Snapshot->VerifyUndo(Undo, bRestored);
+        if (bRestored)
+        {
+            Out.Rollback = ETurboMCPResultRollback::Complete;
+            Out.bChanged = false;
+            Out.Changed = 0;
+        }
     };
 	B->Modify();
 	G->Modify();
