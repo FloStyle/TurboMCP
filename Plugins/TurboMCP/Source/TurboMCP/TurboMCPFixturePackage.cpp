@@ -7,7 +7,6 @@
 
 #include "TurboMCPFixturePackage.h"
 
-#include "HAL/FileManager.h"
 #include "Logging.h"
 #include "Misc/App.h"
 #include "Misc/PackageName.h"
@@ -41,7 +40,6 @@ bool TurboMCPFixturePackage::Save(UPackage& Package, UObject* Asset, FString& Ou
 	// commandlet, and the save of that path fails.
 	OutFileName = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()) / RelativePath
 		+ (Package.ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension());
-	const FString TempFileName = OutFileName + TEXT(".writing");
 
 	Package.MarkPackageDirty();
 	// `UPackage::SavePackage` refuses a package that has a file on disk and is not marked as fully loaded.
@@ -54,15 +52,11 @@ bool TurboMCPFixturePackage::Save(UPackage& Package, UObject* Asset, FString& Ou
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 	SaveArgs.Error = &SaveErrors;
-	if (!UPackage::SavePackage(&Package, Asset, *TempFileName, SaveArgs))
+	// The engine writes a temporary file, moves it to the target, and restores the old file after a failure.
+	// So a delete of the old file before the save can only lose it.
+	if (!UPackage::SavePackage(&Package, Asset, *OutFileName, SaveArgs))
 	{
-		IFileManager::Get().Delete(*TempFileName, /*bRequireExists=*/false, /*bEvenReadOnly=*/false, /*bQuiet=*/true);
 		OutWhy = FString::Printf(TEXT("could not save %s, so an existing file was not changed. %s"), *OutFileName, *SaveErrors);
-		return false;
-	}
-	if (!IFileManager::Get().Move(*OutFileName, *TempFileName))
-	{
-		OutWhy = FString::Printf(TEXT("saved %s but could not replace %s with it"), *TempFileName, *OutFileName);
 		return false;
 	}
 	return true;

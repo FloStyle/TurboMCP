@@ -148,7 +148,8 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 					// The previous file can also come from an earlier run that stopped in the script.
 					const bool bRestored = Files.FileExists(*PreviousBlueprintFile)
 						&& Files.Move(*BlueprintFile, *PreviousBlueprintFile);
-					UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: the script wrote no Blueprint. Previous file restored: %s"),
+					UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: the script wrote no Blueprint. Previous file restored: %s. "
+						"The map was not changed. The script error is above in this log."),
 						bRestored ? TEXT("yes") : TEXT("NO"));
 					return 3;
 				}

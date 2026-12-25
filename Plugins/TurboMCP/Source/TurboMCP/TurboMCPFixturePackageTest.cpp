@@ -10,7 +10,9 @@
 #include "Misc/AutomationTest.h"
 
 #include "Curves/CurveFloat.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
@@ -38,8 +40,7 @@ bool FTurboMCPFixturePackageTest::RunTest(const FString& Parameters)
 	FString Why;
 	ON_SCOPE_EXIT
 	{
-		Files.DeleteDirectory(*(FileName + TEXT(".writing")), false, true);
-		Files.Delete(*FileName, false, false, true);
+		Files.Delete(*FileName, false, /*bEvenReadOnly=*/true, true);
 		Curve->ClearFlags(RF_Public | RF_Standalone);
 		Package->SetDirtyFlag(false);
 	};
@@ -51,8 +52,11 @@ bool FTurboMCPFixturePackageTest::RunTest(const FString& Parameters)
 	TArray64<uint8> Before;
 	TestTrue(TEXT("the file exists"), FFileHelper::LoadFileToArray(Before, *FileName) && Before.Num() > 0);
 
-	// A folder with the name of the temporary file makes the engine save fail.
-	Files.MakeDirectory(*(FileName + TEXT(".writing/blocked")), true);
+	// The engine refuses to replace a read-only file.
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	PlatformFile.SetReadOnly(*FileName, true);
+	AddExpectedMessagePlain(TEXT("as it is read only"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("Error saving"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
 	Curve->FloatCurve.AddKey(1.0f, 2.0f);
 	FString Ignored;
 	TestFalse(TEXT("a blocked save reports a failure"), TurboMCPFixturePackage::Save(*Package, Curve, Ignored, Why));
@@ -60,10 +64,21 @@ bool FTurboMCPFixturePackageTest::RunTest(const FString& Parameters)
 	TArray64<uint8> After;
 	TestTrue(TEXT("a failed save keeps the old file"), FFileHelper::LoadFileToArray(After, *FileName) && After == Before);
 
-	Files.DeleteDirectory(*(FileName + TEXT(".writing")), false, true);
+	PlatformFile.SetReadOnly(*FileName, false);
 	TestTrue(TEXT("a second save replaces the file"), TurboMCPFixturePackage::Save(*Package, Curve, Ignored, Why));
 	TestTrue(TEXT("the file has the new content"), FFileHelper::LoadFileToArray(After, *FileName) && After != Before);
-	TestFalse(TEXT("no temporary file stays"), Files.FileExists(*(FileName + TEXT(".writing"))));
+
+	const FString MapName = Name + TEXT("_Map");
+	UPackage* MapPackage = CreatePackage(*(TEXT("/Game/Tests/") + MapName));
+	UWorld* World = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/false, *MapName, MapPackage);
+	World->SetFlags(RF_Public | RF_Standalone);
+	FString MapFileName;
+	TestTrue(TEXT("a map package saves"), TurboMCPFixturePackage::Save(*MapPackage, World, MapFileName, Why));
+	TestTrue(TEXT("a map package has the map extension"), MapFileName.EndsWith(TEXT(".umap")) && Files.FileExists(*MapFileName));
+	Files.Delete(*MapFileName, false, false, true);
+	World->ClearFlags(RF_Public | RF_Standalone);
+	World->DestroyWorld(/*bInformEngineOfWorld=*/false);
+	MapPackage->SetDirtyFlag(false);
 	return true;
 }
 
