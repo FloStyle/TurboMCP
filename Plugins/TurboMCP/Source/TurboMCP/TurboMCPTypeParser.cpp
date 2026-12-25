@@ -286,15 +286,15 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	const FStructProperty* Struct = CastField<FStructProperty>(Property.Get());
 	const bool bMathStruct = Struct && (Struct->Struct == TBaseStructure<FVector>::Get() || Struct->Struct == TBaseStructure<FRotator>::Get()
 		|| Struct->Struct == TBaseStructure<FTransform>::Get() || Struct->Struct == TBaseStructure<FLinearColor>::Get());
-	if (bMathStruct && bCompilerReads) return FString();
 	if (bMathStruct)
 	{
-		// The importer reads a member such as X=abc as zero and gives no message.
+		// The importer and the compiler read a member such as X=abc or X= as zero and give no message.
 		const FRegexPattern Real(RealPattern);
-		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=][^(),=]*)")), InOutDefault);
+		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=][^(),=]*|(?=[,)]|$))")), InOutDefault);
 		while (Members.FindNext())
 			if (!FRegexMatcher(Real, Members.GetCaptureGroup(1).TrimEnd()).FindNext())
 				return FString::Printf(TEXT("'%s' is not a number."), *Members.GetCaptureGroup(1));
+		if (bCompilerReads) return FString();
 	}
 
 	FDefaultConstructedPropertyElement Imported(Property.Get());
