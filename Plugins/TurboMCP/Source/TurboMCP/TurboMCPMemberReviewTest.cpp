@@ -254,7 +254,7 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
     TestEqual(TEXT("Long string in a map default"), DefaultError(MapType, EPinContainerType::Map, TEXT("((\"A\", \"") + Long + TEXT("\"))")), FString());
     TestFalse(TEXT("A long name with commas"), TurboMCPNameLength::FitsImport(*NameValue, List));
 
-    // Without the check, each of these calls stops the editor.
+    // Long names in other text arguments get a refusal, not an engine name.
     TestTrue(TEXT("Bulk export refuses a long folder"), UTurboMCPReadToolset::ReadTurboMCPBulkExport(TEXT("ReadTurboMCPNodeFind"),
         FString::Printf(TEXT("{\"asset\":\"/Game/%s\",\"scope\":\"folder\",\"words\":\"x\"}"), *Long), 1, 5, 1).Contains(TEXT("too long")));
     TurboMCPMemberReview::FFixture Fixture;
@@ -269,7 +269,7 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
     });
     const FString LongPin = UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(Blueprint->GetPathName(), Graph->GetName(),
         FString::Printf(TEXT("(%s ; %s\n %s \"1\"\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Call), *TurboMCPNodeId::MakeForNode(Call, true), *Long));
-    TestTrue(TEXT("Append refuses a long pin name: ") + LongPin.Left(300), LongPin.Contains(TEXT("does not support a new value")));
+    TestTrue(TEXT("Append refuses a long pin name: ") + LongPin.Replace(*Long, TEXT("<long>")).Left(600), LongPin.Contains(TEXT("unchanged: 1 refusal(s)")) && LongPin.Contains(TEXT("line 2")));
     return true;
 }
 
