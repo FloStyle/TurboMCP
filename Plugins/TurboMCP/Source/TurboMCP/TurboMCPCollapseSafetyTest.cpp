@@ -304,7 +304,7 @@ bool FTurboMCPCollapseCycleTest::RunTest(const FString&)
 	}
 	F.Link(Nodes[2], UEdGraphSchema_K2::PN_ReturnValue, F.Result, TEXT("Out"));
 	F.Link(F.Entry, ThenPin, F.Result, ExecPin);
-	F.TestRefused(TEXT("The middle node of a chain is not selected"), {Nodes[0], Nodes[2]}, FCollapseFixture::Ids({Nodes[1]})[0]);
+	F.TestRefused(TEXT("The middle node of a chain is not selected"), {Nodes[0], Nodes[2]}, FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection at pin 'A'"), *FCollapseFixture::Ids({Nodes[1]})[0]));
 	TestTrue(TEXT("The full chain is accepted"), F.Preview({Nodes[0], Nodes[1], Nodes[2]}).StartsWith(TEXT("would change")));
 	TestTrue(TEXT("Two adjacent nodes are accepted"), F.Preview({Nodes[1], Nodes[2]}).StartsWith(TEXT("would change")));
 	{
@@ -319,6 +319,117 @@ bool FTurboMCPCollapseCycleTest::RunTest(const FString&)
 		F.Link(SetA, TEXT("Output_Get"), Add, TEXT("A"));
 		F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, SetB, TEXT("B"));
 		F.TestRefused(TEXT("A pure node between two execution nodes"), {SetA, SetB}, FCollapseFixture::Ids({Add})[0]);
+	}
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(F.Blueprint->GetPathName(), TEXT("Convert"), TEXT("In:int"), TEXT("Out:int"));
+	const auto Convert = [&F] { return F.Add<UK2Node_CallFunction>([](UK2Node_CallFunction& New) { New.FunctionReference.SetSelfMember(TEXT("Convert")); }); };
+	{
+		// The compiler refuses a data cycle through an execution node too.
+		F.AddFunction(TEXT("Feedback"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_CallFunction* Call = Convert();
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, Call, ExecPin);
+		F.Link(GetA, TEXT("A"), Call, TEXT("In"));
+		F.Link(Call, TEXT("Out"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("An execution node between two selected nodes"), {GetA, SetB}, FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection at pin 'In'"), *FCollapseFixture::Ids({Call})[0]));
+	}
+	{
+		// The compiler reads the output of a Set node with a separate Get node, so this is not a cycle.
+		F.AddFunction(TEXT("Variable"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("5"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, Next, ExecPin);
+		F.Link(Next, TEXT("Output_Get"), SetB, TEXT("B"));
+		F.Link(GetA, TEXT("A"), Next, TEXT("Next"));
+		const FString Before = F.Run();
+		const FString Edit = F.Edit({GetA, SetB});
+		TestTrue(TEXT("A variable between two selected nodes is accepted: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+		TestEqual(TEXT("The result stays the same"), F.Run(), Before);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseEarlyReadTest, "TurboMCP.Workflow.CollapseEarlyRead", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseEarlyReadTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	const auto Accepted = [&](const TCHAR* InWhat, std::initializer_list<UEdGraphNode*> InNodes)
+	{
+		const FString Preview = F.Preview(InNodes);
+		TestTrue(FString(InWhat) + TEXT(" is accepted: ") + Preview, Preview.StartsWith(TEXT("would change")));
+	};
+	const auto Reader = [](UEdGraphNode* InNode) { return FString::Printf(TEXT("Pin 'B' of node '%s' gets its value from"), *FCollapseFixture::Ids({InNode})[0]); };
+	{
+		F.AddFunction(TEXT("Direct"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("The reader is before the selection"), {GetA, SetA}, Reader(SetB));
+		// A collapse that is accepted by mistake moves the nodes, and a link to a moved node damages the graph.
+		if (HasAnyErrors()) return false;
+		Accepted(TEXT("The selection without the value"), {SetA});
+		Accepted(TEXT("The selection with its reader"), {GetA, SetB, SetA});
+
+		UK2Node_CallFunction* Add = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		F.Link(GetA, TEXT("A"), Add, TEXT("A"));
+		F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, SetB, TEXT("B"));
+		F.TestRefused(TEXT("The reader is behind a pure node"), {GetA, SetA}, Reader(SetB));
+		F.Link(SetA, TEXT("Output_Get"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("The output of a Set node reads the variable"), {SetA}, Reader(SetB));
+	}
+	{
+		F.AddFunction(TEXT("Order"));
+		UK2Node_ExecutionSequence* Sequence = F.Add<UK2Node_ExecutionSequence>();
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, Sequence, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		F.Link(Sequence, TEXT("then_0"), SetB, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetA, ExecPin);
+		F.TestRefused(TEXT("The reader is on an earlier output of a Sequence"), {GetA, SetA}, Reader(SetB));
+		if (HasAnyErrors()) return false;
+		Sequence->FindPinChecked(TEXT("then_0"))->BreakAllPinLinks();
+		Sequence->FindPinChecked(TEXT("then_1"))->BreakAllPinLinks();
+		F.Link(Sequence, TEXT("then_0"), SetA, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetB, ExecPin);
+		Accepted(TEXT("A reader on a later output of a Sequence"), {GetA, SetA});
+	}
+	{
+		// The reader leads back to the selection, but it executes only after the call.
+		F.AddFunction(TEXT("Back"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, SetA, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		Accepted(TEXT("A reader after the selection in a loop"), {GetA, SetA});
+	}
+	{
+		// The output of a call is a stored value, so the reader gets the value of the last execution before and after.
+		F.AddFunction(TEXT("Stored"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_CallFunction* Flow = F.Add<UK2Node_CallFunction>([](UK2Node_CallFunction& New) { New.FunctionReference.SetSelfMember(TEXT("Flow")); });
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, Flow, ExecPin);
+		F.Link(Flow, ThenPin, Next, ExecPin);
+		F.Link(Flow, TEXT("Out"), SetB, TEXT("B"));
+		Accepted(TEXT("A stored value with an earlier reader"), {Flow});
 	}
 	return true;
 }
