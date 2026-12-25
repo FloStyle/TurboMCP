@@ -106,10 +106,10 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
         Rows.Sort(); return FString::Join(Rows, TEXT("\n"));
     };
     // Exercise explicit receiver replacement using a stock Actor instance function.
-    UK2Node_CallFunction* ReceiverCall = NewObject<UK2Node_CallFunction>(Graph);
+    UK2Node_CallFunction* ReceiverCall = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
     ReceiverCall->SetFromFunction(AActor::StaticClass()->FindFunctionByName(TEXT("K2_GetActorLocation")));
     Graph->AddNode(ReceiverCall, false, false); ReceiverCall->CreateNewGuid(); ReceiverCall->AllocateDefaultPins();
-    UK2Node_Self* ReceiverSource = NewObject<UK2Node_Self>(Graph);
+    UK2Node_Self* ReceiverSource = NewObject<UK2Node_Self>(Graph, NAME_None, RF_Transactional);
     Graph->AddNode(ReceiverSource, false, false); ReceiverSource->CreateNewGuid(); ReceiverSource->AllocateDefaultPins();
     UEdGraphPin* ReceiverPin = ReceiverCall->FindPinChecked(TEXT("self"));
     TestTrue(TEXT("Receiver fixture linked"), Graph->GetSchema()->TryCreateConnection(ReceiverSource->Pins[0], ReceiverPin));
@@ -133,8 +133,8 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
     {
         FTurboMCPGraphSwapCall::FPlan FailurePlan;
         FString FailureReport, FailureError;
-        const bool bPlanned = FTurboMCPGraphSwapCall::Plan(Asset, GraphName, TurboMCPNodeId::MakeForNode(Correct, true),
-            TurboMCPNodeId::GetNodeTypeId(Correct), TEXT("false"), FailurePlan, FailureError);
+        const bool bPlanned = FTurboMCPGraphSwapCall::Plan(Asset, GraphName, ReceiverId, ReceiverType, TEXT("false"), FailurePlan, FailureError);
+        Record(TEXT("Failure swap plan"), FailureError + FTurboMCPGraphSwapCall::RenderPreview(FailurePlan));
         if (TestTrue(TEXT("The failure swap plans"), bPlanned && FailurePlan.bAcceptable() && !FailurePlan.Links.IsEmpty()))
         {
             FailurePlan.Links[0].NewPinName = TEXT("MissingPinForFailureTest");
