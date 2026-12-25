@@ -39,61 +39,24 @@ public:
 		double X = 0.0;
 		double Y = 0.0;
 
-		/**
-		 * The size this pass USES, which is the measured rectangle or the documented fallback.
-		 *
-		 * THIS IS THE PLANNED EXTENT. The spacer, the overlap guard and the collision checks read it, and
-		 * it is deliberately NOT what the before-measurement reads: see `MeasuredWidth`.
-		 */
+		/** The size that the graph editor measured. */
 		double Width = 0.0;
 		double Height = 0.0;
-
-        /** Stored dimensions retained for the legacy report-compatible wire metric;
-         * these are not the transient widget measurements used for collision guards.
-         */
-		double MeasuredWidth = 0.0;
-		double MeasuredHeight = 0.0;
 
 		/** The position this pass would WRITE. Equal to `X`/`Y` when the node is not moved. */
 		double PlannedX = 0.0;
 		double PlannedY = 0.0;
 
-		/** True when the size above is a NAMED FALLBACK and not a measured rectangle. */
-		bool bSizeFallback = false;
-
 		bool bIsComment = false;
 		bool bIsKnot = false;
 		bool bIsPure = false;
 		bool bIsGetter = false;
-		bool bUnreachable = false;
-
-		/** The innermost box that contains this node, or `INDEX_NONE`. */
-		int32 BoxIndex = INDEX_NONE;
-	};
-
-	/**
-	 * One comment box, with its nesting parent resolved.
-	 *
-	 * THERE IS NO POSITION FIELD HERE, AND THAT IS THE POINT. The spec's hardest promise - a box is
-	 * never moved - is a property of this type rather than a rule the code has to remember.
-	 */
-	struct FBox
-	{
-		FString Key;
-		FString Text;
-		int32 Depth = 0;
-
-		/** The TIGHTEST box around this one, or `INDEX_NONE`. Resolved geometrically. */
-		int32 ParentIndex = INDEX_NONE;
-
-		/** Indices into `Nodes` of the non-comment nodes geometrically inside this box. */
-		TArray<int32> MemberIndices;
 	};
 
 	/** One planned move, BY KEY rather than by pointer. */
 	struct FMove
 	{
-		/** Which rule asked for it, as a stable identifier: `R1`, `R1-push`, `R1-pure`, `R2`, `R3`, and
+		/** Which rule asked for it, as a stable identifier: `R1`, `R1-pure`, `R2`, `R3`, and
 		 *  `alignment` for a node of these rules that is then put level with its wire. */
 		FString Rule;
 
@@ -104,9 +67,6 @@ public:
 		double FromY = 0.0;
 		double ToX = 0.0;
 		double ToY = 0.0;
-
-		/** True when this move exists only to clear the way for an earlier one. */
-		bool bPushed = false;
 
 		/** In words, what asked for it. */
 		FString Reason;
@@ -120,7 +80,7 @@ public:
 		bool bForce = false;
 
 		TArray<FNode> Nodes;
-		TArray<FBox> Boxes;
+		int32 BoxCount = 0;
 		TArray<FMove> Moves;
 
 		/** Why a particular node was not moved. The list is capped, and `RefusalCount` is the total. */
@@ -136,27 +96,16 @@ public:
 		 *  `UncoveredDataWires.Num()` is the listed count, which is a different number. */
 		int32 UncoveredDataWiresTotal = 0;
 
-		/** Nodes no entry point can reach. Left alone; `P/E-GRAPH-DEAD` owns them. */
-		TArray<FString> UnreachableKeys;
-
 		/** The measurement, taken on the planned positions BEFORE anything is written. */
 		double WireLengthBefore = 0.0;
 		double WireLengthAfter = 0.0;
 
-		int32 NodesMoved = 0;
-		int32 PushedMoved = 0;
 		int32 PureMoved = 0;
 		int32 GettersMoved = 0;
 		int32 StraysMoved = 0;
 		int32 BackwardExecFound = 0;
 		int32 BackwardGettersFound = 0;
 		int32 StraysFound = 0;
-
-		/** The longest push chain, so the cascade bound is reported rather than trusted. */
-		int32 MaxPushDepth = 0;
-
-		/** True when some node's size had to be replaced by the named fallback. */
-		bool bUsedFallbackSizes = false;
 
 		/**
 		 * The roll-back decision, computed in `Plan` so the PREVIEW can state it.
