@@ -12,6 +12,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
+#include "TurboMCPRefusal.h"
 
 class UUserDefinedStruct;
 
@@ -201,8 +202,11 @@ public:
 	/** The preview text for `P-STRUCT-FIELDS`. */
 	static FString RenderPreviewFields(const FPlanFields& InPlan);
 
-	/** Apply the plan. One transaction; re-resolves every field by key. */
-	static FString ApplyFields(const FPlanFields& InPlan);
+	/**
+	 * Apply the plan. One transaction; re-resolves every field by key. `OutPartial` is the reason of a `partial:`
+	 * answer, or `None`. The caller adds its own text, so the caller writes the result line.
+	 */
+	static FString ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal& OutPartial);
 
 	/**
 	 * The loaded readers of a struct, listed by path and class.

@@ -232,9 +232,9 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	UUserDefinedEnum* UserEnum = Cast<UUserDefinedEnum>(Enum);
 	if (UserEnum == nullptr)
 	{
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %s was created but is not a user-defined enum, so it cannot be ")
-			TEXT("edited in the enum editor."), *InPlan.AssetName);
+			TEXT("edited in the enum editor."), *InPlan.AssetName), ETurboMCPResultRollback::NotSupported);
 	}
 
 	// One enumerator per value, through the engine's utility so the internal `_MAX` entry
@@ -268,9 +268,9 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		// `SetEnums` returns false when a `_MAX` entry already exists and is not last, which
 		// means the enum is in a state the caller cannot use. Saying so beats reporting a
 		// success whose names may not have landed.
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %s was created but the engine rejected its value names; the cause was not verified. ")
-			TEXT("Inspect the unsaved asset before saving or retrying; no rollback was attempted."), *InPlan.AssetName);
+			TEXT("Inspect the unsaved asset before saving or retrying; no rollback was attempted."), *InPlan.AssetName), ETurboMCPResultRollback::NotSupported);
 	}
 
 	int32 Renamed = 0;
@@ -326,5 +326,5 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	Out += TEXT("\nThe asset is loaded but not saved; inspect the result before calling EditTurboMCPSave. ");
 	Out += TEXT("Unsaved changes will be lost when the editor closes.");
 
-	return Out;
+	return bVerified ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }

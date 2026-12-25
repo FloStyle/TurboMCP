@@ -16,6 +16,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPMaterialInstance.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPToolError.h"
 #include "TurboMCPTransactionGuard.h"
@@ -227,15 +228,15 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
             Instance->GetOutermost()->SetDirtyFlag(bWasDirty);
             return FString::Printf(TEXT("error: texture override '%s' did not read back as requested; the owned undo restored the previous overrides; rollback=complete; nothing was saved."), *Override.Name);
         }
-        return FString::Printf(TEXT("partial: texture override '%s' did not read back as requested and the rollback %s; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
-            *Override.Name, bUndone ? TEXT("did not restore the previous overrides") : TEXT("could not run"));
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: texture override '%s' did not read back as requested and the rollback %s; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
+            *Override.Name, bUndone ? TEXT("did not restore the previous overrides") : TEXT("could not run")), ETurboMCPResultRollback::Failed);
     }
 
 	FTurboMCPMaterialInstance::FResult Result;
 	FString ReadError;
 	if (!FTurboMCPMaterialInstance::Read(Asset, Result, ReadError))
 	{
-		return FString::Printf(TEXT("partial: overrides were written as one undo step but the instance report failed: %s; inspect before saving or retrying; no rollback was attempted."), *ReadError);
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: overrides were written as one undo step but the instance report failed: %s; inspect before saving or retrying; no rollback was attempted."), *ReadError), ETurboMCPResultRollback::NotSupported);
 	}
 	return FString::Printf(TEXT("changed: %d texture override(s); effective texture values verified; rendered appearance not verified; one undo step; save=not_requested\n%s"), ChangedCount,
 		*FTurboMCPMaterialInstance::Render(Result));

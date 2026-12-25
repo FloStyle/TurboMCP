@@ -1,6 +1,6 @@
 # Copyright (c) 2026 FloStyle
 # SPDX-License-Identifier: MPL-2.0
-"""Offline checks of Tools/engine_network_warnings.py: one telemetry failure is ignored, near misses are not."""
+"""Offline checks of Tools/engine_network_warnings.py: two engine requests are ignored, near misses are not."""
 import sys
 import unittest
 
@@ -45,6 +45,13 @@ class UnexpectedWarnings(unittest.TestCase):
     def test_partial_request_stays(self):
         self.assertEqual(unexpected_warnings(request()[:-1]), request()[:-1])
         self.assertEqual(unexpected_warnings(request()[1:]), request()[1:])
+
+    def test_home_screen_timeout_is_ignored(self):
+        known = "LogHttp: HTTP request timed out after 3.00 seconds URL=https://www.google.com/generate_204"
+        self.assertEqual(unexpected_warnings([known] + request() + [known]), [])
+        for other in (known + "x", known.replace("www.google.com", "example.com"), known.replace("https", "http"),
+                      known.replace("LogHttp", "LogNet"), known.replace("timed out after 3.00 seconds", "failed")):
+            self.assertEqual(unexpected_warnings([known, other]), [other])
 
     def test_other_warning_stays(self):
         other = "LogBlueprint: a real warning"

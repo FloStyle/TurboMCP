@@ -1648,7 +1648,7 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
                     AddInfo(FailureError);
                     TestTrue(TEXT("Failed insertion restores graph and comment dimensions"), SameGraph(BeforeFailure, CaptureGraph(Graph)));
                     TestEqual(TEXT("Failed insertion restores dirty state"), Fixture.Package->IsDirty(), DirtyBeforeFailure);
-                    TestTrue(TEXT("Failed insertion reports verified restoration"), FailureError.Contains(TEXT("package dirty state restored")));
+                    TestTrue(TEXT("Failed insertion reports verified restoration"), FailureError.Contains(TEXT("\nunchanged: rollback=complete; ")));
                 }
                 const FString StaleToken = TokenFrom(Preview());
                 TestFalse(TEXT("Fresh insertion preview issues another token"), StaleToken.IsEmpty());

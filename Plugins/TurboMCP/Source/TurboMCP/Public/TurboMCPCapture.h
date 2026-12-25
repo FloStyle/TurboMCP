@@ -46,14 +46,9 @@ class UEdGraphNode;
  * in its own result is a selector a caller cannot verify.
  *
  * `screen` is the whole editor window, and it REFUSES when the process does not
- * render instead of writing a black image. The engine line that decides it is
- * `RHIGlobals.h:894` (`GUsingNullRHI`), which is what `LaunchEngineLoop.cpp:3343`
- * tests before it installs the Slate NULL renderer at `:3345-3347`. THE PLUGIN CANNOT
- * READ THAT SYMBOL: the `RHI` module is not in `TurboMCP.Build.cs` and the link fails
- * with `unresolved external symbol GRHIGlobals`, so the decision is taken from the
- * `-nullrhi` command line flag (`App.h:405` parses it) and `FApp::IsRendering()`
- * (`App.h:406`). The output says which signal was used rather than implying the
- * engine's own flag was read.
+ * render instead of writing a black image. The signals are `GUsingNullRHI`, which the
+ * engine reads to install the Slate null renderer, and `FApp::CanEverRender()`. The
+ * output says which signal was used.
  */
 namespace TurboMCPCaptureSelector
 {
@@ -194,8 +189,8 @@ namespace TurboMCPCaptureSelector
 	/**
 	 * The measured rendering state of this process, in one block.
 	 *
-	 * `GUsingNullRHI` (`RHIGlobals.h:894`) and `FSlateApplication::IsInitialized()`
-	 * are the two facts that decide whether any PNG path in this plugin can run, and
+	 * `GUsingNullRHI`, `FApp::CanEverRender()` and `FSlateApplication::IsInitialized()`
+	 * are the three facts that decide whether any PNG path in this plugin can run, and
 	 * they are printed as facts rather than as a true or a false alone.
 	 *
 	 * @param InOutDescription  The report, appended to.
