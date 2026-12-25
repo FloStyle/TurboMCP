@@ -963,7 +963,7 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 	Out += FString::Printf(
 		TEXT("\nthe edit would place %d knot(s), then re-measure the crossings and ROLL THE WHOLE ")
 		TEXT("PASS BACK if the count is not lower than %d. Full restoration and runtime behavior are not verified.\n"),
-		InPlan.AcceptedIndices.Num(), InPlan.CrossingsBefore);
+		ProposedKnots.Num(), InPlan.CrossingsBefore);
 	return Out;
 }
 

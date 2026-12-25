@@ -1104,6 +1104,8 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 
 				if (PinIsInside(SelectedSet, Linked))
 				{
+					// The output end of the wire records it.
+					if (Pin->Direction == EGPD_Input && Linked->Direction == EGPD_Output && Linked->LinkedTo.Contains(Pin)) continue;
 					Crossing.bHasTarget = true;
 					OutPlan.InternalLinks.Add(Crossing);
 				}
