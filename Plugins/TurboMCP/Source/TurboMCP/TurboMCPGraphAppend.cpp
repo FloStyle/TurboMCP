@@ -955,7 +955,7 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
 	}
 
     if (InPlan.bPlacementRequested && (InPlan.PlacementSourceState.IsEmpty()
-        || InPlan.PlacementSourceState != PlacementSourceState(Graph)))
+        || !InPlan.PlacementSourceState.Equals(PlacementSourceState(Graph), ESearchCase::CaseSensitive)))
     {
         OutError = TEXT("placement plan is stale: graph geometry, nodes, pins, defaults or connections changed. Preview again. NOTHING was written.");
         return false;
@@ -1127,7 +1127,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         // Do not infer restoration from Undo's return value. Compare every node,
         // frame rectangle, pin/default and connection used by insertion planning.
         bInsertionRestored = Undone && InPlan.bInsertion
-            && PlacementSourceState(Graph) == BeforeInsertion
+            && PlacementSourceState(Graph).Equals(BeforeInsertion, ESearchCase::CaseSensitive)
             && Blueprint->GetOutermost()->IsDirty() == WasDirty;
         return Undone;
     };

@@ -61,7 +61,7 @@ bool Grow(UBlueprint* BP,UEdGraphNode* Node,int32 Desired,FString& Added)
     }
     for (const FPinBefore& Original:Before)
         if (!Node->Pins.Contains(Original.Pin) || Original.Pin->PinName!=Original.Name || Original.Pin->PinType!=Original.Type
-            || Original.Pin->DefaultValue!=Original.Default || Original.Pin->DefaultObject!=Original.Object
+            || !Original.Pin->DefaultValue.Equals(Original.Default, ESearchCase::CaseSensitive) || Original.Pin->DefaultObject!=Original.Object
             || !Original.Pin->DefaultTextValue.EqualTo(Original.Text) || Original.Pin->LinkedTo!=Original.Links) return false;
     TArray<FString> Names;
     for (UEdGraphPin* Pin:Node->Pins)

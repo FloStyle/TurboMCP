@@ -140,7 +140,7 @@ namespace
             if (Pin->bOrphanedPin || Pin->ParentPin || Pin->SubPins.Num() || !Dest || Dest->bOrphanedPin || Dest->ParentPin || Dest->SubPins.Num()
                 || !(Dest->PinType == Pin->PinType) || Dest->bDefaultValueIsIgnored)
             { Error = FString::Printf(TEXT("cannot preserve default for pin '%s': missing, split, orphaned or incompatible pin"), *Pin->PinName.ToString()); return false; }
-            const bool Equal = Dest->DefaultValue == Pin->DefaultValue && Dest->DefaultObject == Pin->DefaultObject && Dest->DefaultTextValue.EqualTo(Pin->DefaultTextValue);
+            const bool Equal = Dest->DefaultValue.Equals(Pin->DefaultValue, ESearchCase::CaseSensitive) && Dest->DefaultObject == Pin->DefaultObject && Dest->DefaultTextValue.EqualTo(Pin->DefaultTextValue);
             if (VerifyOnly && !Equal) { Error = TEXT("default changed during link migration"); return false; }
             if ((!Equal && Dest->bDefaultValueIsReadOnly) || !Schema->IsPinDefaultValid(Dest, Pin->DefaultValue, Pin->DefaultObject, Pin->DefaultTextValue).IsEmpty())
             { Error = FString::Printf(TEXT("replacement refuses default for pin '%s'"), *Pin->PinName.ToString()); return false; }
@@ -160,7 +160,7 @@ namespace
         for (const FDefault& Value : Defaults)
         {
             const UEdGraphPin* Dest = PinByName(Replacement, Value.Name, EGPD_Input);
-            if (!Dest || Dest->DefaultValue != Value.Value || Dest->DefaultObject != Value.Object || !Dest->DefaultTextValue.EqualTo(Value.Text))
+            if (!Dest || !Dest->DefaultValue.Equals(Value.Value, ESearchCase::CaseSensitive) || Dest->DefaultObject != Value.Object || !Dest->DefaultTextValue.EqualTo(Value.Text))
             { Error = TEXT("default readback differs after node callback"); return false; }
         }
         return true;

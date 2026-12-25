@@ -11,6 +11,7 @@ NAMES = (
     "TurboMCP.GraphLinks.RepointMacroReader",
     "TurboMCP.GraphLinks.RepointSplitMacroReader",
     "TurboMCP.GraphLiterals.MissingReference",
+    "TurboMCP.GraphLiterals.Case",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
 )
 session = Session()
