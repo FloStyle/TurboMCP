@@ -138,6 +138,13 @@ print("  ok a check that passed")
 print("RESULT: PASS")
 sys.exit(0)
 ''')
+    # The third line is tool output (a wire that the knot preview leaves), not a skipped check.
+    write_fake(fake, "test-fake-skip", '''\
+print("  ok a check that passed")
+print("  SKIP a check that needs a missing fixture")
+print("  SKIP  ABC123.then -> DEF456.execute")
+print("RESULT: PASS (1 check(s) run, 1 SKIPPED)")
+''')
     # Three exit 0 children whose output contains a pass, but whose verdict is not a pass.
     write_fake(fake, "test-fake-fail-then-pass", '''\
 print("RESULT: FAIL (1 check)")
@@ -190,6 +197,15 @@ sys.exit(0)
         record("H07 runner exits zero", code == 0, "exit %d" % code)
         record("H07 exactly one case executed", manifest is not None and manifest.get("total") == 1,
                "total: %s" % (manifest or {}).get("total"))
+
+        code, out, manifest = run_runner(fake, "test-fake-skip,test-fake-pass", log_root=logs)
+        entry = suite_entry(manifest, "test-fake-skip")
+        record("H07 a skipped check is counted in the manifest and the summary",
+               code == 0 and entry is not None and entry.get("skippedChecks") == 1
+               and manifest.get("skippedChecks") == 1
+               and suite_entry(manifest, "test-fake-pass").get("skippedChecks") == 0
+               and "[1 check(s) skipped, not passed]" in out and "skipped checks 1" in out,
+               str(entry))
 
         # --- H02: a blocked-only run -------------------------------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-blocked", log_root=logs)

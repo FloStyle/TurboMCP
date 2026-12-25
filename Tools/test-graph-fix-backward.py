@@ -288,9 +288,9 @@ def main():
               "mine %.0f vs theirs %.0f - if these differ, the mirrored pin arithmetic has drifted"
               % (mine, theirs))
     elif used_fallback:
-        print("    SKIPPED the strict comparison: the pass reports NO MEASURED SIZE, so it uses its "
-              "documented fallback while the report uses the raw width. Different geometries, "
-              "deliberately - recorded as skipped rather than passed.")
+        skip("the strict comparison with the total of the report",
+             "the pass reports NO MEASURED SIZE, so it uses its documented fallback while the report uses "
+             "the raw width. Different geometries, deliberately.")
     # THIS ONE IS NEVER SKIPPED, and it is the check that caught the worst bug in this capability: with
     # before and after measuring DIFFERENT geometries, the pass reported "changed:" on a graph where
     # nothing needed repairing and would have REWRITTEN A GOOD GRAPH. It needs no reference measure,
