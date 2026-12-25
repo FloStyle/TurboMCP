@@ -697,4 +697,48 @@ bool FTurboMCPCollapseThreadSafeTest::RunTest(const FString&)
 	TestTrue(TEXT("The Blueprint compiles"), F.Blueprint->Status == BS_UpToDate);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseConstTest, "TurboMCP.Workflow.CollapseConst", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseConstTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	const auto CheckConst = [&](const TCHAR* InWhat, const bool bInEnforced, UEdGraphNode* InSelected)
+	{
+		const FString Edit = F.Edit({InSelected});
+		TestTrue(FString(InWhat) + TEXT(": ") + Edit, Edit.StartsWith(TEXT("changed:")));
+		bool bEnforced = !bInEnforced;
+		TestTrue(FString(InWhat) + TEXT(": the new function is const"), GetDefault<UEdGraphSchema_K2>()->IsConstFunctionGraph(F.Blueprint->FunctionGraphs.Last(), &bEnforced));
+		TestEqual(FString(InWhat) + TEXT(": the strict check is the same"), bEnforced, bInEnforced);
+		FKismetEditorUtilities::CompileBlueprint(F.Blueprint);
+		TestTrue(FString(InWhat) + TEXT(": the Blueprint compiles without a message"), F.Blueprint->Status == BS_UpToDate);
+	};
+	for (const bool bEnforced : {true, false})
+	{
+		F.AddFunction(bEnforced ? TEXT("Strict") : TEXT("Relaxed"));
+		F.Entry->AddExtraFlags(FUNC_Const);
+		F.Entry->bEnforceConstCorrectness = bEnforced;
+		UK2Node_CallFunction* Print = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		F.Link(F.Entry, ThenPin, Print, ExecPin);
+		F.Link(Print, ThenPin, F.Result, ExecPin);
+		CheckConst(*F.GraphName, bEnforced, Print);
+	}
+	{
+		// The entry node with the flags is in the function graph, not in its collapsed graph.
+		F.AddFunction(TEXT("Outer"));
+		F.Entry->AddExtraFlags(FUNC_Const);
+		F.Link(F.Entry, ThenPin, F.Result, ExecPin);
+		UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(F.Graph, NAME_None, RF_Transactional);
+		F.Graph->AddNode(Collapsed, false, false);
+		Collapsed->CreateNewGuid();
+		Collapsed->PostPlacedNewNode();
+		Collapsed->AllocateDefaultPins();
+		F.Graph = Collapsed->BoundGraph;
+		F.GraphName = F.Graph->GetName();
+		UK2Node_CallFunction* First = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		F.Link(First, UEdGraphSchema_K2::PN_ReturnValue, Second, TEXT("A"));
+		CheckConst(TEXT("Collapsed graph"), true, First);
+	}
+	return true;
+}
 #endif
