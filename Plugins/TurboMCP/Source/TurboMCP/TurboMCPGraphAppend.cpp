@@ -1744,8 +1744,9 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		Out += TEXT("\nthe read back matches: every node the plan created is in the graph.");
 	}
 
-	// Placement evidence is appended only when the caller asked for it, so the legacy report is unchanged.
-	if (InPlan.bPlacementRequested)
+	// Placement evidence is appended only when the caller asked for it, so the legacy report is unchanged. A scratch
+	// run comes before the measurement, so its positions are not the positions of the edit. The preview prints those.
+	if (InPlan.bPlacementRequested && !bScratch)
 	{
 		Out += InPlan.bPlaceOutside ? TEXT("\nplacement: outside; existing nodes stay fixed. Boundary wires may be long; inspect the layout before compiling or saving.") : InPlan.bPerAnchor ? TEXT("\nplacement: per-anchor; independent components use their own connections; existing nodes stay fixed.") : TEXT("\nplacement:");
 		for (int32 FormIndex = 0; FormIndex < InPlan.Nodes.Num(); ++FormIndex)
@@ -1767,8 +1768,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		Out += TEXT("\n; existing bounds keep each stored positive dimension and estimate only a missing ");
 		Out += TEXT("one; placement retains the plan footprint evidence; missing existing bounds remain estimated. ");
 		Out += TEXT("Live Slate geometry has not been verified.");
-		// The scratch run inside Plan happens before the count exists; only the live report carries it.
-		if (!bScratch) Out += DescribePlacementOverlap(InPlan.Overlap);
+		Out += DescribePlacementOverlap(InPlan.Overlap);
 	}
 
     // Report only performed operations; compilation and persistence remain explicit.

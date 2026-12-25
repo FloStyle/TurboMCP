@@ -29,6 +29,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Math/NumericLimits.h"
+#include "Internationalization/Regex.h"
 #include "Misc/Guid.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -1495,6 +1496,20 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
         const FString Applied=UTurboMCPEditToolset::EditTurboMCPGraphAppend(Fixture.AssetPath,Graph->GetName(),Text,TEXT("auto"),TEXT("outside"));AddInfo(Applied);
         TestTrue(TEXT("Outside public edit changes graph"),Applied.StartsWith(TEXT("changed")));
         TestEqual(TEXT("Two appended nodes"),Graph->Nodes.Num(),Existing.Num()+2);
+        // The second X position depends on the measured width of the first node, so an unmeasured position differs.
+        auto PrintedPositions=[](const FString& Answer)
+        {
+            TArray<FString> Out;
+            FRegexMatcher Matcher(FRegexPattern(TEXT(" at (\\(-?\\d+,-?\\d+\\))")),Answer);
+            while (Matcher.FindNext()) Out.Add(Matcher.GetCaptureGroup(1));
+            Out.Sort();
+            return FString::Join(Out,TEXT(" "));
+        };
+        TArray<FString> Actual;
+        for (UEdGraphNode* Node:Graph->Nodes) if (Node && !Existing.Contains(Node)) Actual.Add(FString::Printf(TEXT("(%d,%d)"),Node->NodePosX,Node->NodePosY));
+        Actual.Sort();
+        TestEqual(TEXT("The preview prints only the positions of the edit"),PrintedPositions(Preview),FString::Join(Actual,TEXT(" ")));
+        TestEqual(TEXT("The edit prints the positions of its nodes"),PrintedPositions(Applied),FString::Join(Actual,TEXT(" ")));
         for (const auto& Item:Existing) TestTrue(TEXT("Existing position unchanged"),Item.Key->NodePosX==Item.Value.X && Item.Key->NodePosY==Item.Value.Y);
         for (UEdGraphNode* Node:Graph->Nodes) if (Node && !Existing.Contains(Node))
         {
