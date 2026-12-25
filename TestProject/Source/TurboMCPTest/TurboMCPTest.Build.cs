@@ -26,9 +26,12 @@ public class TurboMCPTest : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"UnrealEd",
-				"Kismet",
                 "UMG", "Slate", "SlateCore", "InputCore", "EnhancedInput", "CommonUI", "CommonInput", "GameplayTags",
 			});
+		// UnrealEd refuses a target without the editor, and the Game target must build.
+		if (Target.bCompileAgainstEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "Kismet" });
+		}
 	}
 }

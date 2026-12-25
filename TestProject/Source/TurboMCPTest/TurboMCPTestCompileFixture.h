@@ -111,7 +111,7 @@ public:
 	 * WHY IT DECIDES A REPAIR RATHER THAN SATISFYING CURIOSITY. `FTurboMCPLogCapture` writes down the thread
 	 * id it was created on and drops every message that arrives on another thread
 	 * (`TurboMCPLogCapture.cpp:62-68`). If delivery follows the caller, that rule is sound and the fixture's
-	 * `inGame=no` is a fact about the automation context only. IF DELIVERY NEVER FOLLOWS THE CALLER, THE RULE
+	 * `inGame=no` comes from its buffered device. IF DELIVERY NEVER FOLLOWS THE CALLER, THE RULE
 	 * IS UNSOUND FOR EVERY TOOL THAT USES THE CAPTURE - `E-COMPILE` and `E-SAVE` alike - and every warning
 	 * count they print would be a structural zero.
 	 *
@@ -150,8 +150,8 @@ private:
 	 */
 	static int32 EnsureCount;
 
-	/** The text of the last ensure, flattened to one line, for a report that has to name what was raised. */
-	static FString LastEnsureMessage;
+	/** The text of each ensure in brackets, on one line, for a report that has to name what was raised. */
+	static FString EnsureMessages;
 
 	/** The asset queued from inside the hook, kept out of the garbage collector's way while it is in use. */
 	static TWeakObjectPtr<UBlueprint> QueuedTarget;
@@ -177,7 +177,7 @@ struct FTurboMCPTestCompileLogDevice : public FOutputDevice
 		const FName& InCategory) override;
 	//~ End FOutputDevice
 
-	/** The thread this device belongs to; only that thread's messages are recorded, as a capture does. */
+	/** The thread that made this device. */
 	uint32 OwnerThreadId = 0;
 
 	/** True while this device is already inside `Serialize`, so it can never re-enter itself. */
@@ -191,9 +191,6 @@ struct FTurboMCPTestCompileLogDevice : public FOutputDevice
 	 * BEFORE the filter tells them apart.
 	 */
 	int32 CallsSeen = 0;
-
-	/** How many of those calls arrived on another thread and were therefore not attributed to the compile. */
-	int32 OffThreadCalls = 0;
 
 	/** The thread the FIRST log call arrived on, and whether the engine called it the game thread. */
 	uint32 FirstCallOwnerId = 0;

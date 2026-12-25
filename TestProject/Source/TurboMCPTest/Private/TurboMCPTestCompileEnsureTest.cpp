@@ -98,8 +98,10 @@ bool FTurboMCPTestCompileQueuedRequestTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the engine raised its own ensure while that compile ran"), bEngineEnsured);
 	if (bEngineEnsured)
 	{
+		FString Before, Ensures;
+		Outcome.Split(TEXT("; ensureText="), &Before, &Ensures);
 		TestTrue(TEXT("the ensure names the asset that was queued while another compiled"),
-			Outcome.Contains(TEXT("BP_TestAlpha")));
+			Ensures.Contains(TEXT("Attempting to enqueue BP_TestAlpha for compile while compiling")));
 	}
 
 	// *** THE DECISIVE CHECK FOR `T04`, AND IT IS TAKEN FROM INSIDE THE PROCESS. *** The task's requirement is
@@ -114,40 +116,18 @@ bool FTurboMCPTestCompileQueuedRequestTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the severity the engine used was Error or Warning, not Log or Verbose"),
 		Outcome.Contains(TEXT("[Warning ")) || Outcome.Contains(TEXT("[Error ")));
 
-	// *** AND A MEASUREMENT THAT IS EASY TO MISREAD, SO IT IS WRITTEN DOWN WITH ITS CORRECTION ATTACHED. ***
-	// `deviceSaw` is every log call the device received during the compile and `firstCall` reports the thread
-	// it arrived on against the thread the device was created on. MEASURED: `deviceSaw=83`,
-	// `firstCall owner=65176 this=87448 inGame=no` - THE AUTOMATION CONTEXT RUNS THE COMPILE OFF THE GAME
-	// THREAD. The first reading of that fact concluded the capture's per-thread rule was broken for every
-	// tool, AND THAT CONCLUSION WAS WRONG; the probe below is what corrected it. So what is asserted here is
-	// only the part that is robust: the device saw calls, so the window was not empty.
+	// The device of the fixture is buffered, so the log thread delivers each line. An unbuffered device, for example
+	// `FTurboMCPLogCapture`, receives each line on the thread that logs it.
 	TestTrue(TEXT("the device received calls during the compile"), !Outcome.Contains(TEXT("deviceSaw=0")));
 
-	// *** AND THE PROBE THAT DECIDES HOW MUCH THAT FINDING MEANS. *** `inGame=no` alone would suggest the
-	// capture's thread rule is broken everywhere, AND THAT INFERENCE WOULD BE WRONG - it was made once while
-	// writing this and the probe below is what corrected it. MEASURED, both halves:
-	//
-	//   the fixture's compile     `deviceSaw=83`, `firstCall owner=65176 this=87448 inGame=no` - the
-	//                             automation context runs the compile OFF the game thread, and its log is
-	//                             delivered from a third thread again
-	//   a log written from THIS thread, with the device still attached through a `GLog->Flush()`
-	//                             RECORDED. So delivery DOES follow the caller, and
-	//                             `FTurboMCPLogCapture`'s rule is sound for a real tool call, which runs on
-	//                             the game thread.
-	//
-	// THE FIRST VERSION OF THE PROBE DETACHED THE DEVICE ONE STATEMENT AFTER THE WRITE AND REPORTED "NOT
-	// RECORDED", which measured the probe rather than the engine: a device removed before the flush cannot
-	// see its own line. That is why this one flushes while attached.
+	// The probe device must stay attached until the flush, because a buffered device gets its lines late.
 	if (UTurboMCPTestCompileFixture::ProbeWhetherDeliveryFollowsTheCaller())
 	{
-		AddInfo(TEXT("probe: a log written from this thread WAS recorded, so delivery follows the caller - the "
-			"capture's per-thread rule is sound for a tool call, and the compile's off-game-thread delivery is "
-			"a property of the automation context"));
+		AddInfo(TEXT("probe: a flush delivers a line of this thread to a buffered device"));
 	}
 	else
 	{
-		AddError(TEXT("probe: a log written from this thread was NOT recorded even after a flush, so a "
-			"per-thread filter in a log capture would see nothing from any caller"));
+		AddError(TEXT("probe: a log written from this thread was NOT recorded even after a flush"));
 	}
 
 	// THE REPORT UNDER TEST READS THE ENGINE LOG BECAUSE THE COMPILER'S LOG IS EMPTY HERE. This asserts that
