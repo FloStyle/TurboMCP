@@ -272,6 +272,30 @@ The initial edit format covers stock K2 call, branch and variable nodes and exis
 
 Patch does not compile or save. Compile with `EditTurboMCPCompile`.
 
+### Replace the class of a placed widget
+
+`PreviewTurboMCPWidgetClassReplace` lists each item that the replacement keeps, copies, converts or blocks. `EditTurboMCPWidgetClassReplace` refuses while one item is blocked. An item is blocked when the tool cannot prove that the item stays valid.
+
+| Item | Kept when | Refused when |
+| --- | --- | --- |
+| Named slot content | The new class has a named slot with the same name. | The new class has no such slot. The refusal names the slot and the content. |
+| Animation of the widget | Each track animates a property that has the same name and type on the new class, with a setter where the old class has one. | A track has no matching property, or the tool cannot check the track class. The refusal names the animation and the track. |
+| Animation of the slot of a child | The slot class stays, or the new slot class has the animated property. | The new slot class has no matching property. |
+| Designer binding of the widget | The new class has the same bindable delegate. | The new class has no bindable delegate with the same signature. |
+| Designer binding that reads the widget | The new class inherits the member that the binding reads. | The new class does not inherit the member, or the binding gives the widget itself. |
+| Viewmodel binding or other Blueprint extension | The new class inherits each member that the extension reports. | The new class does not inherit a member, or the extension names the widget without a member. |
+| Member call in a graph | The new class has the same member and signature. | The member has no match, or one call has several targets. |
+| List view, tile view or tree view | The new class is a list view class too. | The new class is not a list view class, for example `DynamicEntryBox`. |
+
+The tool never moves the items, the selection or the entries of a list to a widget with another data model. The refusal names what the replacement would lose and gives these steps:
+
+1. Keep the list, and add the new widget with another name next to it. Use `EditTurboMCPWidgetAdd`.
+2. Make one entry for each item, for example with `BP_CreateEntry` of a `DynamicEntryBox`. Give the item to the entry, and keep the selection in your own code.
+3. Move each blocked reference to the new widget, then compile and test.
+4. Remove the list with `EditTurboMCPWidgetRemove`.
+
+The confirmation token covers each listed item. A change to a slot content, a track or a binding after the preview makes the token stale.
+
 ### Change DataTable rows in order
 
 `PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`.

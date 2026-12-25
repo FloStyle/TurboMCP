@@ -68,6 +68,9 @@ public class TurboMCP : ModuleRules
 
 				"UMG",
 				"UMGEditor",
+				// The class replacement of a widget checks the animation tracks.
+				"MovieScene",
+				"MovieSceneTracks",
 
 				"MaterialEditor",
 				"Projects",
