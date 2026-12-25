@@ -131,4 +131,31 @@ bool FTurboMCPTidyChainCornerTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTidyStatusTest, "TurboMCP.Graph.TidyStatus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPTidyStatusTest::RunTest(const FString&)
+{
+	for (const bool bSharedGetter : {false, true})
+	{
+		FTurboMCPGraphTestFixture F(TEXT("BP_TidyStatus"));
+		UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+		UK2Node_VariableGet* Names = F.AddGetter(TEXT("Names"));
+		UK2Node_MacroInstance* First = F.AddStockMacro(TEXT("ForEachLoop"));
+		UK2Node_MacroInstance* Second = F.AddStockMacro(TEXT("ForEachLoop"));
+		if (!TestNotNull(TEXT("First loop"), First) || !TestNotNull(TEXT("Second loop"), Second)) return false;
+		Place(Event, 0, 0);
+		Place(Names, 0, 900);
+		Place(First, 1500, 500);
+		Place(Second, 4000, 100);
+		TestTrue(TEXT("Links"), F.Link(Event, TEXT("then"), First, TEXT("Exec")) && F.Link(First, TEXT("Completed"), Second, TEXT("Exec"))
+			&& F.Link(Names, TEXT("Names"), First, TEXT("Array")) && (!bSharedGetter || F.Link(Names, TEXT("Names"), Second, TEXT("Array"))));
+		const int32 Nodes = F.Graph->Nodes.Num();
+		F.Blueprint->Status = BS_UpToDate;
+		const FString Edit = Tidy(F, TEXT("rows"));
+		TestTrue(TEXT("The tidy runs: ") + Edit, Edit.StartsWith(TEXT("changed")));
+		TestEqual(TEXT("Only a shared getter gives a new node"), F.Graph->Nodes.Num() > Nodes, bSharedGetter);
+		TestEqual(TEXT("Only a new node asks for a compile"), F.Blueprint->Status == BS_Dirty, bSharedGetter);
+	}
+	return true;
+}
 #endif
