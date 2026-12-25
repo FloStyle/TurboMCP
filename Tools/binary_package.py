@@ -14,7 +14,8 @@ report records the BuildId and the engine distribution next to the hashes.
 `--archive` writes a reproducible ZIP with a TurboMCP/ root, a SHA-256 file and
 the report. `--tested-zip` checks an archive that a consumer run already used
 and copies its exact bytes under the release name, so the published hash is the
-tested hash. Only an installed Launcher engine gets the release name
+tested hash. Neither replaces an existing file. A package for an installed
+Launcher engine with a pending notice gets no archive. Only an installed Launcher engine gets the release name
 TurboMCP-<version>-UE<engine>-Win64.zip; a source-build package gets the
 `-source-build` suffix, because no other engine build can load its DLL.
 """
@@ -206,12 +207,24 @@ def write_outputs(output, name, report, archive):
     return digest
 
 
+def admit_archive(output, report, names):
+    """Refuse the release files before the first write: a pending notice, or a file that exists."""
+    launcher = (report.get('engine') or {}).get('distribution') == 'installed-launcher'
+    if launcher and report['pending_notices']:
+        raise ValueError('a release archive needs verified notices; pending: ' + ', '.join(report['pending_notices']))
+    for name in names:
+        for path in (output / name, output / (name + '.sha256'), output / (name + '.json')):
+            if path.exists():
+                raise ValueError('release file already exists: %s' % path)
+    output.mkdir(parents=True, exist_ok=True)
+
+
 def stage_archive(root, output, report, split_symbols):
     output = pathlib.Path(output)
-    output.mkdir(parents=True, exist_ok=True)
     names = list(package_files(root))
     symbols = [PDB] if split_symbols and PDB in names else []
     main = release_name(report)
+    admit_archive(output, report, [main] + ([release_name(report, symbols=True)] if symbols else []))
     write_zip(root, output / main, [n for n in names if n not in symbols])
     digest = write_outputs(output, main, dict(report, symbols_split=bool(symbols)), output / main)
     print('ARCHIVE: %s SHA-256 %s' % (output / main, digest))
@@ -255,8 +268,8 @@ def main(argv=None):
         if args.tested_zip:
             if args.split_symbols:
                 raise ValueError('A tested archive is published unchanged; split the symbols before the test')
-            args.archive.mkdir(parents=True, exist_ok=True)
             name = release_name(report)
+            admit_archive(args.archive, report, [name])
             shutil.copyfile(args.tested_zip, args.archive / name)
             print('ARCHIVE: %s SHA-256 %s' % (args.archive / name,
                                                write_outputs(args.archive, name, report, args.archive / name)))
