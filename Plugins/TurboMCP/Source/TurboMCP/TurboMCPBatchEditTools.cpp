@@ -219,6 +219,7 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -348,6 +349,31 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     AddInfo(TEXT("Failure on a compiled asset: ") + CompiledResult);
     TestTrue(TEXT("Compiled baseline restoration verified"), CompiledResult.StartsWith(TEXT("unchanged"))
         && CompiledResult.Contains(TEXT("recoveryRequired=false")));
+
+    // The undo compiles the skeleton, which gives a new custom event its delegate signature. That is no source
+    // difference, so the failed batch must not lock the edit tools.
+    UK2Node_CustomEvent* const NewEvent = NewObject<UK2Node_CustomEvent>(Graph, NAME_None, RF_Transactional);
+    NewEvent->CustomFunctionName = TEXT("NeverCompiledEvent");
+    Graph->AddNode(NewEvent, false, false);
+    NewEvent->CreateNewGuid();
+    NewEvent->PostPlacedNewNode();
+    NewEvent->AllocateDefaultPins();
+    // The undo can replace the pins, so find the pin again for each read.
+    auto HasSignature = [NewEvent]()
+    { return !NewEvent->FindPinChecked(UK2Node_Event::DelegateOutputName)->PinType.PinSubCategoryMemberReference.MemberName.IsNone(); };
+    TestFalse(TEXT("The new event has no signature"), HasSignature());
+    Package->SetDirtyFlag(false);
+    Ops.Reset();
+    if (!TestTrue(TEXT("New event baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString NewEventResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure beside a new custom event: ") + NewEventResult);
+    TestTrue(TEXT("The undo gives the new event its signature"), HasSignature());
+    TestTrue(TEXT("The restoration beside a new event is verified"), NewEventResult.StartsWith(TEXT("unchanged"))
+        && NewEventResult.Contains(TEXT("recoveryRequired=false")));
+    TestFalse(TEXT("The failed batch beside a new event does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestFalse(TEXT("The failed batch beside a new event restores the clean flag"), Package->IsDirty());
+    Graph->RemoveNode(NewEvent);
 
     // Repeat against an already dirty asset: restoration must not erase prior work.
     Package->SetDirtyFlag(true);
