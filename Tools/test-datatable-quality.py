@@ -38,4 +38,9 @@ print(raw)
 entry, report = support["parse_run_tests_report"](raw, name)
 if entry["warnings"]:
     raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
+# R4 findings 1 and 2: unnamed fields keep their exact value.
+for name in ("TurboMCP.DataTable.UnnamedFields",):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 print("RESULT: PASS")

@@ -1,0 +1,97 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "Engine/DataTable.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPValueFixture.h"
+#include "UObject/Package.h"
+
+namespace
+{
+/** A never-saved table whose row struct has defaults that differ from zero. */
+struct FValueTable
+{
+    UPackage* Package;
+    UDataTable* Table;
+
+    FValueTable()
+    {
+        Package = CreatePackage(*(TEXT("/Temp/TurboMCP/DTValues_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+        Package->SetFlags(RF_Transient);
+        Table = NewObject<UDataTable>(Package, TEXT("ValueRows"), RF_Transient | RF_Transactional);
+        Table->RowStruct = FTurboMCPValueRow::StaticStruct();
+    }
+    ~FValueTable()
+    {
+        Table->MarkAsGarbage();
+        Package->SetDirtyFlag(false);
+        Package->MarkAsGarbage();
+    }
+    const FTurboMCPValueRow* Find(const TCHAR* Name) const { return Table->FindRow<FTurboMCPValueRow>(Name, TEXT("values"), false); }
+    FString Preview(const FString& Row) const { return UTurboMCPPreviewToolset::PreviewTurboMCPDataTableRows(Table->GetPathName(), {Row}); }
+    FString Edit(const FString& Row) const { return UTurboMCPEditToolset::EditTurboMCPDataTableRows(Table->GetPathName(), {Row}); }
+};
+
+/** A row where each field differs from its struct default, and most fields are equal to zero. */
+FTurboMCPValueRow ZeroRow()
+{
+    FTurboMCPValueRow Row;
+    Row.Health = 0;
+    Row.Ratio = 0.123456789012;
+    Row.bEnabled = false;
+    Row.Tag = NAME_None;
+    Row.Label.Reset();
+    Row.Kind = ETurboMCPValueKind::First;
+    Row.Stats.Count = 0;
+    Row.Stats.Weight = 0.1234567f;
+    Row.Icon = UObject::StaticClass();
+    Row.Cache = 0;
+    Row.Old_DEPRECATED = 0;
+    return Row;
+}
+}
+
+// R4 finding 1: an edit of one field must keep the exact value of each field that the request does not name.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableUnnamedFieldsTest,
+    "TurboMCP.DataTable.UnnamedFields", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPDataTableUnnamedFieldsTest::RunTest(const FString& Parameters)
+{
+    FValueTable Fixture;
+    const FTurboMCPValueRow Zero = ZeroRow();
+    Fixture.Table->AddRow(TEXT("Row"), Zero);
+    const FString Edited = Fixture.Edit(TEXT("Row = Label=\"x\""));
+    AddInfo(Edited);
+    TestTrue(TEXT("The edit writes"), Edited.StartsWith(TEXT("written: 1 row(s) set")));
+    TestTrue(TEXT("The read-back shows a field that is zero"), Edited.Contains(TEXT("Health=0")));
+    const FTurboMCPValueRow* Row = Fixture.Find(TEXT("Row"));
+    if (!TestNotNull(TEXT("The row exists"), Row)) return false;
+    FTurboMCPValueRow Expected = Zero;
+    Expected.Label = TEXT("x");
+    for (TFieldIterator<FProperty> It(FTurboMCPValueRow::StaticStruct()); It; ++It)
+        TestTrue(FString::Printf(TEXT("%s has its exact value"), *It->GetName()), It->Identical_InContainer(Row, &Expected));
+
+    // A partial struct value keeps the members that the text does not name.
+    TestTrue(TEXT("The partial struct edit writes"), Fixture.Edit(TEXT("Row = Stats=(Count=9)")).StartsWith(TEXT("written: 1 row(s) set")));
+    Row = Fixture.Find(TEXT("Row"));
+    TestTrue(TEXT("The other member is exact"), Row && Row->Stats.Count == 9 && Row->Stats.Weight == 0.1234567f);
+
+    // A change below the precision of the export text is a change.
+    TestTrue(TEXT("A small change is written"), Fixture.Edit(TEXT("Row = Ratio=0.123456789")).StartsWith(TEXT("written: 1 row(s) set")));
+    Row = Fixture.Find(TEXT("Row"));
+    TestTrue(TEXT("The small change is stored"), Row && Row->Ratio == 0.123456789);
+    TestTrue(TEXT("The same request again writes nothing"), Fixture.Edit(TEXT("Row = Ratio=0.123456789")).StartsWith(TEXT("unchanged:")));
+
+    // A new row starts from the struct defaults.
+    TestTrue(TEXT("The new row is written"), Fixture.Edit(TEXT("New = Health=1")).StartsWith(TEXT("written: 1 row(s) set")));
+    Expected = FTurboMCPValueRow();
+    Expected.Health = 1;
+    Row = Fixture.Find(TEXT("New"));
+    if (!TestNotNull(TEXT("The new row exists"), Row)) return false;
+    for (TFieldIterator<FProperty> It(FTurboMCPValueRow::StaticStruct()); It; ++It)
+        TestTrue(FString::Printf(TEXT("%s of the new row"), *It->GetName()), It->Identical_InContainer(Row, &Expected));
+    return !HasAnyErrors();
+}
+#endif

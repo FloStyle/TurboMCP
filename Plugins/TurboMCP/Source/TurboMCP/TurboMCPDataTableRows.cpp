@@ -23,6 +23,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
 
 namespace FTurboMCPDataTableRows
 {
@@ -79,7 +80,7 @@ namespace
 	 * only depth-1 commas separate fields. **THE NESTED CASE IS THE EXPECTED CASE RATHER THAN AN EDGE CASE, because
 	 * `Spec/06_ACCEPTANCE.md` gives TA-14 four fields and says ONE OF THEM IS A STRUCT TYPE.**
 	 */
-	bool SplitTopLevel(const FString& Body, TArray<FString>& Out, bool bValidateSyntax = false)
+	bool SplitTopLevel(const FString& Body, TArray<FString>& Out)
 	{
 		Out.Reset();
 		int32 Depth = 0;
@@ -109,7 +110,7 @@ namespace
 				}
 				else if (Ch == TCHAR(')'))
 				{
-					if (bValidateSyntax && Depth == 0) { Out.Reset(); return false; }
+					if (Depth == 0) { Out.Reset(); return false; }
 					--Depth;
 				}
 				else if (Ch == TCHAR(',') && Depth == 0)
@@ -123,23 +124,12 @@ namespace
 			Current.AppendChar(Ch);
 		}
 
-		if (bValidateSyntax && (bInQuotes || Depth != 0)) { Out.Reset(); return false; }
+		if (bInQuotes || Depth != 0) { Out.Reset(); return false; }
 		if (!Current.IsEmpty())
 		{
 			Out.Add(Current);
 		}
 		return true;
-	}
-
-	/** The name to the left of the first `=`, trimmed. Empty when there is no `=` at all. */
-	FString PairName(const FString& Pair)
-	{
-		int32 Equals = INDEX_NONE;
-		if (!Pair.FindChar(TCHAR('='), Equals))
-		{
-			return FString();
-		}
-		return Pair.Left(Equals).TrimStartAndEnd();
 	}
 
 	/** True when two field names are the same field. */
@@ -181,73 +171,30 @@ namespace
 		return Matches == 1;
 	}
 
-	/** The engine's text for one field of a row, so the preview can print what is there now. */
-	FString OneFieldText(const UScriptStruct* Struct, const uint8* Row, const FString& FieldName)
+	/** The engine's text for one field value. */
+	FString FieldText(const FProperty* Property, const void* Value)
 	{
-		if (Row == nullptr)
-		{
-			return FString();
-		}
-
-		for (TFieldIterator<FProperty> It(Struct); It; ++It)
-		{
-			if (SameField(It->GetName(), FieldName))
-			{
-				FString Text;
-				It->ExportTextItem_Direct(Text, It->ContainerPtrToValuePtr<void>(Row), nullptr, nullptr, CopyFlags);
-				return Text;
-			}
-		}
-		return FString();
+		FString Text;
+		Property->ExportTextItem_Direct(Text, Value, nullptr, nullptr, CopyFlags);
+		return Text;
 	}
 
 	/**
-	 * THE WHOLE ROW AS THE ENGINE PRINTS IT, which is the base the merge works on.
-	 *
-	 * `UScriptStruct::ExportText` (`Class.h:2443`) is the matching half of the `ImportText` the values go through,
-	 * so the text this function produces is text the engine is guaranteed to accept back - WHICH IS THE WHOLE REASON
-	 * A FIELD THE CALLER DID NOT MENTION SURVIVES: it is in the export, so it is in the import.
+	 * The engine's text for the whole row. The row is also its own default, as in the copy command of the
+	 * data table editor, because a null default makes the engine omit each field that is equal to zero.
+	 * The text is evidence for a report and for a comparison. It rounds numbers, so no row value comes from it.
 	 */
 	FString WholeRowText(const UScriptStruct* Struct, const uint8* Row, UObject* Owner)
 	{
 		FString Text;
-		Struct->ExportText(Text, Row, nullptr, Owner, CopyFlags, nullptr);
+		Struct->ExportText(Text, Row, Row, Owner, CopyFlags, nullptr);
 		return Text;
 	}
 
-	/**
-	 * The text for a row that does not exist yet: THE STRUCT'S OWN DEFAULTS, so an unmentioned field of a new row
-	 * gets its default rather than an indeterminate value.
-	 *
-	 * *** AND THIS IS WHERE A GUESS WAS WRONG, WHICH IS WHY THE ENGINE IS READ RATHER THAN RECALLED. *** The first
-	 * version called `UScriptStruct::GetDefaultInstance()`. MEASURED: THAT METHOD DOES NOT EXIST -
-	 * `error C2039: 'GetDefaultInstance' is not a member of 'UScriptStruct'`. What DOES exist is
-	 * `UStruct::InitializeStruct(void*, int32)` (`Class.h:754`) and `UStruct::DestroyStruct(void*, int32)`
-	 * (`Class.h:763`), which apply and release the struct's defaults IN PLACE. So the buffer is allocated, the
-	 * DEFAULTS ARE APPLIED TO IT rather than the buffer being assumed to hold them, it is exported, and it is
-	 * destroyed - so a nested struct field gets its own defaults applied instead of being zeroed.
-	 */
-	FString DefaultRowText(const UScriptStruct* Struct)
+	/** True when both rows are equal. The text comparison finds a change of letter case, which the engine comparison ignores. */
+	bool SameRow(const UScriptStruct* Struct, const uint8* A, const FString& TextA, const uint8* B, const FString& TextB)
 	{
-		const int32 Size = Struct->GetStructureSize();
-		if (Size <= 0)
-		{
-			return FString();
-		}
-
-		uint8* Buffer = (uint8*)FMemory::Malloc(Size, Struct->GetMinAlignment());
-		// THE DEFAULTS ARE APPLIED, NOT ASSUMED: `InitializeStruct` is what the engine itself calls to make a
-		// struct instance valid, so this cannot disagree with what `AddRow` will produce.
-		Struct->InitializeStruct(Buffer);
-
-		FString Text;
-		Struct->ExportText(Text, Buffer, nullptr, nullptr, CopyFlags, nullptr);
-
-		// RELEASED WITH THE MATCHING CALL, so a struct holding a container does not leak it.
-		Struct->DestroyStruct(Buffer);
-		FMemory::Free(Buffer);
-
-		return Text;
+		return TextA.Equals(TextB, ESearchCase::CaseSensitive) && Struct->CompareScriptStruct(A, B, PPF_None);
 	}
 
 	/** Every row name, for a refusal that names them. */
@@ -259,43 +206,6 @@ namespace
 			Names.Add(Pair.Key.ToString());
 		}
 		return Names.Num() > 0 ? FString::Join(Names, TEXT(", ")) : TEXT("(none)");
-	}
-
-	/** Merge the caller's `Field=Value` pairs into the engine's own export of the row. */
-	void MergeIntoExport(const FString& Exported, const TArray<FFieldEdit>& Fields, FString& Out)
-	{
-		// The export is `(A=1,B=2)`. Strip ONE outer pair of parentheses; anything else is left alone and the
-		// import will report it, which is better than this function guessing at a shape it did not expect.
-		FString Body = Exported;
-		if (Body.Len() >= 2 && Body[0] == TCHAR('(') && Body[Body.Len() - 1] == TCHAR(')'))
-		{
-			Body = Body.Mid(1, Body.Len() - 2);
-		}
-
-		TArray<FString> Pairs;
-		SplitTopLevel(Body, Pairs);
-
-		// A field the caller named is REPLACED IN PLACE, so the order the engine printed is preserved and the
-		// preview's text and the written text cannot disagree about order.
-		for (const FFieldEdit& Edit : Fields)
-		{
-			bool bReplaced = false;
-			for (FString& Pair : Pairs)
-			{
-				if (SameField(PairName(Pair), Edit.Name))
-				{
-					Pair = FString::Printf(TEXT("%s=%s"), *Edit.Name, *Edit.Text);
-					bReplaced = true;
-					break;
-				}
-			}
-			if (!bReplaced)
-			{
-				Pairs.Add(FString::Printf(TEXT("%s=%s"), *Edit.Name, *Edit.Text));
-			}
-		}
-
-		Out = FString::Printf(TEXT("(%s)"), *FString::Join(Pairs, TEXT(",")));
 	}
 
 	/** Import text into an existing struct instance, returning the engine's own error text when it refuses. */
@@ -421,13 +331,14 @@ namespace
 		bool bExists = false;
 		/** True when a removal ran on the row, so its values from before the call are gone. */
 		bool bRemoved = false;
-		/** True when `Text` holds the merged row text. */
-		bool bHasText = false;
 		/** Set at apply time: true when the row is new or its final values differ from the table. */
 		bool bWrites = false;
+		/** The complete row values after the operations so far. Null until a set names the row, and after a removal. */
+		TUniquePtr<FStructOnScope> Values;
+		/** Set at apply time: the export text of `Values`. */
 		FString Text;
-		/** The last requested text of each field since the row was last added. */
-		TMap<FName, FString> Expected;
+		/** The fields that a set named since the row was last added. */
+		TArray<const FProperty*> Named;
 	};
 
 	/** How the row ends. A kept row without a removal gives `Changed`, even when its text is the same. */
@@ -439,7 +350,7 @@ namespace
 	}
 
 	/**
-	 * Runs the operations in order on row names and row texts. Writes nothing. The field names must be internal
+	 * Runs the operations in order on copies of the rows. Writes nothing to the table. The field names must be internal
 	 * names. `Skip` marks refused operations and can be null. `OutChanges` can be null.
 	 */
 	void Simulate(UDataTable* Table, const UScriptStruct* Struct, const TArray<FRowOp>& Ops, const TBitArray<>* Skip,
@@ -449,9 +360,6 @@ namespace
 		OutRows.Reset();
 		TMap<FName, int32> SlotByName;
 		SlotByName.Reserve(Ops.Num());
-		// The struct defaults are exported at most once per call, and only when a set adds a row.
-		FString DefaultText;
-		bool bHasDefaultText = false;
 		// After one refused operation the state of its row is unknown, so a later refusal can be false.
 		TSet<FName> UnknownRows;
 
@@ -491,71 +399,49 @@ namespace
 				}
 				Row.bExists = false;
 				Row.bRemoved = true;
-				Row.bHasText = false;
-				Row.Text.Reset();
-				Row.Expected.Reset();
+				Row.Values.Reset();
+				Row.Named.Reset();
 				continue;
 			}
 
 			const bool bAdds = !Row.bExists;
 			// Only a row that existed before the call and was never removed still holds its old values.
 			const bool bOriginal = Row.bExists && Row.bExistedBefore && !Row.bRemoved;
-			if (!Row.bHasText)
+			if (!Row.Values)
 			{
-				if (bAdds)
-				{
-					if (!bHasDefaultText)
-					{
-						DefaultText = DefaultRowText(Struct);
-						bHasDefaultText = true;
-					}
-					Row.Text = DefaultText;
-				}
-				else
-				{
-					Row.Text = WholeRowText(Struct, Rows.FindChecked(Name), Table);
-				}
-				Row.bHasText = true;
+				// A new row starts from the struct defaults. An existing row starts from its current values, copied with
+				// the struct's own assignment, so each field that no set names keeps its exact value.
+				Row.Values = MakeUnique<FStructOnScope>(Struct);
+				if (!bAdds) Struct->CopyScriptStruct(Row.Values->GetStructMemory(), Rows.FindChecked(Name));
 			}
-
-			if (OutChanges != nullptr)
-			{
-				for (const FFieldEdit& Edit : Op.Fields)
-				{
-					FFieldChange Change;
-					Change.RowName = Op.RowName;
-					Change.Field = Edit.Name;
-					Change.NewText = Edit.Text;
-					if (const FString* Earlier = Row.Expected.Find(FName(*Change.Field)))
-					{
-						Change.OldText = *Earlier;
-						Change.bUnchanged = Earlier->Equals(Edit.Text, ESearchCase::CaseSensitive);
-					}
-					else if (bAdds)
-					{
-						Change.OldText = TEXT("(new row)");
-					}
-					else if (bOriginal)
-					{
-						Change.OldText = OneFieldText(Struct, Rows.FindChecked(Name), Edit.Name);
-						// Keep an unchanged set in the list with a flag, so that the caller sees that the table already had the value.
-						Change.bUnchanged = Change.OldText.Equals(Edit.Text, ESearchCase::CaseSensitive);
-					}
-					else
-					{
-						Change.OldText = TEXT("(struct default)");
-					}
-					OutChanges->Add(MoveTemp(Change));
-				}
-			}
-
-			FString Merged;
-			MergeIntoExport(Row.Text, Op.Fields, Merged);
-			Row.Text = MoveTemp(Merged);
 			Row.bExists = true;
+
 			for (const FFieldEdit& Edit : Op.Fields)
 			{
-				Row.Expected.Add(FName(*Edit.Name), Edit.Text);
+				const FProperty* Property = FindFProperty<FProperty>(Struct, FName(*Edit.Name));
+				void* Value = Property->ContainerPtrToValuePtr<void>(Row.Values->GetStructMemory());
+				const bool bNamedBefore = Row.Named.Contains(Property);
+				const TurboMCPDataAssetValues::FValue Before(Property, Value);
+				FString Error;
+				if (!ImportRow(Struct, Row.Values->GetStructMemory(), Table, FString::Printf(TEXT("(%s=%s)"), *Edit.Name, *Edit.Text), Error))
+				{
+					OutRefusals.Add(FString::Printf(TEXT("invalid row '%s': %s"), *Op.RowName, *Error));
+					UnknownRows.Add(Name);
+					continue;
+				}
+				Row.Named.AddUnique(Property);
+				if (OutChanges == nullptr) continue;
+				FFieldChange& Change = OutChanges->AddDefaulted_GetRef();
+				Change.RowName = Op.RowName;
+				Change.Field = Edit.Name;
+				Change.NewText = Edit.Text;
+				if (bNamedBefore || bOriginal)
+				{
+					Change.OldText = FieldText(Property, Before.Get());
+					// Keep an unchanged set in the list with a flag, so that the caller sees that the table already had the value.
+					Change.bUnchanged = TurboMCPDataAssetValues::SameValue(Property, Before.Get(), Value);
+				}
+				else Change.OldText = bAdds ? TEXT("(new row)") : TEXT("(struct default)");
 			}
 		}
 	}
@@ -620,7 +506,7 @@ FString Parse(const TArray<FString>& Lines, TArray<FRowOp>& Out)
 		}
 
 		TArray<FString> Pairs;
-		if (!SplitTopLevel(Body, Pairs, /*bValidateSyntax=*/true))
+		if (!SplitTopLevel(Body, Pairs))
 		{
 			return FString::Printf(TEXT("error: row '%s' has unbalanced parentheses or an unterminated quoted value; quote text containing literal delimiters. Nothing was parsed."), *Op.RowName);
 		}
@@ -744,8 +630,6 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 	TArray<FSequenceRow> Sequence;
 	Simulate(Table, Struct, Out.Ops, &Skip, Sequence, Out.Refusals, &Out.Changes);
 
-	// Validate the final text of each kept row on initialized scratch storage, as Apply imports it.
-	// A preview must not advertise values the engine cannot import.
 	if (Out.Refusals.IsEmpty())
 	{
 		Out.Finals.Reserve(Sequence.Num());
@@ -761,22 +645,16 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 				Out.Finals.Add(MoveTemp(Final));
 				continue;
 			}
-			FStructOnScope Scratch(Struct);
-			FString ValidationError;
-			if (!ImportRow(Struct, Scratch.GetStructMemory(), Table, Row.Text, ValidationError))
-			{
-				Out.Refusals.Add(FString::Printf(TEXT("invalid row '%s': %s"), *Row.Spelling, *ValidationError));
-				continue;
-			}
-			Final.Text = WholeRowText(Struct, Scratch.GetStructMemory(), Table);
+			const uint8* Values = Row.Values->GetStructMemory();
+			Final.Text = WholeRowText(Struct, Values, Table);
 			if (Final.State == ERowFinal::Added)
 			{
 				Out.Additions.Add(Row.Spelling);
 			}
-			else if ((Final.State == ERowFinal::Changed || Final.State == ERowFinal::Replaced)
-				&& Final.Text.Equals(WholeRowText(Struct, Rows.FindChecked(Row.Name), Table), ESearchCase::CaseSensitive))
+			else
 			{
-				Final.State = ERowFinal::Unchanged;
+				const uint8* Current = Rows.FindChecked(Row.Name);
+				if (SameRow(Struct, Values, Final.Text, Current, WholeRowText(Struct, Current, Table))) Final.State = ERowFinal::Unchanged;
 			}
 			Out.Finals.Add(MoveTemp(Final));
 		}
@@ -827,21 +705,8 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 
 	const int32 RowsBefore = Table->GetRowMap().Num();
 
-    // Validate every kept row on initialized scratch memory before any removal or write.
-    TMap<FName, TUniquePtr<FStructOnScope>> PreparedRows;
     for (FSequenceRow& Row : Sequence)
-    {
-        if (!Row.bExists) continue;
-        TUniquePtr<FStructOnScope> Scratch = MakeUnique<FStructOnScope>(Struct);
-        FString ValidationError;
-        if (!ImportRow(Struct, Scratch->GetStructMemory(), Table, Row.Text, ValidationError))
-            return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: invalid row '%s': %s"), *Row.Spelling, *ValidationError));
-        // Compare read-back with the engine's canonical representation, not input spelling.
-        Row.Text = WholeRowText(Struct, Scratch->GetStructMemory(), Table);
-        for (TPair<FName, FString>& Field : Row.Expected)
-            Field.Value = OneFieldText(Struct, Scratch->GetStructMemory(), Field.Key.ToString());
-        PreparedRows.Add(Row.Name, MoveTemp(Scratch));
-    }
+        if (Row.bExists) Row.Text = WholeRowText(Struct, Row.Values->GetStructMemory(), Table);
     // The write must do what the plan listed. A row that appeared, disappeared or changed gives another result.
     bool bAsPlanned = Sequence.Num() == Plan.Finals.Num();
     for (int32 Index = 0; bAsPlanned && Index < Sequence.Num(); ++Index)
@@ -875,7 +740,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
             continue;
         }
         const FString* Before = RowsBeforeEdit.Find(Row.Name);
-        Row.bWrites = Before == nullptr || !Before->Equals(Row.Text, ESearchCase::CaseSensitive);
+        Row.bWrites = Before == nullptr || !SameRow(Struct, Row.Values->GetStructMemory(), Row.Text, Table->GetRowMap().FindChecked(Row.Name), *Before);
         if (!Row.bWrites) continue;
         ++RowsToWrite;
         OnlyWrittenRow = Row.Name;
@@ -893,7 +758,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         for (const TPair<FName, FString>& Pair : RowsBeforeEdit)
         {
             const uint8* RestoredRow = Table->GetRowMap().FindRef(Pair.Key);
-            if (!RestoredRow || WholeRowText(Struct, RestoredRow, Table) != Pair.Value) return false;
+            if (!RestoredRow || !WholeRowText(Struct, RestoredRow, Table).Equals(Pair.Value, ESearchCase::CaseSensitive)) return false;
         }
         return true;
     };
@@ -973,15 +838,8 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
             Failures.Add(TEXT("row struct changed during editor callbacks; remaining writes stopped"));
             break;
         }
-        // Import once, before mutation. Copy from initialized, validated storage
-        // using reflected assignment (never memcpy for strings/arrays/objects).
-        const TUniquePtr<FStructOnScope>* Prepared = PreparedRows.Find(RowKey);
-        if (!Prepared || !Prepared->IsValid())
-        {
-            Failures.Add(TEXT("prepared row data missing; remaining writes stopped"));
-            break;
-        }
-        Struct->CopyScriptStruct(Row, (*Prepared)->GetStructMemory());
+        // Use reflected assignment, never memcpy, for strings, arrays and objects.
+        Struct->CopyScriptStruct(Row, Kept.Values->GetStructMemory());
 		++Written;
 	}
 
@@ -1018,22 +876,23 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		ReadBack += FString::Printf(TEXT("\n  %s = %s"), *Final.Spelling,
 			Row != nullptr ? *Actual : TEXT("MISSING AFTER WRITE"));
 
-		for (const TPair<FName, FString>& Expected : Final.Expected)
+		// The named values were compared with the request at import, so compare the table with those values.
+		for (const FProperty* Property : Final.Named)
 		{
+			const void* Requested = Property->ContainerPtrToValuePtr<void>(Final.Values->GetStructMemory());
 			if (Row == nullptr)
 			{
 				VerificationFailures.Add(FString::Printf(
 					TEXT("row '%s', field '%s' is missing after the write (requested %s)"),
-					*Final.Spelling, *Expected.Key.ToString(), *Expected.Value));
+					*Final.Spelling, *Property->GetName(), *FieldText(Property, Requested)));
 				continue;
 			}
-
-			const FString ActualField = OneFieldText(Struct, Row, Expected.Key.ToString());
-			if (!ActualField.Equals(Expected.Value, ESearchCase::CaseSensitive))
+			const void* Stored = Property->ContainerPtrToValuePtr<void>(Row);
+			if (!TurboMCPDataAssetValues::SameValue(Property, Stored, Requested))
 			{
 				VerificationFailures.Add(FString::Printf(
 					TEXT("row '%s', field '%s' differs after the write (requested %s, read back %s)"),
-					*Final.Spelling, *Expected.Key.ToString(), *Expected.Value, *ActualField));
+					*Final.Spelling, *Property->GetName(), *FieldText(Property, Requested), *FieldText(Property, Stored)));
 			}
 		}
 	}
