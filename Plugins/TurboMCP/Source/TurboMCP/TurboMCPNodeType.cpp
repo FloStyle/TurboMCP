@@ -1245,9 +1245,12 @@ bool FTurboMCPNodePins::Plan(const FString& InAsset, const FString& InGraphName,
 	// The id is matched the way the engine matches it, EXACTLY, because this tool has to build
 	// the node. A near miss here would build a different node than the caller asked for, which
 	// is worse than a refusal, so a miss is reported with the closest real ids instead.
+	// The search words of an entry do not contain its owner path.
+	FString SearchId, OwnerPath;
+	SplitOwner(OutPlan.TypeId, SearchId, OwnerPath);
 	FTurboMCPNodeType::FPlan TypePlan;
 	FString TypeError;
-	if (!FTurboMCPNodeType::Plan(OutPlan.Asset, OutPlan.GraphName, OutPlan.TypeId, TEXT("10"),
+	if (!FTurboMCPNodeType::Plan(OutPlan.Asset, OutPlan.GraphName, SearchId, TEXT("10"),
 			TypePlan, TypeError))
 	{
 		OutError = TypeError;

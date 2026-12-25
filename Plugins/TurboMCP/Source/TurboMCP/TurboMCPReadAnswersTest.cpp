@@ -154,6 +154,23 @@ bool FTurboMCPReadAnswersCastTest::RunTest(const FString& Parameters)
 		TestNull(TEXT("The ambiguous ID creates nothing: ") + Id, FTurboMCPNodeType::BuildProbeNode(User, Graph, Id, Note));
 		TestTrue(TEXT("The refusal names both owners: ") + Note, Note.Contains(TEXT("/A/")) && Note.Contains(TEXT("/B/")));
 	}
+	FTurboMCPNodeType::FPlan Found;
+	if (TestTrue(TEXT("The type search finds the casts: ") + Note, FTurboMCPNodeType::Plan(User->GetPathName(), Graph->GetName(), TEXT("CastTo") + Name, TEXT("50"), Found, Note)))
+	{
+		int32 WithOwner = 0;
+		for (const FTurboMCPNodeType::FMatch& Match : Found.Matches)
+		{
+			if (!Match.TypeId.Contains(TEXT("@"))) continue;
+			++WithOwner;
+			FTurboMCPNodePins::FPlan Pins;
+			TestTrue(TEXT("The pin tool accepts the ID that the search prints: ") + Match.TypeId + TEXT(" ") + Note,
+				FTurboMCPNodePins::Plan(User->GetPathName(), Graph->GetName(), Match.TypeId, Pins, Note) && Pins.Pins.Num() > 0);
+		}
+		TestTrue(TEXT("The search prints an ID for each class"), WithOwner >= 2);
+	}
+	FTurboMCPNodePins::FPlan Wrong;
+	TestFalse(TEXT("The pin tool refuses an unknown owner"), FTurboMCPNodePins::Plan(User->GetPathName(), Graph->GetName(), Plain[0] + TEXT("@/Game/None.None"), Wrong, Note));
+	TestTrue(TEXT("The refusal gives the real IDs: ") + Note, Note.Contains(TEXT("@/")) && Note.Contains(TEXT("/B/")));
 	UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(User, Graph, Qualified, Note);
 	const UK2Node_DynamicCast* Cast = ::Cast<UK2Node_DynamicCast>(Probe);
 	if (TestNotNull(TEXT("The ID with an owner creates a cast"), Cast))
