@@ -216,4 +216,59 @@ bool FTurboMCPWidgetTreeEditLoadTest::RunTest(const FString& Parameters)
 	}
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditStyleTest,
+	"TurboMCP.WidgetTreeEdit.StyleChildren", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
+{
+	// CommonUI is enabled in TestProject. It is not a dependency of the plugin.
+	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
+	UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
+	if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
+	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/StyleChildren_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+	};
+	auto MakeStyle = [&](UClass* Parent, const TCHAR* Name)
+	{
+		UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(Parent, Package, Name, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("StyleChildrenTest"));
+		FKismetEditorUtilities::CompileBlueprint(Style);
+		return Style;
+	};
+	UBlueprint* Base = MakeStyle(StyleClass, TEXT("BS_Base"));
+	UBlueprint* Child = MakeStyle(Base->GeneratedClass, TEXT("BS_Child"));
+	UBlueprint* Grandchild = MakeStyle(Child->GeneratedClass, TEXT("BS_Grandchild"));
+	UBlueprint* Own = MakeStyle(Base->GeneratedClass, TEXT("BS_Own"));
+	auto Edit = [&](UBlueprint* Style, const TCHAR* Property, const TCHAR* Value)
+	{
+		const FString Answer = UTurboMCPEditToolset::EditTurboMCPCommonButtonStyle(Style->GetPathName(), Property, Value);
+		TestTrue(Style->GetName() + TEXT(" edit accepted: ") + Answer, Answer.StartsWith(TEXT("edited:")));
+		return Answer;
+	};
+	auto Has = [&](UBlueprint* Style, const TCHAR* Property, const TCHAR* Text)
+	{
+		return UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Style->GetPathName(), Property).Contains(Text);
+	};
+
+	Edit(Own, TEXT("ButtonPadding"), TEXT("(Left=3,Top=3,Right=3,Bottom=3)"));
+	const FString Answer = Edit(Base, TEXT("ButtonPadding"), TEXT("(Left=12,Top=8,Right=12,Bottom=8)"));
+	TestTrue(TEXT("The base has the new value"), Has(Base, TEXT("ButtonPadding"), TEXT("Left=12")));
+	TestTrue(TEXT("A loaded child has the new value"), Has(Child, TEXT("ButtonPadding"), TEXT("Left=12")));
+	TestTrue(TEXT("A loaded grandchild has the new value"), Has(Grandchild, TEXT("ButtonPadding"), TEXT("Left=12")));
+	TestTrue(TEXT("A child keeps its own value"), Has(Own, TEXT("ButtonPadding"), TEXT("Left=3")));
+	TestTrue(TEXT("The answer gives the count: ") + Answer, Answer.Contains(TEXT("loaded child styles that inherit this value: 2")));
+	GEditor->UndoTransaction();
+	TestFalse(TEXT("One undo restores the base"), Has(Base, TEXT("ButtonPadding"), TEXT("Left=12")));
+	TestFalse(TEXT("One undo restores the child"), Has(Child, TEXT("ButtonPadding"), TEXT("Left=12")));
+	TestFalse(TEXT("One undo restores the grandchild"), Has(Grandchild, TEXT("ButtonPadding"), TEXT("Left=12")));
+
+	// The child overrides one field of the brush. It must keep that field and receive the other field.
+	Edit(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("77"));
+	Edit(Base, TEXT("NormalHovered.TintColor.SpecifiedColor"), TEXT("(R=0.2,G=0.4,B=0.8,A=1)"));
+	TestTrue(TEXT("The child receives the inherited field of a changed struct"), Has(Own, TEXT("NormalHovered.TintColor.SpecifiedColor"), TEXT("B=0.800000")));
+	TestTrue(TEXT("The child keeps its own field of that struct"), Has(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
+	TestFalse(TEXT("The own field does not reach the base"), Has(Base, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
+	return !HasAnyErrors();
+}
 #endif
