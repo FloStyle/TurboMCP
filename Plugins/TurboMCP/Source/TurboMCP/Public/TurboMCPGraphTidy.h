@@ -302,7 +302,8 @@ public:
     /** Refuse the first moved non-comment pair with intersecting planned rectangles. Unmoved overlaps are preserved. Does not mutate the plan or graph. */
     static bool ValidatePlannedNodeOverlaps(const FPlan& InPlan, FString& OutError);
 
-    /** Scoped box fitting must not acquire unrelated nodes or overlap unrelated sections. Existing overlap may not increase. */
+    /** Scoped box fitting must not acquire unrelated nodes or overlap unrelated sections. Existing overlap may not increase.
+     * A whole-graph rows plan may increase an overlap, but no box may acquire a node or a box. */
     static bool ValidateScopedBoxGrowth(const FPlan& InPlan, FString& OutError);
 
     /** Try a rightward arrangement of independent section components. Retains the original plan on failure. */
@@ -324,6 +325,9 @@ public:
         const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error);
 
 private:
+    /** False with an error when a planned box contains a node or a box that it does not contain now. */
+    static bool KeepsBoxMembers(const FPlan& InPlan, FString& OutError);
+
     /** One layout pass of Plan. With bAllowColumns, a compact lane moves up into columns that are free. */
     static bool PlanLayout(const FString& InAsset, const FString& InGraphName, bool bInForce, bool bInMergeGetters,
         const TArray<FString>& InNodeIds, FPlan& OutPlan, FString& OutError, const FString& MainPath,
