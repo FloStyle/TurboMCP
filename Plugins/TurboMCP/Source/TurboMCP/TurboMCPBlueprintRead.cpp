@@ -68,6 +68,18 @@ namespace
         return Roots.IsEmpty() ? TEXT("no static entry path found") : FString::Join(Roots, TEXT(", "));
     }
 
+	/**
+	 * The implemented interface that owns this function graph, or null.
+	 *
+	 * A function graph is in `FunctionGraphs` or in one of these interfaces. A function entry node is not a
+	 * test for one: the event graph also has an entry node, for the ubergraph function of the engine.
+	 */
+	const FBPInterfaceDescription* InterfaceOf(const UBlueprint& InBlueprint, const UEdGraph* InGraph)
+	{
+		return InBlueprint.ImplementedInterfaces.FindByPredicate([InGraph](const FBPInterfaceDescription& Interface)
+			{ return Interface.Graphs.Contains(InGraph); });
+	}
+
 	/** How many graph names are listed before the manifest caps. */
 	constexpr int32 MaxManifestNames = 60;
 
@@ -484,28 +496,20 @@ void FTurboMCPBlueprintRead::CollectEventsAndFunctions(const UBlueprint* InBluep
 	const UClass* SkeletonClass = InBlueprint->SkeletonGeneratedClass != nullptr
 		? InBlueprint->SkeletonGeneratedClass : InBlueprint->GeneratedClass;
 
-	// A real function graph is one the Blueprint holds in `FunctionGraphs`. It is NOT
-	// enough to look for a `UK2Node_FunctionEntry` node: the event graph has one too, for
-	// the ubergraph function the engine generates, and `ReceiveBeginPlay` is also the name
-	// of a function graph. USING THE NODE ALONE LISTS EVERY EVENT as both an event and a
-	// function, and then reports it as a function nothing calls.
-	TSet<const UEdGraph*> RealFunctionGraphs;
-	for (const TObjectPtr<UEdGraph>& Graph : InBlueprint->FunctionGraphs)
-	{
-		if (Graph != nullptr)
-		{
-			RealFunctionGraphs.Add(Graph);
-		}
-	}
-
 	for (UEdGraph* Graph : Graphs)
 	{
 		// A function exists even when its entry node is missing or its body is empty.
-		if (RealFunctionGraphs.Contains(Graph))
+		const FBPInterfaceDescription* const Interface = InterfaceOf(*InBlueprint, Graph);
+		if (Interface != nullptr || InBlueprint->FunctionGraphs.Contains(Graph))
 		{
 			const UFunction* Function = SkeletonClass != nullptr
 				? SkeletonClass->FindFunctionByName(Graph->GetFName()) : nullptr;
-			OutFunctions.Add(FString::Printf(TEXT("%s%s"), *Graph->GetName(), Function ? *FunctionParameters(Function) : TEXT(" [signature unavailable]")));
+			FString Line = Graph->GetName() + (Function ? FunctionParameters(Function) : FString(TEXT(" [signature unavailable]")));
+			if (Interface != nullptr)
+			{
+				Line += FString::Printf(TEXT(" [interface: %s]"), *GetNameSafe(Interface->Interface.Get()));
+			}
+			OutFunctions.Add(MoveTemp(Line));
 		}
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
@@ -650,17 +654,6 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 	TSet<FString> EventNames;
 	/** every function called anywhere in this Blueprint */
 	TSet<FString> CalledFunctions;
-
-	// The Blueprint's own function graphs, so the dead-code check looks at
-	// functions and not at the event graph. See the note in RenderSignatures.
-	TSet<const UEdGraph*> RealFunctionGraphs;
-	for (const TObjectPtr<UEdGraph>& Graph : InBlueprint->FunctionGraphs)
-	{
-		if (Graph != nullptr)
-		{
-			RealFunctionGraphs.Add(Graph);
-		}
-	}
 
 	// A local or another class's same-named member is not a use of our
 	// declaration. Explicit references to this Blueprint's class do count.
@@ -843,7 +836,7 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 				// graph also holds a function entry, for the ubergraph function the
 				// engine generates, and counting it made every event appear as a
 				// function that nothing calls.
-				if (RealFunctionGraphs.Contains(Graph))
+				if (InBlueprint->FunctionGraphs.Contains(Graph) || InterfaceOf(*InBlueprint, Graph) != nullptr)
 				{
 					OwnFunctionNames.Add(GraphName);
 				}
