@@ -136,6 +136,9 @@ public:
 		/** Every way the request cannot be applied, as a sentence. */
 		TArray<FString> Refusals;
 
+		/** Changes of behavior that do not refuse a collapse. The preview and the edit print them. */
+		TArray<FString> Warnings;
+
 		/** Node count in the target graph before, so the report can state the change. */
 		int32 TargetNodeCountBefore = 0;
 

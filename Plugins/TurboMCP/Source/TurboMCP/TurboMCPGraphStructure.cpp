@@ -39,6 +39,7 @@
 #include "K2Node_ForEachElementInEnum.h"
 #include "K2Node_MathExpression.h"
 #include "K2Node_MultiGate.h"
+#include "K2Node_Self.h"
 #include "K2Node_Switch.h"
 #include "K2Node_SwitchEnum.h"
 #include "K2Node_FunctionEntry.h"
@@ -752,6 +753,58 @@ namespace
 	}
 
 	/**
+	 * Lists the values that a collapse reads at another time.
+	 *
+	 * A pure node executes immediately before each node that uses it. After the collapse, an outside value is a
+	 * parameter, which the call reads before the first selected node, and an inside value is an output, which
+	 * the function gives when it returns.
+	 */
+	void FindMovedReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphNode* InFirst, TArray<FString>& OutWarnings)
+	{
+		const auto IsPureNode = [](const UEdGraphNode* Node) { return !HasExecPin(Node) && !Node->IsA<UK2Node_Self>(); };
+		for (const UEdGraphNode* Consumer : InSelected)
+		{
+			if (!HasExecPin(Consumer))
+			{
+				if (!IsPureNode(Consumer)) continue;
+				for (const UEdGraphPin* Pin : Consumer->Pins)
+				{
+					if (Pin->Direction != EGPD_Output) continue;
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						if (InSelected.Contains(Linked->GetOwningNode())) continue;
+						OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the call."), *DescribePin(Linked), *DescribePin(Pin)));
+					}
+				}
+				continue;
+			}
+			if (Consumer == InFirst) continue;
+			TArray<const UEdGraphNode*> Pending{Consumer};
+			TSet<const UEdGraphNode*> Visited{Consumer};
+			while (!Pending.IsEmpty())
+			{
+				for (const UEdGraphPin* Pin : Pending.Pop(EAllowShrinking::No)->Pins)
+				{
+					if (Pin->Direction != EGPD_Input) continue;
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						const UEdGraphNode* Source = Linked->GetOwningNode();
+						bool bVisited = !IsPureNode(Source);
+						if (!bVisited) Visited.Add(Source, &bVisited);
+						if (bVisited) continue;
+						if (InSelected.Contains(Source))
+						{
+							Pending.Add(Source);
+							continue;
+						}
+						OutWarnings.Add(FString::Printf(TEXT("%s gives a value to node '%s', which is not the first node of the selection. After the collapse, the call reads the value before the first node executes. Select that source node too if the selection can change the value."), *DescribePin(Linked), *KeyOf(Consumer)));
+					}
+				}
+			}
+		}
+	}
+
+	/**
 	 * Refuses a collapse that changes which nodes execute.
 	 *
 	 * The new function returns to its call when a path ends inside it, and the call then always runs the node that
@@ -1110,6 +1163,8 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		OutPlan.Refusals.Add(TEXT("Execution collapse requires exactly one incoming execution pin and at most one external continuation. Select a single connected flow."));
 	else if (HasExecution && ExecutionContinuations.Num() == 1)
 		FCollapseFlow(SelectedSet, OutPlan.Refusals).Check((*ExecutionInputs.CreateConstIterator())->GetOwningNode(), *ExecutionContinuations.CreateConstIterator());
+	if (ExecutionInputs.Num() == 1)
+		FindMovedReads(SelectedSet, (*ExecutionInputs.CreateConstIterator())->GetOwningNode(), OutPlan.Warnings);
 	TMap<UEdGraphPin*, FName> SignatureNames;
 	int32 SignatureIndex = 0;
 	for (UEdGraphNode* Node : Selected) for (UEdGraphPin* Pin : Node->Pins) if (Pin)
@@ -1340,6 +1395,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         if (Boundary.Inside->LinkedTo.Contains(Boundary.Outside) || Boundary.Outside->LinkedTo.Contains(Boundary.Inside)) return Fail();
     }
     Report=FString::Printf(TEXT("changed: Extracted %d nodes into function '%s'; replacement call: %s. Nothing saved. Compile and inspect both graphs before saving."),Selected.Num(),*Plan.MemberName,*KeyOf(Call));
+    for (const FString& Warning:Plan.Warnings) Report+=TEXT("\nwarning: ")+Warning;
     // The position does not change the behavior, so it is no reason to refuse the collapse.
     if (!Placed) Report+=TEXT("\nwarning: the area of the selection has no clear position for the replacement call, so the call overlaps another node. Move it, or tidy the graph.");
     return true;
@@ -1771,6 +1827,8 @@ FString FTurboMCPGraphStructure::RenderPreview(const FPlan& InPlan)
 			Lines.Add(FString::Printf(TEXT("  %s"), *Refusal));
 		}
 	}
+
+	for (const FString& Warning : InPlan.Warnings) Lines.Add(TEXT("warning: ") + Warning);
 
 	if (InPlan.bNothingToDo)
 	{
