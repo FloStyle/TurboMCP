@@ -292,9 +292,11 @@ FString FTurboMCPMaterialInstance::Render(const FResult& InResult)
 	}
 
 	Out += FString::Printf(TEXT("\n\n; overridden on THIS instance (%d)"), InResult.Overridden.Num());
+	const FString Types = FString::Join(FTurboMCPMaterialInstance::CoveredTypes(), TEXT(", "));
 	if (InResult.Overridden.Num() == 0)
 	{
-		Out += TEXT("\nnone - this instance overrides nothing, so it shows what its parent shows");
+		Out += FString::Printf(TEXT("\nnone - no override of the types that this tool reads: %s. Other overrides, for example ")
+			TEXT("blend mode, two-sided, font or layers, are not read."), *Types);
 	}
 	for (const FParameter& Parameter : InResult.Overridden)
 	{
@@ -307,7 +309,7 @@ FString FTurboMCPMaterialInstance::Render(const FResult& InResult)
 	Out += TEXT("\n; these, set an override on this instance; changing its parent can affect other instances.");
 	if (InResult.Inherited.Num() == 0)
 	{
-		Out += TEXT("\nnone - every parameter the chain declares is overridden here");
+		Out += TEXT("\nnone - the chain declares no parameter of these types that is not overridden here");
 	}
 	for (const FParameter& Parameter : InResult.Inherited)
 	{
@@ -328,9 +330,8 @@ FString FTurboMCPMaterialInstance::Render(const FResult& InResult)
 	}
 
 	// State the inspected ancestor count and supported parameter types.
-	const TArray<FString>& Types = FTurboMCPMaterialInstance::CoveredTypes();
 	Out += FString::Printf(TEXT("\n\n; looked at %d level(s) in the chain, each for: %s"),
-		FMath::Max(0, InResult.Chain.Num() - 1), *FString::Join(Types, TEXT(", ")));
+		FMath::Max(0, InResult.Chain.Num() - 1), *Types);
 	Out += TEXT("\n; (the levels looked at are the ANCESTORS - self declares nothing to inherit)");
 
 	return Out;

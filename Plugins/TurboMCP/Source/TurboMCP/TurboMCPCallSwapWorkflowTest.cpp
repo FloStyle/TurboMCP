@@ -19,6 +19,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "HAL/FileManager.h"
+#include "TurboMCPGraphSwapCall.h"
 #include "TurboMCPNodeId.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -105,10 +106,10 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
         Rows.Sort(); return FString::Join(Rows, TEXT("\n"));
     };
     // Exercise explicit receiver replacement using a stock Actor instance function.
-    UK2Node_CallFunction* ReceiverCall = NewObject<UK2Node_CallFunction>(Graph);
+    UK2Node_CallFunction* ReceiverCall = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
     ReceiverCall->SetFromFunction(AActor::StaticClass()->FindFunctionByName(TEXT("K2_GetActorLocation")));
     Graph->AddNode(ReceiverCall, false, false); ReceiverCall->CreateNewGuid(); ReceiverCall->AllocateDefaultPins();
-    UK2Node_Self* ReceiverSource = NewObject<UK2Node_Self>(Graph);
+    UK2Node_Self* ReceiverSource = NewObject<UK2Node_Self>(Graph, NAME_None, RF_Transactional);
     Graph->AddNode(ReceiverSource, false, false); ReceiverSource->CreateNewGuid(); ReceiverSource->AllocateDefaultPins();
     UEdGraphPin* ReceiverPin = ReceiverCall->FindPinChecked(TEXT("self"));
     TestTrue(TEXT("Receiver fixture linked"), Graph->GetSchema()->TryCreateConnection(ReceiverSource->Pins[0], ReceiverPin));
@@ -128,6 +129,24 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Old receiver default can be explicitly discarded"), DefaultPreview.Contains(TEXT("receiver: use self")));
     ReceiverPin->DefaultObject = nullptr;
     Graph->GetSchema()->TryCreateConnection(ReceiverSource->Pins[0], ReceiverPin);
+    // A pin that disappears after the plan fails after the new node exists. The undo gives the exact graph back.
+    {
+        // An undo compiles the skeleton, which gives a new custom event its delegate signature. A compiled asset already has it.
+        FKismetEditorUtilities::CompileBlueprint(BP);
+        TestEqual(TEXT("The compile preserves the graph"), Snapshot(), ReceiverBefore);
+        FTurboMCPGraphSwapCall::FPlan FailurePlan;
+        FString FailureReport, FailureError;
+        const bool bPlanned = FTurboMCPGraphSwapCall::Plan(Asset, GraphName, ReceiverId, ReceiverType, TEXT("false"), FailurePlan, FailureError);
+        Record(TEXT("Failure swap plan"), FailureError + FTurboMCPGraphSwapCall::RenderPreview(FailurePlan));
+        if (TestTrue(TEXT("The failure swap plans"), bPlanned && FailurePlan.bAcceptable() && !FailurePlan.Links.IsEmpty()))
+        {
+            FailurePlan.Links[0].NewPinName = TEXT("MissingPinForFailureTest");
+            TestFalse(TEXT("The swap fails after the new node exists"), FTurboMCPGraphSwapCall::Apply(FailurePlan, FailureReport, FailureError));
+            Record(TEXT("Failed swap"), FailureError);
+            TestTrue(TEXT("The failed swap reports a verified restoration"), FailureError.Contains(TEXT("\nunchanged: rollback=complete; ")));
+            TestEqual(TEXT("The failed swap restores the graph"), Snapshot(), ReceiverBefore);
+        }
+    }
     const FString SelfEdit = Record(TEXT("Swap to self edit"), UTurboMCPEditToolset::EditTurboMCPGraphSwapCall(Asset, GraphName, ReceiverId, ReceiverType, TEXT("false"), SelfOptions));
     TestTrue(TEXT("Self edit succeeds"), SelfEdit.StartsWith(TEXT("changed:")) && SelfEdit.Contains(TEXT("receiver=self")));
     TestFalse(TEXT("Old receiver call removed"), Graph->Nodes.Contains(ReceiverCall));

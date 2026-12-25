@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPResult.h"
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
@@ -259,7 +260,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPTypeFind(const FString& Words, const F
 	IAssetRegistry* Registry = IAssetRegistry::Get();
 	if (!Registry || Registry->IsGathering())
 	{
-		return TEXT("partial: type discovery is incomplete because the asset registry is unavailable or still scanning. Wait for scanning to finish, then retry. No assets were loaded or edited.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("partial: type discovery is incomplete because the asset registry is unavailable or still scanning. Wait for scanning to finish, then retry. No assets were loaded or edited."));
 	}
 	if (Registry != nullptr && (WantedKind == TEXT("any") || WantedKind == TEXT("struct") || WantedKind == TEXT("enum")))
 	{

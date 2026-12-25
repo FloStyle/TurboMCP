@@ -795,7 +795,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
             if (Blocker.IsEmpty())
             {
                 Blueprint = Cast<UBlueprint>(StaticLoadObject(UBlueprint::StaticClass(), nullptr,
-                    *Candidate.GetObjectPathString(), nullptr, LOAD_DisableCompileOnLoad | LOAD_NoRedirects | LOAD_NoWarn));
+                    *Candidate.GetObjectPathString(), nullptr, LOAD_NoRedirects | LOAD_NoWarn));
                 if (!Blueprint) Blocker = TEXT("Blueprint load failed");
             }
         }
