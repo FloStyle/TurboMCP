@@ -1563,6 +1563,10 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		{
 			if (Source == From || HasLink(Source.Find(), To.Find())) continue;
 			Touched.AddUnique(Source.Node);
+			MovedLinkReports.Add(FString::Printf(TEXT("replaced existing wire: %s:%s -> %s:%s; the input holds one link, and its source is now %s:%s"),
+				*TurboMCPNodeId::MakeForNode(Source.Node, true), *Source.Name.ToString(),
+				*TurboMCPNodeId::MakeForNode(ToNode, true), *To.Name.ToString(),
+				*TurboMCPNodeId::MakeForNode(FromNode, true), *From.Name.ToString()));
 		}
 		for (UEdGraphNode* Node : Touched) Node->NodeConnectionListChanged();
 		++LinksMade;

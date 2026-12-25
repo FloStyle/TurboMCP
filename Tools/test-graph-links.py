@@ -17,6 +17,7 @@ NAMES = (
     "TurboMCP.GraphLiterals.SplitPin",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
     "TurboMCP.GraphLinks.SelectIndex",
+    "TurboMCP.GraphLinks.AppendReplacesDataLink",
 )
 session = Session()
 session.connect()
