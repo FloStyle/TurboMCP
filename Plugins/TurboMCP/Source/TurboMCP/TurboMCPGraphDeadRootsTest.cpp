@@ -110,7 +110,11 @@ bool FTurboMCPGraphDeadRootsTest::RunTest(const FString& Parameters)
 		if (!TestTrue(TEXT("Animation node classes found"), RootClass && BlendClass)) return false;
 		UEdGraphNode* Root = PlaceNode(Graph, NewObject<UEdGraphNode>(Graph, RootClass, NAME_None, RF_Transactional));
 		UEdGraphNode* Blend = PlaceNode(Graph, NewObject<UEdGraphNode>(Graph, BlendClass, NAME_None, RF_Transactional));
-		UK2Node_CallFunction* Not = PlaceCall(Graph, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"));
+		// SetFromFunction needs a compiled Blueprint class, and this fixture has none.
+		UK2Node_CallFunction* Not = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+		Not->FunctionReference.SetExternalMember(TEXT("Not_PreBool"), UKismetMathLibrary::StaticClass());
+		Not->bDefaultsToPureFunc = true;
+		PlaceNode(Graph, Not);
 		Link(Blend, TEXT("Pose"), Root, TEXT("Result"));
 		Link(Not, TEXT("ReturnValue"), Blend, TEXT("bActiveValue"));
 		const int32 Before = Graph->Nodes.Num();
