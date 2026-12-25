@@ -133,7 +133,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `PreviewTurboMCPVariableFlags` | Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `PreviewTurboMCPWidgetEvent` | Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
-| `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
+| `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step |
 | `PreviewTurboMCPDelegateRetarget` | Preview the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save |
 | `PreviewTurboMCPBindNewEvent` | Preview creating a typed custom event wired to an existing delegate input, such as the Event pin of a Bind Event node |
 | `PreviewTurboMCPGraphSplitValue` | Preview copies of a shared pure value on a transient graph without editing, compiling or saving the asset; requires an idle editor |
@@ -223,7 +223,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `EditTurboMCPVariableFlags` | Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `EditTurboMCPWidgetEvent` | Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
-| `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
+| `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step |
 | `EditTurboMCPDelegateRetarget` | Edit the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save |
 | `EditTurboMCPBindNewEvent` | Create a typed custom event wired to an existing delegate input in one undo transaction |
 | `EditTurboMCPGraphSplitValue` | Copy a shared pure value per connected input in one undo transaction; removes the original and marks the asset modified, without compile, save or automatic tidy |
