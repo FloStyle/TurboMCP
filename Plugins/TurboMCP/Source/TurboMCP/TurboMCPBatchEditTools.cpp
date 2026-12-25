@@ -325,8 +325,8 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     // A failure before the first change: the engine drops the empty record, and nothing needs a recovery.
     Ops.Reset();
     if (!TestTrue(TEXT("Early failure control plans"), ParseBatch(Payload, Ops, Error))) return false;
-    Ops[0].Repoint.bCreateTarget = true;
-    Ops[0].Repoint.TargetTypeId = TEXT("Function|/Script/Engine.KismetSystemLibrary:NoSuchFunction");
+    if (!TestFalse(TEXT("The first operation has a reader"), Ops[0].Repoint.Readers.IsEmpty())) return false;
+    Ops[0].Repoint.Readers[0].ConsumerPin = TEXT("MissingPinForFailureTest");
     const FString EarlyResult = ExecuteBatch(Ops);
     AddInfo(TEXT("Failure before the first change: ") + EarlyResult);
     TestTrue(TEXT("A failure before the first change leaves the asset unchanged"), EarlyResult.StartsWith(TEXT("unchanged"))
