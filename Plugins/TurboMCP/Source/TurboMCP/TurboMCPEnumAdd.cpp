@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPEnumAdd.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
@@ -131,6 +132,12 @@ bool FTurboMCPEnumAdd::Plan(const FString& InPath, const FString& InValues,
 			return false;
 		}
 
+		// The engine stores each value as AssetName::Name in one FName.
+		if (OutPlan.AssetName.Len() + 2 + Name.Len() > TurboMCPNameLength::MaxLength)
+		{
+			OutError = TEXT("an enumerator name is too long: with the enum name, ") + TurboMCPNameLength::Limit() + TEXT(".");
+			return false;
+		}
 		if (Seen.Contains(FName(*Name)))
 		{
 			// A duplicate would produce an enum the engine cannot look up reliably, so it

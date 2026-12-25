@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPNameLength.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -60,6 +61,11 @@ FString FTurboMCPAssetResolver::Resolve(const FString& InInput, FResolved& OutRe
 	{
 		return TEXT("error: no asset given. Pass one asset as a short name, a package path, ")
 			TEXT("an object path or a generated class path. Example: WBP_ShopCard");
+	}
+	// The resolver also gets paths from lists and from free text, which the tool gate does not check.
+	if (!TurboMCPNameLength::Fits(Input))
+	{
+		return FString::Printf(TEXT("error: the asset path is too long: %s."), *TurboMCPNameLength::Limit());
 	}
 
 	if (TryDirectForms(Input, OutResolved))

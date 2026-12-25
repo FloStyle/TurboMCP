@@ -19,6 +19,7 @@
 #include "TurboMCPRollback.h"
 #include "TurboMCPToolError.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPNameLength.h"
 
 FString UTurboMCPReadToolset::ReadTurboMCPMaterialInstance(const FString& Asset)
 {
@@ -144,6 +145,7 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
 		}
 		Name = Name.TrimStartAndEnd();
 		TextureAsset = TextureAsset.TrimStartAndEnd();
+        if (!TurboMCPNameLength::Fits(Name)) return TEXT("error: a texture parameter name is too long: ") + TurboMCPNameLength::Limit() + TEXT("; nothing was written.");
         if (RequestedNames.Contains(FName(*Name)))
             return FString::Printf(TEXT("error: texture parameter '%s' is requested more than once; send one value per parameter; nothing was written."), *Name);
         RequestedNames.Add(FName(*Name));
