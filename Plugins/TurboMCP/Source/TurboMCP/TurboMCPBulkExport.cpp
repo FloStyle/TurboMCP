@@ -3,6 +3,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPToolPolicy.h"
+#include "TurboMCPNameLength.h"
 #include "Editor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -143,6 +144,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPBulkExport(const FString& Reader, cons
     TSharedPtr<FJsonObject> Query;
     if (QueryJSON.Len() > 65536 || !ParseObject(QueryJSON, Query)) return TEXT("error: QueryJSON must be one JSON object, at most 65536 characters.");
     if (!ValidateQuery(Query, Reader, Reason)) return TEXT("error: ") + Reason;
+    // The export calls the reader directly, so the check at the tool entry does not see these arguments.
+    const UFunction* ReaderFunction = UTurboMCPReadToolset::StaticClass()->FindFunctionByName(*Reader);
+    if (ReaderFunction && !TurboMCPNameLength::CheckArguments(*ReaderFunction, QueryJSON, Reason)) return Reason;
     const auto S = [&Query](const TCHAR* Key, const TCHAR* Default) { FString V; return Query->TryGetStringField(Key,V) ? V : FString(Default); };
     const auto B = [&Query](const TCHAR* Key, bool Default) { bool V; return Query->TryGetBoolField(Key,V) ? V : Default; };
     const auto N = [&Query](const TCHAR* Key, int32 Default) { double V; return Query->TryGetNumberField(Key,V) ? static_cast<int32>(V) : Default; };

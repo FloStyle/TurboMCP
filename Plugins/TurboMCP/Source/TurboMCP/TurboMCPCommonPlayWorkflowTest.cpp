@@ -184,6 +184,11 @@ public:
                 && Activation.Contains(TEXT("window foreground now:")) && Activation.Contains(TEXT("No key was sent")) && Activation.Contains(TEXT("owning window is still not foreground"))
                 && Activation.Contains(TEXT("select the editor window manually")));
             Test->TestTrue(TEXT("Activation rejects unexpected key"), UTurboMCPEditToolset::EditTurboMCPPlayInput(TEXT("pie:0"),TEXT("activate"),TEXT("P"),TEXT(""),TEXT("")).StartsWith(TEXT("error:")));
+            // Without a length check, a long key name stops the editor.
+            const FString LongKey = FString::ChrN(1100, TEXT('a'));
+            Test->TestTrue(TEXT("Hold refuses a long key"), UTurboMCPEditToolset::EditTurboMCPPlayInput(TEXT("pie:0"),TEXT("hold"),LongKey,TEXT(""),TEXT("0.1")).Contains(TEXT("too long")));
+            Test->TestTrue(TEXT("Sequence refuses a long key"), UTurboMCPEditToolset::EditTurboMCPPlayInput(TEXT("pie:0"),TEXT("sequence"),
+                TEXT("[{\"at\":0,\"key\":\"") + LongKey + TEXT("\",\"duration\":0.1}]"),TEXT(""),TEXT("")).Contains(TEXT("too long")));
             const FString ActivationState = UTurboMCPReadToolset::ReadTurboMCPPlayInputState(TEXT("pie:0"));
             Record(ActivationState);
             Test->TestTrue(TEXT("State separates foreground from application activation"), ActivationState.Contains(TEXT("PIE owning window foreground:"))
