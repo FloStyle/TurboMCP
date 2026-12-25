@@ -42,24 +42,6 @@ namespace
 		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
 	}
 
-	FString NameFromCaption(const FString& InCaption)
-	{
-		FString Out;
-		for (const TCHAR Character : InCaption)
-		{
-			// Anything that is not a letter or a digit becomes an underscore rather than being dropped,
-			// so `A + B` reads as `A_B` instead of `AB` - a name the caller can still recognise.
-			Out.AppendChar(FChar::IsAlnum(Character) ? Character : TEXT('_'));
-		}
-
-		if (Out.IsEmpty() || FChar::IsDigit(Out[0]))
-		{
-			Out = FString(TEXT("Value_")) + Out;
-		}
-
-		return Out;
-	}
-
 	/** The input's own name where the engine exposes one, so a report names a pin rather than an index. */
 	FString NameOfInput(const UMaterialExpression* InOwner, int32 InInputIndex)
 	{
@@ -116,41 +98,6 @@ namespace
             Input = Reroute->Input;
         }
         return Input;
-    }
-
-    FString ConnectionKey(const FExpressionInput& Input)
-    {
-        return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"),
-            *FTurboMCPMaterial::KeyOf(Input.Expression), Input.OutputIndex,
-            Input.Mask, Input.MaskR, Input.MaskG, Input.MaskB, Input.MaskA);
-    }
-
-    FString ConnectionSnapshot(FTurboMCPMaterial::FPlan& Read)
-    {
-        TArray<FString> Entries;
-        for (UMaterialExpression* Expression : Read.Expressions)
-        {
-            if (!Expression) continue;
-            const FString Key = FTurboMCPMaterial::KeyOf(Expression);
-            Entries.Add(FString::Printf(TEXT("%s:%s:%d:%d"), *Key,
-                *Expression->GetClass()->GetName(), Expression->MaterialExpressionEditorX,
-                Expression->MaterialExpressionEditorY));
-            for (FExpressionInputIterator It{ Expression }; It; ++It)
-                if (It.Input) Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
-            if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
-                Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
-        }
-        if (Read.Material)
-        {
-            for (int32 Index = 0; Index < MP_MAX; ++Index)
-                if (FExpressionInput* Input = Read.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
-                    Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
-            for (const UMaterialExpressionComment* Box : Read.Material->GetExpressionCollection().EditorComments)
-                if (Box) Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"),
-                    Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
-        }
-        Entries.Sort();
-        return FString::Join(Entries, TEXT("\n"));
     }
 
 	/** Every input of every expression in the plan, resolved through plain reroutes. */
@@ -224,7 +171,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 	OutPlan.Function = Read.Function;
 	OutPlan.ParentPath = Read.ParentPath;
 	OutPlan.BlockCount = FTurboMCPMaterial::BlockCount(Read);
-	OutPlan.ConnectionSnapshot = ConnectionSnapshot(Read);
+	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 
     if (OutPlan.Function != nullptr)
     {
@@ -292,7 +239,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		const UMaterialExpressionNamedRerouteDeclaration* Declaration = Pair.Value;
 		if (Declaration != nullptr && Declaration->Input.Expression != nullptr)
 		{
-			DeclaredSourceKeys.Add(ConnectionKey(TracePlainInput(Declaration->Input)));
+			DeclaredSourceKeys.Add(FTurboMCPMaterial::ConnectionKey(TracePlainInput(Declaration->Input)));
 		}
 	}
 
@@ -309,7 +256,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			continue;
 		}
 
-		LinksBySource.FindOrAdd(ConnectionKey(Link.SourceConnection)).Add(&Link);
+		LinksBySource.FindOrAdd(FTurboMCPMaterial::ConnectionKey(Link.SourceConnection)).Add(&Link);
 	}
 
     TArray<FString> Sources;
@@ -342,13 +289,13 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		Crossing.SourceKey = SourceKey;
 		Crossing.SourceConnection = SourceLinks[0]->SourceConnection;
 		Crossing.SourceCaption = FTurboMCPMaterial::CaptionOf(Source);
-		Crossing.ProposedName = NameFromCaption(Source->HasAParameterName() ? Source->GetParameterName().ToString() : Crossing.SourceCaption);
+		Crossing.ProposedName = FTurboMCPMaterial::LabelNameFrom(Source->HasAParameterName() ? Source->GetParameterName().ToString() : Crossing.SourceCaption);
         const auto& Outputs = Crossing.Source->GetOutputs();
         if (Outputs.IsValidIndex(Crossing.SourceConnection.OutputIndex))
         {
             const FName OutputName = Outputs[Crossing.SourceConnection.OutputIndex].OutputName;
             Crossing.ProposedName += TEXT("_") + (OutputName.IsNone()
-                ? FString::FromInt(Crossing.SourceConnection.OutputIndex) : NameFromCaption(OutputName.ToString()));
+                ? FString::FromInt(Crossing.SourceConnection.OutputIndex) : FTurboMCPMaterial::LabelNameFrom(OutputName.ToString()));
         }
 
 		TArray<int32> SortedBlocks = Blocks.Array();
@@ -899,7 +846,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	FString CurrentError;
 	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks, FString(), false, Current, CurrentError))
 		return FString::Printf(TEXT("error: cannot recheck the material before editing: %s"), *CurrentError);
-	if (ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+	if (FTurboMCPMaterial::ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 		return TEXT("error: material connections or layout changed after planning. Nothing was edited. Request a new preview.");
 
 	if (InPlan.bNothingToChange)

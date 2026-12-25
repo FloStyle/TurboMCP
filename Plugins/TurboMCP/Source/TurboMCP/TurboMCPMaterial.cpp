@@ -713,6 +713,83 @@ FString FTurboMCPMaterial::OpenEditorRefusal(const UObject* InAsset)
 		*InAsset->GetPathName(), *Open->GetEditorName().ToString());
 }
 
+FString FTurboMCPMaterial::ConnectionKey(const FExpressionInput& InInput)
+{
+	return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"), *KeyOf(InInput.Expression), InInput.OutputIndex,
+		InInput.Mask, InInput.MaskR, InInput.MaskG, InInput.MaskB, InInput.MaskA);
+}
+
+FString FTurboMCPMaterial::ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout)
+{
+	TArray<FString> Entries;
+	for (UMaterialExpression* Expression : InPlan.Expressions)
+	{
+		if (Expression == nullptr)
+		{
+			continue;
+		}
+		const FString Key = KeyOf(Expression);
+		Entries.Add(Key + TEXT(":") + Expression->GetClass()->GetName());
+		if (bIncludeLayout)
+		{
+			Entries.Add(FString::Printf(TEXT("%s at %d:%d"), *Key,
+				Expression->MaterialExpressionEditorX, Expression->MaterialExpressionEditorY));
+		}
+		for (FExpressionInputIterator It{ Expression }; It; ++It)
+		{
+			if (It.Input)
+			{
+				Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
+			}
+		}
+		if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+		{
+			Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
+		}
+		if (const auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
+		{
+			Entries.Add(Key + TEXT("name=") + Declaration->GetEditableName());
+		}
+	}
+
+	if (UMaterial* const Material = InPlan.Material)
+	{
+		for (int32 Index = 0; Index < MP_MAX; ++Index)
+		{
+			if (const FExpressionInput* Input = Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
+			{
+				Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
+			}
+		}
+		if (bIncludeLayout)
+		{
+			for (const UMaterialExpressionComment* Box : Material->GetEditorComments())
+			{
+				if (Box)
+				{
+					Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"), Box->MaterialExpressionEditorX,
+						Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
+				}
+			}
+			Entries.Add(FString::Printf(TEXT("root:%d:%d"), Material->EditorX, Material->EditorY));
+		}
+	}
+	Entries.Sort();
+	return FString::Join(Entries, TEXT("\n"));
+}
+
+FString FTurboMCPMaterial::LabelNameFrom(const FString& InCaption)
+{
+	FString Out;
+	Out.Reserve(InCaption.Len());
+	for (const TCHAR Character : InCaption)
+	{
+		Out.AppendChar(FChar::IsAlnum(Character) ? Character : TEXT('_'));
+	}
+	// A name that starts with a digit reads as a number.
+	return Out.IsEmpty() || FChar::IsDigit(Out[0]) ? TEXT("Value_") + Out : Out;
+}
+
 bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
 	const FString& InOutputProperty, bool bInIncludeInstanceOverrides,
 	FPlan& OutPlan, FString& OutError)

@@ -139,6 +139,20 @@ public:
 	 */
 	static FString OpenEditorRefusal(const UObject* InAsset);
 
+	/** One exact value: the expression, its output and its mask. Two outputs of one expression are two values. */
+	static FString ConnectionKey(const FExpressionInput& InInput);
+
+	/**
+	 * Everything that an edit of the graph depends on, as sorted text: a different text means a stale plan.
+	 *
+	 * Without the layout, the text has only what the compiler reads, so it also proves that a layout edit
+	 * left the wiring alone. The plan is mutable because the engine property lookup is not const.
+	 */
+	static FString ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout = true);
+
+	/** A caption as a label name. Each other character becomes an underscore, so `A + B` stays readable. */
+	static FString LabelNameFrom(const FString& InCaption);
+
 	/** `R-MAT-LABELS`. */
 	static FString RenderLabels(const FPlan& InPlan);
 

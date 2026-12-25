@@ -26,44 +26,6 @@
 
 namespace
 {
-    // An expression can supply several different values. Never merge its output channels.
-    FString ConnectionKey(const FExpressionInput& Input)
-    {
-        return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"),
-            *FTurboMCPMaterial::KeyOf(Input.Expression), Input.OutputIndex,
-            Input.Mask, Input.MaskR, Input.MaskG, Input.MaskB, Input.MaskA);
-    }
-
-    FString ConnectionSnapshot(FTurboMCPMaterial::FPlan& Read)
-    {
-        TArray<FString> Entries;
-        for (UMaterialExpression* Expression : Read.Expressions)
-        {
-            if (!Expression) continue;
-            const FString Key = FTurboMCPMaterial::KeyOf(Expression);
-            Entries.Add(FString::Printf(TEXT("%s:%s:%d:%d"), *Key,
-                *Expression->GetClass()->GetName(), Expression->MaterialExpressionEditorX,
-                Expression->MaterialExpressionEditorY));
-            for (FExpressionInputIterator It{ Expression }; It; ++It)
-                if (It.Input) Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
-            if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
-                Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
-            if (const auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
-                Entries.Add(Key + TEXT("name=") + Declaration->GetEditableName());
-        }
-        if (Read.Material)
-        {
-            for (int32 Index = 0; Index < MP_MAX; ++Index)
-                if (FExpressionInput* Input = Read.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
-                    Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
-            for (const UMaterialExpressionComment* Box : Read.Material->GetExpressionCollection().EditorComments)
-                if (Box) Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"),
-                    Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
-        }
-        Entries.Sort();
-        return FString::Join(Entries, TEXT("\n"));
-    }
-
 	/** True when an expression is a label declaration, so this pass never promotes a label itself. */
 	bool IsDeclaration(const UMaterialExpression* InExpression)
 	{
@@ -76,34 +38,6 @@ namespace
 	{
 		FString Ignored;
 		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
-	}
-
-	/**
-	 * Turn a caption into something usable as a label name.
-	 *
-	 * THE UNIQUENESS OF THE RESULT IS NOT DECIDED HERE. `UMaterialExpressionNamedRerouteDeclaration`
-	 * makes its own name unique through `MakeNameUnique`
-	 * (`Runtime/Engine/Private/Materials/MaterialExpressions.cpp:18344`), which is the engine's rule and
-	 * the only one that cannot drift from it. This function only makes a caption SAFE TO OFFER.
-	 */
-	FString NameFromCaption(const FString& InCaption)
-	{
-		FString Out;
-		for (const TCHAR Character : InCaption)
-		{
-			// Anything that is not a letter or a digit becomes an underscore rather than being dropped,
-			// so `A + B` reads as `A_B` instead of `AB` - a name the caller can still recognise.
-			Out.AppendChar(FChar::IsAlnum(Character) ? Character : TEXT('_'));
-		}
-
-		// A name that begins with a digit is legal for an `FName` but reads as a number, and a caption
-		// that is entirely punctuation would produce only underscores, so both are given a prefix.
-		if (Out.IsEmpty() || FChar::IsDigit(Out[0]))
-		{
-			Out = FString(TEXT("Value_")) + Out;
-		}
-
-		return Out;
 	}
 
 	/**
@@ -138,7 +72,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 		return false;
 	}
 
-	OutPlan.ConnectionSnapshot = ConnectionSnapshot(Read);
+	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 	OutPlan.Asset = Read.Asset;
 	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
@@ -194,7 +128,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 		{
 			continue;
 		}
-		DeclarationsBySource.Add(ConnectionKey(Declaration->Input), Declaration);
+		DeclarationsBySource.Add(FTurboMCPMaterial::ConnectionKey(Declaration->Input), Declaration);
 	}
 
 	TMap<FString, TArray<FConsumer>> ConsumersBySource;
@@ -230,7 +164,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Consumer.InputIndex = It.Index;
 			Consumer.InputName = NameOfInput(Expression, It.Index);
 
-			const FString Key = ConnectionKey(*Input);
+			const FString Key = FTurboMCPMaterial::ConnectionKey(*Input);
 			Connections.Add(Key, *Input);
 			ConsumersBySource.FindOrAdd(Key).Add(MoveTemp(Consumer));
 		}
@@ -275,7 +209,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Name += TEXT("_") + Outputs[OutputIndex].OutputName.ToString();
 		else
 			Name += FString::Printf(TEXT("_Output%d"), OutputIndex);
-		Promotion.ProposedName = NameFromCaption(Name);
+		Promotion.ProposedName = FTurboMCPMaterial::LabelNameFrom(Name);
 
 		if (UMaterialExpressionNamedRerouteDeclaration* const* Existing =
 				DeclarationsBySource.Find(SourceKey))
@@ -436,7 +370,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	FString CurrentError;
 	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Labels,
 		FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
-		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+		FTurboMCPMaterial::ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 	{
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing was changed by this call.");
 	}
@@ -564,7 +498,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 			for (FExpressionInputIterator It{ Consumer.Reader }; It; ++It)
 			{
 				FExpressionInput* Input = It.Input;
-				if (Input == nullptr || ConnectionKey(*Input) != ConnectionKey(Promotion.SourceConnection))
+				if (Input == nullptr || FTurboMCPMaterial::ConnectionKey(*Input) != FTurboMCPMaterial::ConnectionKey(Promotion.SourceConnection))
 				{
 					continue;
 				}
