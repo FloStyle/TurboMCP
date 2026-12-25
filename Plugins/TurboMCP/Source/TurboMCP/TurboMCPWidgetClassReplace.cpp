@@ -34,6 +34,7 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallFunctionOnMember.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_CreateDelegate.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_Knot.h"
 #include "K2Node_VariableGet.h"
@@ -229,7 +230,7 @@ bool IsCopied(const FCopy& Copy, const UObject* From, const UObject* To)
 
 /**
  * Plans the move of every authored value of From, that is every value that differs from its archetype.
- * Each authored value gets a copied line or a blocked line, never neither.
+ * Each saved authored value gets one line: copied or blocked. A transient or deprecated value gets no line, because a save drops it.
  */
 void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* ToClass, bool bSlot, TArray<FCopy>& OutCopies)
 {
@@ -241,7 +242,7 @@ void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* To
 		if (Archetype != nullptr && SameValue(Property, From, Property, Archetype)) continue;
 		const FString Label = FString::Printf(TEXT("%s %s [%s]"), Owner, *Property->GetName(), *Property->GetCPPType());
 		const FString Value = ExportValue(Property, From);
-		// The token covers the full value; the listed line shows a short form only.
+		// The token covers the full value. The listed line shows a short form only.
 		Plan.State += Label + TEXT("=") + Value + TEXT("\n");
 		// The block code depends on the owner: a slot value belongs to the structure, a widget value to its class.
 		const TCHAR* Code = bSlot ? UnsafeCode : IncompatibleCode;
@@ -308,13 +309,22 @@ FString WhyFunctionDiffers(const UFunction* Old, UClass* NewClass)
 	return FString();
 }
 
-/** Empty when the new class has a property that a node can read or write instead of Old. */
-FString WhyPropertyDiffers(const FProperty* Old, UClass* NewClass)
+/** Empty when the new class has a property with the name and the type of Old. */
+FString WhyTypeDiffers(const FProperty* Old, const UClass* NewClass)
 {
 	if (Old == nullptr) return TEXT("the member does not resolve");
 	const FProperty* New = NewClass->FindPropertyByName(Old->GetFName());
 	if (New == nullptr) return FString::Printf(TEXT("%s has no member %s"), *NewClass->GetName(), *Old->GetName());
-	if (!New->SameType(Old)) return FString::Printf(TEXT("%s declares %s as %s"), *NewClass->GetName(), *Old->GetName(), *New->GetCPPType());
+	if (!New->SameType(Old) || New->ArrayDim != Old->ArrayDim) return FString::Printf(TEXT("%s declares %s as %s"), *NewClass->GetName(), *Old->GetName(), *New->GetCPPType());
+	return FString();
+}
+
+/** Empty when the new class has a property that a node can read or write instead of Old. */
+FString WhyPropertyDiffers(const FProperty* Old, UClass* NewClass)
+{
+	const FString Why = WhyTypeDiffers(Old, NewClass);
+	if (!Why.IsEmpty()) return Why;
+	const FProperty* New = NewClass->FindPropertyByName(Old->GetFName());
 	constexpr EPropertyFlags Access = CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_BlueprintAssignable | CPF_BlueprintCallable;
 	if ((New->PropertyFlags & Access) != (Old->PropertyFlags & Access))
 		return FString::Printf(TEXT("%s.%s has other Blueprint access"), *NewClass->GetName(), *Old->GetName());
@@ -385,6 +395,15 @@ bool PinAccepts(const UEdGraphPin* Pin, const UClass* NewClass)
 	return false;
 }
 
+/** True when a target of a call is the replaced widget, or already has the new class. */
+bool IsTargetOfNewClass(const FPlan& Plan, const UEdGraphPin* Source)
+{
+	const UK2Node_VariableGet* Getter = Cast<UK2Node_VariableGet>(Source->GetOwningNode());
+	if (Getter != nullptr && Getter->VariableReference.IsSelfContext() && Getter->GetVarName() == Plan.Old->GetFName()) return true;
+	const UClass* Class = Cast<UClass>(Source->PinType.PinSubCategoryObject.Get());
+	return Class != nullptr && Class->IsChildOf(Plan.NewClass);
+}
+
 /** Plans one node that reads the widget value through Pin. */
 void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 {
@@ -402,6 +421,28 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 			return;
 		}
 	}
+	if (const UK2Node_CreateDelegate* Create = Cast<UK2Node_CreateDelegate>(Node); Create != nullptr && Pin == Create->GetObjectInPin())
+	{
+		// The pin accepts any object. The node finds the function by name on the class of the linked widget.
+		const FName FunctionName = Create->GetFunctionName();
+		const UFunction* Function = Plan.OldClass->FindFunctionByName(FunctionName);
+		if (Function != nullptr && IsDeclaredByAncestorOf(Function->GetOwnerClass(), Plan.NewClass))
+			Plan.Add(FString::Printf(TEXT("%s: kept, the new class has the same function %s"), *Label, *FunctionName.ToString()));
+		else
+			Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: the node binds %s of the widget, and %s does not inherit this function"), *Label, *FunctionName.ToString(), *Plan.NewClass->GetName()));
+		return;
+	}
+	if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node); Call != nullptr && Pin->PinName == UEdGraphSchema_K2::PN_Self)
+	{
+		// An interface message accepts any object and does nothing when the object lacks the interface.
+		const UFunction* Function = Call->GetTargetFunction();
+		const UClass* Interface = Function ? Function->GetOwnerClass() : nullptr;
+		if (Interface != nullptr && Interface->HasAnyClassFlags(CLASS_Interface) && Plan.OldClass->ImplementsInterface(Interface) != Plan.NewClass->ImplementsInterface(Interface))
+		{
+			Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: the message needs the interface %s, and only one of the two classes has it"), *Label, *Interface->GetName()));
+			return;
+		}
+	}
 	if (PinAccepts(Pin, Plan.NewClass))
 	{
 		Plan.Add(FString::Printf(TEXT("%s pin %s: kept, the pin accepts %s"), *Label, *Pin->PinName.ToString(), *Plan.NewClass->GetName()));
@@ -410,6 +451,12 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 	// The pin needs the old class: only a member access on the widget can move to the same member of the new class.
 	if (Pin->PinName == UEdGraphSchema_K2::PN_Self)
 	{
+		// The node has one member reference for all its targets, so a conversion would break a target of another class.
+		if (Pin->LinkedTo.Num() > 1 && Pin->LinkedTo.ContainsByPredicate([&Plan](const UEdGraphPin* Source) { return !IsTargetOfNewClass(Plan, Source); }))
+		{
+			Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: the node has %d targets, and a conversion for this widget would break another target. Give this widget its own node first"), *Label, Pin->LinkedTo.Num()));
+			return;
+		}
 		if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
 		{
 			const UFunction* Function = Call->GetTargetFunction();
@@ -873,7 +920,6 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 		return Run.Refuse(Plan.BlockCode, TEXT("The class replacement has items that this tool cannot keep. Each blocked line names the item and the reason.\n") + Body(Plan));
 	return FString();
 }
-
 
 const TCHAR* Limits = TEXT("Checks cover this Blueprint only. External assets, child Blueprints and string lookups are not checked. "
 	"Values that equal the class default of the old class are not copied: the new widget keeps its own class defaults.");
