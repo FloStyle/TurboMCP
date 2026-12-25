@@ -174,16 +174,6 @@ public:
 
 	};
 
-	/** A knot placed before the measure, with what is needed to undo it. */
-	struct FKnotAdded
-	{
-		UK2Node_Knot* Knot = nullptr;
-
-		/** The two pins the wire joined BEFORE the knot was inserted. */
-		UEdGraphPin* UpstreamPin = nullptr;
-		UEdGraphPin* DownstreamPin = nullptr;
-	};
-
     /** A planned replacement for one existing wire. No live knot is created by planning. */
     struct FWireRoute
     {
@@ -250,9 +240,8 @@ public:
 		/** Boxes whose planned size differs from the current one. */
 		int32 BoxesToFit = 0;
 
-		/** Getter copies and knots, created before the measure because they change the node set. */
+		/** Getter copies, created before the measure because they change the node set. */
 		TArray<FGetterCopy> GetterCopies;
-		TArray<FKnotAdded> KnotsAdded;
         /** Explicit orthogonal route candidates shared by preview and apply. */
         TArray<FWireRoute> WireRoutes;
 

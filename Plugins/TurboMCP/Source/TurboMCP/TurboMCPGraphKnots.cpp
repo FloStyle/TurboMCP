@@ -44,15 +44,6 @@ namespace
 	
 	constexpr double MinimumNodeExtent = 48.0;
 
-	/**
-	 * `FallbackKnotExtent`: the knot footprint used when no knot has ever been measured.
-	 *
-	 * Same reasoning as `MinimumNodeExtent`. A knot made by `NewObject` has size zero because Slate
-	 * has never drawn it, and REFUSING THE WHOLE CAPABILITY FOR THAT REASON WOULD MAKE THE TOOL USELESS
-	 * ON EVERY GRAPH IT EXISTS FOR.
-	 */
-	constexpr double FallbackKnotExtent = 32.0;
-
 	/** How many crossing wires the preview lists before it caps (`P6`). */
 	constexpr int32 MaxListedWires = 40;
 
@@ -279,13 +270,10 @@ namespace
         FVector2D InputOffset = FVector2D::ZeroVector;
         FVector2D OutputOffset = FVector2D::ZeroVector;
 
-		/** True when no size could be measured and the named fallback was used instead. */
-		bool bWasFallback = false;
-
 		bool IsUsable() const { return Width > 0.0 && Height > 0.0; }
 	};
 
-	/** Reuse stored knot dimensions when available; otherwise disclose a fixed estimate. */
+	/** Measures a knot in a transient graph. The result is not usable, and `Error` has the reason, when the measure fails. */
     FFootprint MeasureKnotFootprint(UBlueprint* Blueprint, FString& Error)
     {
         FFootprint Out;
@@ -678,23 +666,13 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
         NodeKeys.Add(Key);
     }
 
-	if (OutPlan.GraphName.IsEmpty())
-	{
-		// The answer says WHICH graph was used, so a caller who omitted the name is not guessing.
-		OutPlan.GraphName = Graph->GetName();
-	}
-
 	OutPlan.NodeCountBefore = Graph->Nodes.Num();
     OutPlan.GraphState = GraphState(Graph);
 
-	// THE FOOTPRINT IS MEASURED BEFORE ANYTHING IS PLANNED, because `C5` cannot be decided without
-	// it. When nothing in the graph has ever been rendered the measurement falls back to a NAMED
-	// constant and the report SAYS SO, rather than refusing: see `MinimumNodeExtent`, which explains
-	// why the spec's advice to refuse was departed from, with the measurement that justifies it.
+	// The free-space test needs the size of a knot.
 	const FFootprint Footprint = MeasureKnotFootprint(Resolved.Blueprint, OutError);
     if (!Footprint.IsUsable()) return false;
     if (!FTurboMCPGraphTidy::PrepareAlignment(Resolved.Blueprint, Graph, OutError)) return false;
-	OutPlan.bFootprintUnknown = Footprint.bWasFallback;
 
 	TArray<FObstacle> Obstacles;
 	GatherObstacles(Graph, Obstacles);
@@ -843,7 +821,6 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 				FWire Described = DescribeWire(Wire);
 				Described.KnotX = WithTarget.X;
 				Described.KnotY = WithTarget.Y;
-				Described.bLevelWithTarget = true;
 				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
 				OutPlan.Wires.Add(MoveTemp(Described));
 			}
@@ -852,7 +829,6 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 				FWire Described = DescribeWire(Wire);
 				Described.KnotX = WithSource.X;
 				Described.KnotY = WithSource.Y;
-				Described.bLevelWithTarget = false;
 				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
 				OutPlan.Wires.Add(MoveTemp(Described));
 			}
@@ -903,12 +879,6 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 		InPlan.CrossingsBefore);
 
 	Out += TEXT("Geometry: native node outlines and pin positions are measured; crossings count straight physical segments through node rectangles, not rendered wire curves. Inspect the visible graph before accepting the layout.\n");
-	if (InPlan.bFootprintUnknown)
-	{
-		// This flag describes the reroute footprint, not whether every node was drawn.
-		Out += FString::Printf(TEXT("Reroute size: no usable measured knot footprint was found; planning uses %.0f by %.0f graph units.\n"),
-			FallbackKnotExtent, FallbackKnotExtent);
-	}
 
 	if (InPlan.Wires.Num() == 0)
 	{
@@ -949,8 +919,6 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 		if (bAccepted)
 		{
-			// WHICH PIN THE KNOT IS LEVEL WITH IS RECORDED IN THE PLAN, not worked out again here.
-			// `C3` allows exactly two positions and the recogniser picked one, so it knows which.
             Out += FString::Printf(TEXT("      reroute at (%.0f, %.0f)%s; forward endpoint clearance retained\n"),
                 Wire.KnotX, Wire.KnotY, Wire.bShared ? TEXT("; shared by this source pin") : TEXT(""));
 		}
