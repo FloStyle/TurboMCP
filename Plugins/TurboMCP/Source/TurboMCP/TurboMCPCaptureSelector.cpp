@@ -88,90 +88,56 @@ namespace
 	}
 
 	/**
-	 * The nodes one link away from InNode, WITHOUT COUNTING A KNOT AS A STEP.
+	 * The nodes one link away from InNode. A reroute node is not a step and is never returned.
 	 *
-	 * THIS IS `D-42` IN CODE. The engine stores a wire that runs through a reroute
-	 * knot as two links: A to the knot, and the knot to B. The reader hides knots
-	 * (`04_FORMATS.md` section 2.1 rule 7), so from the graph the reader prints that
-	 * is ONE link, and the hop count here has to agree with it.
-	 *
-	 * A KNOT IS NEVER ADDED TO THE RESULT. A frame containing a knot would contain a
-	 * node the agent never saw named, which is the failure `D-42` was written about.
+	 * The engine stores a wire through a reroute node as two links, and the reader prints it as one.
 	 */
 	void DirectNeighbours(const UEdGraphNode* InNode, TArray<UEdGraphNode*>& OutNodes)
 	{
 		TSet<UEdGraphNode*> Seen;
-		for (const UEdGraphPin* Pin : InNode->Pins)
+		// One set for each direction: a reroute node can join wires, so both walks can need it.
+		TSet<const UEdGraphNode*> VisitedKnots[EGPD_MAX];
+		TArray<const UEdGraphPin*, TInlineAllocator<16>> Pending;
+		for (const UEdGraphPin* Start : InNode->Pins)
 		{
-			if (Pin == nullptr)
+			if (Start == nullptr)
 			{
 				continue;
 			}
-			for (const UEdGraphPin* Linked : Pin->LinkedTo)
+			Pending.Add(Start);
+			while (!Pending.IsEmpty())
 			{
-				if (Linked == nullptr)
+				const UEdGraphPin* Pin = Pending.Pop(EAllowShrinking::No);
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
 				{
-					continue;
-				}
-				UEdGraphNode* Far = Linked->GetOwningNodeUnchecked();
-				if (Far == nullptr)
-				{
-					continue;
-				}
-
-				// Walked THROUGH a knot rather than stopping on it. The loop is
-				// written with an explicit guard so a knot wired to itself cannot
-				// spin: an already visited knot is skipped rather than followed.
-				TSet<UEdGraphNode*> Guard;
-				while (IsKnot(Far))
-				{
-					if (Guard.Contains(Far))
+					UEdGraphNode* Far = Linked != nullptr ? Linked->GetOwningNodeUnchecked() : nullptr;
+					if (Far == nullptr || Far == InNode)
 					{
-						Far = nullptr;
-						break;
+						continue;
 					}
-					Guard.Add(Far);
-
-					UEdGraphNode* Next = nullptr;
+					if (!IsKnot(Far))
+					{
+						Seen.Add(Far);
+						continue;
+					}
+					bool bVisited = false;
+					VisitedKnots[Start->Direction].Add(Far, &bVisited);
+					if (bVisited)
+					{
+						continue;
+					}
+					// The pins of the other direction lead back to the start node and to its siblings.
 					for (const UEdGraphPin* KnotPin : Far->Pins)
 					{
-						if (KnotPin == nullptr)
+						if (KnotPin != nullptr && KnotPin->Direction == Start->Direction)
 						{
-							continue;
-						}
-						for (const UEdGraphPin* KnotLinked : KnotPin->LinkedTo)
-						{
-							if (KnotLinked == nullptr)
-							{
-								continue;
-							}
-							UEdGraphNode* Candidate = KnotLinked->GetOwningNodeUnchecked();
-							if (Candidate != nullptr && Candidate != Far)
-							{
-								Next = Candidate;
-								break;
-							}
-						}
-						if (Next != nullptr)
-						{
-							break;
+							Pending.Add(KnotPin);
 						}
 					}
-					Far = Next;
-				}
-
-				if (Far != nullptr && Far != InNode)
-				{
-					Seen.Add(Far);
 				}
 			}
 		}
-
-		OutNodes.Reserve(OutNodes.Num() + Seen.Num());
-		for (UEdGraphNode* Node : Seen)
-		{
-			OutNodes.Add(Node);
-		}
+		OutNodes.Append(Seen.Array());
 	}
 
 	/**
@@ -588,20 +554,23 @@ bool TurboMCPCaptureSelector::Resolve(
 				TEXT("box %d and the %d box(es) it links to hold no node, so there is ")
 				TEXT("nothing to frame. An empty frame is refused rather than written as ")
 				TEXT("a blank image."),
-				Wanted, InHops);
+				Wanted, InBoxes.Num() - 1);
 			return false;
 		}
 
 		OutSelection.TargetBox = Seed;
+		const int32 NodeCount = OutSelection.Targets.Num();
 		OutSelection.FrameLabel = FString::Printf(
-			TEXT("comment box %d plus the %d box(es) it links to, %d box(es) and %d node(s)"),
-			Wanted, InHops, InBoxes.Num(), OutSelection.Targets.Num());
+			TEXT("comment box %d plus the %d box(es) it links to within %d hop(s), %d box(es) and %d node(s)"),
+			Wanted, InBoxes.Num() - 1, InHops, InBoxes.Num(), NodeCount);
 
 		TArray<FString> BoxLines;
 		for (const FBox& Box : Boxes)
 		{
 			if (InBoxes.Contains(Box.Index))
 			{
+				// The frame is the union of the targets, so a box must be a target to show its border.
+				OutSelection.Targets.Add(Box.Node);
 				BoxLines.Add(FString::Printf(TEXT("%d at hop %d"),
 					Box.Index, BoxDistance.Contains(Box.Index) ? BoxDistance[Box.Index] : -1));
 			}
@@ -615,7 +584,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			TEXT("in one is linked to a node in the other, a knot does not count as a step ")
 			TEXT("(D-42), and a link between two nodes inside the SAME box is not a box link.")
 			TEXT("\nseed box: %d (hop 0)")
-			TEXT("\nlinked boxes asked: %d")
+			TEXT("\nhops asked: %d")
 			TEXT("\nboxes framed: %d")
 			TEXT("\nnodes framed: %d")
 			TEXT("\n%s")
@@ -623,7 +592,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			TEXT("derived from a PRIOR CAPTURE are both refused, because neither is a box ")
 			TEXT("index L-LAYOUT-REPORT printed and an index that means something else is a ")
 			TEXT("silent lie. Pass the index in Target."),
-			Wanted, InHops, InBoxes.Num(), OutSelection.Targets.Num(),
+			Wanted, InHops, InBoxes.Num(), NodeCount,
 			*FString::Join(BoxLines, TEXT(", ")));
 		return true;
 	}
