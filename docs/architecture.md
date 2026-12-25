@@ -442,7 +442,7 @@ Support trusted local clients only.
 Verify the actual listener binds loopback.
 Do not add remote exposure, authentication infrastructure, or a hosted service in this release.
 
-Logging remains opt-in.
+Logging is on by default and local. The user can turn it off in the panel or in the editor preferences.
 Document that arguments and results may contain project information.
 Check append and rotation failures. Surface them without changing an edit's factual outcome.
 Serialize rotation and append together.

@@ -30,7 +30,7 @@ Both paths use the same statistics and the same refusal codes.
 
 ```text
 FRecordingToolset (TurboMCP calls)  --\
-                                       +--> FTurboMCPCallLog::Write --> disk sink (opt-in, local)
+                                       +--> FTurboMCPCallLog::Write --> disk sink (on by default, local)
 FTurboMCPAnalyticsProvider (engine) --/            |
                                                    +--> observer --> FTurboMCPTelemetryEmitter
                                                                        |  aggregator (pure core)
@@ -306,7 +306,7 @@ The emitter caches the answer per toolset and evaluates it on the game thread.
 * TurboMCP never adds a login, a machine name or an IP address.
 * An unknown tool name stays a hash (5.5).
 * The allowlist and the value check (5.1) enforce these rules at run time, before the sink.
-* The local call log keeps its ARC14 status: opt-in, local, and it can contain project text.
+* The local call log keeps its ARC14 status: on by default, local, and it can contain project text.
   `friction-report.py` prints only counts and the names of 5.5.
 
 The engine adds data that TurboMCP does not control. Verified in the 5.9 source:
