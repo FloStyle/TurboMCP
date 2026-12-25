@@ -130,8 +130,9 @@ bool FTurboMCPSequenceReviewTest::RunTest(const FString& Parameters)
     Out(C)->MakeLinkTo(In(Tail));
     // Reapply and use the existing layout tool as part of the human-readable workflow.
     Graph->RemoveNode(Unrelated);
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphSequence(Asset,Graph->GetName(),Groups,false));
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{}));
+    for (const FString& Edited : {UTurboMCPEditToolset::EditTurboMCPGraphSequence(Asset,Graph->GetName(),Groups,false),
+        UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{})})
+        TestTrue(TEXT("The reviewed graph is refactored: ")+Edited,Edited.StartsWith(TEXT("changed")));
     const FString Capture=UTurboMCPLookToolset::LookTurboMCPCapture(Asset,Graph->GetName(),TEXT("graph"),TEXT(""),TEXT("1600x900"));
     AddInfo(TEXT("Sequence capture: ")+Capture); TestTrue(TEXT("Capture succeeds"),Capture.StartsWith(TEXT("look:")));
     FKismetEditorUtilities::CompileBlueprint(BP);

@@ -20,6 +20,7 @@
 #include "EdGraphSchema_K2.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
 
@@ -187,6 +188,34 @@ bool FTurboMCPFunctionFlagsTest::RunTest(const FString&)
     TestTrue(TEXT("Dependent compiles after flags"),Child->Status!=BS_Error);
     TestTrue(TEXT("Inherited function refusal"),UTurboMCPEditToolset::EditTurboMCPFunctionFlags(Child->GetPathName(),TEXT("GetLabel"),TEXT("true"),TEXT("keep")).StartsWith(TEXT("error:")));
     TestTrue(TEXT("Return to non-const"),Run(true,TEXT("keep"),TEXT("false")).StartsWith(TEXT("edited:")));
+
+    // A purity change reconstructs the call in the child: its execution pins change, and its data link stays.
+    for (UEdGraphPin* Pin:Call->Pins) if (Pin->PinType.PinCategory==UEdGraphSchema_K2::PC_Exec) Pin->BreakAllPinLinks();
+    UK2Node_CallFunction* ChildPrint=NewObject<UK2Node_CallFunction>(ChildGraph);
+    ChildPrint->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+    ChildGraph->AddNode(ChildPrint,false,false);ChildPrint->CreateNewGuid();ChildPrint->AllocateDefaultPins();
+    if (!TestTrue(TEXT("Connect the child consumer"),Schema->TryCreateConnection(ChildCall->FindPin(TEXT("ReturnValue")),ChildPrint->FindPin(TEXT("InString"))))) return false;
+    auto CheckChild=[&](const TCHAR* When,bool bExec,bool bLinked)
+    {
+        TestEqual(FString(When)+TEXT(": the child call has an execution input"),ChildCall->FindPin(UEdGraphSchema_K2::PN_Execute)!=nullptr,bExec);
+        TestEqual(FString(When)+TEXT(": the child call has an execution output"),ChildCall->FindPin(UEdGraphSchema_K2::PN_Then)!=nullptr,bExec);
+        const UEdGraphPin* Value=ChildCall->FindPin(TEXT("ReturnValue"));
+        UEdGraphPin* Consumer=ChildPrint->FindPin(TEXT("InString"));
+        TestTrue(FString(When)+TEXT(": the child data link"),Value && Consumer && Value->LinkedTo.Num()==(bLinked?1:0) && Value->LinkedTo.Contains(Consumer)==bLinked && Consumer->LinkedTo.Contains(Value)==bLinked);
+        FKismetEditorUtilities::CompileBlueprint(BP);
+        FKismetEditorUtilities::CompileBlueprint(Child);
+        TestTrue(FString(When)+TEXT(": the child compiles"),Child->Status!=BS_Error);
+    };
+    CheckChild(TEXT("Impure"),true,true);
+    const FString MadePure=Run(true,TEXT("true"),TEXT("keep"));
+    TestTrue(TEXT("Purity change with a child caller: ")+MadePure,MadePure.StartsWith(TEXT("edited:")) && MadePure.Contains(TEXT("affected asset: ")+Child->GetPathName()));
+    CheckChild(TEXT("Pure"),false,true);
+    TestTrue(TEXT("A connected child consumer refuses the return to impure"),Run(true,TEXT("false"),TEXT("keep")).StartsWith(TEXT("error:")));
+    CheckChild(TEXT("Refused"),false,true);
+    ChildCall->FindPin(TEXT("ReturnValue"))->BreakAllPinLinks();
+    TestTrue(TEXT("Return to impure with a child caller"),Run(true,TEXT("false"),TEXT("keep")).StartsWith(TEXT("edited:")));
+    CheckChild(TEXT("Impure again"),true,false);
+
     FEdGraphPinType Integer;Integer.PinCategory=UEdGraphSchema_K2::PC_Int;
     TestTrue(TEXT("Add member for const control"),FBlueprintEditorUtils::AddMemberVariable(BP,TEXT("Counter"),Integer,TEXT("0")));
     UK2Node_VariableSet* Set=NewObject<UK2Node_VariableSet>(Graph);

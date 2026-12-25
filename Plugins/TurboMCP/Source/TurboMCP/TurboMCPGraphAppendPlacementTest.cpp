@@ -1577,7 +1577,7 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
         const FString Seed = UTurboMCPEditToolset::EditTurboMCPGraphAppend(Fixture.AssetPath, Graph->GetName(), Text);
         TestTrue(TEXT("Insertion fixture creates a reachable tail"), Seed.StartsWith(TEXT("changed")));
         UEdGraphPin* Output = Source->FindPinChecked(TEXT("then"));
-        if (Output->LinkedTo.Num() == 1)
+        if (!TestEqual(TEXT("Insertion fixture links the tail"), Output->LinkedTo.Num(), 1)) return false;
         {
             UEdGraphNode* Tail = Output->LinkedTo[0]->GetOwningNode();
             Tail->NodePosX = 400; Tail->NodePosY = 0;

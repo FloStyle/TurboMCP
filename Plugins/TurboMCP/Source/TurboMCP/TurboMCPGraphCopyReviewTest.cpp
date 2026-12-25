@@ -248,6 +248,7 @@ bool FTurboMCPGraphCopyReviewTest::RunTest(const FString& Parameters)
     const FString Same=UTurboMCPPreviewToolset::PreviewTurboMCPGraphCopy(SA,SG->GetName(),Selected,SA,SG->GetName().ToLower(),TEXT(""));
     TestTrue(TEXT("Same graph with different case refuses"),Same.StartsWith(TEXT("unchanged")));
     auto Copy=[&](){return UTurboMCPEditToolset::EditTurboMCPGraphCopy(SA,SG->GetName(),Selected,TA,TG->GetName(),TEXT(""));};
+    const auto TargetBefore=CaptureCopyGraph(*TG);
     const FString Result=Copy(); AddInfo(Result); TestTrue(TEXT("Copy succeeds"),Result.StartsWith(TEXT("changed")));
     TestEqual(TEXT("Exactly two new nodes"),TG->Nodes.Num(),4);
     TestTrue(TEXT("Boundary links explicitly reported"),Result.Contains(TEXT("UNCONNECTED (2)")));
@@ -269,7 +270,8 @@ bool FTurboMCPGraphCopyReviewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("New node identities"),CA->NodeGuid!=A->NodeGuid && CB->NodeGuid!=B->NodeGuid);
     TestTrue(TEXT("Internal wire reciprocal"),Out(CA)->LinkedTo.Contains(In(CB)) && In(CB)->LinkedTo.Contains(Out(CA)));
     TestTrue(TEXT("Boundary intentionally unconnected"),In(CA)->LinkedTo.IsEmpty() && Out(CB)->LinkedTo.IsEmpty());
-    TestTrue(TEXT("Undo copy"),GEditor->UndoTransaction(false)); TestEqual(TEXT("Undo target count"),TG->Nodes.Num(),2);
+    TestTrue(TEXT("Undo copy"),GEditor->UndoTransaction(false)); TestTrue(TEXT("Undo restores the full target graph"),CopyGraphMatches(*TG,TargetBefore));
+    TestFalse(TEXT("Undo restores the clean target flag"),Target->GetPackage()->IsDirty());
     // Cross-asset self-call names alone do not establish signature compatibility.
     auto AddFunction=[](UBlueprint* BP,FName Type)
     {

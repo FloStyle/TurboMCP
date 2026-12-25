@@ -60,6 +60,7 @@ bool FTurboMCPCopyFailureTest::RunTest(const FString& Parameters)
     UEdGraph* Destination = NewObject<UEdGraph>(Blueprint, TEXT("CopyTarget"), RF_Transactional);
     Destination->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Destination);
+    TestFalse(TEXT("The package is clean before the failed copy"), Package->IsDirty());
     FTurboMCPGraphStructure::FPlan Plan;
     FString Error, Report;
     TArray<FString> Selection{TurboMCPNodeId::MakeForNode(Source, true), TurboMCPNodeId::MakeForNode(Consumer, true)};
@@ -71,6 +72,7 @@ bool FTurboMCPCopyFailureTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Copy fails after creation"), FTurboMCPGraphStructure::Apply(Plan, Report, Error));
     TestTrue(TEXT("Failure reaches preservation verification"), Error.Contains(TEXT("graph copy could not preserve")));
     TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
+    TestFalse(TEXT("The failed copy restores the clean flag"), Package->IsDirty());
     TestEqual(TEXT("Created copies removed"), Destination->Nodes.Num(), 0);
     TestEqual(TEXT("Source count retained"), Graph->Nodes.Num(), 3);
     auto Find = [&](const FGuid& Id)->UEdGraphNode*

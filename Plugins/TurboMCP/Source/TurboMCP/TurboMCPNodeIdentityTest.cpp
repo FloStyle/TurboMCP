@@ -149,14 +149,16 @@ bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
     TurboMCPReportScope::FSelection Scope;
     TestTrue(TEXT("A box scope finds the box"), TurboMCPReportScope::Resolve(Outer, TEXT("box:abcdef"), Scope, SelectError) && Scope.Nodes.Contains(Second));
     TestFalse(TEXT("A node scope stays ambiguous"), TurboMCPReportScope::Resolve(Outer, TEXT("node:abcdef"), Scope, SelectError));
+    // Room for the move inside the box.
+    Second->NodePosY -= 100; Second->NodeWidth += 400; Second->NodeHeight += 300;
     const FString Moved = UTurboMCPPreviewToolset::PreviewTurboMCPGraphGroupMove(Asset, Outer->GetName(),
         {TurboMCPNodeId::MakeForNode(Composite, true)}, 16, 0, TEXT("abcdef"));
     AddInfo(Moved);
-    TestFalse(TEXT("The destination box is found"), Moved.Contains(TEXT("destination box:")) || Moved.Contains(TEXT("not a comment box")));
+    TestTrue(TEXT("The destination box is found"), Moved.StartsWith(TEXT("preview: ")));
     FTurboMCPGraphAppend::FCommentGrowth Growth;
     FString GrowthError;
-    FTurboMCPGraphAppend::PlanInsertionComment(Outer, TEXT("abcdef"), {}, {}, Growth, GrowthError);
-    TestFalse(TEXT("The insertion container is found"), GrowthError.Contains(TEXT("containing comment is missing")));
+    TestTrue(TEXT("The insertion container is found"), FTurboMCPGraphAppend::PlanInsertionComment(Outer, TEXT("abcdef"), {}, {}, Growth, GrowthError));
+    TestEqual(TEXT("The insertion plan reports no error"), GrowthError, FString());
     const FString NotABox = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("set"), TEXT(""),
         TurboMCPNodeId::MakeForNode(Composite, true), TEXT("x"));
     TestTrue(TEXT("The full ID of an ordinary node is refused"), NotABox.Contains(TEXT("names a node that is not a comment box")));
@@ -166,6 +168,16 @@ bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
     TestNull(TEXT("Two boxes with one key stay ambiguous"), TurboMCPNodeId::SelectCommentBox(Outer, TEXT("abcdef"), SelectError));
     TestTrue(TEXT("The refusal lists the boxes and not the ordinary node"), SelectError.Contains(TurboMCPNodeId::MakeForNode(Second, true))
         && SelectError.Contains(TurboMCPNodeId::MakeForNode(Third, true)) && !SelectError.Contains(TurboMCPNodeId::MakeForNode(Composite, true)));
+
+    // An ID that was unique becomes ambiguous when a new node shares all its digits. The 32-digit ID stays valid.
+    UEdGraphNode_Comment* Fourth = MakeBox(FGuid(Second->NodeGuid.A, 0xdddddddd, 0xeeeeeeee, 0xffffffff), TEXT("Fourth"), 3000);
+    const FString Stale = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("set"), TEXT(""), SecondId, TEXT("Stale"));
+    TestTrue(TEXT("An old ID that fits two boxes is refused: ") + Stale, !Stale.StartsWith(TEXT("changed:")) && Stale.Contains(TEXT(" is ambiguous: ")));
+    TestTrue(TEXT("The refusal changes no box"), Second->NodeComment == TEXT("ByKey") && Fourth->NodeComment == TEXT("Fourth"));
+    const FString Stable = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("set"), TEXT(""),
+        TurboMCPNodeId::Make(Asset, Outer->GetName(), Second->NodeGuid, true, 32), TEXT("Stable"));
+    TestTrue(TEXT("The 32-digit ID selects the same box: ") + Stable, Stable.StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("Only the named box changes"), Second->NodeComment == TEXT("Stable") && Fourth->NodeComment == TEXT("Fourth"));
     return !HasAnyErrors();
 }
 #endif

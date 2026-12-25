@@ -540,9 +540,7 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
         }
     }
 
-    // Stock undo marks the package dirty. Start the independent successful
-    // edit with a clean package after checking the state restored above.
-    Package->SetDirtyFlag(false);
+    TestFalse(TEXT("Owned rollback restores the clean flag"), Package->IsDirty());
     if (!TestTrue(TEXT("Explicit one-node replacement applies"), FTurboMCPGraphReplace::Apply(LivePlan, Report, Error)))
     { AddError(Error); return false; }
     TestTrue(TEXT("Success reports one explicit deletion"), Report.Contains(TEXT("1 node(s) removed")) && Report.Contains(TargetGuid.ToString(EGuidFormats::DigitsLower)));
@@ -569,6 +567,7 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Exactly one applied undo record"), AppliedUndoCount(), BeforeSuccess + 1);
     TestTrue(TEXT("One undo restores the original graph"), GEditor->UndoTransaction(false));
     TestEqual(TEXT("Undo restores actual graph, endpoints, and all defaults"), Inspect(), Original);
+    TestFalse(TEXT("Undo restores the clean flag"), Package->IsDirty());
     TestFalse(TEXT("Success and undo leave no active transaction"), GEditor->IsTransactionActive());
     return !HasAnyErrors();
 }

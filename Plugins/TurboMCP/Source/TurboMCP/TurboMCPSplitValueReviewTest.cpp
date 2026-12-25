@@ -108,8 +108,9 @@ bool FTurboMCPSplitValueReviewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Undo linked source"),GEditor->UndoTransaction(false));
     TestEqual(TEXT("Undo restores upstream link"),UpstreamOutput->LinkedTo.Num(),1);
     Upstream->BreakAllNodeLinks(); Graph->RemoveNode(Upstream);
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphSplitValue(Asset,Graph->GetName(),Id));
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{}));
+    for (const FString& Edited : {UTurboMCPEditToolset::EditTurboMCPGraphSplitValue(Asset,Graph->GetName(),Id),
+        UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{})})
+        TestTrue(TEXT("The reviewed graph is refactored: ")+Edited,Edited.StartsWith(TEXT("changed")));
     const FString Capture=UTurboMCPLookToolset::LookTurboMCPCapture(Asset,Graph->GetName(),TEXT("graph"),TEXT(""),TEXT("1600x900"));
     AddInfo(TEXT("Split-value capture: ")+Capture); TestTrue(TEXT("Capture succeeds"),Capture.StartsWith(TEXT("look:")));
     FKismetEditorUtilities::CompileBlueprint(BP); TestTrue(TEXT("Compile succeeds"),BP->Status!=BS_Error);
