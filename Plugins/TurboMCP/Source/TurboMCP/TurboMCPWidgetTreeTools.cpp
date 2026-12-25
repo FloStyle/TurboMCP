@@ -36,6 +36,8 @@
 #include "EdGraph/EdGraph.h"
 #include "K2Node_Variable.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_CallFunctionOnMember.h"
+#include "Blueprint/UserWidget.h"
 #include "TurboMCPNodeId.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -227,15 +229,23 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
             {
                 const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node);
                 const UK2Node_ComponentBoundEvent* Event = Cast<UK2Node_ComponentBoundEvent>(Node);
-                if ((Variable && Variable->VariableReference.IsSelfContext() && Names.Contains(Variable->VariableReference.GetMemberName())) ||
+                const UK2Node_CallFunctionOnMember* MemberCall = Cast<UK2Node_CallFunctionOnMember>(Node);
+                if ((MemberCall && MemberCall->MemberVariableToCallOn.IsSelfContext() && Names.Contains(MemberCall->MemberVariableToCallOn.GetMemberName())) ||
+                    (Variable && Variable->VariableReference.IsSelfContext() && Names.Contains(Variable->VariableReference.GetMemberName())) ||
                     (Event && Names.Contains(Event->GetComponentPropertyName())))
                     Blockers.Add(FString::Printf(TEXT("graph node %s references this subtree"), *TurboMCPNodeId::MakeForNode(Node, true)));
             }
     // Refuse designer references as well: the stock delete operation can remove
     // some bindings silently, which is inappropriate for a reference-checked tool.
     for (const FDelegateEditorBinding& Binding : Blueprint->Bindings)
+    {
+        // The first segment of a source path is a member of the user widget itself, for example Title in Title.Text.
+        const TArray<FEditorPropertyPathSegment>& Source = Binding.SourcePath.Segments;
         if (Names.Contains(FName(*Binding.ObjectName)))
             Blockers.Add(FString::Printf(TEXT("designer binding on %s"), *Binding.ObjectName));
+        else if (!Source.IsEmpty() && Names.Contains(Source[0].GetMemberName()))
+            Blockers.Add(FString::Printf(TEXT("designer binding of %s.%s reads %s"), *Binding.ObjectName, *Binding.PropertyName.ToString(), *Source[0].GetMemberName().ToString()));
+    }
     for (const UWidgetAnimation* Animation : Blueprint->Animations)
         if (Animation)
             for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
@@ -249,21 +259,33 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
             if (Rule->Rule == EUINavigationRule::Explicit && Names.Contains(Rule->WidgetToFocus))
                 Blockers.Add(FString::Printf(TEXT("explicit navigation from %s to %s"), *Item->GetName(), *Rule->WidgetToFocus.ToString()));
     });
+    for (const FName Name : Names)
+    {
+        bool bOptional = false;
+        const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, Name, bOptional);
+        // A widget with a wrong class already fails the compile, so the caller can remove it.
+        const UWidget* Item = BindWidget && !bOptional ? Blueprint->WidgetTree->FindWidget(Name) : nullptr;
+        if (Item && Item->IsA(BindWidget->PropertyClass))
+            Blockers.Add(FString::Printf(TEXT("%s has a required BindWidget property %s. To change its class, use EditTurboMCPWidgetClassReplace. To use another widget, rename this widget first"),
+                *BindWidget->GetOwnerClass()->GetName(), *Name.ToString()));
+    }
     if (!Blockers.IsEmpty())
     {
         Blockers.Sort();
         return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: Widget removal refused. Resolve these references before retrying:\n%s\nNothing was removed. Checks cover this Blueprint, not external assets or dynamic string lookups."), *FString::Join(Blockers, TEXT("\n"))));
     }
-    const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified."), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", ")));
+    const UUserWidget* Defaults = Blueprint->GeneratedClass ? Cast<UUserWidget>(Blueprint->GeneratedClass->GetDefaultObject(false)) : nullptr;
+    const FName DesiredFocus = Defaults ? Defaults->GetDesiredFocusWidgetName() : NAME_None;
+    const FString Focus = !DesiredFocus.IsNone() && Names.Contains(DesiredFocus)
+        ? FString::Printf(TEXT("\ndesired focus: %s is the desired focus widget. The removal clears this class default, and one undo restores it."), *DesiredFocus.ToString()) : FString();
+    const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s"), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", "))) + Focus + TEXT("\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified.");
     if (!bApply)
         return TEXT("preview: Remove the named widget and its descendants. No changes made.\n") + Scope + TEXT("\nEdit replans from current state. Removing the root leaves an empty designer tree. Compile and inspect the result before saving.");
     // The engine owns the tree detachment and the structural refresh. Its transaction nests in this one, so
     // EditTurboMCPAssetUndo accepts the step. All reference checks above run before that destructive operation.
-    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRemove", "Remove designer widget"), nullptr);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRemove", "Remove designer widget"), nullptr);
     FText Failure;
-    const bool bRemoved = UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure);
-    if (!bRemoved && Blueprint->WidgetTree->FindWidget(Target->GetFName()) == Target) TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
-    if (!bRemoved)
+    if (!UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure))
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
     for (const FName Name : Names)
         if (Blueprint->WidgetTree->FindWidget(Name))
