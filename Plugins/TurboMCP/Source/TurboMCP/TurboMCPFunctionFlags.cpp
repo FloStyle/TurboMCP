@@ -15,6 +15,7 @@
 #include "K2Node_MacroInstance.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CreateDelegate.h"
+#include "K2Node_Event.h"
 #include "UObject/UObjectIterator.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
@@ -107,7 +108,8 @@ FString InspectCallers(FPlan& Plan)
     {
         UBlueprint* Blueprint = *It;
         if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject)) continue;
-        if (Blueprint != Plan.Blueprint && DerivesFrom(Blueprint->ParentClass, Plan.Blueprint))
+        const bool bChild = Blueprint != Plan.Blueprint && DerivesFrom(Blueprint->ParentClass, Plan.Blueprint);
+        if (bChild)
             for (UEdGraph* Graph : Blueprint->FunctionGraphs)
                 if (Graph && Graph->GetFName() == Plan.Graph->GetFName())
                     return TEXT("error: A child Blueprint overrides this function: ") + Blueprint->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
@@ -118,6 +120,9 @@ FString InspectCallers(FPlan& Plan)
             if (!Graph) continue;
             for (UEdGraphNode* Node : Graph->Nodes)
             {
+                if (const UK2Node_Event* Event = bChild ? Cast<UK2Node_Event>(Node) : nullptr;
+                    Event && Event->bOverrideFunction && Event->GetFunctionName() == Plan.Graph->GetFName())
+                    return TEXT("error: A child Blueprint overrides this function with an event node: ") + Event->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
                 if (UK2Node_CreateDelegate* Delegate = Cast<UK2Node_CreateDelegate>(Node))
                     if (Delegate->GetFunctionName() == Plan.Graph->GetFName() && DerivesFrom(Delegate->GetScopeClass(), Plan.Blueprint))
                         return TEXT("error: A delegate references this function: ") + Delegate->GetPathName() + TEXT(". Delegate-contract conversion is not supported. Nothing changed.");

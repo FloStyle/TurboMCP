@@ -392,6 +392,8 @@ UNCODED_PARTIALS = {
     ("TurboMCPDataTableRows.cpp", "partial"): "the tool adds the restoration report, then the result line",
     ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
     ("TurboMCPStruct.cpp", "partial: the rollback failed"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the undo ran"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the struct is the same"): "the tool adds the checkout report, then the result line",
 }
 PARTIAL_CODED = re.compile(r"\bTurboMCP(?:Refuse|Fail|Partial)\(")
 

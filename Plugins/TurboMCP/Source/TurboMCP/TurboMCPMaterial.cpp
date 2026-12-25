@@ -829,6 +829,43 @@ FString FTurboMCPMaterial::ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout
 	return FString::Join(Entries, TEXT("\n"));
 }
 
+TArray<FString> FTurboMCPMaterial::DetachedInputs(const FPlan& InPlan)
+{
+	TArray<FString> Out;
+	const TSet<UMaterialExpression*> Known(InPlan.Expressions);
+	auto Check = [&Known, &Out](UMaterialExpression* InSource, const FString& InOwner, int32 InIndex)
+	{
+		if (InSource != nullptr && !Known.Contains(InSource))
+		{
+			Out.Add(FString::Printf(TEXT("%s#%d"), *InOwner, InIndex));
+		}
+	};
+	for (UMaterialExpression* Expression : InPlan.Expressions)
+	{
+		if (Expression == nullptr)
+		{
+			continue;
+		}
+		const FString Key = KeyOf(Expression);
+		for (FExpressionInputIterator It{ Expression }; It; ++It)
+		{
+			Check(It.Input ? It.Input->Expression : nullptr, Key, It.Index);
+		}
+		if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+		{
+			Check(Usage->Declaration, Key + TEXT("@declaration"), 0);
+		}
+	}
+	for (int32 Index = 0; InPlan.Material != nullptr && Index < MP_MAX; ++Index)
+	{
+		if (const FExpressionInput* Input = InPlan.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
+		{
+			Check(Input->Expression, TEXT("material output"), Index);
+		}
+	}
+	return Out;
+}
+
 FString FTurboMCPMaterial::UndoFailedEdit(const FString& InAsset, const FString& InSnapshotBefore)
 {
 	const FString Undo = FTurboMCPRollback::Describe(FTurboMCPRollback::EndAndUndo());
