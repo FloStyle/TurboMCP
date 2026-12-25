@@ -20,6 +20,46 @@ namespace
         {TEXT("ReadTurboMCPWidgetInventory"),
             TEXT("ReadTurboMCPAssetSearch to find Widget Blueprints without a load, then ReadTurboMCPWidgetTree for one named Widget Blueprint")},
     };
+
+    // Tools whose name has no domain word, or the word of another domain. A saved preference for the
+    // word domain also continues to disable them, so that an update never enables a disabled tool.
+    struct FDomainException { const TCHAR* Stem; const TCHAR* Domain; };
+    const FDomainException DomainExceptions[] = {
+        {TEXT("BatchEdit"), TEXT("Blueprint")},
+        {TEXT("BindNewEvent"), TEXT("Blueprint")},
+        {TEXT("BPLint"), TEXT("Blueprint")},
+        {TEXT("Compile"), TEXT("Blueprint")},
+        {TEXT("CustomEventAdd"), TEXT("Blueprint")},
+        {TEXT("DelegateRetarget"), TEXT("Blueprint")},
+        {TEXT("DispatcherAdd"), TEXT("Blueprint")},
+        {TEXT("InterfaceAdd"), TEXT("Blueprint")},
+        {TEXT("InterfaceRemove"), TEXT("Blueprint")},
+        {TEXT("MergeMembers"), TEXT("Blueprint")},
+        {TEXT("OverrideAdd"), TEXT("Blueprint")},
+        {TEXT("OverrideRemove"), TEXT("Blueprint")},
+        {TEXT("Overrides"), TEXT("Blueprint")},
+        {TEXT("PropertyValues"), TEXT("Blueprint")},
+        {TEXT("VariableFlags"), TEXT("Blueprint")},
+        {TEXT("VariableRemove"), TEXT("Blueprint")},
+        {TEXT("VariableRename"), TEXT("Blueprint")},
+        {TEXT("VarsAdd"), TEXT("Blueprint")},
+        {TEXT("EnumAdd"), TEXT("Assets")},
+        {TEXT("MaterialTrace"), TEXT("Assets")},
+        {TEXT("Refs"), TEXT("Assets")},
+        {TEXT("RefsBatch"), TEXT("Assets")},
+    };
+
+    /** The domain that the words of a tool name select. */
+    const TCHAR* WordDomain(const FString& Name)
+    {
+        if (Name.StartsWith(TEXT("LookTurboMCP"))) return TEXT("Vision");
+        if (Name.Contains(TEXT("Widget")) || Name.Contains(TEXT("Common"))) return TEXT("Widget");
+        if (Name.Contains(TEXT("Play")) || Name.Contains(TEXT("Menu")) || Name.Contains(TEXT("Input"))) return TEXT("Play");
+        if (Name.Contains(TEXT("Graph")) || Name.Contains(TEXT("Node")) || Name.Contains(TEXT("Function")) || Name.Contains(TEXT("Blueprint")) || Name.Contains(TEXT("Pin")) || Name.Contains(TEXT("Comment")) || Name.Contains(TEXT("LocalVar"))) return TEXT("Blueprint");
+        if (Name.Contains(TEXT("Log")) || Name.Contains(TEXT("Status")) || Name.Contains(TEXT("Trace")) || Name.Contains(TEXT("Diagnostic"))) return TEXT("Diagnostics");
+        if (Name.Contains(TEXT("Asset")) || Name.Contains(TEXT("DataTable")) || Name.Contains(TEXT("Struct")) || Name.Contains(TEXT("Save")) || Name.Contains(TEXT("Dirty")) || Name.Contains(TEXT("Material"))) return TEXT("Assets");
+        return TEXT("Other");
+    }
 }
 bool TurboMCPToolPolicy::IsReadAllowedDuringPlay(const FString& Name, FString& Reason)
 {
@@ -47,13 +87,14 @@ FString TurboMCPToolPolicy::DescribePlaySessionRule(const FString& Name)
 }
 FString TurboMCPToolPolicy::Domain(const FString& Name)
 {
-    if (Name.StartsWith(TEXT("LookTurboMCP"))) return TEXT("Vision");
-    if (Name.Contains(TEXT("Widget")) || Name.Contains(TEXT("Common"))) return TEXT("Widget");
-    if (Name.Contains(TEXT("Play")) || Name.Contains(TEXT("Menu")) || Name.Contains(TEXT("Input"))) return TEXT("Play");
-    if (Name.Contains(TEXT("Graph")) || Name.Contains(TEXT("Node")) || Name.Contains(TEXT("Function")) || Name.Contains(TEXT("Blueprint")) || Name.Contains(TEXT("Pin")) || Name.Contains(TEXT("Comment")) || Name.Contains(TEXT("LocalVar"))) return TEXT("Blueprint");
-    if (Name.Contains(TEXT("Log")) || Name.Contains(TEXT("Status")) || Name.Contains(TEXT("Trace")) || Name.Contains(TEXT("Diagnostic"))) return TEXT("Diagnostics");
-    if (Name.Contains(TEXT("Asset")) || Name.Contains(TEXT("DataTable")) || Name.Contains(TEXT("Struct")) || Name.Contains(TEXT("Save")) || Name.Contains(TEXT("Dirty")) || Name.Contains(TEXT("Material"))) return TEXT("Assets");
-    return TEXT("Other");
+    const int32 PrefixEnd = Name.Find(TEXT("TurboMCP"), ESearchCase::CaseSensitive);
+    if (PrefixEnd != INDEX_NONE)
+    {
+        const FStringView Stem = FStringView(Name).Mid(PrefixEnd + 8);
+        for (const FDomainException& Entry : DomainExceptions)
+            if (Stem.Equals(Entry.Stem, ESearchCase::CaseSensitive)) return Entry.Domain;
+    }
+    return WordDomain(Name);
 }
 void TurboMCPToolPolicy::Initialize(const UTurboMCPSettings& Settings,const TArray<FString>& Names)
 {
@@ -62,7 +103,7 @@ void TurboMCPToolPolicy::Initialize(const UTurboMCPSettings& Settings,const TArr
     for (const FString& Name:Names)
     {
         Known.Add(Name);
-        bool Allow=!ActiveDomains.Contains(Domain(Name));
+        bool Allow=!ActiveDomains.Contains(Domain(Name)) && !ActiveDomains.Contains(WordDomain(Name));
         if (const bool* Override=ActiveOverrides.Find(Name)) Allow=*Override;
         if (Name==TEXT("ReadTurboMCPStatus")) Allow=true;
         if (!Enabled) Denials.Add(Name,TEXT("TurboMCP is disabled for this editor session."));
