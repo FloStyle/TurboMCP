@@ -21,6 +21,7 @@ NAMES = (
     "TurboMCP.GraphLinks.AppendReplacesDataLink",
     "TurboMCP.GraphLinks.AppendAmbiguousType",
     "TurboMCP.GraphLinks.AppendInCommentBox",
+    "TurboMCP.GraphLinks.SwapDropsWorldContext",
 )
 session = Session()
 session.connect()

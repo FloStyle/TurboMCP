@@ -367,4 +367,22 @@ bool FTurboMCPAppendInCommentTest::RunTest(const FString& Parameters)
 		&& New->NodePosY > Box->NodePosY && New->NodePosY < Box->NodePosY + Box->NodeHeight);
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSwapWorldContextTest, "TurboMCP.GraphLinks.SwapDropsWorldContext",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPSwapWorldContextTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("SwapWorldContext"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	// The library function has a hidden world context pin, and the member function has none.
+	UK2Node_CallFunction* Old = F.AddCall(UGameplayStatics::StaticClass(), TEXT("GetWorldDeltaSeconds"));
+	const UEdGraphPin* Context = Old->FindPin(TEXT("WorldContextObject"));
+	if (!TestTrue(TEXT("The world context pin is hidden"), Context != nullptr && Context->bHidden)) return false;
+	const FString Swapped = UTurboMCPEditToolset::EditTurboMCPGraphSwapCall(F.Asset(), F.Graph->GetName(), F.Id(Old),
+		TEXT("Function|/Script/Engine.Actor:GetActorTimeDilation"), TEXT("true"));
+	AddInfo(Swapped);
+	TestTrue(TEXT("The swap does not ask for the hidden pin"), Swapped.StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
 #endif
