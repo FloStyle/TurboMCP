@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
+#include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
@@ -18,6 +19,8 @@
 #include "TurboMCPMaterialLabelsPromote.h"
 #include "TurboMCPMaterialTidy.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 // Acceptance cases F06, P03 and P04: the three material layout tools. A preview changes nothing on a clean and on a
 // dirty material. A failed edit and one undo of a completed edit give the authored material and its dirty flag back.
@@ -186,6 +189,113 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
             TestEqual(Label + TEXT(": one undo gives the material back"), State(), Before);
         }
     }
+    return !HasAnyErrors();
+}
+
+// Blocks deletes merged usages and in-block reroutes. An undo must give live nodes back: garbage collection clears each
+// link to a node that stays destroyed, so the links are compared after a collection.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialDeletedNodeUndoTest,
+    "TurboMCP.Material.DeletedNodeUndo",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPMaterialDeletedNodeUndoTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialDeletedNodeUndo_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    const TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(Package, TEXT("M_DeletedNodeUndo"), RF_Public | RF_Standalone | RF_Transactional));
+    ON_SCOPE_EXIT
+    {
+        Material->ClearFlags(RF_Public | RF_Standalone);
+        Material->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
+    Material->MaterialDomain = MD_UI;
+    FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
+    int32 NextX = 0;
+    auto Add = [&]<typename ExpressionType>(ExpressionType* Expression)
+    {
+        Expression->Material = Material.Get();
+        Expression->MaterialExpressionGuid = FGuid::NewGuid();
+        Expression->MaterialExpressionEditorX = NextX;
+        NextX += 300;
+        Collection.AddExpression(Expression);
+        return Expression;
+    };
+    auto* Box = NewObject<UMaterialExpressionComment>(Material.Get(), NAME_None, RF_Transactional);
+    Box->MaterialExpressionEditorX = -100; Box->MaterialExpressionEditorY = -100;
+    Box->SizeX = 4000; Box->SizeY = 600;
+    Collection.AddComment(Box);
+
+    auto* Value = Add(NewObject<UMaterialExpressionVectorParameter>(Material.Get(), NAME_None, RF_Transactional));
+    Value->ParameterName = TEXT("Channels");
+    auto* Declaration = Add(NewObject<UMaterialExpressionNamedRerouteDeclaration>(Material.Get(), NAME_None, RF_Transactional));
+    Declaration->Input.Connect(1, Value);
+    Declaration->SetEditableName(TEXT("Red"));
+    auto* Merged = Add(NewObject<UMaterialExpressionAdd>(Material.Get(), NAME_None, RF_Transactional));
+    for (FExpressionInput* Input : {&Merged->A, &Merged->B})
+    {
+        auto* Usage = Add(NewObject<UMaterialExpressionNamedRerouteUsage>(Material.Get(), NAME_None, RF_Transactional));
+        Usage->Declaration = Declaration;
+        Usage->DeclarationGuid = Declaration->VariableGuid;
+        Input->Connect(0, Usage);
+    }
+    // Three reroutes: a delete of one reroute also clears the input of the next one.
+    UMaterialExpression* Previous = Value;
+    int32 PreviousOutput = 2;
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        auto* Reroute = Add(NewObject<UMaterialExpressionReroute>(Material.Get(), NAME_None, RF_Transactional));
+        Reroute->Input.Connect(PreviousOutput, Previous);
+        Previous = Reroute;
+        PreviousOutput = 0;
+    }
+    auto* Rerouted = Add(NewObject<UMaterialExpressionAdd>(Material.Get(), NAME_None, RF_Transactional));
+    Rerouted->A.Connect(0, Previous);
+    Rerouted->B.Connect(0, Merged);
+    Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Rerouted);
+    Material->PostEditChange();
+
+    auto State = [&]()
+    {
+        TArray<FString> Rows;
+        for (UMaterialExpression* Expression : Material->GetExpressions())
+        {
+            FString Row = GetNameSafe(Expression);
+            if (Expression)
+            {
+                for (FExpressionInputIterator It{ Expression }; It; ++It)
+                    Row += FString::Printf(TEXT(" <- %s:%d"), *GetNameSafe(It.Input->Expression), It.Input->OutputIndex);
+                if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+                    Row += TEXT(" @") + GetNameSafe(Usage->Declaration);
+                if (!IsValid(Expression)) Row += TEXT(" destroyed");
+            }
+            Rows.Add(MoveTemp(Row));
+        }
+        Rows.Sort();
+        return FString::Join(Rows, TEXT("\n"));
+    };
+    const FString Asset = Material->GetPathName();
+    const FString Before = State();
+
+    FTurboMCPMaterialBlocks::FPlan Plan;
+    FString Error, Note;
+    if (!TestTrue(TEXT("The plan succeeds"), FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error))) { AddError(Error); return false; }
+    TestEqual(TEXT("One usage merge is planned"), Plan.Merges.Num(), 1);
+    TestEqual(TEXT("Three reroute removals are planned"), Plan.InBlockReroutes.Num(), 3);
+
+    const FString Done = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+    AddInfo(Done);
+    if (!TestTrue(TEXT("The edit deletes nodes"), Done.StartsWith(TEXT("changed")) && Material->GetExpressions().Num() == Plan.KeysBefore.Num() - 4)) return false;
+    TestTrue(TEXT("The undo runs"), GEditor->UndoTransaction(false));
+    CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+    if (!TestEqual(TEXT("Undo and garbage collection keep each deleted node and link"), State(), Before)) return false;
+
+    if (!TestTrue(TEXT("The second plan succeeds"), FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error))) { AddError(Error); return false; }
+    Plan.KeysBefore.Add(TEXT("missing-expression"));
+    const FString Failed = FTurboMCPMaterialBlocks::Apply(Plan, Note);
+    TestTrue(TEXT("The injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
+    CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+    TestEqual(TEXT("A failed edit and garbage collection keep each deleted node and link"), State(), Before);
     return !HasAnyErrors();
 }
 #endif

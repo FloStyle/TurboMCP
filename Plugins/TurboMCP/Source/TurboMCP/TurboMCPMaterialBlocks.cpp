@@ -943,6 +943,28 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	TMap<FString, UMaterialExpression*> ByKey;
 	IndexByKey(Read, ByKey);
 
+	// The engine delete clears links and destroys the node without a record of the node. Undo then restores a link
+	// to a destroyed object, and garbage collection clears that link. Each node needs a record before the first
+	// delete, because a delete also clears the input of the next reroute of a chain.
+	auto RecordRemovedNode = [&ByKey](const FString& InKey)
+	{
+		if (UMaterialExpression* const Doomed = ByKey.FindRef(InKey))
+		{
+			Doomed->Modify();
+		}
+	};
+	for (const FMerge& Merge : InPlan.Merges)
+	{
+		for (const FString& Key : Merge.RemoveKeys)
+		{
+			RecordRemovedNode(Key);
+		}
+	}
+	for (const FInBlockReroute& Removal : InPlan.InBlockReroutes)
+	{
+		RecordRemovedNode(Removal.RerouteKey);
+	}
+
 	int32 LabelsAdded = 0;
 	int32 UsagesCreated = 0;
 	int32 UsagesRemoved = 0;
