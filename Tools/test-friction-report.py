@@ -262,7 +262,6 @@ NO_OP_TEXTS = (
 #: Refusals whose code the scan cannot see at the site: (file, start of the text) and the reason.
 UNCODED_SITES = {
     ("TurboMCPCallRecorder.cpp", "unchanged: "): "the recorder passes the code to Finish",
-    ("TurboMCPDataTableRows.cpp", "unchanged"): "the tool adds the restoration report, then the result line",
     ("TurboMCPGraphRepoint.cpp", "unchanged: %d refusal(s)."): "the tool writes the result line",
     ("TurboMCPStruct.cpp", "unchanged: the complete edit was rolled back"): "the tool adds the checkout report, then the result line",
     ("TurboMCPGraphStructure.cpp", "unchanged: "): "a run-time reason of CopyNodeRefusal in an `error:` answer",
@@ -389,7 +388,6 @@ class UnchangedSiteTests(unittest.TestCase):
 
 #: `partial:` answers whose code the scan cannot see at the site: (file, start of the text) and the reason.
 UNCODED_PARTIALS = {
-    ("TurboMCPDataTableRows.cpp", "partial"): "the tool adds the restoration report, then the result line",
     ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
     ("TurboMCPStruct.cpp", "partial: the rollback failed"): "the tool adds the checkout report, then the result line",
     ("TurboMCPStruct.cpp", "partial: the undo ran"): "the tool adds the checkout report, then the result line",
