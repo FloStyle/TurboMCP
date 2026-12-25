@@ -18,10 +18,6 @@ HEADER = os.path.join(REPO, "Plugins", "TurboMCP", "Source", "TurboMCP", "Public
 TOOLS_DIR = os.path.join(REPO, "Tools")
 SOURCE_DIR = os.path.join(REPO, "Plugins", "TurboMCP", "Source")
 
-# Suites that are not acceptance tests of a tool, so a tool named only there is not covered.
-NON_ACCEPTANCE = {"tmcp.py", "check-includes.py", "check-mcp-server.py", "test-helper.py",
-                  "make-acceptance-asset.ps1", "start-editor.ps1", "make-test-blueprint.py"}
-
 
 def split_parameters(params_text):
     """Split a C++ parameter list on TOP-LEVEL commas only.
