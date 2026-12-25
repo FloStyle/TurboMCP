@@ -154,4 +154,66 @@ bool FTurboMCPWidgetTreeEditRenameTest::RunTest(const FString& Parameters)
 	CheckNames(TEXT("After the undo"), TEXT("Title"));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditLoadTest,
+	"TurboMCP.WidgetTreeEdit.ScanLoadsCompiled", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditLoadTest::RunTest(const FString& Parameters)
+{
+	// A scan tool loads the asset for the whole session. The next play session uses that object.
+	// Both scans pass LOAD_DisableCompileOnLoad. StaticLoadObject drops this flag for a full object path in 5.9.0
+	// (ResolveName2), so the load compiles. This test fails when an engine version starts to apply the flag.
+	for (const bool bInventory : {true, false})
+	{
+		const FString Case = bInventory ? TEXT("inventory: ") : TEXT("node search: ");
+		const FString Name = TEXT("WBP_ScanLoad_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString Folder = TEXT("/Game/Tests/") + Name;
+		const FString PackagePath = Folder / Name;
+		const FString ObjectPath = PackagePath + TEXT(".") + Name;
+		const FString Filename = FPackageName::LongPackageNameToFilename(PackagePath, FPackageName::GetAssetPackageExtension());
+		{
+			UPackage* Package = CreatePackage(*PackagePath);
+			UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, *Name, BPTYPE_Normal, UUserWidget::StaticClass(),
+				UVerticalBox::StaticClass(), TEXT("WidgetTreeEditTest"), false);
+			if (!TestNotNull(Case + TEXT("widget fixture"), BP)) return false;
+			UEdGraph* Function = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("ScanLoadFunction"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+			FBlueprintEditorUtils::AddFunctionGraph<UClass>(BP, Function, true, nullptr);
+			FKismetEditorUtilities::CompileBlueprint(BP);
+			FAssetRegistryModule::AssetCreated(BP);
+			FSavePackageArgs Args;
+			Args.TopLevelFlags = RF_Public | RF_Standalone;
+			Args.SaveFlags = SAVE_NoError;
+			if (!TestTrue(Case + TEXT("fixture saved"), UPackage::SavePackage(Package, BP, *Filename, Args))) return false;
+			UPackageTools::FUnloadPackageParams Unload({Package});
+			Unload.bUnloadDirtyPackages = true;
+			Unload.bResetTransBuffer = true; // This test runs only in the disposable editor of the runner.
+			if (!TestTrue(Case + TEXT("fixture unloads"), UPackageTools::UnloadPackages(Unload))) return false;
+			// The scans skip an asset without dependency data. The registry reads this data from the saved file.
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().ScanModifiedAssetFiles({Filename});
+		}
+		ON_SCOPE_EXIT
+		{
+			if (UWidgetBlueprint* Loaded = FindObject<UWidgetBlueprint>(nullptr, *ObjectPath))
+			{
+				UPackageTools::FUnloadPackageParams Unload({Loaded->GetPackage()});
+				Unload.bUnloadDirtyPackages = true;
+				Unload.bResetTransBuffer = true;
+				UPackageTools::UnloadPackages(Unload);
+			}
+			IFileManager::Get().Delete(*Filename, false, true);
+			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Filename));
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().ScanModifiedAssetFiles({Filename});
+		};
+		TestNull(Case + TEXT("the asset is not loaded before the scan"), FindObject<UWidgetBlueprint>(nullptr, *ObjectPath));
+		const FString Answer = bInventory
+			? UTurboMCPReadToolset::ReadTurboMCPWidgetInventory(TEXT("{\"class\":\"/Script/UMG.VerticalBox\"}"), Folder)
+			: UTurboMCPReadToolset::ReadTurboMCPNodeFind(Folder, TEXT("ScanLoadFunction"), TEXT(""));
+		const UWidgetBlueprint* Loaded = FindObject<UWidgetBlueprint>(nullptr, *ObjectPath);
+		if (!TestNotNull(Case + TEXT("the scan loaded the asset: ") + Answer, Loaded)) return false;
+		TestTrue(Case + TEXT("the scan gives a result for the asset"), Answer.Contains(Name));
+		TestTrue(Case + TEXT("the loaded asset is compiled"), Loaded->Status == BS_UpToDate || Loaded->Status == BS_UpToDateWithWarnings);
+		const UFunction* Function = Loaded->GeneratedClass ? Loaded->GeneratedClass->FindFunctionByName(TEXT("ScanLoadFunction")) : nullptr;
+		TestTrue(Case + TEXT("the function has bytecode, so it runs in the next play session"), Function != nullptr && Function->Script.Num() > 0);
+	}
+	return !HasAnyErrors();
+}
 #endif
