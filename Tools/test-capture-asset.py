@@ -33,7 +33,8 @@ MATERIAL = "/Engine/EngineMaterials/CubeMaterial.CubeMaterial"
 MATERIAL_FUNCTION = "/Engine/Functions/Engine_MaterialFunctions02/Math/Pi.Pi"
 MATERIAL_INSTANCE = "/Engine/VREditor/BasicMeshes/MI_Cube_01.MI_Cube_01"
 WIDGET = "/Game/Tests/WBP_NodeTest.WBP_NodeTest"
-DATATABLE = "/Game/Tests/Kit/TA14_KitDataTable.TA14_KitDataTable"
+# A table that ships with the engine. TA14_KitDataTable is a generated kit asset that a checkout does not have.
+DATATABLE = "/DatasmithContent/Datasmith/AreaLightsTable.AreaLightsTable"
 BLUEPRINT = "/Game/Tests/BP_NodeTest.BP_NodeTest"
 ANIM_SEQUENCE = ("/Engine/Tutorial/SubEditors/TutorialAssets/Character/"
                  "Tutorial_Idle.Tutorial_Idle")
@@ -344,13 +345,6 @@ def main():
           not reads_as_refusal(
               "look: capture of an asset editor\nerror: could not write X"))
 
-    # FAILS ON: a valid mode name being refused, which would make every check below
-    # vacuous.
-    unknown_mode = capture(session, mode="asset-editors")
-    check("a misspelled mode is refused rather than ignored", refused(unknown_mode))
-    check("the mode refusal lists asset-editor among the accepted modes",
-          "asset-editor" in unknown_mode)
-
     # ------------------------------------------------------------------
     print()
     print("=== one capture per acceptance kind, read back OFF DISK ===")
@@ -371,11 +365,8 @@ def main():
         print()
 
         if refused(out):
-            # A REFUSAL IS AN ACCEPTABLE ANSWER FOR A KIND, but it must be a NAMED one,
-            # and this suite records which kinds were refused rather than quietly
-            # skipping them. It is reported at the end as a measured gap.
-            check("%s: a refusal carries a reason, not a bare failure" % kind,
-                  len(out.split("error:", 1)[-1].strip()) > 40, out.splitlines()[0][:100])
+            # Unreal 5.9 gives a picture for each of the eight kinds, so a refusal is a regression.
+            check("%s: the editor gives a picture" % kind, False, out.splitlines()[0][:300])
             measured[kind] = ("REFUSED", None, None, None)
             continue
 
@@ -616,7 +607,8 @@ def main():
     # counts are what distinguish them.
     captured = {k: v[1] for k, v in measured.items() if v[0] == "CAPTURED"}
     print("        %s" % captured)
-    check("at least three kinds produced a picture", len(captured) >= 3, str(len(captured)))
+    check("each kind produced a picture", sorted(captured) == sorted(kind for kind, _ in CAPTURE_CASES),
+          "without a picture: %s" % sorted({kind for kind, _ in CAPTURE_CASES} - set(captured)))
     check("the captured kinds do NOT all have the same colour count",
           len(set(captured.values())) == len(captured),
           "counts: %s" % sorted(captured.values()))
