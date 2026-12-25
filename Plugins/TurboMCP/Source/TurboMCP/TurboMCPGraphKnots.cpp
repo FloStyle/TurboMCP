@@ -973,13 +973,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	struct FPending
 	{
 		// A macro node rebuilds its pins when a link changes, so a pin pointer does not survive the wire before it.
-		TurboMCPGraphLinks::FLink Wire;
-		FString SourceId;
-		FString TargetId;
-		FString SourcePinName;
-		FString TargetPinName;
-		double KnotX = 0.0;
-		double KnotY = 0.0;
+		TurboMCPGraphLinks::FLink Link;
+		const FWire* Wire = nullptr;
 	};
 
 	TArray<FPending> Pending;
@@ -1009,15 +1004,7 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 			continue;
 		}
 
-		FPending Item;
-		Item.Wire = TurboMCPGraphLinks::FLink(SourcePin, TargetPin);
-		Item.SourceId = Wire.SourceId;
-		Item.TargetId = Wire.TargetId;
-		Item.SourcePinName = Wire.SourcePin;
-		Item.TargetPinName = Wire.TargetPin;
-		Item.KnotX = Wire.KnotX;
-		Item.KnotY = Wire.KnotY;
-		Pending.Add(MoveTemp(Item));
+		Pending.Add({TurboMCPGraphLinks::FLink(SourcePin, TargetPin), &Wire});
 	}
 
 	if (Pending.Num() == 0)
@@ -1040,8 +1027,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
     Graph->Modify();
     for (const FPending& Item : Pending)
     {
-        Item.Wire.A.Node->Modify();
-        Item.Wire.B.Node->Modify();
+        Item.Link.A.Node->Modify();
+        Item.Link.B.Node->Modify();
     }
     TMap<FString, UK2Node_Knot*> SharedKnots;
     TArray<UK2Node_Knot*> CompletedKnots;
@@ -1061,21 +1048,21 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		// `UEdGraph::AddNode` does not either: the editor allocates them when the node is
 		// RECONSTRUCTED FOR DISPLAY, which never happens in a commandlet. READING THOSE PINS WITHOUT
 		// ALLOCATING THEM FIRST IS `Array index out of bounds: 1 into an array of size 0`.
-		const FString SharedKey = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Item.SourceId, *Item.SourcePinName, Item.KnotX, Item.KnotY);
+		const FString SharedKey = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Item.Wire->SourceId, *Item.Wire->SourcePin, Item.Wire->KnotX, Item.Wire->KnotY);
         UK2Node_Knot* Knot = SharedKnots.FindRef(SharedKey);
         const bool bNewKnot = Knot == nullptr;
         if (bNewKnot) Knot = NewObject<UK2Node_Knot>(Graph, NAME_None, RF_Transactional);
 		if (Knot == nullptr)
 		{
 			Failed.Add(FString::Printf(TEXT("%s.%s (the knot could not be made)"),
-				*Item.SourceId, *Item.SourcePinName));
+				*Item.Wire->SourceId, *Item.Wire->SourcePin));
 			continue;
 		}
 		if (bNewKnot)
         {
         Knot->CreateNewGuid();
-		Knot->NodePosX = static_cast<int32>(Item.KnotX);
-		Knot->NodePosY = static_cast<int32>(Item.KnotY);
+		Knot->NodePosX = static_cast<int32>(Item.Wire->KnotX);
+		Knot->NodePosY = static_cast<int32>(Item.Wire->KnotY);
 		Graph->AddNode(Knot, /*bUserAction=*/false, /*bSelectNewNode=*/false);
 		Knot->AllocateDefaultPins();
         }
@@ -1087,18 +1074,18 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 			// Allocated but still empty: the plan is abandoned for this wire rather than used.
 			Knot->DestroyNode();
 			Failed.Add(FString::Printf(TEXT("%s.%s (the knot produced no pins)"),
-				*Item.SourceId, *Item.SourcePinName));
+				*Item.Wire->SourceId, *Item.Wire->SourcePin));
 			continue;
 		}
 
 		// A shared knot has its input link already, and `Relink` keeps a link that exists.
-		const TurboMCPGraphLinks::FLink Make[] = {{Item.Wire.A.Find(), KnotIn}, {KnotOut, Item.Wire.B.Find()}};
+		const TurboMCPGraphLinks::FLink Make[] = {{Item.Link.A.Find(), KnotIn}, {KnotOut, Item.Link.B.Find()}};
 		FString LinkError;
-		if (!TurboMCPGraphLinks::Relink(*Schema, MakeArrayView(&Item.Wire, 1), Make, LinkError))
+		if (!TurboMCPGraphLinks::Relink(*Schema, MakeArrayView(&Item.Link, 1), Make, LinkError))
 		{
 			if (bNewKnot) Knot->DestroyNode();
 			Failed.Add(FString::Printf(TEXT("%s.%s (%s)"),
-				*Item.SourceId, *Item.SourcePinName, *LinkError));
+				*Item.Wire->SourceId, *Item.Wire->SourcePin, *LinkError));
 			continue;
 		}
 
@@ -1111,11 +1098,11 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	for (int32 Index = 0; Index < Completed.Num(); ++Index)
 	{
 		const FPending& Item = Completed[Index];
-		if (!TurboMCPGraphLinks::FLink(Item.Wire.A.Find(), CompletedKnots[Index]->GetInputPin()).Exists()
-			|| !TurboMCPGraphLinks::FLink(CompletedKnots[Index]->GetOutputPin(), Item.Wire.B.Find()).Exists())
+		if (!TurboMCPGraphLinks::FLink(Item.Link.A.Find(), CompletedKnots[Index]->GetInputPin()).Exists()
+			|| !TurboMCPGraphLinks::FLink(CompletedKnots[Index]->GetOutputPin(), Item.Link.B.Find()).Exists())
 		{
 			Failed.Add(FString::Printf(TEXT("%s.%s -> %s.%s (the route is not complete after the edit; undo before saving)"),
-				*Item.SourceId, *Item.SourcePinName, *Item.TargetId, *Item.TargetPinName));
+				*Item.Wire->SourceId, *Item.Wire->SourcePin, *Item.Wire->TargetId, *Item.Wire->TargetPin));
 		}
 	}
 
@@ -1188,8 +1175,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 
 			// The knot's links are gone, so the original wire can be put back. The pins are found
 			// again because breaking a link can leave a pin pointer stale.
-			UEdGraphPin* SourcePin = FindPinByKey(Graph, Item.SourceId, Item.SourcePinName, EGPD_Output);
-			UEdGraphPin* TargetPin = FindPinByKey(Graph, Item.TargetId, Item.TargetPinName, EGPD_Input);
+			UEdGraphPin* SourcePin = Item.Link.A.Find();
+			UEdGraphPin* TargetPin = Item.Link.B.Find();
 			if (SourcePin != nullptr && TargetPin != nullptr)
 			{
 				Schema->TryCreateConnection(SourcePin, TargetPin);

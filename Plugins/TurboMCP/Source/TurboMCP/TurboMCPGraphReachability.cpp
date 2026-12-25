@@ -17,6 +17,22 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_Tunnel.h"
 
+bool TurboMCPGraphReachability::HasExecPin(const UEdGraphNode* InNode)
+{
+	if (InNode == nullptr)
+	{
+		return false;
+	}
+	for (const UEdGraphPin* Pin : InNode->Pins)
+	{
+		if (Pin != nullptr && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 namespace
 {
 	bool IsEntryNode(const UEdGraphNode* InNode)
@@ -30,21 +46,7 @@ namespace
 			|| Cast<UK2Node_Tunnel>(InNode) != nullptr;
 	}
 
-	bool HasExecPin(const UEdGraphNode* InNode)
-	{
-		if (InNode == nullptr)
-		{
-			return false;
-		}
-		for (const UEdGraphPin* Pin : InNode->Pins)
-		{
-			if (Pin != nullptr && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
+	using TurboMCPGraphReachability::HasExecPin;
 
 	bool IsPureValueNode(const UEdGraphNode* InNode)
 	{

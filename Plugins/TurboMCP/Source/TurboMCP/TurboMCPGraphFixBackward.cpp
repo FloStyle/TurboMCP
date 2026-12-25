@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphFixBackward.h"
+#include "Algo/Count.h"
 #include "TurboMCPTransactionGuard.h"
 #include "K2Node_ExecutionSequence.h"
 #include "TurboMCPGraphTidy.h"
@@ -1017,14 +1018,14 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
     // Alignment is conservative: preserve X, membership and collision guards.
     // Process exec from left to right, then pure producers from right to left.
     TArray<UEdGraphNode*> AlignNodes;
-    for (UEdGraphNode* N : Graph->Nodes) if (N && !N->IsA<UEdGraphNode_Comment>()) AlignNodes.Add(N);
+    for (UEdGraphNode* N : Graph->Nodes) if (N && MovedKeys.Contains(KeyOf(N))) AlignNodes.Add(N);
     AlignNodes.Sort([](const UEdGraphNode& A,const UEdGraphNode& B) { return A.NodePosX < B.NodePosX; });
     for (int32 Kind=0; Kind<2; ++Kind)
     for (int32 Step=0; Step<AlignNodes.Num(); ++Step)
     {
         UEdGraphNode* Live=AlignNodes[Kind?AlignNodes.Num()-1-Step:Step];
         const int32 I=IndexOfKey(Index,KeyOf(Live));
-        if (!Nodes.IsValidIndex(I) || Nodes[I].bIsKnot || Nodes[I].bIsPure != bool(Kind) || !MovedKeys.Contains(Nodes[I].Key)) continue;
+        if (!Nodes.IsValidIndex(I) || Nodes[I].bIsPure != bool(Kind)) continue;
         FNode& N=Nodes[I]; const UEdGraphPin* Own=nullptr; const UEdGraphPin* Peer=nullptr;
         for (const UEdGraphPin* P : Live->Pins)
         {
@@ -1176,7 +1177,7 @@ FString FTurboMCPGraphFixBackward::RenderPreview(const FPlan& InPlan)
 
 	// WHAT EACH RULE FOUND, INCLUDING THE RULES THAT FOUND NOTHING. A caller must be able to tell "no bad
 	// spot exists" from "the rule did not run".
-	const int32 R1Moved = InPlan.Moves.FilterByPredicate([](const FMove& Move) { return Move.Rule == TEXT("R1"); }).Num();
+	const int32 R1Moved = Algo::CountIf(InPlan.Moves, [](const FMove& Move) { return Move.Rule == TEXT("R1"); });
 	Out += FString::Printf(
 		TEXT("\n    R1 backward exec wires: %d found, %d consumer(s) would move"),
 		InPlan.BackwardExecFound, R1Moved);

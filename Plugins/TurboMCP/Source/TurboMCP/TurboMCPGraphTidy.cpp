@@ -267,9 +267,7 @@ namespace
                 for (const auto& Box : Plan.Boxes)
                 {
                     if (Mode == 0 && Box.bGenerated) continue;
-                    auto Contains = [&](const FTurboMCPGraphTidy::FNode& Node)
-                    { return Box.HasMember(Node); };
-                    if (Contains(bCopiedSource?Target:Source) || Contains(Target)) continue;
+                    if (Box.HasMember(bCopiedSource?Target:Source) || Box.HasMember(Target)) continue;
                     const double X = Mode == 0 ? Box.X : Box.PlannedX, Y = Mode == 0 ? Box.Y : Box.PlannedY;
                     const double Width = Mode == 0 ? Box.Width : Box.PlannedWidth, Height = Mode == 0 ? Box.Height : Box.PlannedHeight;
                     // Slab clipping counts a passage through the interior, including
@@ -328,10 +326,9 @@ namespace
             {
                 const auto& Wire=Plan.Wires[WireIndex];
                 if (!Plan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !Plan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
-                auto Contains=[&](const auto& N){return Box.HasMember(N);};
                 bool Copied=false;
                 if (Mode!=0) for (const auto& Copy:Copies) if (Copy.OriginalValuePin==Wire.OutputPin && Copy.ConsumerPin==Wire.InputPin && (Mode!=2 || Copy.Copy)) { Copied=true; break; }
-                if (Contains(Plan.Nodes[Copied?Wire.TargetNodeIndex:Wire.SourceNodeIndex]) || Contains(Plan.Nodes[Wire.TargetNodeIndex])) Owned.Add(FString::FromInt(WireIndex));
+                if (Box.HasMember(Plan.Nodes[Copied?Wire.TargetNodeIndex:Wire.SourceNodeIndex]) || Box.HasMember(Plan.Nodes[Wire.TargetNodeIndex])) Owned.Add(FString::FromInt(WireIndex));
             }
             Text+=FString::Printf(TEXT("score box side=%s index=%d x=%.6f y=%.6f w=%.6f h=%.6f owned=%s\n"),Side,I,X,Y,W,H,*FString::Join(Owned,TEXT(",")));
         }
@@ -5563,32 +5560,36 @@ bool FTurboMCPGraphTidy::TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, dou
     return true;
 }
 
-bool FTurboMCPGraphTidy::KeepsBoxMembers(const FPlan& InPlan, FString& OutError)
+namespace
 {
-	using FRect = FTurboMCPLayoutReport::FRect;
-	const auto Rect = [](const double X, const double Y, const double Width, const double Height) { return FRect{X, Y, X + Width, Y + Height}; };
-	for (const FBox& Box : InPlan.Boxes)
+	/** False with an error when a planned box contains a node or a box that it does not contain now. */
+	bool KeepsBoxMembers(const FTurboMCPGraphTidy::FPlan& InPlan, FString& OutError)
 	{
-		const FRect Before = Rect(Box.X, Box.Y, Box.Width, Box.Height);
-		const FRect After = Rect(Box.PlannedX, Box.PlannedY, Box.PlannedWidth, Box.PlannedHeight);
-		const auto Acquires = [&](const FRect& InBefore, const FRect& InAfter, const TCHAR* What, const FString& Key)
+		using FRect = FTurboMCPLayoutReport::FRect;
+		const auto Rect = [](const double X, const double Y, const double Width, const double Height) { return FRect{X, Y, X + Width, Y + Height}; };
+		for (const FTurboMCPGraphTidy::FBox& Box : InPlan.Boxes)
 		{
-			if (!Contains(After, InAfter) || Contains(Before, InBefore)) return false;
-			OutError = FString::Printf(TEXT("Comment %s would grow around unrelated %s %s. Nothing changed. Make room to the right of the comment, or use LayoutMode=blocks, which moves complete sections."), *Box.Key, What, *Key);
-			return true;
-		};
-		for (const FNode& Node : InPlan.Nodes)
-		{
-			if (!Node.bIsComment && !Box.HasMember(Node)
-				&& Acquires(Rect(Node.X, Node.Y, Node.Width, Node.Height), Rect(Node.PlannedX, Node.PlannedY, Node.Width, Node.Height), TEXT("node"), Node.Key)) return false;
+			const FRect Before = Rect(Box.X, Box.Y, Box.Width, Box.Height);
+			const FRect After = Rect(Box.PlannedX, Box.PlannedY, Box.PlannedWidth, Box.PlannedHeight);
+			const auto Acquires = [&](const FRect& InBefore, const FRect& InAfter, const TCHAR* What, const FString& Key)
+			{
+				if (!Contains(After, InAfter) || Contains(Before, InBefore)) return false;
+				OutError = FString::Printf(TEXT("Comment %s would grow around unrelated %s %s. Nothing changed. Make room to the right of the comment, or use LayoutMode=blocks, which moves complete sections."), *Box.Key, What, *Key);
+				return true;
+			};
+			for (const FTurboMCPGraphTidy::FNode& Node : InPlan.Nodes)
+			{
+				if (!Node.bIsComment && !Box.HasMember(Node)
+					&& Acquires(Rect(Node.X, Node.Y, Node.Width, Node.Height), Rect(Node.PlannedX, Node.PlannedY, Node.Width, Node.Height), TEXT("node"), Node.Key)) return false;
+			}
+			for (const FTurboMCPGraphTidy::FBox& Other : InPlan.Boxes)
+			{
+				if (&Other != &Box && Acquires(Rect(Other.X, Other.Y, Other.Width, Other.Height),
+					Rect(Other.PlannedX, Other.PlannedY, Other.PlannedWidth, Other.PlannedHeight), TEXT("comment"), Other.Key)) return false;
+			}
 		}
-		for (const FBox& Other : InPlan.Boxes)
-		{
-			if (&Other != &Box && Acquires(Rect(Other.X, Other.Y, Other.Width, Other.Height),
-				Rect(Other.PlannedX, Other.PlannedY, Other.PlannedWidth, Other.PlannedHeight), TEXT("comment"), Other.Key)) return false;
-		}
+		return true;
 	}
-	return true;
 }
 
 bool FTurboMCPGraphTidy::ValidateScopedBoxGrowth(const FPlan& InPlan, FString& OutError)
@@ -5792,8 +5793,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         for(int32 BoxIndex=0;BoxIndex<Plan.Boxes.Num();++BoxIndex)
         {
             const FBox& Box=Plan.Boxes[BoxIndex];
-            auto Owns=[&](const FNode& Node) { return Box.HasMember(Node); };
-            if(!Owns(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Owns(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE,BoxIndex});
+            if(!Box.HasMember(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Box.HasMember(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE,BoxIndex});
         }
         bool bBlocked=false;
         for(const FObstacle& Obstacle:Obstacles)
