@@ -62,7 +62,7 @@ def main():
     check("it explains skeleton and callback effects",
           "regenerate the Blueprint skeleton" in out and "editor callbacks" in out)
     check("it distinguishes full compilation", "not a full compile" in out)
-    check("it explains undo limitations", "No dedicated undo transaction" in out)
+    check("it explains the undo", "One undo restores the flags" in out)
     check("it says the asset is not saved", "does not save the asset" in out)
     check("it names current follow-up tools",
           "EditTurboMCPCompile" in out and "EditTurboMCPSave" in out)
