@@ -446,4 +446,23 @@ bool FTurboMCPTextLiteralTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Append accepts the output of the reader"), Added.StartsWith(TEXT("changed:")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTextLimitTest, "TurboMCP.GraphLiterals.TextLimit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPTextLimitTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("TextLimit"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	const UK2Node_CallFunction* Print = F.AddPrint();
+	const FString Text = Form(F, Print, TEXT(" InString \"") + FString::ChrN(24000, TEXT('x')) + TEXT("\""));
+	const FString Limit = TEXT("exceeds the 24000 character limit");
+	const FString Before = F.State();
+	TestTrue(TEXT("Patch preview refuses a long text"), PatchPreview(F, Text).Contains(Limit));
+	TestTrue(TEXT("Patch refuses a long text"), Patch(F, Text).Contains(Limit));
+	TestTrue(TEXT("Append preview refuses a long text"), AppendPreview(F, Text).Contains(Limit));
+	TestTrue(TEXT("Append refuses a long text"), Append(F, Text).Contains(Limit));
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	return !HasAnyErrors();
+}
 #endif

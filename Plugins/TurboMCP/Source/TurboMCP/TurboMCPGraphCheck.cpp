@@ -336,6 +336,12 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 		return false;
 	}
 
+	if (InText.Len() > MaxTextChars)
+	{
+		OutError = FString::Printf(TEXT("the graph text exceeds the %d character limit: it has %d. Send it in smaller parts."), MaxTextChars, InText.Len());
+		return false;
+	}
+
 	// Validate the whole document before resolving assets or interpreting node forms.
 	// Reader diagnostics and truncated forms must never become partial writes.
 	int32 FormDepth = 0;
@@ -646,13 +652,8 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 			CurrentNode = NodeForType;
 			bLastHeadUnresolved = (NodeForType == nullptr);
 
-			// A LATENT NODE INSIDE A FUNCTION IS REFUSED, and this is the example `03_TOOLS.md` names.
-			//
-			// A latent action is one that spans frames - a delay, a timeline, an async load. It is only
-			// legal where the engine can resume it later, and a function graph is inlined into its
-			// callers with no such place, so the engine's own compiler rejects it. Refusing here means
-			// the caller learns before a writer has touched the asset, which is the whole point of a
-			// checker that runs first.
+			// A function returns in the same frame, so a latent node cannot resume in it, and the compiler refuses
+			// the node. The refusal here comes before a writer changes the asset.
 			//
 			// THE TEST IS `IsLatentForMacros()`, WHICH IS THE ENGINE'S OWN ANSWER and not a class list
 			// written here. See the include comment: a class list here would name a class that does
@@ -667,9 +668,9 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 				Finding.Column = Column;
 				Finding.Written = TypeId;
 				Finding.Message = FString::Printf(
-					TEXT("'%s' is a LATENT node and %s is a FUNCTION graph. A latent action spans frames ")
-					TEXT("and a function is inlined into its callers, so the engine cannot compile it ")
-					TEXT("here. Put it in an event graph, or make the call from one."),
+					TEXT("'%s' is a LATENT node and %s is a FUNCTION graph. A function returns in the same frame, ")
+					TEXT("so a latent node cannot resume in it. ")
+					TEXT("Put it in an event graph, or make the call from one."),
 					*TypeId, *OutPlan.GraphName);
 				OutPlan.Findings.Add(Finding);
 			}
