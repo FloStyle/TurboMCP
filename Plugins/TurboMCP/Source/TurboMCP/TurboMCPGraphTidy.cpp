@@ -2335,6 +2335,8 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         if(Lane) MembersOfLane.FindOrAdd(*Lane).Add(I);
                     }
                 };
+                // Half of the gap is enough between the columns of two lanes: readers move to their consumers later.
+                const double ColumnGap=SpacingX*0.5;
                 // Stacked: each lane goes below the full height of the lane before it.
                 // Columns: each lane goes below the placed nodes of its own columns only.
                 auto PackLanes=[&](bool bColumns)
@@ -2367,7 +2369,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                                 BandLeft=FMath::Min(BandLeft,N.PlannedX); BandRight=FMath::Max(BandRight,N.PlannedX+N.Width);
                             }
                             auto GoBelow=[&](double Left,double Right,double Lowest)
-                            { if(Left<BandRight+SpacingX && Right+SpacingX>BandLeft) Top=FMath::Max(Top,Lowest+BlockBandGap); };
+                            { if(Left<BandRight+ColumnGap && Right+ColumnGap>BandLeft) Top=FMath::Max(Top,Lowest+BlockBandGap); };
                             for(int32 I:Placed)
                             { const FNode& N=OutPlan.Nodes[I]; GoBelow(N.PlannedX,N.PlannedX+N.Width,N.PlannedY+N.Height); }
                             // A comment box is solid for a lane that has no node in it.
@@ -2495,8 +2497,8 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                                 for(const TPair<int32,int32>& Source:LaneSource) if(LaneOf.FindRef(Source.Value)==Lane) { bLast=false; break; }
                                 double Left=TNumericLimits<double>::Max();
                                 for(int32 I:MembersOfLane[Lane]) Left=FMath::Min(Left,OutPlan.Nodes[I].PlannedX);
-                                if(!bLast || Left<=Main.PlannedX || Left>=TailRight+SpacingX) continue;
-                                for(int32 I:MembersOfLane[Lane]) OutPlan.Nodes[I].PlannedX+=TailRight+SpacingX-Left;
+                                if(!bLast || Left<=Main.PlannedX || Left>=TailRight+ColumnGap) continue;
+                                for(int32 I:MembersOfLane[Lane]) OutPlan.Nodes[I].PlannedX+=TailRight+ColumnGap-Left;
                                 bMoved=true;
                             }
                             if(!bMoved) continue;
