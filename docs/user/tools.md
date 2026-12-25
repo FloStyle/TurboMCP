@@ -387,6 +387,8 @@ Unreal gives no read of the Slate event debugger state. TurboMCP assumes that th
 | `ReadTurboMCPPlayInputState` with `pie:0` | The player | Reads player 0, and the `player selection:` line says so | Refuses |
 | `LookTurboMCPCapture` with `Mode` `viewport`, `Target` `pie` | The game layer | The whole game layer. The answer lists each player, its target and its area. | Refuses |
 | `LookTurboMCPCapture` with `Mode` `viewport` and an exact target | The game layer | Only the area of that player | The game layer of that client |
+| `ReadTurboMCPSlateText` with an empty target | All visible windows. Each match names its window and its play world. | The same | The same. The answer lists a client window that it did not search. |
+| `ReadTurboMCPSlateText` with `pie:0` or an exact target | The game viewport | The game viewport, with all players | The game viewport of that client |
 
 A second local player has no input device until a second gamepad connects. The first `hold` or `sequence` for that player maps a virtual device to it, and the answer says so. TurboMCP removes the device when the play session ends. During that time, a gamepad that connects goes to another player.
 
@@ -449,7 +451,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 
 | Tool | Required | Optional |
 | --- | --- | --- |
-| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth` |
+| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth`, `target` |
 | `ReadTurboMCPPlayFunction` | `worldPath`, `objectPath`, `functionName` | - |
 | `ReadTurboMCPEditorLog` | - | `category`, `contains`, `since`, `cursor`, `limit` |
 | `ReadTurboMCPDataAssetProperty` | `asset`, `property` | `mode`, `source`, `offset`, `pageSize` |
