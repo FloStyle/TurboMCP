@@ -99,6 +99,17 @@ namespace
 			Object->Serialize(*this);
 		}
 
+		using FObjectWriter::operator<<;
+
+		virtual FArchive& operator<<(FName& Name) override
+		{
+			// The undo record keeps one spelling for equal names. The pin category `delegate` comes back as `Delegate` in a
+			// node with a pin of that name, so the comparison ignores the case of a name, as the engine does.
+			uint32 Index = Name.GetComparisonIndex().ToUnstableInt();
+			int32 Number = Name.GetNumber();
+			return *this << Index << Number;
+		}
+
 		virtual bool ShouldSkipProperty(const FProperty* Property) const override
 		{
 			// A transient property is never in the saved asset. An undo invalidates such caches on purpose, for example
