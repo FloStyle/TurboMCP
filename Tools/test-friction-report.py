@@ -438,6 +438,29 @@ class RefusalTextTests(unittest.TestCase):
         for answer, expected in cases:
             self.assertEqual(self.classify(answer), expected, answer)
 
+    def test_quoted_result_line_is_not_the_result(self):
+        refused = '; tmcp-result-v1: {"schema": 1, "outcome": "refused", "code": "pie_active"}'
+        success = '; tmcp-result-v1: {"schema": 1, "outcome": "read", "code": "ok"}'
+        cases = (
+            ("read: the log\n" + refused, "play_session"),
+            ("read: the log\n" + refused + "\n\n", "play_session"),
+            ("read: the log\n" + refused + "\n3 records", None),
+            ("read: the log\n  result: " + refused, None),
+            ("read: the log\n" + refused + "\n" + success, None),
+            ("error: no asset named 'X'.\n" + success + "\nmore", "not_found"),
+        )
+        for answer, expected in cases:
+            self.assertEqual(self.classify(answer), expected, answer)
+            self.assertEqual(self.classify(json.dumps({"returnValue": answer})), expected, answer)
+        cut = json.dumps({"returnValue": "read: the log\n" + refused + "\n" + "x" * 50})[:-20]
+        self.assertIsNone(self.classify(cut))
+
+    def test_dispatcher_record_is_not_a_call(self):
+        engine = record(source="engine", toolset="(top-level)", tool="call_tool", result_chars=None)
+        self.assertIsNone(report.to_call(engine))
+        engine.update(toolset="UMGToolSet.UMGToolSet", tool="UMGToolSet.UMGToolSet.AddWidget")
+        self.assertIsNotNone(report.to_call(engine))
+
     def test_unchanged_alone_is_not_a_refusal(self):
         self.assertIsNone(self.classify("unchanged: Property already has the requested value."))
         self.assertIsNone(self.classify("unchanged\nread: 3 nodes"))
