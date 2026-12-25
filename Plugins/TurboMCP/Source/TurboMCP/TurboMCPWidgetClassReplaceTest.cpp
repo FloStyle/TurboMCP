@@ -42,14 +42,12 @@
 #include "Tracks/MovieSceneColorTrack.h"
 #include "Tracks/MovieSceneEventTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
-#include "TurboMCPEngineCompat.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPWidgetClassReplace.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintExtension.h"
-#if TURBOMCP_UE59_OR_LATER
 #include "Dom/JsonObject.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
@@ -57,7 +55,6 @@
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/StrongObjectPtr.h"
-#endif
 
 // One synthetic fixture: a leaf under a panel with a non-default slot and siblings, a compatible member call,
 // an unmatched authored value and an unmatched bound event.
@@ -85,7 +82,6 @@ namespace TurboMCPWidgetClassReplaceTest
 		return Names;
 	}
 
-#if TURBOMCP_UE59_OR_LATER
 	/** Calls one edit tool through the registry with a capture buffer, as the 5.9 AI Assistant does. */
 	FString CallInCapture(const FString& Tool, const TMap<FString, FString>& Arguments, UTransactor* Capture, bool& bError)
 	{
@@ -122,7 +118,6 @@ namespace TurboMCPWidgetClassReplaceTest
 		TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture);
 		return Capture->Undo(false);
 	}
-#endif
 
 	/** The movie scene of a new animation, and the guid of its one animated object. */
 	struct FAnimated
@@ -142,7 +137,7 @@ namespace TurboMCPWidgetClassReplaceTest
 		explicit FFixture(UClass* ParentClass = UUserWidget::StaticClass())
 		{
 			Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-			BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, *(TEXT("WBP_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)), BPTYPE_Normal,
+			BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, *(TEXT("WBP_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)), BPTYPE_Normal,
 				ParentClass, UVerticalBox::StaticClass(), TEXT("WidgetClassReplaceTest"), false);
 			if (BP == nullptr) return;
 			Root = Cast<UVerticalBox>(BP->WidgetTree->RootWidget);
@@ -234,13 +229,11 @@ namespace TurboMCPWidgetClassReplaceTest
 			return Token.IsEmpty() ? Planned : UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Asset, Widget, NewClass, Token);
 		}
 
-#if TURBOMCP_UE59_OR_LATER
 		FString EditInCapture(const TCHAR* Widget, const FString& NewClass, UTransBuffer* Capture, bool& bError) const
 		{
 			return CallInCapture(TEXT("EditTurboMCPWidgetClassReplace"), {{TEXT("asset"), Asset}, {TEXT("widget"), Widget}, {TEXT("newClass"), NewClass},
 				{TEXT("confirm"), TokenOf(Preview(Widget, NewClass))}}, Capture, bError);
 		}
-#endif
 	};
 }
 
@@ -249,7 +242,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	using namespace TurboMCPWidgetClassReplaceTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor) || !TestFalse(TEXT("No transaction is open"), GEditor->IsTransactionActive())) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-	UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_ClassReplace"), BPTYPE_Normal,
+	UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_ClassReplace"), BPTYPE_Normal,
 		UUserWidget::StaticClass(), UVerticalBox::StaticClass(), TEXT("WidgetClassReplaceTest"), false);
 	if (!TestNotNull(TEXT("Widget fixture"), BP)) return false;
 	ON_SCOPE_EXIT
@@ -341,7 +334,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
 	if (UClass* CommonClass = LoadClass<UUserWidget>(nullptr, TEXT("/Script/CommonUI.CommonButtonBase")))
 	{
-		UWidgetBlueprint* Common = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReplace"), BPTYPE_Normal, CommonClass, nullptr, TEXT("WidgetClassReplaceTest"), false);
+		UWidgetBlueprint* Common = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_CommonReplace"), BPTYPE_Normal, CommonClass, nullptr, TEXT("WidgetClassReplaceTest"), false);
 		if (TestNotNull(TEXT("CommonUI button fixture"), Common))
 		{
 			FKismetEditorUtilities::CompileBlueprint(Common);
@@ -481,7 +474,6 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	else
 		AddError(TEXT("CommonUI is not loaded, so the same slot class case cannot run."));
 
-#if TURBOMCP_UE59_OR_LATER
 	// Inside a 5.9 host undo capture the edit joins the capture, and one host undo restores the widget.
 	{
 		UWidget* FooterBefore = Tree->FindWidget(TEXT("Footer"));
@@ -501,7 +493,6 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("The host undo restores the old widget"), Tree->FindWidget(TEXT("Footer")) == FooterBefore);
 	}
-#endif
 
 	const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCP.TurboMCPEditToolset"), TEXT("EditTurboMCPWidgetClassReplace"));
 	TestTrue(TEXT("The help names the confirm token"), Help.Contains(TEXT("confirm token")) && Help.Contains(TEXT("stale")));
@@ -536,7 +527,6 @@ bool FTurboMCPWidgetClassReplaceVariableFlagTest::RunTest(const FString& Paramet
 	Fixture.Compile();
 	TestTrue(TEXT("The replacements compile"), Fixture.IsCompiled());
 
-#if TURBOMCP_UE59_OR_LATER
 	const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
 	bool bError = true;
 	const FString Captured = Fixture.EditInCapture(TEXT("Tap"), TEXT("/Script/UMG.Border"), Capture.Get(), bError);
@@ -545,7 +535,6 @@ bool FTurboMCPWidgetClassReplaceVariableFlagTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("The edit keeps the flag inside the host capture"), !bError && Captured.Contains(TEXT("edited:")) && TapBorder && TapBorder->bIsVariable);
 	TestTrue(TEXT("One host undo runs"), HostUndo(Capture.Get()));
 	TestTrue(TEXT("The host undo restores the button"), Fixture.Find(TEXT("Tap")) == Tap);
-#endif
 	return !HasAnyErrors();
 }
 
@@ -983,7 +972,6 @@ bool FTurboMCPWidgetClassReplaceMidwayFailureTest::RunTest(const FString& Parame
 	TestRestored(TEXT("The rollback restores the panel and its children"));
 	TestFalse(TEXT("The rollback restores the clean package"), Fixture.Package->IsDirty());
 
-#if TURBOMCP_UE59_OR_LATER
 	const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
 	TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = true;
 	bool bError = false;
@@ -996,7 +984,6 @@ bool FTurboMCPWidgetClassReplaceMidwayFailureTest::RunTest(const FString& Parame
 	TestTrue(TEXT("The capture has one closed step"), Capture->GetQueueLength() == 1 && !Capture->IsActive());
 	TestTrue(TEXT("One host undo runs"), HostUndo(Capture.Get()));
 	TestRestored(TEXT("The host undo restores the panel and its children"));
-#endif
 	return !HasAnyErrors();
 }
 #endif

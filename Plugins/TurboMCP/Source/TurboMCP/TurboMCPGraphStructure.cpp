@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphStructure.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "TurboMCPRollback.h"
 #include "TurboMCPAssetResolver.h"
@@ -151,7 +152,7 @@ namespace
 			if (Node.IsA<UK2Node_FormatText>())
 			{
 				return FString::Printf(TEXT("Format Text node '%s' requires structural Blueprint changes. "
-					"Leave it out of the selection, recreate it in the destination, and reconnect its pins with GraphConnect."), *KeyOf(&Node));
+					"Leave it out of the selection, recreate it in the destination, and reconnect its pins with EditTurboMCPGraphConnect."), *KeyOf(&Node));
 			}
 			return FString::Printf(TEXT("node '%s' requires unsupported or structural creation; copy refuses implicit compilation inside undo"),
 				*KeyOf(&Node));
@@ -902,9 +903,9 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     Error=FTurboMCPAssetResolver::Resolve(Plan.SourceAsset,Resolved);
     if (!Error.IsEmpty()) return false;
     UBlueprint* Blueprint=LoadObject<UBlueprint>(nullptr,*Resolved.ObjectPath);
-    if (!Blueprint) { Error=TEXT("unchanged: Blueprint is unavailable."); return false; }
+    if (!Blueprint) { Error=TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: Blueprint is unavailable.")); return false; }
     UEdGraph* Source=FindGraph(Blueprint,Plan.SourceGraph);
-    if (!Source) { Error=TEXT("unchanged: Source graph is unavailable."); return false; }
+    if (!Source) { Error=TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: Source graph is unavailable.")); return false; }
     TArray<FString> Keys;
     for (const auto& Node:Plan.Nodes) Keys.Add(Node.SourceKey);
     TArray<UEdGraphNode*> Selected;
@@ -1497,5 +1498,11 @@ FString FTurboMCPGraphStructure::RenderPreview(const FPlan& InPlan)
 		Lines.Add(TEXT("nothing to do."));
 	}
 
-	return FString::Join(Lines, TEXT("\n"));
+	const FString Out = FString::Join(Lines, TEXT("\n"));
+	if (InPlan.Missing.IsEmpty() && InPlan.Refusals.IsEmpty())
+	{
+		return Out;
+	}
+	return TurboMCPRefuse(InPlan.Refusals.IsEmpty() ? ETurboMCPRefusal::NotFound
+		: TurboMCPRefusal::FromRefusalText(FString::Join(InPlan.Refusals, TEXT("\n"))), Out);
 }

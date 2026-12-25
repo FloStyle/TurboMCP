@@ -28,11 +28,11 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
-#include "Misc/SecureHash.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/SlateBrush.h"
+#include "TurboMCPHash.h"
 #include "TurboMCPResult.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -593,12 +593,6 @@ void InspectGraphs(const UWidgetBlueprint& Blueprint, FInspection& Out)
     }
 }
 
-FString Digest(const FString& Text)
-{
-    const FTCHARToUTF8 Bytes(*Text);
-    return FMD5::HashBytes(reinterpret_cast<const uint8*>(Bytes.Get()), Bytes.Length());
-}
-
 // Cursors bind the scan position and cumulative counts to this query and sorted candidate list.
 // Content is still read live, so cumulative results are observations over the scan, not a snapshot.
 struct FProgress
@@ -611,7 +605,7 @@ struct FProgress
     FString Encode(const FString& Revision) const
     {
         const FString Counts = FString::Printf(TEXT("%d.%d.%d.%d"), Next, Matched, Skipped, Errors);
-        return Counts + TEXT(".") + Digest(Revision + TEXT(".") + Counts);
+        return Counts + TEXT(".") + TurboMCPHash::Md5(Revision + TEXT(".") + Counts);
     }
 
     bool Decode(const FString& Cursor, const FString& Revision, int32 Total)
@@ -733,7 +727,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPWidgetInventory(const FString& Rules, 
     FString RevisionData = FString::Printf(TEXT("%s\n%d\n%s\n%d\n"), *Folder, Recursive, *MatchMode, LoadUnloaded);
     for (int32 Index = 0; Index < ParsedRules.Num(); ++Index)
     {
-        RevisionData += Digest(ParsedRules[Index]);
+        RevisionData += TurboMCPHash::Md5(ParsedRules[Index]);
         if (!ParsedRules[Index].IsEmpty())
         {
             RequiredRules |= 1u << Index;
@@ -753,7 +747,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPWidgetInventory(const FString& Rules, 
     {
         RevisionData += TEXT("\n") + Candidate.GetSoftObjectPath().ToString();
     }
-    const FString Revision = Digest(RevisionData);
+    const FString Revision = TurboMCPHash::Md5(RevisionData);
     FProgress Progress;
     if (!Progress.Decode(Cursor == TEXT("first") ? FString() : Cursor, Revision, Candidates.Num()))
     {

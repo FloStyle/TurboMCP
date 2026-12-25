@@ -6,6 +6,7 @@
 #include "Misc/ScopeExit.h"
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPReportScope.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
@@ -135,6 +136,36 @@ bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Delete by full ID changes the graph"), Deleted.StartsWith(TEXT("changed:")));
     TestFalse(TEXT("The named box is deleted"), Outer->Nodes.Contains(First));
     TestTrue(TEXT("The other box with the same prefix remains"), Outer->Nodes.Contains(Second) && Second->NodeComment == TEXT("Renamed"));
+
+    // An ordinary node has the same key as the box. A parameter that accepts only a box still finds the box.
+    Composite->NodeGuid = FGuid(0xabcdef03, 0x77777777, 0x88888888, 0x99999999);
+    FString SelectError;
+    TestNull(TEXT("The general node rule refuses the shared key"), TurboMCPNodeId::SelectNode(Outer, TEXT("abcdef"), SelectError));
+    TestTrue(TEXT("The box rule selects the one box"), TurboMCPNodeId::SelectCommentBox(Outer, TEXT("abcdef"), SelectError) == Second);
+    TestTrue(TEXT("The box rule leaves no error text"), SelectError.IsEmpty());
+    const FString SetByKey = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("set"), TEXT(""), TEXT("abcdef"), TEXT("ByKey"));
+    AddInfo(SetByKey);
+    TestTrue(TEXT("Set by a key shared with an ordinary node changes the box"), SetByKey.StartsWith(TEXT("changed:")) && Second->NodeComment == TEXT("ByKey"));
+    TurboMCPReportScope::FSelection Scope;
+    TestTrue(TEXT("A box scope finds the box"), TurboMCPReportScope::Resolve(Outer, TEXT("box:abcdef"), Scope, SelectError) && Scope.Nodes.Contains(Second));
+    TestFalse(TEXT("A node scope stays ambiguous"), TurboMCPReportScope::Resolve(Outer, TEXT("node:abcdef"), Scope, SelectError));
+    const FString Moved = UTurboMCPPreviewToolset::PreviewTurboMCPGraphGroupMove(Asset, Outer->GetName(),
+        {TurboMCPNodeId::MakeForNode(Composite, true)}, 16, 0, TEXT("abcdef"));
+    AddInfo(Moved);
+    TestFalse(TEXT("The destination box is found"), Moved.Contains(TEXT("destination box:")) || Moved.Contains(TEXT("not a comment box")));
+    FTurboMCPGraphAppend::FCommentGrowth Growth;
+    FString GrowthError;
+    FTurboMCPGraphAppend::PlanInsertionComment(Outer, TEXT("abcdef"), {}, {}, Growth, GrowthError);
+    TestFalse(TEXT("The insertion container is found"), GrowthError.Contains(TEXT("containing comment is missing")));
+    const FString NotABox = UTurboMCPEditToolset::EditTurboMCPComment(Asset, Outer->GetName(), TEXT("set"), TEXT(""),
+        TurboMCPNodeId::MakeForNode(Composite, true), TEXT("x"));
+    TestTrue(TEXT("The full ID of an ordinary node is refused"), NotABox.Contains(TEXT("names a node that is not a comment box")));
+
+    // Two boxes with the key: the refusal lists the boxes only.
+    UEdGraphNode_Comment* Third = MakeBox(FGuid(0xabcdef04, 0xaaaaaaaa, 0xbbbbbbbb, 0xcccccccc), TEXT("Third"), 2000);
+    TestNull(TEXT("Two boxes with one key stay ambiguous"), TurboMCPNodeId::SelectCommentBox(Outer, TEXT("abcdef"), SelectError));
+    TestTrue(TEXT("The refusal lists the boxes and not the ordinary node"), SelectError.Contains(TurboMCPNodeId::MakeForNode(Second, true))
+        && SelectError.Contains(TurboMCPNodeId::MakeForNode(Third, true)) && !SelectError.Contains(TurboMCPNodeId::MakeForNode(Composite, true)));
     return !HasAnyErrors();
 }
 #endif
