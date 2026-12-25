@@ -135,6 +135,20 @@ bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The green link shows its output through the reroute"), Load.Contains(TEXT("B $") + Key + TEXT(":G)")));
     }
 
+    // An instance that overrides only a base property: the reader does not claim that nothing is overridden.
+    {
+        FFixture Fixture;
+        const TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(Fixture.Package.Get(), TEXT("MI_TwoSided"), RF_Public));
+        Fixture.Finish(Fixture.Add<UMaterialExpressionVectorParameter>(0, 0));
+        Instance->SetParentEditorOnly(Fixture.Material.Get());
+        Instance->BasePropertyOverrides.bOverride_TwoSided = true;
+        Instance->BasePropertyOverrides.TwoSided = true;
+        Instance->PostEditChange();
+        const FString Read = UTurboMCPReadToolset::ReadTurboMCPMaterialInstance(Instance->GetPathName());
+        TestTrue(TEXT("The reader names the types that it reads"), Read.Contains(TEXT("no override of the types that this tool reads: scalar, ")));
+        TestFalse(TEXT("The reader does not deny other overrides"), Read.Contains(TEXT("overrides nothing")));
+    }
+
     return !HasAnyErrors();
 }
 
