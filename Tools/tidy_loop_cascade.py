@@ -1180,6 +1180,11 @@ def record_visual_review(call, evidence, persist):
         call('EditTurboMCPAssetUndo', asset=item['asset'], confirm=confirm.group(1))
 
 
+def edit_agrees(preview, edit):
+    """The edit uses the options of the preview, so it changes the graph exactly when the preview would apply."""
+    return edit.startswith('changed:') == ('WOULD APPLY:' in preview)
+
+
 def record_compact_candidates(call, evidence, persist, comments_only=False):
     """Retain failures and verify read-back/undo; visual acceptance is separate."""
     cases = [('cascade', evidence['asset'], 'LoopCascade', []),
@@ -1205,6 +1210,9 @@ def record_compact_candidates(call, evidence, persist, comments_only=False):
         if row['after_preview_positions'] != row['before_positions'] or row['after_preview_graph'] != row['before_graph']:
             raise RuntimeError(name+': compact preview changed the graph')
         row['edit']=call('EditTurboMCPGraphTidy',**args)
+        if not edit_agrees(row['preview'], row['edit']):
+            raise RuntimeError(name + ': the preview and the edit do not agree: '
+                               + row['preview'].splitlines()[0] + ' / ' + row['edit'].splitlines()[0])
         row['after_graph']=read_complete_graph(call,asset,graph)
         row['after_positions']=read_positions(call,asset,graph)
         row['reader_equal']=row['after_graph']==row['before_graph']
