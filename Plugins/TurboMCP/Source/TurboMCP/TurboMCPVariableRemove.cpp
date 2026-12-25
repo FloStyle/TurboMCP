@@ -467,7 +467,9 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
         return TEXT("error: Compile the Blueprint successfully before previewing this rename.");
     const UFunction* Scope = Blueprint->SkeletonGeneratedClass->FindFunctionByName(ScopeGraph->GetFName());
     if (!Scope) return TEXT("error: Compiled function scope is unavailable. Compile and preview again.");
-    if (Name == NewName) return TEXT("unchanged: The local variable already has that name.");
+    if (Variable.VarName.ToString().Equals(NewName, ESearchCase::CaseSensitive)) return TEXT("unchanged: The local variable already has that name.");
+    // The checks compare names without letter case, so they cannot verify this rename.
+    if (Variable.VarName == FName(*NewName)) return TEXT("error: Case-only renames are not supported. Nothing renamed.");
     if (NewName.IsEmpty() || NewName.Len() > 100 || FName(*NewName).IsNone())
         return TEXT("error: NewName must be a valid identifier of 1 to 100 characters.");
     FKismetNameValidator Validator(Blueprint, Variable.VarName, Scope);
