@@ -575,13 +575,25 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 
 	if (OutPlan.bNothingToChange)
 	{
+		// The rule needs two reader blocks, so a value that one other block reads keeps its wire. The blocks reader
+		// lists these wires, and this answer must not deny them.
+		for (const FLink& Link : Links)
+		{
+			const int32 Block = BlockOf(Read, Link.Reader);
+			if (Block != INDEX_NONE && Link.Source && !IsDeclaration(Link.Source) && !IsUsage(Link.Source)
+				&& BlockOf(Read, Link.Source) != Block)
+			{
+				++OutPlan.RawWiresLeft;
+			}
+		}
 		// `P1`: never return nothing, and say WHY. This is the answer the capability exists to give on a
 		// material that already follows the block rules, and it is a different answer from a failed read.
 		OutPlan.Refusals.Add(FString::Printf(
-			TEXT("%s already follows the block rules across its %d block(s): no value crosses a block without a ")
-			TEXT("label, no label is read through two usage nodes in one block, and no plain reroute stands ")
-			TEXT("for a value inside a single block. %d expression(s) were examined, %d of them in no block."),
-			*OutPlan.Asset, OutPlan.BlockCount, OutPlan.KeysBefore.Num(), OutPlan.UnboxedExpressions));
+			TEXT("%s already follows the block rules across its %d block(s): no value without a label is read ")
+			TEXT("from two or more blocks, no label is read through two usage nodes in one block, and no plain reroute stands ")
+			TEXT("for a value inside a single block. %d expression(s) were examined, %d of them in no block. ")
+			TEXT("%d unlabelled wire(s) still enter a block; the rules allow them."),
+			*OutPlan.Asset, OutPlan.BlockCount, OutPlan.KeysBefore.Num(), OutPlan.UnboxedExpressions, OutPlan.RawWiresLeft));
 	}
 
 	return true;
@@ -871,8 +883,8 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	{
 		return FString::Printf(
 			TEXT("unchanged: %s already follows the block rules across its %d block(s), so there is nothing to change. ")
-			TEXT("%d expression(s) were examined."),
-			*InPlan.Asset, InPlan.BlockCount, InPlan.KeysBefore.Num());
+			TEXT("%d expression(s) were examined. %d unlabelled wire(s) still enter a block; the rules allow them."),
+			*InPlan.Asset, InPlan.BlockCount, InPlan.KeysBefore.Num(), InPlan.RawWiresLeft);
 	}
 
 	if (InPlan.Material == nullptr)
