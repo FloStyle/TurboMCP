@@ -122,7 +122,7 @@ FString InspectCallers(FPlan& Plan)
             {
                 if (const UK2Node_Event* Event = bChild ? Cast<UK2Node_Event>(Node) : nullptr;
                     Event && Event->bOverrideFunction && Event->GetFunctionName() == Plan.Graph->GetFName())
-                    return TEXT("error: A child Blueprint implements this function as an event: ") + Event->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
+                    return TEXT("error: A child Blueprint overrides this function with an event node: ") + Event->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
                 if (UK2Node_CreateDelegate* Delegate = Cast<UK2Node_CreateDelegate>(Node))
                     if (Delegate->GetFunctionName() == Plan.Graph->GetFName() && DerivesFrom(Delegate->GetScopeClass(), Plan.Blueprint))
                         return TEXT("error: A delegate references this function: ") + Delegate->GetPathName() + TEXT(". Delegate-contract conversion is not supported. Nothing changed.");
