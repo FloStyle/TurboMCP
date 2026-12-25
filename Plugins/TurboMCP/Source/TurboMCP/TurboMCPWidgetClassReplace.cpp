@@ -21,6 +21,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/ExpandableArea.h"
+#include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
@@ -102,6 +104,13 @@ struct FRetarget
 	UClass* OldParent = nullptr;
 };
 
+/** The content of one named slot. The edit gives the same widget to the same slot of the new host. */
+struct FSlotContent
+{
+	FName SlotName;
+	UWidget* Content = nullptr;
+};
+
 struct FPlan
 {
 	UWidgetBlueprint* Blueprint = nullptr;
@@ -114,6 +123,7 @@ struct FPlan
 	TArray<FCopy> Copies;
 	TArray<FChild> Children;
 	TArray<FRetarget> Retargets;
+	TArray<FSlotContent> SlotContents;
 	/** Graph nodes whose links and pin identities the edit must keep: getters, their readers and bound events. */
 	TArray<UEdGraphNode*> Nodes;
 	TArray<FString> Lines;
@@ -193,7 +203,7 @@ void CopyValue(const FCopy& Copy, const UObject* From, UObject* To)
 	Copy.To->CopyCompleteValue(Copy.To->ContainerPtrToValuePtr<void>(To), Copy.From->ContainerPtrToValuePtr<void>(From));
 }
 
-/** True for the tree links: the slot stays with the parent, and the edit moves the children itself. */
+/** True for the tree links: the slot stays with the parent, and the edit moves the children and the named slot content itself. */
 bool IsStructural(const FProperty* Property)
 {
 	// Identity, not name: a user class can declare its own property named Slots or Content.
@@ -202,6 +212,9 @@ bool IsStructural(const FProperty* Property)
 		UPanelWidget::StaticClass()->FindPropertyByName(TEXT("Slots")),
 		UPanelSlot::StaticClass()->FindPropertyByName(TEXT("Parent")),
 		UPanelSlot::StaticClass()->FindPropertyByName(TEXT("Content")),
+		UUserWidget::StaticClass()->FindPropertyByName(TEXT("NamedSlotBindings")),
+		UExpandableArea::StaticClass()->FindPropertyByName(TEXT("HeaderContent")),
+		UExpandableArea::StaticClass()->FindPropertyByName(TEXT("BodyContent")),
 	};
 	for (const FProperty* Item : Structural)
 		if (Item == Property) return true;
@@ -671,6 +684,41 @@ void PlanDesignerReferences(FPlan& Plan)
 	}
 }
 
+/** Plans the content of the named slots of a replaced host. */
+void PlanNamedSlots(FPlan& Plan)
+{
+	if (Plan.Old->IsA<UNamedSlot>() && !Plan.NewClass->IsChildOf<UNamedSlot>())
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("the widget is the named slot %s of this Widget Blueprint: placed instances and child Blueprints can hold content in it, and they would lose it"), *Plan.Old->GetName()));
+	const INamedSlotInterface* Host = Cast<INamedSlotInterface>(Plan.Old);
+	if (Host == nullptr) return;
+	TArray<FName> SlotNames;
+	Host->GetSlotNames(SlotNames);
+	if (Plan.Old->IsA<UUserWidget>())
+	{
+		// The list can hold content of a slot that the class no longer has. The designer hides it, but the asset saves it.
+		static const FProperty* const Bindings = UUserWidget::StaticClass()->FindPropertyByName(TEXT("NamedSlotBindings"));
+		for (const FNamedSlotBinding& Binding : *Bindings->ContainerPtrToValuePtr<TArray<FNamedSlotBinding>>(Plan.Old)) SlotNames.AddUnique(Binding.Name);
+	}
+	TArray<FName> NewNames;
+	if (const INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(Plan.NewClass->GetDefaultObject())) NewHost->GetSlotNames(NewNames);
+	for (const FName SlotName : SlotNames)
+	{
+		UWidget* Content = Host->GetContentForSlot(SlotName);
+		if (Content == nullptr) continue;
+		const FString Label = FString::Printf(TEXT("named slot %s holds %s"), *SlotName.ToString(), *Content->GetName());
+		if (!NewNames.Contains(SlotName))
+			Plan.Block(UnsafeCode, Label + FString::Printf(TEXT(", and %s has no named slot %s"), *Plan.NewClass->GetName(), *SlotName.ToString()));
+		else if (Content->Slot != nullptr)
+			// An initialized host puts the content in its own inner tree. The move would leave the content in that tree.
+			Plan.Block(UnsafeCode, Label + TEXT(", and the old widget has a live inner tree. Save this Blueprint and load it again, then preview again"));
+		else
+		{
+			Plan.SlotContents.Add({SlotName, Content});
+			Plan.Add(Label + TEXT(": kept, the new class has the same named slot"));
+		}
+	}
+}
+
 /** Plans the move of the children of a replaced panel. */
 void PlanChildren(FPlan& Plan)
 {
@@ -878,7 +926,12 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 	else if (Tree->RootWidget == Plan.Old)
 		Plan.Add(TEXT("parent: none, the widget is the root of the designer tree"));
 	else
-		Plan.Block(UnsafeCode, TEXT("the widget is the content of a named slot. This tool replaces a panel child or the root only."));
+	{
+		const UWidget* SlotHost = FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(Plan.Old, Tree);
+		const FName SlotName = SlotHost ? CastChecked<INamedSlotInterface>(SlotHost)->FindSlotForContent(Plan.Old) : Tree->FindSlotForContent(Plan.Old);
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("the widget is the content of a named slot. This tool replaces a panel child or the root only. The slot is %s of %s."),
+			*SlotName.ToString(), SlotHost ? *SlotHost->GetName() : TEXT("the parent class")));
+	}
 
 	const FGuid* Guid = Plan.Blueprint->WidgetVariableNameToGuidMap.Find(Name);
 	Plan.Add(FString::Printf(TEXT("variable: %s, guid %s, kept by name"), Plan.Old->bIsVariable ? TEXT("yes") : TEXT("no"),
@@ -895,15 +948,7 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 					*Bind->GetName(), *ParentClass->GetName(), *Bind->PropertyClass->GetName(), *Plan.NewClass->GetName()));
 		}
 	}
-	if (const INamedSlotInterface* Host = Cast<INamedSlotInterface>(Plan.Old))
-	{
-		TArray<FName> SlotNames;
-		Host->GetSlotNames(SlotNames);
-		for (const FName SlotName : SlotNames)
-			if (const UWidget* Content = Host->GetContentForSlot(SlotName))
-				Plan.Block(UnsafeCode, FString::Printf(TEXT("named slot %s holds %s, and this tool does not move named slot content"), *SlotName.ToString(), *Content->GetName()));
-	}
-
+	PlanNamedSlots(Plan);
 	PlanValues(Plan, TEXT("property"), Plan.Old, Plan.NewClass, /*bSlot=*/false, Plan.Copies);
 	PlanChildren(Plan);
 	PlanGraphs(Plan);
@@ -1008,6 +1053,9 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 		for (const FCopy& Copy : Child.SlotCopies)
 			if (!IsCopied(Copy, Child.OldSlot, Slot)) Failed.Add(FString::Printf(TEXT("child %s slot value %s differs"), *Child.Widget->GetName(), *Copy.To->GetName()));
 	}
+	const INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(New);
+	for (const FSlotContent& Item : Plan.SlotContents)
+		if (NewHost == nullptr || NewHost->GetContentForSlot(Item.SlotName) != Item.Content) Failed.Add(FString::Printf(TEXT("named slot %s does not hold %s"), *Item.SlotName.ToString(), *Item.Content->GetName()));
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 	{
 		const UEdGraphNode* Node = Plan.Nodes[Index];
@@ -1034,6 +1082,9 @@ bool VerifyRestored(const FPlan& Plan, const FSnapshot& Before, const UWidget* N
 		const FChild& Child = Plan.Children[Index];
 		if (OldPanel == nullptr || OldPanel->GetChildAt(Index) != Child.Widget || Child.Widget->Slot != Child.OldSlot || Child.OldSlot->Parent != OldPanel) return false;
 	}
+	const INamedSlotInterface* OldHost = Cast<INamedSlotInterface>(Plan.Old);
+	for (const FSlotContent& Item : Plan.SlotContents)
+		if (OldHost->GetContentForSlot(Item.SlotName) != Item.Content) return false;
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 		if (LinkState(Plan.Nodes[Index]) != Before.Links[Index]) return false;
 	for (const FRetarget& Retarget : Plan.Retargets)
@@ -1067,6 +1118,13 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 		UPanelSlot* NewSlot = NewPanel->AddChild(Child.Widget, Child.bSameSlotClass ? Child.OldSlot : nullptr);
 		if (NewSlot == nullptr) return {FString::Printf(TEXT("the new panel refused child %s"), *Child.Widget->GetName())};
 		for (const FCopy& Copy : Child.SlotCopies) CopyValue(Copy, Child.OldSlot, NewSlot);
+	}
+	if (INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(New))
+	{
+		// The old host keeps its references. It is out of the tree, and an undo needs them.
+		for (const FSlotContent& Item : Plan.SlotContents) NewHost->SetContentForSlot(Item.SlotName, Item.Content);
+		// The slot guid lets the engine follow a later rename of the slot.
+		if (UUserWidget* NewUserWidget = Cast<UUserWidget>(New)) NewUserWidget->AssignGUIDToBindings();
 	}
 
 	for (const FRetarget& Retarget : Plan.Retargets)
@@ -1215,8 +1273,8 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 	Run.Result.SetChanged(true);
 	Run.Result.Effects.Add(TEXT("structural_refresh"));
 	return Run.Respond(TEXT("edited: Replaced the class of one placed widget in memory and checked the result.\n") + Report
-		+ FString::Printf(TEXT("\nchecked: the name, the parent slot object, the index, the variable flag and guid, %d copied values, %d moved children, %d graph nodes with their pins and links, %d converted references."),
-			Plan.Copies.Num(), Plan.Children.Num(), Plan.Nodes.Num(), Plan.Retargets.Num())
+		+ FString::Printf(TEXT("\nchecked: the name, the parent slot object, the index, the variable flag and guid, %d copied values, %d moved children, %d named slot contents, %d graph nodes with their pins and links, %d converted references."),
+			Plan.Copies.Num(), Plan.Children.Num(), Plan.SlotContents.Num(), Plan.Nodes.Num(), Plan.Retargets.Num())
 		+ FString::Printf(TEXT("\npackage: %s is dirty%s."), *Package->GetName(), Before.bDirty ? TEXT(", as before") : TEXT(" now, it was clean before"))
 		+ TEXT("\nOne undo restores the old widget. The structural refresh is not a full compile. Compile with EditTurboMCPCompile, read the tree, then save with EditTurboMCPSave. ")
 		+ Limits);
