@@ -498,9 +498,9 @@ namespace TurboMCPVariableRemoval::MemberRename
 FString ScanPackages(const TArray<FName>& ClassPackages, TFunctionRef<bool(FName, TArray<FName>&)> GetReferencers,
     TFunctionRef<bool(FName)> IsUnsaved, TFunctionRef<bool(FName, FString&)> InspectCandidate, TArray<FName>& OutPackages);
 }
-// Issue #69: the member rename uses the scan of the member remove. A long chain of transitive referencers
+// The member rename uses the scan of the member remove. A long chain of transitive referencers
 // is not inspected, and a reader in a referencer of a child Blueprint is. A synthetic registry stands
-// in for the 300 disk packages that the old 256-package limit refused.
+// in for 300 disk packages.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameScanBoundsTest,
     "TurboMCP.Variables.RenameScanBounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberRenameScanBoundsTest::RunTest(const FString& Parameters)

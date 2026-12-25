@@ -353,7 +353,7 @@ Unreal gives no read of the Slate event debugger state. TurboMCP assumes that th
 
 ### Capture files
 
-Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. A limit below 50 can delete the first images of that call before it returns.
+Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. TurboMCP never deletes an image that the current call wrote, so the folder can hold more files than the limit until the next write.
 
 ### Node IDs and member names
 
@@ -369,13 +369,15 @@ All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::
 - A key is a prefix of the node GUID. A key with more digits than the reader printed also matches.
 - A node in a collapsed graph has an ID that names its Blueprint and the collapsed graph.
 - A bare key or a short key that fits two or more nodes is refused. The refusal lists the full ID of each node that fits.
+- When nodes of one graph share one GUID, no ID can select only one of them. The refusal says so. In the Blueprint editor, duplicate one of these nodes and delete the original. The duplicate gets a new GUID.
+- A parameter that accepts only a comment box looks among the comment boxes first. An ordinary node with the same key does not make that key ambiguous. This rule applies to `Box` of the comment tools, `DestinationBox` of the node move tools and the `box:` scope of the reports.
 - `ReadTurboMCPNodeResolve`, `ReadTurboMCPTrace` and `EditTurboMCPTrace` take no graph, so they refuse a bare key.
 
 The variable rename, remove and flags tools ignore the letter case of a member or local variable name, as variable add does. When two declarations differ only in letter case, these tools refuse and name both declarations.
 
 ### Find a tool without the full toolset schema
 
-The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
+The engine meta-tool `describe_toolsets` returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
 
 | ToolName | Result |
 | --- | --- |

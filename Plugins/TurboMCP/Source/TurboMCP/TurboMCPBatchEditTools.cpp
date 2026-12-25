@@ -3,6 +3,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPGraphRepoint.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
@@ -244,11 +245,12 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
    if (bRecoveryRequired) TurboMCPToolPolicy::RequireRecovery(Resolved.ObjectPath);
    TArray<FString> Attempted = Applied;
    Attempted.Add(Op.Id);
-   return FString::Printf(TEXT("%s\nfailed id=%s kind=%s\nappliedBeforeFailure=%s\nrollbackScope=%s\nrollback=%s\nrestoration=%s\nrestorationDetail=%s\ncompile=not_run\nsave=not_requested\ncompileStatus=not_certified_by_undo\nrecoveryRequired=%s\nretry=inspect_graph_before_retry\noperationErrorBeforeRollback=%s"),
+   return TurboMCPFail(TurboMCPRefusal::FromToolAnswer(TEXT("error: ") + Error, false), FString::Printf(TEXT("%s\nfailed id=%s kind=%s\nappliedBeforeFailure=%s\nrollbackScope=%s\nrollback=%s\nrestoration=%s\nrestorationDetail=%s\ncompile=not_run\nsave=not_requested\ncompileStatus=not_certified_by_undo\nrecoveryRequired=%s\nretry=inspect_graph_before_retry\noperationErrorBeforeRollback=%s"),
     bVerified ? TEXT("unchanged") : TEXT("partial"), *Op.Id, *Op.Kind,
     *FString::Join(Applied, TEXT(",")), *FString::Join(Attempted, TEXT(",")),
     bRolledBack ? TEXT("undo_applied") : bHostUndo ? TEXT("host_undo_required") : TEXT("not_confirmed"),
-    bVerified ? TEXT("source_state_and_dirty_flag_verified") : TEXT("not_verified"), *RestorationDifference, bRecoveryRequired ? TEXT("true") : TEXT("false"), *Error);
+    bVerified ? TEXT("source_state_and_dirty_flag_verified") : TEXT("not_verified"), *RestorationDifference, bRecoveryRequired ? TEXT("true") : TEXT("false"), *Error),
+    bVerified ? ETurboMCPResultRollback::Complete : bHostUndo ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed);
   }
   Applied.Add(Op.Id);
  }
@@ -271,7 +273,6 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
-#include "TurboMCPEngineCompat.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
@@ -428,7 +429,6 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     if (DeniedResult.HasError()) TestTrue(TEXT("Public denial explains recovery"), DeniedResult.GetError().Contains(TEXT("batch restoration")));
     return !HasAnyErrors();
 }
-#if TURBOMCP_UE59_OR_LATER
 #include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchHostCaptureTest,
@@ -538,6 +538,5 @@ bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The editor undo restores the original links"), IsOriginal());
     return !HasAnyErrors();
 }
-#endif
 
 #endif
