@@ -108,7 +108,8 @@ void OnPlayEnded(bool)
     if (!Report.IsEmpty())
         UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP diagnostic console restore at play end:\n%s"), *Report);
 }
-// Original is the value before the first TurboMCP change; later changes keep it and update Applied.
+// Original is the value before the first TurboMCP change. A later change keeps it, unless someone else
+// changed the value in between. That foreign value is then the one to restore, so it becomes Original.
 void Record(EChangeKind Kind, const FString& Name, const FString& Before, const FString& After,
     EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor)
 {
@@ -118,10 +119,19 @@ void Record(EChangeKind Kind, const FString& Name, const FString& Before, const 
         if (Before.Equals(After, ESearchCase::CaseSensitive)) return;
         Changes.Add({Kind, Name, Before, After, OriginalSetBy});
     }
-    else if (Changes[Index].Original.Equals(After, ESearchCase::CaseSensitive)) Changes.RemoveAt(Index);
-    else Changes[Index].Applied = After;
+    else
+    {
+        FChange& Change = Changes[Index];
+        if (!Before.Equals(Change.Applied, ESearchCase::CaseSensitive))
+        {
+            Change.Original = Before;
+            Change.OriginalSetBy = OriginalSetBy;
+        }
+        if (Change.Original.Equals(After, ESearchCase::CaseSensitive)) Changes.RemoveAt(Index);
+        else Change.Applied = After;
+    }
     if (!Changes.IsEmpty() && !PlayEndHandle.IsValid())
-        // ShutdownPIE fires only after a real session; EndPIE also fires for a failed play start.
+        // ShutdownPIE fires only after a real session. EndPIE also fires for a failed play start.
         PlayEndHandle = FEditorDelegates::ShutdownPIE.AddStatic(&OnPlayEnded);
 }
 // "Log list" prints NoLogging, which the Log command does not parse. A bare "Log <category>" turns
@@ -315,7 +325,7 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
     if (Request.Debugger && Handled)
     {
         // Unreal has no read of the debugger state. Before the first TurboMCP change, assume the
-        // engine default, stopped; a Stop with no record then records nothing.
+        // engine default, stopped. A Stop with no record then records nothing.
         Record(EChangeKind::Debugger, DebuggerName, TEXT("stopped"), Request.Command.EndsWith(TEXT("Start")) ? TEXT("started") : TEXT("stopped"));
         Result += FString(RestoreNote) + TEXT(" Unreal gives no read of the debugger state: TurboMCP assumes that it was stopped before the first TurboMCP start.\n");
     }

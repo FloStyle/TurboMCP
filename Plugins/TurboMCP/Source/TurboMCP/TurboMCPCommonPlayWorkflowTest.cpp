@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPPlayTestFixture.h"
 #include "Editor.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -13,7 +14,10 @@
 #include "Engine/LocalPlayer.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "UObject/StrongObjectPtr.h"
-#include "HAL/PlatformMisc.h"
+#include "GameMapsSettings.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Kismet/GameplayStatics.h"
+#include "UObject/UnrealType.h"
 #include "TurboMCPPlayInvokeFixture.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
@@ -435,12 +439,137 @@ public:
         }
         const FString Result=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT(""),TEXT(""));
         if (!Result.Contains(TEXT("played for"))) return false;
-        Record(Result);Test->TestTrue(TEXT("No runtime warnings/errors"),Result.Contains(TEXT("0 warning(s) and 0 error(s)")));return true;
+        Record(Result);
+        // test-vision-workflow checks each listed warning: it ignores only a failed Epic telemetry request.
+        Test->TestTrue(TEXT("No runtime errors"),Result.Contains(TEXT(" and 0 error(s) in the window")));return true;
     }
 };
 
-// Focused two-client probe, selected explicitly by the supervisor. It owns only
-// the PIE session it starts and never saves editor preferences or project assets.
+// Opens and closes a CommonUI menu for each of two local players in turn. After each step the other
+// player must keep the same screen and input mode. It drives two PIE clients and split screen.
+class FMenuIsolation
+{
+public:
+    struct FSide
+    {
+        FString Token;
+        TWeakObjectPtr<UWorld> World;
+        int32 PlayerIndex=0;
+        TWeakObjectPtr<AActor> Fixture;
+    };
+    TArray<FSide> Sides;
+    FAutomationTestBase* Test=nullptr;
+    TFunction<void(const FString&)> Record;
+    // Call after normal ticks. Returns true when both players are done.
+    bool Update()
+    {
+        const int32 Other=1-Current;
+        const TCHAR* const Pause=TEXT("Gamepad_Special_Right");
+        const TCHAR* const Back=TEXT("Gamepad_FaceButton_Right");
+        if (Step==0)
+        {
+            if (!Sides[0].Fixture.IsValid()) for (FSide& Side:Sides) if (!Spawn(Side)) return true;
+            Step=1;return false;
+        }
+        if (Step==1)
+        {
+            const FString Focus=UTurboMCPEditToolset::EditTurboMCPPlayInput(Sides[Current].Token,TEXT("focus"),TEXT(""),TEXT(""),TEXT(""));Record(Focus);
+            Test->TestFalse(TEXT("Menu player takes focus"),Focus.StartsWith(TEXT("error:")));
+            OtherMenu=Menu(Sides[Other]);
+            Check(TEXT("before the menu"),TEXT("screen: Gameplay"),1);
+            Hold(Pause);Step=2;return false;
+        }
+        if (Step==2)
+        {
+            Check(TEXT("after Pause"),TEXT("screen: Pause"),2);
+            const FString Button=FocusedButton(Sides[Current]);
+            if (Test->TestFalse(TEXT("The menu button has the focus of its player"),Button.IsEmpty()))
+            {
+                const FString Wrong=UTurboMCPEditToolset::EditTurboMCPMenuActivate(Sides[Other].Token,Button);Record(Wrong);
+                Test->TestTrue(TEXT("The other player cannot press this button"),Wrong.StartsWith(TEXT("error: No runtime button")));
+                const FString Activate=UTurboMCPEditToolset::EditTurboMCPMenuActivate(Sides[Current].Token,Button);Record(Activate);
+                Test->TestTrue(TEXT("Menu activation is sent"),Activate.StartsWith(TEXT("menu activation requested")));
+            }
+            Step=3;return false;
+        }
+        if (Step==3) {Check(TEXT("after Settings"),TEXT("screen: Settings"),2);Hold(Back);Step=4;return false;}
+        if (Step==4) {Check(TEXT("after the first Back"),TEXT("screen: Pause"),2);Hold(Back);Step=5;return false;}
+        Check(TEXT("after the second Back"),TEXT("screen: Gameplay"),1);
+        if (Current==1) {for (FSide& Side:Sides) if (Side.Fixture.IsValid()) Side.Fixture->Destroy();return true;}
+        Current=1;Step=1;return false;
+    }
+private:
+    int32 Current=0;
+    int32 Step=0;
+    FString OtherMenu;
+    APlayerController* Controller(const FSide& Side) const
+    {
+        return Side.World.IsValid()?Side.World->GetGameInstance()->GetLocalPlayerByIndex(Side.PlayerIndex)->GetPlayerController(Side.World.Get()):nullptr;
+    }
+    bool Spawn(FSide& Side)
+    {
+        // CommonUI needs the Slate user of its player. Slate creates it on the first focus.
+        Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Side.Token,TEXT("focus"),TEXT(""),TEXT(""),TEXT("")));
+        UClass* Class=LoadClass<AActor>(nullptr,TEXT("/Script/TurboMCPTest.TurboMCPCommonPlayFixture"));
+        const FIntProperty* Index=Class?FindFProperty<FIntProperty>(Class,TEXT("PlayerIndex")):nullptr;
+        if (!Test->TestTrue(TEXT("Menu fixture class"),Index && Side.World.IsValid())) return false;
+        AActor* Actor=Side.World->SpawnActorDeferred<AActor>(Class,FTransform::Identity);
+        if (!Test->TestNotNull(TEXT("Menu fixture"),Actor)) return false;
+        Index->SetPropertyValue_InContainer(Actor,Side.PlayerIndex);
+        Actor->FinishSpawning(FTransform::Identity);
+        Side.Fixture=Actor;
+        return true;
+    }
+    // The fixture facts that input to another player must not change. The pause state is shared, so it is not one.
+    FString Menu(const FSide& Side)
+    {
+        struct {FString ReturnValue;} Args;
+        if (!Side.Fixture.IsValid()) return TEXT("fixture missing");
+        Side.Fixture->ProcessEvent(Side.Fixture->FindFunctionChecked(TEXT("Describe")),&Args);
+        Record(FString::Printf(TEXT("player %d of %s: %s"),Side.PlayerIndex,*Side.World->GetPathName(),*Args.ReturnValue));
+        TArray<FString> Fields;Args.ReturnValue.ParseIntoArray(Fields,TEXT("; "));
+        FString Out;
+        for (const FString& Field:Fields)
+            if (Field.StartsWith(TEXT("screen:")) || Field.StartsWith(TEXT("tab:")) || Field.StartsWith(TEXT("pauses:")) || Field.StartsWith(TEXT("routing mode:"))) Out+=Field+TEXT("; ");
+        return Out;
+    }
+    void Check(const TCHAR* When,const TCHAR* Screen,int32 ActiveWidgets)
+    {
+        const FString Own=Menu(Sides[Current]);
+        Test->TestTrue(FString::Printf(TEXT("Player %d %s: %s"),Current,When,Screen),Own.Contains(Screen));
+        Test->TestEqual(FString::Printf(TEXT("The other player keeps its menu state %s"),When),Menu(Sides[1-Current]),OtherMenu);
+        for (int32 Index=0;Index<2;++Index)
+        {
+            const FString State=UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Sides[Index].Token,TEXT(""),0);
+            const FString Expected=FString::Printf(TEXT("CommonUI active widgets: %d "),Index==Current?ActiveWidgets:1);
+            if (!Test->TestTrue(FString::Printf(TEXT("State of player %d reads its own widgets %s"),Index,When),State.Contains(Expected))) Record(State);
+        }
+    }
+    void Hold(const TCHAR* Key)
+    {
+        const FString Out=UTurboMCPEditToolset::EditTurboMCPPlayInput(Sides[Current].Token,TEXT("hold"),Key,TEXT(""),TEXT("0.15"));Record(Out);
+        Test->TestTrue(FString::Printf(TEXT("%s is sent to player %d"),Key,Current),Out.StartsWith(TEXT("play input: routed ")));
+    }
+    FString FocusedButton(const FSide& Side) const
+    {
+        APlayerController* Player=Controller(Side);
+        for (TObjectIterator<UUserWidget> It;It;++It)
+            if (It->GetWorld()==Side.World.Get() && It->GetOwningPlayer()==Player && It->GetClass()->GetName()==TEXT("TurboMCPCommonPlayButton")
+                && (It->HasUserFocus(Player) || It->HasUserFocusedDescendants(Player))) return It->GetPathName();
+        return FString();
+    }
+};
+
+// Reads the exact targets from discovery, in player order.
+static TArray<FString> PlayTargetTokens(const FString& List)
+{
+    TArray<FString> Lines,Tokens;List.ParseIntoArrayLines(Lines);
+    for (const FString& Line:Lines)
+        if (Line.StartsWith(TEXT("target: "))) {FString Token,Tail;Line.Mid(8).Split(TEXT(";"),&Token,&Tail);Tokens.Add(Token);}
+    return Tokens;
+}
+
+// Two clients in one process. It owns only the PIE session it starts and never saves editor preferences or project assets.
 class FPlayTargetProbe : public IAutomationLatentCommand
 {
     FAutomationTestBase* Test;
@@ -448,9 +577,10 @@ class FPlayTargetProbe : public IAutomationLatentCommand
     TArray<FString> Tokens;
     TArray<TWeakObjectPtr<UWorld>> Worlds;
     int32 Stage=0;
-    double Deadline=FPlatformTime::Seconds()+45;
+    double Deadline=FPlatformTime::Seconds()+90;
     double Next=0;
-    FString Evidence=TEXT("Focused PIE target isolation; not the full CommonPlay suite.\n");
+    FMenuIsolation Menus;
+    FString Evidence;
     FString GamepadHold;
     int32 GamepadTarget=1;
     bool WasActive=false;
@@ -458,7 +588,7 @@ class FPlayTargetProbe : public IAutomationLatentCommand
     void Record(const FString& Text)
     {
         Evidence+=Text+TEXT("\n");
-        FFileHelper::SaveStringToFile(Evidence,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow/common-play.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        FFileHelper::SaveStringToFile(Evidence,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow/play-clients.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     }
 public:
     explicit FPlayTargetProbe(FAutomationTestBase* InTest):Test(InTest) {}
@@ -491,9 +621,7 @@ public:
                     && Context.World()->GetGameViewport() && Context.World()->GetGameViewport()->GetGameViewportWidget().IsValid()) Worlds.Add(Context.World());
             if (Worlds.Num()!=2) return false;
             const FString List=UTurboMCPReadToolset::ReadTurboMCPPlayInputState(TEXT("list"));Record(List);
-            TArray<FString> Lines;List.ParseIntoArrayLines(Lines);
-            for (const FString& Line:Lines)
-                if (Line.StartsWith(TEXT("target: "))) {FString Token,Tail;Line.Mid(8).Split(TEXT(";"),&Token,&Tail);Tokens.Add(Token);}
+            Tokens=PlayTargetTokens(List);
             if (!Test->TestEqual(TEXT("Two local targets discovered"),Tokens.Num(),2)) return true;
             Test->TestTrue(TEXT("Legacy alias refuses ambiguity"),UTurboMCPReadToolset::ReadTurboMCPPlayInputState(TEXT("pie:0")).Contains(TEXT("exactly one live PIE world")));
             // Match tokens by reported world identity, not context ordering.
@@ -560,7 +688,24 @@ public:
             Record(FString::Printf(TEXT("Gamepad result for client %d: %s; selected player axis set: %s"),GamepadTarget,
                 GamepadHold.StartsWith(TEXT("error:"))?TEXT("refused"):TEXT("admitted"),SelectedDown?TEXT("yes"):TEXT("no")));
             if (GamepadTarget==1) {GamepadTarget=0;Stage=3;return false;}
-            GEditor->RequestEndPlayMap();Stage=5;return false;
+            // Each client window is captured by its token.
+            for (int32 Index=0;Index<2;++Index)
+            {
+                const FString Capture=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),Tokens[Index],TEXT(""));Record(Capture);
+                Test->TestTrue(TEXT("Client capture names its world"),Capture.Contains(TEXT("\nimage: ")) && Capture.Contains(TEXT("world: ")+Worlds[Index]->GetPathName()));
+            }
+            const FString Ambiguous=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),TEXT("pie"),TEXT(""));Record(Ambiguous);
+            Test->TestTrue(TEXT("A capture that names no client refuses and names discovery"),Ambiguous.StartsWith(TEXT("error:")) && Ambiguous.Contains(TEXT("Target=list")));
+            Menus.Test=Test;Menus.Record=[this](const FString& Text){Record(Text);};
+            Menus.Sides={{Tokens[0],Worlds[0],0},{Tokens[1],Worlds[1],0}};
+            Stage=5;return false;
+        }
+        if (Stage==5)
+        {
+            if (!Worlds[0].IsValid() || !Worlds[1].IsValid()) {Test->AddError(TEXT("A client ended early."));return true;}
+            Next=FPlatformTime::Seconds()+0.5;
+            if (Menus.Update()) {GEditor->RequestEndPlayMap();Stage=6;}
+            return false;
         }
         if (GEditor->IsPlaySessionInProgress()) return false;
         OwnsPlay=false;
@@ -568,16 +713,157 @@ public:
             Test->TestTrue(TEXT("Ended-session token refuses"),UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Token).StartsWith(TEXT("error:")));
         const FString EditorConsole=UTurboMCPPreviewToolset::PreviewTurboMCPDiagnosticConsole(TEXT("editor"),TEXT("Log list LogTemp"));Record(EditorConsole);
         Test->TestTrue(TEXT("Console names no other world after play ends"),EditorConsole.Contains(TEXT("Other live worlds in this process: none")));
-        Record(TEXT("Two-client probe finished; assertions determine result. No full-suite claim."));return true;
+        Record(TEXT("Two-client probe finished; assertions determine result."));return true;
     }
 };
+
+// Two local players in one PIE client. Input, state and capture must use the player that the request names.
+class FSplitScreenLoop : public IAutomationLatentCommand
+{
+    FAutomationTestBase* Test;
+    TWeakObjectPtr<UWorld> World;
+    TArray<FString> Tokens;
+    FMenuIsolation Menus;
+    FString Evidence;
+    FPlatformUserId SecondUser=PLATFORMUSERID_NONE;
+    int32 Stage=0;
+    double Next=FPlatformTime::Seconds()+2;
+    double Deadline=FPlatformTime::Seconds()+90;
+    bool SecondHadDevice=false;
+    bool RestoreActive=false;
+    bool WasActive=false;
+    void Record(const FString& Text)
+    {
+        Evidence+=Text+TEXT("\n");
+        FFileHelper::SaveStringToFile(Evidence,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow/split-screen.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    }
+    FString Input(const FString& Target,const TCHAR* Action,const TCHAR* Key=TEXT(""),const TCHAR* Value=TEXT(""),const TCHAR* Seconds=TEXT(""))
+    {
+        const FString Out=UTurboMCPEditToolset::EditTurboMCPPlayInput(Target,Action,Key,Value,Seconds);Record(Out);return Out;
+    }
+    APlayerController* Player(int32 Index) const {return World->GetGameInstance()->GetLocalPlayerByIndex(Index)->GetPlayerController(World.Get());}
+    void HoldAxis(int32 Index)
+    {
+        Test->TestFalse(TEXT("Focus of the named player"),Input(Tokens[Index],TEXT("focus")).StartsWith(TEXT("error:")));
+        const FString Out=Input(Tokens[Index],TEXT("hold"),TEXT("Gamepad_RightX"),TEXT("0.5"),TEXT("1"));
+        Test->TestTrue(TEXT("The answer names the player that got the axis"),Out.Contains(FString::Printf(TEXT("for player %d,"),Index)));
+    }
+    void CheckAxis(int32 Index)
+    {
+        Test->TestTrue(TEXT("The named player got the axis"),Player(Index)->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f);
+        Test->TestEqual(TEXT("The other player did not get the axis"),Player(1-Index)->GetInputAnalogKeyState(EKeys::Gamepad_RightX),0.f);
+        Input(Tokens[Index],TEXT("release"));
+    }
+    FIntPoint CaptureSize(const FString& Target,FString& Out)
+    {
+        Out=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),Target,TEXT(""));Record(Out);
+        Test->TestTrue(TEXT("Viewport capture: ")+Target,Out.Contains(TEXT("\nimage: ")));
+        FString Before,After,Width,Height;
+        if (!Out.Split(TEXT("\nsize: "),&Before,&After) || !After.Split(TEXT("x"),&Width,&Height)) return FIntPoint::ZeroValue;
+        return FIntPoint(FCString::Atoi(*Width),FCString::Atoi(*Height));
+    }
+    void CheckCaptures()
+    {
+        FString Whole,First,Second;
+        const FIntPoint All=CaptureSize(TEXT("pie"),Whole),A=CaptureSize(Tokens[0],First),B=CaptureSize(Tokens[1],Second);
+        Test->TestTrue(TEXT("The whole capture names both players"),Whole.Contains(TEXT("2 local players exist")) && Whole.Contains(Tokens[0]) && Whole.Contains(Tokens[1]));
+        Test->TestTrue(TEXT("A player capture names its player"),First.Contains(TEXT("player 0 of 2")) && Second.Contains(TEXT("player 1 of 2")));
+        const bool Rows=A.X==All.X && B.X==All.X && FMath::Abs(A.Y+B.Y-All.Y)<=1;
+        const bool Columns=A.Y==All.Y && B.Y==All.Y && FMath::Abs(A.X+B.X-All.X)<=1;
+        Test->TestTrue(TEXT("The two player areas make the whole image"),All.X>0 && A.X>0 && A.Y>0 && B.X>0 && B.Y>0 && (Rows || Columns));
+    }
+public:
+    explicit FSplitScreenLoop(FAutomationTestBase* InTest):Test(InTest) {}
+    ~FSplitScreenLoop() {if (RestoreActive && FSlateApplication::IsInitialized()) FSlateApplication::Get().OnApplicationActivationChanged(WasActive);}
+    bool Update() override
+    {
+        const double Now=FPlatformTime::Seconds();if (Now<Next) return false;Next=Now+0.5;
+        if (Now>Deadline) {Test->AddError(TEXT("Split-screen workflow timed out."));return true;}
+        if (Stage>0 && Stage<7 && !World.IsValid()) {Test->AddError(TEXT("The play session ended early."));return true;}
+        switch (Stage)
+        {
+        case 0:
+            if (!GEditor || !GEditor->PlayWorld || !GEditor->PlayWorld->GetFirstPlayerController()) return false;
+            World=GEditor->PlayWorld;
+            if (!Test->TestNotNull(TEXT("Second local player"),UGameplayStatics::CreatePlayer(World.Get(),-1,true))) return true;
+            Stage=1;return false;
+        case 1:
+        {
+            const FString List=UTurboMCPReadToolset::ReadTurboMCPPlayInputState(TEXT("list"));Record(List);
+            Tokens=PlayTargetTokens(List);
+            if (!Test->TestEqual(TEXT("Two players discovered"),Tokens.Num(),2)) return true;
+            WasActive=FSlateApplication::Get().IsActive();RestoreActive=true;FSlateApplication::Get().OnApplicationActivationChanged(true);
+            SecondUser=World->GetGameInstance()->GetLocalPlayerByIndex(1)->GetPlatformUserId();
+            SecondHadDevice=IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(SecondUser).IsValid();
+            const FString Alias=UTurboMCPReadToolset::ReadTurboMCPPlayInputState(TEXT("pie:0"),TEXT(""),0);Record(Alias);
+            Test->TestTrue(TEXT("A read that names no player says which player it used"),Alias.Contains(TEXT("2 local players exist; this answer is for player 0")) && Alias.Contains(Tokens[0]));
+            Test->TestTrue(TEXT("An input that names no player refuses"),Input(TEXT("pie:0"),TEXT("hold"),TEXT("K"),TEXT(""),TEXT("0.1")).StartsWith(TEXT("error: pie:0 requires exactly one local player")));
+            const FString State=UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[1],TEXT(""),0);Record(State);
+            Test->TestTrue(TEXT("The second player is readable before its first input"),State.Contains(TEXT("\nplayer: 1;")) && !State.Contains(TEXT("player selection:")));
+            Test->TestEqual(TEXT("A read maps no device"),IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(SecondUser).IsValid(),SecondHadDevice);
+            Input(Tokens[1],TEXT("focus"));
+            const FString Hold=Input(Tokens[1],TEXT("hold"),TEXT("K"),TEXT(""),TEXT("1"));
+            Test->TestTrue(TEXT("The answer names the second player"),Hold.Contains(TEXT("for player 1,")));
+            Test->TestEqual(TEXT("The answer discloses a virtual device"),Hold.Contains(TEXT("input device: virtual")),!SecondHadDevice);
+            Stage=2;return false;
+        }
+        case 2:
+            Test->TestTrue(TEXT("The second player got the key"),Player(1)->IsInputKeyDown(EKeys::K));
+            Test->TestFalse(TEXT("The first player did not get the key"),Player(0)->IsInputKeyDown(EKeys::K));
+            Test->TestTrue(TEXT("The first player state says that the key went elsewhere"),UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[0],TEXT(""),0).Contains(TEXT("last synthetic key: K (sent to another target)")));
+            Input(Tokens[1],TEXT("release"));HoldAxis(1);Stage=3;return false;
+        case 3:
+        {
+            CheckAxis(1);
+            // Unreal gives the gamepad of player 0 to player 1 with this project setting.
+            Input(Tokens[0],TEXT("focus"));
+            {
+                TGuardValue<bool> Offset(GetMutableDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds,true);
+                Test->TestTrue(TEXT("A redirected gamepad key refuses"),Input(Tokens[0],TEXT("hold"),TEXT("Gamepad_RightX"),TEXT("0.5"),TEXT("1")).Contains(TEXT("would redirect this input to the next local player")));
+            }
+            HoldAxis(0);Stage=4;return false;
+        }
+        case 4:
+            CheckAxis(0);
+            Menus.Test=Test;Menus.Record=[this](const FString& Text){Record(Text);};
+            Menus.Sides={{Tokens[0],World,0},{Tokens[1],World,1}};
+            CheckCaptures();Stage=5;return false;
+        case 5:
+            if (Menus.Update()) Stage=6;
+            return false;
+        default: break;
+        }
+        const FString Result=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT(""),TEXT(""));
+        if (!Result.Contains(TEXT("played for"))) {Stage=7;return false;}
+        Record(Result);
+        // test-play-targets checks each listed warning.
+        Test->TestTrue(TEXT("No runtime errors"),Result.Contains(TEXT(" and 0 error(s) in the window")));
+        Test->TestEqual(TEXT("Play end removes the virtual device"),IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(SecondUser).IsValid(),SecondHadDevice);
+        Test->TestTrue(TEXT("An ended player refuses a capture"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),Tokens[1],TEXT("")).StartsWith(TEXT("error:")));
+        return true;
+    }
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSplitScreenTest,"TurboMCP.Workflow.SplitScreen",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPSplitScreenTest::RunTest(const FString&)
+{
+    TurboMCPPlayTest::IgnoreReaderFixtureErrors();
+    const FString Start=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("35"),TEXT(""));
+    if (Start.StartsWith(TEXT("error:")) || Start.Contains(TEXT("already playing"))) {AddError(Start);return false;}
+    ADD_LATENT_AUTOMATION_COMMAND(FSplitScreenLoop(this));return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayClientsTest,"TurboMCP.Workflow.PlayClients",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPlayClientsTest::RunTest(const FString&)
+{
+    ADD_LATENT_AUTOMATION_COMMAND(FPlayTargetProbe(this));return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCommonPlayTest,"TurboMCP.Workflow.CommonPlay",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCommonPlayTest::RunTest(const FString&)
 {
-    if (FPlatformMisc::GetEnvironmentVariable(TEXT("TMCP_PIE_TARGET_ONLY"))==TEXT("1"))
-    { ADD_LATENT_AUTOMATION_COMMAND(FPlayTargetProbe(this)); return true; }
     TestTrue(TEXT("Invocation without PIE refuses"),UTurboMCPPreviewToolset::PreviewTurboMCPPlayInvoke(TEXT("/Missing"),TEXT("/Missing"),TEXT("RecordEvent"),TEXT("{}")).Contains(TEXT("live in-process PIE")));
+    TurboMCPPlayTest::IgnoreReaderFixtureErrors();
     FString Start=UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("55"),TEXT(""));
     if (Start.StartsWith(TEXT("error:")) || Start.Contains(TEXT("already playing"))) {AddError(Start);return false;}
     ADD_LATENT_AUTOMATION_COMMAND(FCommonPlayLoop(this));return true;

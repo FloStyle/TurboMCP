@@ -5,7 +5,7 @@ Use this scenario to check what a model sees, which control it chooses, and what
 ## Tool roles and sequence
 
 1. Start a bounded owned play session with `ReadTurboMCPPlayCheck`. Choose a duration long enough for the planned steps (maximum 600 seconds); return to normal editor frames between calls. Do not take ownership of an existing user session.
-2. Capture `LookTurboMCPCapture` with `Mode="viewport"`, `Target="pie"`, and empty `Asset`, `GraphName` and `Size`. It includes the game and Slate/UMG overlay, excludes editor chrome, and reports world identity and actual pixel dimensions. It requires exactly one in-process PIE world. It does not resize or move the camera.
+2. Capture `LookTurboMCPCapture` with `Mode="viewport"`, `Target="pie"`, and empty `Asset`, `GraphName` and `Size`. It includes the game and Slate/UMG overlay, excludes editor chrome, and reports world identity and actual pixel dimensions. With `pie` it requires exactly one in-process PIE world. With several clients or in split screen, use an exact target from `ReadTurboMCPPlayInputState(Target="list")`. It does not resize or move the camera.
 3. Use native SlateInspector `Snapshot` to identify the play window, then `Observe` its subtree and `Snapshot` it to discover visible control refs. Prefer a current visible control ref over guessed screen coordinates. The fixture uses a fresh snapshot before each action.
 4. Call native `Click` for the intended button ref. Allow normal game ticks. Capture again and inspect the new state. If nothing changed, investigate focus, visibility and input routing; do not repeatedly click blindly.
 5. Repeat for Settings, Back and Purchase. The expected final state is Purchase complete, with exactly one purchase callback.
@@ -25,7 +25,7 @@ Reproduce with `python Tools/execute-tests.py --profile engine --suites test-vis
 
 - CommonUI activation stacks, CommonButton styles, controller focus, Back routing and input-mode changes.
 - Text entry, disabled controls, modal dialogs, scrolling and localization.
-- Multiple players, viewport/camera selection, standalone processes and high-DPI extremes.
+- Viewport/camera selection, standalone processes and high-DPI extremes.
 
 This is a passed Slate menu scenario, not blanket acceptance of those cases. Existing tools are reused: unique TurboMCP workflow review coverage stays 38/125.
 

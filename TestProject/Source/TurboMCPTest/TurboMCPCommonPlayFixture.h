@@ -91,11 +91,15 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UFUNCTION() FString Describe() const;
+    // The local player that owns the menu. Set it before BeginPlay.
+    UPROPERTY() int32 PlayerIndex=0;
 private:
+    APlayerController* GetMenuPlayer() const;
     UPROPERTY() TObjectPtr<UTurboMCPCommonPlayRoot> Root;
     UPROPERTY() TObjectPtr<UInputMappingContext> Mapping;
     UPROPERTY() TObjectPtr<UEnhancedInputComponent> Input;
     int32 PauseCount=0;
+    bool OwnsPause=false;
     int32 LookCount=0;
     float LookYaw=0;
 };
