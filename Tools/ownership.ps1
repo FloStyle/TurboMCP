@@ -101,6 +101,33 @@ function Read-TurboMCPLease {
     return $lease
 }
 
+function Test-TurboMCPRecordedProcessAlive {
+    <#
+    .SYNOPSIS
+        Whether the process that a record file names is still the process that was recorded.
+
+    .DESCRIPTION
+        Windows reuses process ids, so a live id alone does not prove it. A process that started after the
+        record was written is another process. When the query fails or gives no start time, the answer is true:
+        the caller then refuses, which is the safe direction.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][int] $ProcessId,
+        [Parameter(Mandatory)][string] $RecordPath
+    )
+
+    # Get-Process gives no start time for a process of another user; the CIM record does.
+    try {
+        $process = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
+        $recorded = (Get-Item -LiteralPath $RecordPath -ErrorAction Stop).LastWriteTimeUtc
+    } catch { return $true }
+    if (-not $process) { return $false }
+    if (-not $process.CreationDate) { return $true }
+    # The minute absorbs a correction of the system clock between the two times.
+    return $process.CreationDate.ToUniversalTime() -le $recorded.AddMinutes(1)
+}
+
 function Get-TurboMCPLeaseConflict {
     <#
     .SYNOPSIS
@@ -139,9 +166,10 @@ function Get-TurboMCPLeaseConflict {
         }
     }
 
+    $leasePath = Get-TurboMCPLeasePath -RepoRoot $RepoRoot
     $ownerAlive = $false
     if ($lease.Pid) {
-        $ownerAlive = [bool](Get-Process -Id ([int]$lease.Pid) -ErrorAction SilentlyContinue)
+        $ownerAlive = Test-TurboMCPRecordedProcessAlive -ProcessId ([int]$lease.Pid) -RecordPath $leasePath
     }
     $projectMatches = (-not $Project) -or (-not $lease.Project) -or ($lease.Project -eq $Project)
 
@@ -168,7 +196,7 @@ function Get-TurboMCPLeaseConflict {
     # existed: it keeps the strict behaviour, because the conservative direction for an unreadable claim is to
     # refuse rather than to assume.
     if ($lease.PSObject.Properties.Name -contains 'EditorPid' -and $lease.EditorPid) {
-        $editorAlive = [bool](Get-Process -Id ([int]$lease.EditorPid) -ErrorAction SilentlyContinue)
+        $editorAlive = Test-TurboMCPRecordedProcessAlive -ProcessId ([int]$lease.EditorPid) -RecordPath $leasePath
         if (-not $editorAlive) {
             return [pscustomobject]@{
                 State = 'editor-gone'; Blocking = $false
@@ -212,7 +240,6 @@ function Get-TurboMCPLeaseConflict {
         }
     } catch { $age = '' }
     $liveness = if ($ownerAlive) { 'the owning process is still alive' } else { 'the owning process is gone' }
-    $leasePath = Get-TurboMCPLeasePath -RepoRoot $RepoRoot
     $reason = ("another owner holds it: '{0}' (pid {1}){2}; {3}. Release it with -Stop, or delete {4} if the " +
                "run is over.") -f $lease.OwnerId, $lease.Pid, $age, $liveness, $leasePath
     return [pscustomobject]@{
