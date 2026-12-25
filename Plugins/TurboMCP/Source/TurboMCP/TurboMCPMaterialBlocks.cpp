@@ -414,6 +414,13 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		return FTurboMCPMaterial::KeyOf(&A) < FTurboMCPMaterial::KeyOf(&B);
 	});
 
+	// A crossing moves these inputs to a new usage node, so no reroute removal may move them again.
+	TSet<FString> CrossingRefs;
+	for (const FCrossing& Crossing : OutPlan.Crossings)
+	{
+		CrossingRefs.Append(Crossing.ConsumerRefs);
+	}
+
 	TSet<UMaterialExpression*> MaterialOutputSources;
 	for (const FString& Output : FTurboMCPMaterial::ConnectedOutputs(Read))
 		MaterialOutputSources.Add(FTurboMCPMaterial::OutputSource(Read, Output, false));
@@ -480,8 +487,12 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		Removal.BlockIndex = RerouteBlock;
 		for (const FLink* Link : *Readers)
 		{
-			++Removal.InputsToRetarget;
-			Removal.ConsumerRefs.Add(ConsumerRef(Link->ReaderKey, Link->InputIndex));
+			FString Ref = ConsumerRef(Link->ReaderKey, Link->InputIndex);
+			if (!CrossingRefs.Contains(Ref))
+			{
+				++Removal.InputsToRetarget;
+				Removal.ConsumerRefs.Add(MoveTemp(Ref));
+			}
 		}
 
 		OutPlan.InBlockReroutes.Add(MoveTemp(Removal));
