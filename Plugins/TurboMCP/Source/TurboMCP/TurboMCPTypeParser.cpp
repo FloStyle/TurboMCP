@@ -313,11 +313,20 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	if (bCompilerReads && (CastField<FTextProperty>(Property.Get()) || Property->Identical(Compiled.GetObjAddress(), Imported.GetObjAddress())))
 		return FString();
 
+	// The compiler text of a Transform has the rotation in degrees, so a rotated quaternion never reads back exactly.
+	auto SameValue = [&Property, Struct](const void* A, const void* B)
+	{
+		if (!Struct || Struct->Struct != TBaseStructure<FTransform>::Get()) return Property->Identical(A, B);
+		const FTransform& Left = *static_cast<const FTransform*>(A);
+		const FTransform& Right = *static_cast<const FTransform*>(B);
+		return Left.GetTranslation() == Right.GetTranslation() && Left.GetScale3D() == Right.GetScale3D()
+			&& Left.GetRotation().Equals(Right.GetRotation());
+	};
 	FString Canonical;
 	FDefaultConstructedPropertyElement ReadBack(Property.Get());
 	if (!FBlueprintEditorUtils::PropertyValueToString_Direct(Property.Get(), static_cast<const uint8*>(Imported.GetObjAddress()), Canonical, nullptr)
 		|| !FBlueprintEditorUtils::PropertyValueFromString_Direct(Property.Get(), Canonical, static_cast<uint8*>(ReadBack.GetObjAddress()), nullptr, PPF_None)
-		|| !Property->Identical(ReadBack.GetObjAddress(), Imported.GetObjAddress()))
+		|| !SameValue(ReadBack.GetObjAddress(), Imported.GetObjAddress()))
 		return FString::Printf(TEXT("the Blueprint compiler cannot read this value exactly; the nearest text that it reads is '%s'."), *Canonical);
 	InOutDefault = MoveTemp(Canonical);
 	return FString();
