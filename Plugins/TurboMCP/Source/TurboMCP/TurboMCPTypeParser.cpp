@@ -276,9 +276,8 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	Property->LinkWithoutChangingOffset(Archive);
 
 	// Two readers exist. ImportText reads the property text that the engine exports, for example (X=100).
-	// The compiler reads a default with PropertyValueFromString_Direct. For Vector, Rotator, Transform and
-	// LinearColor it reads another form, for an integer it reads a leading zero as octal, and on a failure it
-	// keeps the type default without an error. So the stored text must be a text that the compiler reads.
+	// The compiler uses PropertyValueFromString_Direct, which has another form for Vector, Rotator, Transform and
+	// LinearColor, and reads a leading zero as octal. On a failure it keeps the type default without an error.
 	FDefaultConstructedPropertyElement Compiled(Property.Get());
 	const bool bCompilerReads = FBlueprintEditorUtils::PropertyValueFromString_Direct(
 		Property.Get(), InOutDefault, static_cast<uint8*>(Compiled.GetObjAddress()), nullptr, PPF_None);

@@ -70,7 +70,7 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
     const FString Report=TEXT("variable: ")+Name+TEXT("\nbefore: ")+Flags(Before)+TEXT("\nafter: ")+Flags(Planned)
         +(bStraySpawnFlag?TEXT("\nrepair: Expose on Spawn is stored only as a property flag. An edit moves it to the metadata that the details panel uses."):TEXT(""))
         +TEXT("\nDeclaration flags only. Compile separately to update generated properties and spawn/access behavior; then inspect compiler diagnostics before saving. Existing external references are not validated. Private is Blueprint access metadata, not a security boundary. No compile or save was requested.");
-    // A stray flag is a change only when the request names Expose on Spawn; the compiled result stays the same.
+    // A stray flag is a change only when the request names Expose on Spawn. The compiled result stays the same.
     if (Flags(Before)==Flags(Planned) && (!bStraySpawnFlag || ExposeOnSpawn.IsEmpty())) return TEXT("unchanged\nRequested flags already match.\n")+Report;
     if (!Edit) return TEXT("unchanged\npreview: declaration flag changes\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable.");

@@ -308,8 +308,8 @@ void FTurboMCPStruct::FindReaders(const UUserDefinedStruct* InStruct,
 	}
 
 	// Readers are loaded assets, not a complete registry-wide dependency scan.
-	// Count member declarations, local variables, fields of other structs and graph nodes that carry the
-	// struct (including make/break operations and map-value pin types), then list each asset once.
+	// Count the variables, the fields of other structs and the graph nodes that carry the struct.
+	// The key type and the value type of a map both count. List each asset once.
 	// A user struct can be a member only of a Blueprint class, so the Blueprint stands for its data assets.
 	auto Carries = [InStruct](const FEdGraphPinType& Type)
 	{
