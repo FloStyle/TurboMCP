@@ -70,7 +70,7 @@ bool FTurboMCPCaptureSelectionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Original membership restored"), Panel->GetSelectedNodes().Contains(Original));
     TestTrue(TEXT("Target membership restored"), Panel->GetSelectedNodes().Contains(Target));
 
-    // Issue #64: the probe uses the shared node rule, so an ambiguous key refuses with the shared text.
+    // The probe uses the shared node rule, so an ambiguous key refuses with the shared text.
     Original->NodeGuid = FGuid(0xabcdef11, 1, 2, 3);
     Target->NodeGuid = FGuid(0xabcdef22, 4, 5, 6);
     const TArray<UEdGraphNode*> Pair{Original, Target};

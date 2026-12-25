@@ -5,7 +5,7 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
@@ -33,7 +33,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesTest,
 bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
 {
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyValues_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_PropertyValues"), BPTYPE_Normal,
+    UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_PropertyValues"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("PropertyValuesTest"), false);
     if (!TestNotNull(TEXT("Widget Blueprint fixture"), BP)) return false;
     UTextBlock* Label = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));

@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphPatch.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPGraphTextLex.h"
 
 #include "TurboMCPAssetResolver.h"
@@ -433,7 +434,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		{
 			OutPlan.Refusals.Add(FString::Printf(
 				TEXT("line %d, column %d: the form '%s' names no node, and PATCH CHANGES EXISTING NODES rather "
-					"than adding them. Use P/E-GRAPH-APPEND to add a block, or P/E-GRAPH-REPLACE to rewrite a "
+					"than adding them. Use PreviewTurboMCPGraphAppend to add a block, or PreviewTurboMCPGraphReplace to rewrite a "
 					"body."),
 				Form.Line, Form.Column, *Form.TypeId));
 			continue;
@@ -516,7 +517,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 			int32 TagEnd = INDEX_NONE;
 			Directive.FindChar(TEXT(':'), TagEnd);
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: PATCH does not support the directive %s. It supports ")
-				TEXT("tmcp-unlink-v1 only. Use P/E-GRAPH-REPLACE to remove a node."), Line.Number,
+				TEXT("tmcp-unlink-v1 only. Use PreviewTurboMCPGraphReplace to remove a node."), Line.Number,
 				*(TagEnd == INDEX_NONE ? Directive : Directive.Left(TagEnd))));
 			continue;
 		}
@@ -601,7 +602,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 	if (OutPlan.Updates.Num() == 0 && OutPlan.Breaks.Num() == 0 && OutPlan.Refusals.Num() == 0)
 	{
 		OutPlan.Refusals.Add(TEXT("the text describes no existing node, so there is nothing to patch. Use "
-			"P/E-GRAPH-APPEND to add a block."));
+			"PreviewTurboMCPGraphAppend to add a block."));
 	}
 	if (OutPlan.Refusals.Num() > 0)
 	{
@@ -689,7 +690,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		if (Response.Response == CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE || Response.Response == CONNECT_RESPONSE_MAKE_WITH_PROMOTION)
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: the link %s needs an automatic conversion (%s), and Patch does not ")
-				TEXT("support a conversion node. Add the conversion node with P/E-GRAPH-APPEND, then link it."),
+				TEXT("support a conversion node. Add the conversion node with PreviewTurboMCPGraphAppend, then link it."),
 				Make.Line, *Make.Describe(), *Response.Message.ToString()));
 			continue;
 		}
@@ -812,7 +813,7 @@ FString FTurboMCPGraphPatch::RenderPreview(const FPlan& InPlan)
 		{
 			Out += FString::Printf(TEXT("\n    refused %s"), *Refusal);
 		}
-		return Out;
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(AllRefusals, TEXT("\n"))), Out);
 	}
 
 	Out += TEXT("\n; a preview changes NOTHING. Call the edit to write it.");
@@ -988,11 +989,12 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		// Inside a host undo capture the capture keeps a transaction open, so the owned undo cannot run.
 		if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
 		const bool bVerified = bUndone && RestorationVerified();
-		OutError = FString::Printf(TEXT("%s: %s; %s; compile=not_run; save=not_requested"),
+		OutError = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("%s: %s; %s; compile=not_run; save=not_requested"),
 			bVerified ? TEXT("unchanged") : TEXT("partial"), *Reason,
 			bVerified ? TEXT("rollback=complete; the node set, the links, the described pin defaults and the dirty state match the state before the call")
 				: (bUndone ? TEXT("rollback=undo_applied; restoration=not_verified; inspect the graph before retrying")
-					: TEXT("rollback=failed or left to the undo of the host; inspect the graph before retrying")));
+					: TEXT("rollback=failed or left to the undo of the host; inspect the graph before retrying"))),
+			bVerified ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
 		return false;
 	};
 

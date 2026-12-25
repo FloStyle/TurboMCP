@@ -7,7 +7,7 @@
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/BoxComponent.h"
@@ -49,7 +49,7 @@ bool FTurboMCPNodeTypeBoundEventTest::RunTest(const FString& Parameters)
     // Child widget: the bound event ID is offered, appended once, and read back as the same ID.
     UPackage* WidgetPackage = CreatePackage(*(TEXT("/Game/Tests/BoundEventIds_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     Packages.Add(WidgetPackage);
-    UWidgetBlueprint* Widget = TurboMCPWidgetOps::CreateWidgetBlueprint(WidgetPackage, TEXT("WBP_BoundEventIds"), BPTYPE_Normal,
+    UWidgetBlueprint* Widget = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(WidgetPackage, TEXT("WBP_BoundEventIds"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("BoundEventIdTest"), false);
     if (!TestNotNull(TEXT("Widget fixture"), Widget)) return false;
     UButton* Button = Widget->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Purchase"));
