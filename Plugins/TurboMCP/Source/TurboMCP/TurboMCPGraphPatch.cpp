@@ -332,7 +332,7 @@ namespace
 	/**
 	 * Lists the links that the literals of a text without link edits break. The graph copy is made only for a
 	 * changed literal that can rebuild a node with links. A copy that fails gives no list and no refusal: the
-	 * literals are valid, and the edit reports a link that it did not plan.
+	 * literals are valid, and the edit reports a link that it did not plan. A broken link is never a refusal.
 	 */
 	void MeasureLiteralLinks(UBlueprint* InBlueprint, UEdGraph* InGraph, FTurboMCPGraphPatch::FPlan& OutPlan)
 	{
@@ -359,6 +359,13 @@ namespace
 				FString Error;
 				if (!SetLiteral(Scratch.Graph, PinByName(Node, Form.Name), Unquote(Form.Value), bDifferent, Error)) return;
 			}
+		}
+		// The engine can insert a conversion node when it makes a link again. The edit undoes such a patch, so the
+		// preview must not announce it as possible.
+		if (Scratch.Graph->Nodes.Num() != InGraph->Nodes.Num())
+		{
+			OutPlan.Refusals.Add(TEXT("the literal makes the engine add or remove a node to keep a link, and Patch does not support that."));
+			return;
 		}
 		CollectLinks(InGraph, OutPlan.LinksBefore);
 		MeasureLinks(InGraph, Scratch.Graph, OutPlan);

@@ -69,15 +69,19 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     }
     // SF-08: a category-only change is one editor undo step.
     auto CountCategory=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.Category; return FName();};
+    // The setters recompile the struct, so each step must keep the stored default.
+    auto CountDefault=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.DefaultValue; return FString();};
     TestTrue(TEXT("Category-only change"),Edit(TEXT("Count: int, category=Stats")).StartsWith(TEXT("changed:")));
     TestEqual(TEXT("Category-only change observed"),CountCategory(),FName(TEXT("Stats")));
+    TestEqual(TEXT("Category-only change keeps the default"),CountDefault(),FString(TEXT("5")));
     TestTrue(TEXT("Category-only change is one editor undo step"),GEditor && GEditor->UndoTransaction());
     TestEqual(TEXT("Undo restores the category"),CountCategory(),FName(TEXT("Item")));
+    TestEqual(TEXT("Undo keeps the default"),CountDefault(),FString(TEXT("5")));
+    TestTrue(TEXT("Default set before the rejected edit"),Edit(TEXT("Count: int, default=7")).StartsWith(TEXT("changed:")));
     const FString RejectedDefault=Edit(TEXT("Count: int, default=not_an_integer"));
     TestTrue(TEXT("Rejected default reports partial"),RejectedDefault.StartsWith(TEXT("partial:")));
     // F04: the refused text must not replace the stored default.
-    for (const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count"))
-        TestEqual(TEXT("Rejected default keeps the stored default"),D.DefaultValue,FString(TEXT("5")));
+    TestEqual(TEXT("Rejected default keeps the stored default"),CountDefault(),FString(TEXT("7")));
     const FString InvalidNew=UTurboMCPEditToolset::EditTurboMCPStructNew(Path+TEXT("_InvalidDefault"),TEXT("Count: int, default=not_an_integer")); AddInfo(InvalidNew);
     TestTrue(TEXT("Rejected new default reports partial"),InvalidNew.StartsWith(TEXT("partial:")));
     UPackage* DependentPackage = CreatePackage(*(Path + TEXT("_Dependent")));

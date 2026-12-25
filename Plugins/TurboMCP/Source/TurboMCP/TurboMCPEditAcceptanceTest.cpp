@@ -16,7 +16,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/TimelineTemplate.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/Pawn.h"
+#include "GameFramework/Character.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_SpawnActorFromClass.h"
@@ -162,8 +162,8 @@ bool FTurboMCPPreviewIsolationTest::RunTest(const FString& Parameters)
     TArray<FString> SharedTitles;
     for (const FString& Id : FTurboMCPNodeType::AvailableTypeIds(F.Blueprint, F.Graph))
     {
-        if (TimelineType.IsEmpty() && Id.Contains(TEXT("Add Timeline"))) TimelineType = Id;
-        if (ComponentType.IsEmpty() && Id.StartsWith(TEXT("Add Component|")) && Id.Contains(TEXT("Point Light"))) ComponentType = Id;
+        if (TimelineType.IsEmpty() && Id.Contains(TEXT("AddTimeline..."))) TimelineType = Id;
+        if (ComponentType.IsEmpty() && Id.StartsWith(TEXT("AddComponent|")) && Id.EndsWith(TEXT("|AddSpotLightComponent"))) ComponentType = Id;
         // EditableText and EditableTextBox give this function the same menu title.
         if (Id.Contains(TEXT("SetIsReadOnly")) && !Id.StartsWith(TEXT("Function|"))) SharedTitles.Add(Id);
     }
@@ -363,7 +363,7 @@ bool FTurboMCPGraphEditAcceptanceTest::RunTest(const FString& Parameters)
                 Form(PrintA, TEXT(" InString \"") + Value.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")).Replace(TEXT("\n"), TEXT("\\n")) + TEXT("\""))); },
             [&] {
                 TestTrue(Label + TEXT(": the stored value is exact"), PrintA->FindPinChecked(TEXT("InString"))->DefaultValue.Equals(Value, ESearchCase::CaseSensitive));
-                const FString Read = UTurboMCPReadToolset::ReadTurboMCPGraphLoad(Asset, GraphName, TEXT("edit"), TEXT("bodies"), 0, 100000);
+                const FString Read = UTurboMCPReadToolset::ReadTurboMCPGraphLoad(Asset, GraphName, TEXT("edit"), TEXT("bodies"), 0, 24000);
                 const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphReplace(Asset, GraphName, Read);
                 AddInfo(Label + TEXT(" read: ") + Read.Left(1500) + TEXT("\nreplace: ") + Preview.Left(900));
                 TestTrue(Label + TEXT(": the edit export replaces itself without a change"), Preview.Contains(TEXT("no changes requested")));
@@ -431,13 +431,13 @@ bool FTurboMCPGraphEditAcceptanceTest::RunTest(const FString& Parameters)
     // A class literal alone rebuilds the result pin, so the plan lists the link that the new class breaks.
     {
         UK2Node_SpawnActorFromClass* Spawn = F.Place(NewObject<UK2Node_SpawnActorFromClass>(F.Graph, NAME_None, RF_Transactional), 300, 900);
-        Schema->TrySetDefaultObject(*Spawn->GetClassPin(), APawn::StaticClass());
-        UK2Node_CallFunction* Controller = NewObject<UK2Node_CallFunction>(F.Graph, NAME_None, RF_Transactional);
-        Controller->SetFromFunction(APawn::StaticClass()->FindFunctionByName(TEXT("GetController")));
-        F.Place(Controller, 700, 900);
-        Link(Spawn, TEXT("ReturnValue"), Controller, TEXT("self"));
+        Schema->TrySetDefaultObject(*Spawn->GetClassPin(), ACharacter::StaticClass());
+        UK2Node_CallFunction* Jump = NewObject<UK2Node_CallFunction>(F.Graph, NAME_None, RF_Transactional);
+        Jump->SetFromFunction(ACharacter::StaticClass()->FindFunctionByName(TEXT("Jump")));
+        F.Place(Jump, 700, 900);
+        Link(Spawn, TEXT("ReturnValue"), Jump, TEXT("self"));
         const FString Text = Form(Spawn, FString::Printf(TEXT(" %s \"/Script/Engine.Actor\""), *Spawn->GetClassPin()->PinName.ToString()));
-        const FString Broken = F.Id(Spawn) + TEXT(":ReturnValue -> ") + F.Id(Controller) + TEXT(":self");
+        const FString Broken = F.Id(Spawn) + TEXT(":ReturnValue -> ") + F.Id(Jump) + TEXT(":self");
         F.Package->SetDirtyFlag(false);
         const FString Before = F.State();
         const FString Planned = UTurboMCPPreviewToolset::PreviewTurboMCPGraphPatch(Asset, GraphName, Text);
@@ -447,7 +447,24 @@ bool FTurboMCPGraphEditAcceptanceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Class literal: the preview changes nothing"), F.State(), Before);
         EditAndUndo(TEXT("Class literal"), [&] { return UTurboMCPEditToolset::EditTurboMCPGraphPatch(Asset, GraphName, Text); },
             [&] { return Spawn->GetClassPin()->DefaultObject == AActor::StaticClass() && Spawn->FindPinChecked(TEXT("ReturnValue"))->LinkedTo.IsEmpty()
-                && Controller->FindPinChecked(TEXT("self"))->LinkedTo.IsEmpty(); });
+                && Jump->FindPinChecked(TEXT("self"))->LinkedTo.IsEmpty(); });
+
+        // An actor feeds a pawn pin through a conversion node, which a patch may not add. The preview must refuse
+        // it, because the edit undoes it.
+        Schema->TrySetDefaultObject(*Spawn->GetClassPin(), APawn::StaticClass());
+        UK2Node_CallFunction* GetController = NewObject<UK2Node_CallFunction>(F.Graph, NAME_None, RF_Transactional);
+        GetController->SetFromFunction(APawn::StaticClass()->FindFunctionByName(TEXT("GetController")));
+        F.Place(GetController, 700, 1100);
+        Link(Spawn, TEXT("ReturnValue"), GetController, TEXT("self"));
+        F.Package->SetDirtyFlag(false);
+        const FString BeforeConversion = F.State();
+        for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPGraphPatch(Asset, GraphName, Text),
+            UTurboMCPEditToolset::EditTurboMCPGraphPatch(Asset, GraphName, Text)})
+        {
+            AddInfo(TEXT("Conversion: ") + Answer);
+            TestTrue(TEXT("Class literal with a conversion node: refused"), Answer.Contains(TEXT("add or remove a node to keep a link")));
+        }
+        TestEqual(TEXT("Class literal with a conversion node: nothing changed"), F.State(), BeforeConversion);
     }
     return !HasAnyErrors();
 }
