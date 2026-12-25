@@ -65,9 +65,8 @@ def snapshot(repo,run):
     return record
 
 
-def restore(repo,run):
-    """Caller must hold engine/repository locks and prove no editor is alive."""
-    repo=Path(repo).resolve();run=Path(run).resolve()
+def _load(repo,run):
+    """The pending recovery record of this checkout, after every check that needs no write."""
     record=json.loads((run/'recovery.json').read_text(encoding='utf8'))
     if record['repo']!=str(repo) or record['boundary']!='TestProject/Content':
         raise ValueError('Recovery belongs to another checkout or boundary')
@@ -75,49 +74,74 @@ def restore(repo,run):
         raise ValueError('Only a pending recovery can be restored; completed runs cannot overwrite new work')
     content=repo/record['boundary']
     if not content.resolve().is_relative_to(repo):raise ValueError('Fixture boundary escapes the checkout')
-    current=files(content)
     backup=files(run/'fixture-backup')
     expected=record['files']
     # Verify the entire backup before touching any candidate file.
     if set(backup)!=set(expected) or any(digest(backup[n])!=expected[n] for n in expected):
         raise ValueError('Recovery backup is incomplete or changed; nothing restored')
     for name in expected:
-        destination=content/name
-        if not destination.resolve().is_relative_to(content.resolve()):
+        if not (content/name).resolve().is_relative_to(content.resolve()):
             raise ValueError('Unsafe recovery destination')
-    for name in expected:
-        destination=content/name;destination.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copyfile(backup[name],destination)
-    for name in set(current)-set(expected):
-        destination=current[name]
-        if not destination.resolve().is_relative_to(content.resolve()):
-            raise ValueError('Unsafe fixture cleanup destination')
-        destination.unlink()
-    actual=files(content)
-    if set(actual)!=set(expected) or any(digest(actual[n])!=expected[n] for n in expected):
-        raise RuntimeError('Fixture restoration did not match the snapshot')
-    record['restored_side_effects']=_restore_side_effects(repo,run,record.get('side_effects',{}))
-    record['state']='restored';atomic_json(run/'recovery.json',record)
-    return len(expected)
-
-
-def _restore_side_effects(repo,run,saved):
-    """Put each expected side-effect file back to its run-start state. Returns the names that changed."""
-    restored=[]
-    for name,expected in sorted(saved.items()):
+    for name,saved in record.get('side_effects',{}).items():
         if name not in EXPECTED_SIDE_EFFECTS:raise ValueError('Recovery names an unexpected side-effect file')
         path=repo/name
         if path.is_symlink() or not path.resolve().is_relative_to(repo):raise ValueError('Unsafe side-effect destination')
-        current=digest(path) if path.is_file() else None
-        if current==expected:continue
-        if expected is None:path.unlink()
-        else:
-            backup=run/'side-effect-backup'/name
-            if digest(backup)!=expected:raise ValueError('Side-effect backup changed; nothing restored')
-            path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(backup,path)
-        if (digest(path) if path.is_file() else None)!=expected:raise RuntimeError('Side-effect restoration did not match the snapshot')
-        restored.append(name)
-    return restored
+        if saved is not None and digest(run/'side-effect-backup'/name)!=saved:
+            raise ValueError('Side-effect backup changed; nothing restored')
+    return record
+
+
+def _changes(repo,run,record):
+    """Each file that differs from the snapshot: {repo-relative name: its backup, or None for a new file}."""
+    content=record['boundary']
+    expected={content+'/'+name:(saved,run/'fixture-backup'/name) for name,saved in record['files'].items()}
+    expected.update({name:(None,None) for name in (content+'/'+extra for extra in files(repo/content)) if name not in expected})
+    expected.update({name:(saved,run/'side-effect-backup'/name if saved is not None else None)
+                     for name,saved in record.get('side_effects',{}).items()})
+    return {name:backup for name,(saved,backup) in sorted(expected.items())
+            if (digest(repo/name) if (repo/name).is_file() else None)!=saved}
+
+
+def planned(repo,run):
+    """What restore() would do now: {repo-relative name: 'replace', 'delete' or 'recreate'}. Writes nothing."""
+    repo=Path(repo).resolve();run=Path(run).resolve()
+    return {name:'delete' if backup is None else 'replace' if (repo/name).is_file() else 'recreate'
+            for name,backup in _changes(repo,run,_load(repo,run)).items()}
+
+
+def restore(repo,run):
+    """Put the fixtures back to the run-start state. Keeps a copy of each file that it replaces or deletes.
+
+    Caller must hold engine/repository locks and prove no editor is alive. Nothing here can tell a change of
+    the run from later work of a person, so every changed file goes to <run>/displaced first.
+    """
+    repo=Path(repo).resolve();run=Path(run).resolve()
+    record=_load(repo,run)
+    changes=_changes(repo,run,record)
+    kept=run/'displaced'
+    if kept.exists():kept=run/('displaced-'+uuid.uuid4().hex[:8])  # A failed restore already kept copies here.
+    present=[name for name in changes if (repo/name).is_file()]
+    for name in present:
+        copy=kept/name;copy.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(repo/name,copy)
+        if digest(copy)!=digest(repo/name):raise RuntimeError('A changed file could not be copied; nothing restored')
+    if present:
+        record.setdefault('displaced',[]).extend((kept/name).relative_to(run).as_posix() for name in present)
+        atomic_json(run/'recovery.json',record)
+    for name,backup in changes.items():
+        path=repo/name
+        if backup is None:path.unlink()
+        else:path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(backup,path)
+    if _changes(repo,run,record):raise RuntimeError('Fixture restoration did not match the snapshot')
+    record['restored_side_effects']=[name for name in changes if name in record.get('side_effects',{})]
+    record['state']='restored';atomic_json(run/'recovery.json',record)
+    return len(record['files'])
+
+
+def displaced(run):
+    """The run-relative copies of the files that the restore of this run replaced or deleted."""
+    record=json.loads((Path(run)/'recovery.json').read_text(encoding='utf8'))
+    return list(record.get('displaced',[]))
 
 
 def restored_side_effects(run):
