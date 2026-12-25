@@ -1,0 +1,250 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_ExecutionSequence.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_IfThenElse.h"
+#include "K2Node_MultiGate.h"
+#include "K2Node_SwitchInteger.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/AutomationTest.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPNodeId.h"
+#include "UObject/Package.h"
+#include "UObject/StructOnScope.h"
+
+namespace
+{
+	const FName ThenPin = UEdGraphSchema_K2::PN_Then;
+	const FName ElsePin = UEdGraphSchema_K2::PN_Else;
+	const FName ExecPin = UEdGraphSchema_K2::PN_Execute;
+
+	/** One transient Blueprint with a function graph and the integer variables A, B and Next. */
+	struct FCollapseFixture
+	{
+		explicit FCollapseFixture(FAutomationTestBase& InTest) : Test(InTest)
+		{
+			Package = CreatePackage(*(TEXT("/Game/Tests/CollapseSafety_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+			Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_CollapseSafety"),
+				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			FEdGraphPinType Integer;
+			Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
+			for (const FName Name : {FName(TEXT("A")), FName(TEXT("B")), FName(TEXT("Next"))})
+			{
+				FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, Integer, TEXT("0"));
+			}
+			AddFunction(TEXT("Flow"));
+		}
+
+		~FCollapseFixture()
+		{
+			Package->SetDirtyFlag(false);
+		}
+
+		/** Makes a new empty function graph and selects it for the next nodes. */
+		void AddFunction(const FString& InName)
+		{
+			GraphName = InName;
+			UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Blueprint->GetPathName(), InName, TEXT(""), TEXT("Out:int"));
+			Graph = nullptr;
+			for (UEdGraph* Candidate : Blueprint->FunctionGraphs)
+			{
+				if (Candidate->GetName() == InName) Graph = Candidate;
+			}
+			check(Graph);
+			Entry = nullptr;
+			Result = nullptr;
+			for (UEdGraphNode* Node : Graph->Nodes)
+			{
+				if (UK2Node_FunctionEntry* Found = Cast<UK2Node_FunctionEntry>(Node)) Entry = Found;
+				if (UK2Node_FunctionResult* Found = Cast<UK2Node_FunctionResult>(Node)) Result = Found;
+			}
+			check(Entry && Result);
+			Entry->FindPinChecked(ThenPin)->BreakAllPinLinks();
+			Result->NodePosX = 4000;
+		}
+
+		template <typename NodeType>
+		NodeType* Add(TFunctionRef<void(NodeType&)> InSetup = [](NodeType&) {})
+		{
+			NodeType* Node = NewObject<NodeType>(Graph, NAME_None, RF_Transactional);
+			InSetup(*Node);
+			Graph->AddNode(Node, false, false);
+			Node->CreateNewGuid();
+			Node->AllocateDefaultPins();
+			Node->NodePosX = 400 * (++NodeCount);
+			return Node;
+		}
+
+		UK2Node_VariableSet* Set(const FName InName, const TCHAR* InValue)
+		{
+			UK2Node_VariableSet* Node = Add<UK2Node_VariableSet>([InName](UK2Node_VariableSet& New) { New.VariableReference.SetSelfMember(InName); });
+			Node->FindPinChecked(InName)->DefaultValue = InValue;
+			return Node;
+		}
+
+		UK2Node_VariableGet* Get(const FName InName)
+		{
+			return Add<UK2Node_VariableGet>([InName](UK2Node_VariableGet& New) { New.VariableReference.SetSelfMember(InName); });
+		}
+
+		UK2Node_CallFunction* Call(UClass* InClass, const FName InName)
+		{
+			return Add<UK2Node_CallFunction>([InClass, InName](UK2Node_CallFunction& New) { New.SetFromFunction(InClass->FindFunctionByName(InName)); });
+		}
+
+		void Link(UEdGraphNode* InFrom, const FName InOutput, UEdGraphNode* InTo, const FName InInput)
+		{
+			Test.TestTrue(FString::Printf(TEXT("Fixture link %s to %s"), *InOutput.ToString(), *InInput.ToString()),
+				GetDefault<UEdGraphSchema_K2>()->TryCreateConnection(InFrom->FindPinChecked(InOutput, EGPD_Output), InTo->FindPinChecked(InInput, EGPD_Input)));
+		}
+
+		static TArray<FString> Ids(std::initializer_list<UEdGraphNode*> InNodes)
+		{
+			TArray<FString> Out;
+			for (UEdGraphNode* Node : InNodes) Out.Add(TurboMCPNodeId::MakeForNode(Node, true));
+			return Out;
+		}
+
+		FString Preview(std::initializer_list<UEdGraphNode*> InNodes) const
+		{
+			return UTurboMCPPreviewToolset::PreviewTurboMCPGraphCollapse(Blueprint->GetPathName(), GraphName, Ids(InNodes), GraphName + TEXT("Part"), TEXT("function"));
+		}
+
+		FString Edit(std::initializer_list<UEdGraphNode*> InNodes) const
+		{
+			return UTurboMCPEditToolset::EditTurboMCPGraphCollapse(Blueprint->GetPathName(), GraphName, Ids(InNodes), GraphName + TEXT("Part"), TEXT("function"));
+		}
+
+		/** The edit and the preview refuse, both name `InName`, and no node moves. */
+		void TestRefused(const TCHAR* InWhat, std::initializer_list<UEdGraphNode*> InNodes, const FString& InName)
+		{
+			const int32 NodesBefore = Graph->Nodes.Num();
+			const int32 GraphsBefore = Blueprint->FunctionGraphs.Num();
+			Package->SetDirtyFlag(false);
+			for (const FString& Answer : {Preview(InNodes), Edit(InNodes)})
+			{
+				if (!Answer.StartsWith(TEXT("unchanged")) || !Answer.Contains(InName))
+				{
+					Test.AddError(FString::Printf(TEXT("%s: expected a refusal that names '%s', got: %s"), InWhat, *InName, *Answer));
+				}
+			}
+			Test.TestEqual(FString(InWhat) + TEXT(": node count"), Graph->Nodes.Num(), NodesBefore);
+			Test.TestEqual(FString(InWhat) + TEXT(": function count"), Blueprint->FunctionGraphs.Num(), GraphsBefore);
+			Test.TestFalse(FString(InWhat) + TEXT(": package stays clean"), Package->IsDirty());
+		}
+
+		/** Compiles, runs the current function from zero, and gives the values "A,B,Next". */
+		FString Run()
+		{
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			UFunction* Function = Blueprint->GeneratedClass->FindFunctionByName(*GraphName);
+			if (!Test.TestTrue(TEXT("Fixture compiles"), Blueprint->Status != BS_Error && Function != nullptr)) return FString();
+			UObject* Object = Blueprint->GeneratedClass->GetDefaultObject();
+			const FIntProperty* Properties[] = {FindFProperty<FIntProperty>(Blueprint->GeneratedClass, TEXT("A")),
+				FindFProperty<FIntProperty>(Blueprint->GeneratedClass, TEXT("B")), FindFProperty<FIntProperty>(Blueprint->GeneratedClass, TEXT("Next"))};
+			for (const FIntProperty* Property : Properties) Property->SetPropertyValue_InContainer(Object, 0);
+			FStructOnScope Parameters(Function);
+			Object->ProcessEvent(Function, Parameters.GetStructMemory());
+			return FString::Printf(TEXT("%d,%d,%d"), Properties[0]->GetPropertyValue_InContainer(Object),
+				Properties[1]->GetPropertyValue_InContainer(Object), Properties[2]->GetPropertyValue_InContainer(Object));
+		}
+
+		FAutomationTestBase& Test;
+		UPackage* Package = nullptr;
+		UBlueprint* Blueprint = nullptr;
+		UEdGraph* Graph = nullptr;
+		FString GraphName;
+		UK2Node_FunctionEntry* Entry = nullptr;
+		UK2Node_FunctionResult* Result = nullptr;
+		int32 NodeCount = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseFlowTest, "TurboMCP.Workflow.CollapseFlow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseFlowTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	{
+		// A false condition stops the flow. After a collapse, the call would continue to Next.
+		UK2Node_IfThenElse* Branch = F.Add<UK2Node_IfThenElse>();
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		Branch->GetConditionPin()->DefaultValue = TEXT("false");
+		F.Link(F.Entry, ThenPin, Branch, ExecPin);
+		F.Link(Branch, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.TestRefused(TEXT("Branch with an open output"), {Branch, SetA}, FString::Printf(TEXT("Execution output 'else' of node '%s' has no link"), *FCollapseFixture::Ids({Branch})[0]));
+		TestTrue(TEXT("Branch with nothing after the selection is accepted"), F.Preview({Branch, SetA, Next}).StartsWith(TEXT("would change")));
+		F.Link(Branch, ElsePin, Next, ExecPin);
+		TestTrue(TEXT("Branch with two linked outputs is accepted"), F.Preview({Branch, SetA}).StartsWith(TEXT("would change")));
+		const FString Before = F.Run();
+		const FString Edit = F.Edit({Branch, SetA});
+		TestTrue(TEXT("Branch is collapsed: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+		TestEqual(TEXT("Branch result"), F.Run(), Before);
+	}
+	{
+		// The first output leaves the selection. The Return node would then end the function before the second output.
+		F.AddFunction(TEXT("Early"));
+		UK2Node_ExecutionSequence* Sequence = F.Add<UK2Node_ExecutionSequence>();
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("1"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, Sequence, ExecPin);
+		F.Link(Sequence, TEXT("then_0"), SetA, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetB, ExecPin);
+		F.TestRefused(TEXT("Sequence whose first output leaves"), {Sequence, SetA, SetB}, TEXT("'then_1'"));
+	}
+	{
+		// Only the last output leaves the selection, so the first output ends inside the function as before.
+		F.AddFunction(TEXT("Late"));
+		UK2Node_ExecutionSequence* Sequence = F.Add<UK2Node_ExecutionSequence>();
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("2"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("3"));
+		F.Link(F.Entry, ThenPin, Sequence, ExecPin);
+		F.Link(Sequence, TEXT("then_0"), SetA, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetB, ExecPin);
+		F.Link(SetB, ThenPin, Next, ExecPin);
+		TestEqual(TEXT("Sequence before"), F.Run(), FString(TEXT("1,2,3")));
+		const FString Edit = F.Edit({Sequence, SetA, SetB});
+		TestTrue(TEXT("Sequence whose last output leaves is collapsed: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+		TestEqual(TEXT("Sequence after"), F.Run(), FString(TEXT("1,2,3")));
+	}
+	{
+		F.AddFunction(TEXT("Switches"));
+		UK2Node_SwitchInteger* Switch = F.Add<UK2Node_SwitchInteger>([](UK2Node_SwitchInteger& New) { New.bHasDefaultPin = false; });
+		Switch->AddPinToSwitchNode();
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, Switch, ExecPin);
+		F.Link(Switch, TEXT("0"), Next, ExecPin);
+		F.TestRefused(TEXT("Switch without a Default output"), {Switch}, TEXT("has no Default output"));
+	}
+	{
+		F.AddFunction(TEXT("Gates"));
+		UK2Node_MultiGate* Gate = F.Add<UK2Node_MultiGate>();
+		F.Link(F.Entry, ThenPin, Gate, ExecPin);
+		F.TestRefused(TEXT("MultiGate"), {Gate}, TEXT("keeps its state"));
+	}
+	{
+		// Without a continuation, no path reaches the Return node, so the value of SetA would be lost.
+		F.AddFunction(TEXT("Values"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, SetA, ExecPin);
+		F.Link(SetA, TEXT("Output_Get"), F.Result, TEXT("Out"));
+		F.TestRefused(TEXT("Output value without a continuation"), {SetA}, TEXT("'Output_Get'"));
+	}
+	return true;
+}
+#endif
