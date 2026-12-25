@@ -19,6 +19,7 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "Engine/Blueprint.h"
 #include "K2Node.h"
+#include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
@@ -251,12 +252,21 @@ namespace
 			// target has to declare, rather than the pin's display text.
 			if (const UK2Node_Variable* VariableNode = Cast<UK2Node_Variable>(InNode))
 			{
-				if (VariableNode->VariableReference.IsLocalScope()) return false;
+				// A variable of another object belongs to the class of that object, so the target needs no such member.
+				if (VariableNode->VariableReference.IsLocalScope() || !VariableNode->VariableReference.IsSelfContext()) return false;
 				OutKind = TEXT("variable");
 				OutName = VariableNode->GetVarName().ToString();
 				return !OutName.IsEmpty();
 			}
 			return false;
+		}
+
+		if (const UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(InNode))
+		{
+			if (!DelegateNode->DelegateReference.IsSelfContext()) return false;
+			OutKind = TEXT("event dispatcher");
+			OutName = DelegateNode->GetPropertyName().ToString();
+			return !OutName.IsEmpty();
 		}
 
 		if (const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(InNode))
@@ -280,27 +290,13 @@ namespace
 		return false;
 	}
 
-	/**
-	 * Whether the Blueprint declares a variable of this name.
-	 *
-	 * THE VARIABLE LIST IS READ FROM `NewVariables`, WHICH IS THE AUTHORITATIVE SELF-CONTAINED LIST, rather
-	 * than from generated class members: a Blueprint that has just been edited may not have regenerated its
-	 * class yet, and this check runs in `Plan`, which must not depend on a compile having happened.
-	 */
-	bool BlueprintHasVariable(const UBlueprint* InBlueprint, const FString& InName)
+	/** Whether the Blueprint has a property of this type and name: a variable, a component, a dispatcher or an inherited member. */
+	template <typename PropertyType>
+	bool BlueprintHasProperty(const UBlueprint* InBlueprint, const FString& InName)
 	{
-		if (InBlueprint == nullptr)
-		{
-			return false;
-		}
-		for (const FBPVariableDescription& Variable : InBlueprint->NewVariables)
-		{
-			if (Variable.VarName.ToString().Equals(InName, ESearchCase::CaseSensitive))
-			{
-				return true;
-			}
-		}
-		return false;
+		// Each structural edit rebuilds the skeleton class, so it is current without a compile.
+		return InBlueprint != nullptr && InBlueprint->SkeletonGeneratedClass != nullptr
+			&& FindFProperty<PropertyType>(InBlueprint->SkeletonGeneratedClass, *InName) != nullptr;
 	}
 
 	/** Whether the Blueprint declares or inherits a callable function of this name. */
@@ -557,7 +553,11 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 		bool bPresent = false;
 		if (Kind == TEXT("variable"))
 		{
-			bPresent = BlueprintHasVariable(TargetBlueprint, Name);
+			bPresent = BlueprintHasProperty<FProperty>(TargetBlueprint, Name);
+		}
+		else if (Kind == TEXT("event dispatcher"))
+		{
+			bPresent = BlueprintHasProperty<FMulticastDelegateProperty>(TargetBlueprint, Name);
 		}
 		else if (Kind == TEXT("function"))
 		{

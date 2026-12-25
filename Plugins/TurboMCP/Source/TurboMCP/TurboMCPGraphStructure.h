@@ -85,7 +85,7 @@ public:
 	 */
 	struct FMissingMember
 	{
-		/** `variable`, `function` or `event`. */
+		/** `variable`, `event dispatcher`, `function` or `event`. */
 		FString Kind;
 
 		/** The member's name as the source node refers to it. */

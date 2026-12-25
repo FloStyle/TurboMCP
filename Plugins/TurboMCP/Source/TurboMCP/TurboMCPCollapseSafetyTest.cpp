@@ -7,6 +7,9 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "K2Node_CallDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_Composite.h"
@@ -40,10 +43,10 @@ namespace
 	/** One transient Blueprint with a function graph and the integer variables A, B and Next. */
 	struct FCollapseFixture
 	{
-		explicit FCollapseFixture(FAutomationTestBase& InTest) : Test(InTest)
+		explicit FCollapseFixture(FAutomationTestBase& InTest, UClass* InParent = AActor::StaticClass()) : Test(InTest)
 		{
 			Package = CreatePackage(*(TEXT("/Game/Tests/CollapseSafety_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-			Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_CollapseSafety"),
+			Blueprint = FKismetEditorUtilities::CreateBlueprint(InParent, Package, TEXT("BP_CollapseSafety"),
 				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 			FEdGraphPinType Integer;
 			Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
@@ -376,6 +379,49 @@ bool FTurboMCPCollapseUndoTest::RunTest(const FString&)
 		}
 		GEditor->UndoTransaction();
 		TestEqual(Node->GetName() + TEXT(" position after undo"), Node->NodePosX, Before);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopyMembersTest, "TurboMCP.Workflow.CopyMembers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCopyMembersTest::RunTest(const FString&)
+{
+	FCollapseFixture Source(*this, ACharacter::StaticClass());
+	FCollapseFixture Target(*this, ACharacter::StaticClass());
+	const auto Copy = [&Source, &Target](std::initializer_list<UEdGraphNode*> InNodes)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphCopy(Source.Blueprint->GetPathName(), Source.GraphName, FCollapseFixture::Ids(InNodes),
+			Target.Blueprint->GetPathName(), Target.GraphName, TEXT(""));
+	};
+	{
+		// The component is an inherited member, and MaxWalkSpeed belongs to the component.
+		UK2Node_VariableGet* Movement = Source.Get(TEXT("CharacterMovement"));
+		UK2Node_VariableSet* Speed = Source.Add<UK2Node_VariableSet>([](UK2Node_VariableSet& New)
+		{
+			New.VariableReference.SetExternalMember(GET_MEMBER_NAME_CHECKED(UCharacterMovementComponent, MaxWalkSpeed), UCharacterMovementComponent::StaticClass());
+		});
+		Source.Link(Movement, TEXT("CharacterMovement"), Speed, UEdGraphSchema_K2::PN_Self);
+		const FString Answer = Copy({Movement, Speed});
+		TestTrue(TEXT("Inherited component and its variable: ") + Answer, Answer.StartsWith(TEXT("changed")) && Answer.Contains(TEXT("internal links re-made: 1 of 1")));
+	}
+	{
+		FEdGraphPinType Integer;
+		Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
+		FBlueprintEditorUtils::AddMemberVariable(Source.Blueprint, TEXT("OnlyInSource"), Integer, TEXT("0"));
+		const FString Answer = Copy({Source.Get(TEXT("OnlyInSource"))});
+		TestTrue(TEXT("Missing variable: ") + Answer, Answer.StartsWith(TEXT("unchanged")) && Answer.Contains(TEXT("variable 'OnlyInSource'")));
+	}
+	{
+		const FString Added = UTurboMCPEditToolset::EditTurboMCPDispatcherAdd(Source.Blueprint->GetPathName(), TEXT("OnDone"), TEXT(""));
+		UK2Node_CallDelegate* Call = Source.Add<UK2Node_CallDelegate>([&Source](UK2Node_CallDelegate& New)
+		{
+			New.SetFromProperty(FindFProperty<FMulticastDelegateProperty>(Source.Blueprint->SkeletonGeneratedClass, TEXT("OnDone")), true, Source.Blueprint->SkeletonGeneratedClass);
+		});
+		const FString Missing = Copy({Call});
+		TestTrue(TEXT("Missing dispatcher: ") + Added + TEXT("\n") + Missing, Missing.StartsWith(TEXT("unchanged")) && Missing.Contains(TEXT("event dispatcher 'OnDone'")));
+		UTurboMCPEditToolset::EditTurboMCPDispatcherAdd(Target.Blueprint->GetPathName(), TEXT("OnDone"), TEXT(""));
+		const FString Answer = Copy({Call});
+		TestTrue(TEXT("Dispatcher of the target: ") + Answer, Answer.StartsWith(TEXT("changed")));
 	}
 	return true;
 }
