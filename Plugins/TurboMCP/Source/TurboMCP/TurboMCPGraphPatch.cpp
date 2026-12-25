@@ -13,6 +13,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPNameLength.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -55,6 +56,7 @@ namespace
             || Pin->bDefaultValueIsReadOnly || Pin->bDefaultValueIsIgnored || Pin->LinkedTo.Num()
             || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
         { Error = TEXT("pin cannot accept a literal default"); return false; }
+        if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
         FString Parsed; TObjectPtr<UObject> Object = nullptr; FText Text;
         Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
         Error = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);

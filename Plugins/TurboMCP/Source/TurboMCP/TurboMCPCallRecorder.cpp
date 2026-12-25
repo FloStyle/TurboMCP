@@ -36,6 +36,7 @@
 #include "Logging.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPCallLog.h"
+#include "TurboMCPNameLength.h"
 
 namespace
 {
@@ -372,6 +373,12 @@ namespace
             {
                 Call->Finish(AliasError, true, ETurboMCPRefusal::UnknownField);
                 return MakeFulfilledPromise<FToolResult>(MakeError(AliasError)).GetFuture();
+            }
+            FString LengthError;
+            if (!TurboMCPNameLength::CheckArguments(*Function, NormalizedInput, LengthError))
+            {
+                Call->Finish(LengthError, true, ETurboMCPRefusal::InvalidArgument);
+                return MakeFulfilledPromise<FToolResult>(MakeError(LengthError)).GetFuture();
             }
 
             const bool bAssetEdit = ToolName.StartsWith(TEXT("EditTurboMCP"))
