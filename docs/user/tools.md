@@ -349,6 +349,8 @@ The confirmation token covers each listed item. A change to a slot content, a tr
 
 The edit applies the final state of each row in one owned transaction, then reads each row back. A table that changed after planning is refused.
 
+A composite table has no rows of its own: the engine copies its rows from its parent tables. The preview and the edit refuse a composite table, and the refusal names the parent table of each requested row. `ReadTurboMCPDataTable` names the parent tables of a composite table and the source table of each shown row. An edit of a parent table updates the loaded composite tables.
+
 The engine keeps the namespace and the key of a localized text such as `NSLOCTEXT("Items", "Sword", "Sword")`. It makes a new key when the namespace has the ID of another package, for example `Items [0123456789ABCDEF]`, or when the key is empty. The answer then has a note. An equal text that the row already has keeps its key, except in an instanced struct. To set your own key, write the namespace without the ID in brackets. The property value tools use the same rule.
 
 ### Reads during a play session

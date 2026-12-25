@@ -439,6 +439,68 @@ namespace
 			}
 		}
 	}
+
+	/** The refusal of a row edit in a composite table. It names the table that supplies each requested row. */
+	FString CompositeRefusal(const UDataTable* Table, const TArray<FRowOp>& Ops)
+	{
+		FString Out = FString::Printf(TEXT("error: %s is a composite data table, which does not support row edits. The engine copies its rows from its ")
+			TEXT("parent tables again at each load, and a change here is lost. Edit the row in its parent table. Nothing was written.%s\nrequested rows:"),
+			*Table->GetPathName(), *DescribeParentTables(Table));
+		TSet<FName> Listed;
+		for (const FRowOp& Op : Ops)
+		{
+			const FName RowName(*Op.RowName);
+			if (Listed.Contains(RowName)) continue;
+			if (Listed.Num() >= MaxCompositeLines)
+			{
+				Out += TEXT("\n  (more requested rows not shown)");
+				break;
+			}
+			Listed.Add(RowName);
+			const UDataTable* Source = FindRowSource(Table, RowName);
+			Out += FString::Printf(TEXT("\n  %s: %s"), *Op.RowName, Source != nullptr ? *Source->GetPathName() : TEXT("no parent table has this row"));
+		}
+		return Out;
+	}
+}
+
+const UDataTable* FindRowSource(const UDataTable* Table, FName RowName)
+{
+	// The engine builds no rows for a composite table that depends on itself, so the limit only stops a loop.
+	for (int32 Depth = 0; Table != nullptr && Depth < 64; ++Depth)
+	{
+		const UCompositeDataTable* Composite = Cast<UCompositeDataTable>(Table);
+		if (Composite == nullptr) return Table->GetRowMap().Contains(RowName) ? Table : nullptr;
+		// The last parent with the row and the same row struct supplies it, as in UCompositeDataTable::UpdateCachedRowMap.
+		Table = nullptr;
+		const TArray<UDataTable*>& Parents = Composite->GetParentTables();
+		for (int32 Index = Parents.Num() - 1; Index >= 0 && Table == nullptr; --Index)
+		{
+			const UDataTable* Parent = Parents[Index];
+			if (Parent != nullptr && Parent->GetRowStruct() == Composite->GetRowStruct() && Parent->GetRowMap().Contains(RowName)) Table = Parent;
+		}
+	}
+	return nullptr;
+}
+
+FString DescribeParentTables(const UDataTable* Table)
+{
+	const UCompositeDataTable* Composite = Cast<UCompositeDataTable>(Table);
+	if (Composite == nullptr) return FString();
+	const TArray<UDataTable*>& Parents = Composite->GetParentTables();
+	FString Out = FString::Printf(TEXT("\nparent tables: %d; when two tables have the same row, the later table supplies it"), Parents.Num());
+	for (int32 Index = 0; Index < Parents.Num(); ++Index)
+	{
+		if (Index >= MaxCompositeLines)
+		{
+			Out += FString::Printf(TEXT("\n  (%d more parent table(s) not shown)"), Parents.Num() - MaxCompositeLines);
+			break;
+		}
+		const UDataTable* Parent = Parents[Index];
+		if (Parent == nullptr) Out += TEXT("\n  (missing table)");
+		else Out += TEXT("\n  ") + Parent->GetPathName() + (Parent->IsA<UCompositeDataTable>() ? TEXT(" (also a composite table)") : TEXT(""));
+	}
+	return Out;
 }
 
 FString Parse(const TArray<FString>& Lines, TArray<FRowOp>& Out)
@@ -562,6 +624,11 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 	{
 		Out.Refusals.Add(TEXT("No data table"));
 		return TEXT("error: no data table.");
+	}
+	if (Table->IsA<UCompositeDataTable>())
+	{
+		Out.Refusals.Add(CompositeRefusal(Table, RequestedOps));
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, Out.Refusals[0]);
 	}
 
 	const UScriptStruct* Struct = Table->GetRowStruct();
