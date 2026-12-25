@@ -828,6 +828,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-member-review",
+      "path": "Tools/test-member-review.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-variable-dispatcher-refusal",
       "path": "Tools/test-variable-dispatcher-refusal.py",
       "tier": "engine",
