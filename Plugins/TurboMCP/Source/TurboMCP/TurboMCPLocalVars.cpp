@@ -6,6 +6,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPGraphLinks.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
@@ -912,6 +914,7 @@ namespace
         Captures.Sort([](const FLocalCapture& A, const FLocalCapture& B) { return A.Depth < B.Depth; });
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         if (!Buffer) return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("editor undo is unavailable"));
+        FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
         TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
         // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
         const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
@@ -920,13 +923,8 @@ namespace
         auto Fail = [&](const FString& Why)
         {
             Transaction.Reset();
-            const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-            const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-            const bool bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-            if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-            return TEXT("error: local promotion failed: ") + Why
-                + (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo could not be applied"))
-                + TEXT("; changes may remain; inspect the Blueprint before retrying; compilation may have run; save=not_requested");
+            return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, TEXT("local promotion failed: ") + Why,
+                FTurboMCPRollback::UndoEndedTransaction(OwnedId));
         };
         Blueprint->Modify(); Graph->Modify();
         for (UEdGraphNode* Node : Graph->Nodes) if (Node) Node->Modify();
@@ -940,15 +938,21 @@ namespace
             FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
         }
         if (Blueprint->Status == BS_Error) return Fail(TEXT("registering the local variables failed compilation"));
-        TMap<FString, UEdGraphPin*> Tails;
+        // One call makes all links, because a macro or Enum to String consumer rebuilds its pins when it loses a link.
+        // A tail is the last execution output behind its anchor.
+        using FAnchorKey = TPair<FGuid, FName>;
+        TMap<FAnchorKey, TurboMCPGraphLinks::FPinRef> AnchorTails;
+        TArray<TurboMCPGraphLinks::FLink> OldLinks;
+        TArray<TurboMCPGraphLinks::FLink> NewLinks;
         for (const FLocalCapture& Capture : Captures)
         {
-            const FString Key = Capture.Anchor.ToString() + Capture.AnchorPin.ToString();
-            if (Tails.Contains(Key)) continue;
+            const FAnchorKey Key(Capture.Anchor, Capture.AnchorPin);
+            if (AnchorTails.Contains(Key)) continue;
             UEdGraphPin* Anchor = ExactPin(ExactNode(Graph, Capture.Anchor), Capture.AnchorPin, EGPD_Output);
             UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
             if (!Anchor || !Successor || !Anchor->LinkedTo.Contains(Successor)) return Fail(TEXT("assignment anchor changed during local registration"));
-            Anchor->BreakLinkTo(Successor); Tails.Add(Key, Anchor);
+            OldLinks.Emplace(Anchor, Successor);
+            AnchorTails.Emplace(Key, Anchor);
         }
         for (FLocalCapture& Capture : Captures)
         {
@@ -979,29 +983,38 @@ namespace
             {
                 UEdGraphPin* Consumer = ExactPin(ExactNode(Graph, Reader.Key), Reader.Value, EGPD_Input);
                 if (!Consumer || !Consumer->LinkedTo.Contains(Output)) return Fail(TEXT("a planned consumer link changed"));
-                Output->BreakLinkTo(Consumer);
-                if (!Graph->GetSchema()->TryCreateConnection(ValueOut, Consumer)) return Fail(TEXT("the schema refused a local getter connection"));
+                OldLinks.Emplace(Output, Consumer);
+                NewLinks.Emplace(ValueOut, Consumer);
             }
-            if (!Graph->GetSchema()->TryCreateConnection(Output, ValueIn)
-                || !Graph->GetSchema()->TryCreateConnection(Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()], ExecIn)) return Fail(TEXT("the schema refused a local assignment connection"));
-            Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()] = ExecOut;
+            NewLinks.Emplace(Output, ValueIn);
+            TurboMCPGraphLinks::FPinRef& Tail = AnchorTails.FindChecked(FAnchorKey(Capture.Anchor, Capture.AnchorPin));
+            TurboMCPGraphLinks::FLink& Assignment = NewLinks.AddDefaulted_GetRef();
+            Assignment.A = Tail;
+            Assignment.B = TurboMCPGraphLinks::FPinRef(ExecIn);
+            Tail = TurboMCPGraphLinks::FPinRef(ExecOut);
         }
         for (const FLocalCapture& Capture : Captures)
         {
-            UEdGraphPin* Tail = Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()];
-            UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
-            if (!Tail->LinkedTo.Contains(Successor) && !Graph->GetSchema()->TryCreateConnection(Tail, Successor)) return Fail(TEXT("the schema refused the original execution continuation"));
+            // Captures with one anchor share one continuation, so the first capture takes the tail.
+            TurboMCPGraphLinks::FLink Continuation;
+            if (!AnchorTails.RemoveAndCopyValue(FAnchorKey(Capture.Anchor, Capture.AnchorPin), Continuation.A)) continue;
+            Continuation.B = TurboMCPGraphLinks::FPinRef(ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input));
+            NewLinks.Add(Continuation);
         }
+        FString LinkError;
+        if (!TurboMCPGraphLinks::Relink(*Graph->GetSchema(), OldLinks, NewLinks, LinkError))
+            return Fail(TEXT("the local variable links could not be made: ") + LinkError);
         if (bFailAfterRewire) return Fail(TEXT("injected post-rewire regression failure"));
         FCompilerResultsLog CompileLog;
         {
             TGuardValue<ITransaction*> SuppressCompilerUndo(GUndo,nullptr);
+            Snapshot.bCompileRan = true;
             FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::None, &CompileLog);
         }
         if (CompileLog.NumErrors || CompileLog.NumWarnings || Blueprint->Status != BS_UpToDate)
             return Fail(TEXT("the promoted function did not compile without diagnostics"));
         // Compilation may reconstruct nodes. Read back by full identities, never old pins.
-        Tails.Reset();
+        TMap<FString, UEdGraphPin*> Tails;
         for (const FLocalCapture& Capture : Captures)
         {
             const FString Key = Capture.Anchor.ToString() + Capture.AnchorPin.ToString();
@@ -1018,7 +1031,7 @@ namespace
             for (const TPair<FGuid, FName>& Reader : Capture.Consumers)
             {
                 UEdGraphPin* Consumer = ExactPin(ExactNode(Graph, Reader.Key), Reader.Value, EGPD_Input);
-                if (!Consumer || !Consumer->LinkedTo.Contains(ValueOut) || !ValueOut->LinkedTo.Contains(Consumer))
+                if (!Consumer || Consumer->LinkedTo.Num() != 1 || Consumer->LinkedTo[0] != ValueOut || !ValueOut->LinkedTo.Contains(Consumer))
                     return Fail(TEXT("post-compile consumer verification failed"));
             }
             Tails.Add(Key, ExactPin(Setter, UEdGraphSchema_K2::PN_Then, EGPD_Output));
@@ -1029,6 +1042,8 @@ namespace
             UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
             if (!Tail || !Successor || !Tail->LinkedTo.Contains(Successor) || !Successor->LinkedTo.Contains(Tail)) return Fail(TEXT("post-compile execution continuation verification failed"));
         }
+        FString TestCause;
+        if (FTurboMCPSourceSnapshot::TakeTestFailure(TestCause)) return Fail(TestCause);
         Blueprint->MarkPackageDirty();
         Transaction.Reset();
         return FString::Printf(TEXT("changed: assigned %d selected value(s) at validated entry/body anchors and replaced their consumers with local getters; original calculations and existing node positions were preserved; compile=passed; save=not_requested"), Captures.Num());
@@ -1287,10 +1302,29 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
         && ExecutionRefusal.Contains(TEXT("exactly one connected execution successor")));
     TestEqual(TEXT("Entry refusal creates no locals"), CurrentEntries[0]->LocalVariables.Num(), 0);
     Start->MakeLinkTo(Continuation);
-    const FString Failure = ApplyLocalPlan(Plan, true);
-    AddInfo(Failure);
-    TestTrue(TEXT("Post-rewire failure reports unverified restoration"), Failure.Contains(TEXT("owned undo applied; restoration is unverified")));
-    TestFalse(TEXT("Owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
+    // One failure before the full compile and one after it. The undo must give the exact source state back each time.
+    ON_SCOPE_EXIT { FTurboMCPSourceSnapshot::bFailNextEditForTest = false; };
+    for (const bool bAfterCompile : { false, true })
+    {
+        const FString Label = bAfterCompile ? TEXT("Failure after the compile: ") : TEXT("Failure before the compile: ");
+        // The promotion refuses a Blueprint that is not compiled, and the undo of the first failure leaves it so.
+        if (!Compile()) return false;
+        const bool bDirty = bAfterCompile;
+        Blueprint->GetOutermost()->SetDirtyFlag(bDirty);
+        const FTurboMCPSourceSnapshot BeforeFailure(Blueprint);
+        FTurboMCPSourceSnapshot::bFailNextEditForTest = bAfterCompile;
+        const FString Failure = ApplyLocalPlan(Plan, !bAfterCompile);
+        AddInfo(Failure);
+        TestFalse(Label + TEXT("the edit reached the forced failure"), FTurboMCPSourceSnapshot::bFailNextEditForTest);
+        TestTrue(Label + TEXT("the answer proves the restoration"), Failure.StartsWith(TEXT("unchanged\nerror: local promotion failed: "))
+            && Failure.Contains(TEXT("\nunchanged: rollback=complete; ")) && Failure.Contains(TEXT("\"rollback\": \"complete\"")));
+        TestTrue(Label + TEXT("the answer states the compile"), Failure.Contains(bAfterCompile ? TEXT("compile=run_before_the_undo") : TEXT("compile=not_run")));
+        FString Difference;
+        const bool bEqual = BeforeFailure.Matches(Difference);
+        TestTrue(Label + TEXT("the full Blueprint is equal. ") + Difference, bEqual);
+        TestEqual(Label + TEXT("the dirty flag is equal"), Blueprint->GetOutermost()->IsDirty(), bDirty);
+        TestFalse(Label + TEXT("the owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
+    }
     TestEqual(TEXT("Failure restores node count"), Graph->Nodes.Num(), OriginalCount);
     TArray<UK2Node_FunctionEntry*> RestoredEntries;
     Graph->GetNodesOfClass(RestoredEntries);

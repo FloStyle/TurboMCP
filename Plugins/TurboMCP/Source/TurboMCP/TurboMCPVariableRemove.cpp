@@ -27,7 +27,8 @@
 #include "UObject/UObjectIterator.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPResult.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
@@ -289,7 +290,8 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
         +TEXT(" Dynamic strings, native code and unavailable content are not proven safe. Inspection can load assets and run load callbacks. Structural refresh may compile dependencies; no save and no guaranteed undo across compilation.");
     if (!Apply) return TEXT("preview: Remove one unused owned variable; no declaration or graph edit performed.\nvariable: ")+DeclaredName+TEXT("\nconfirm: ")+Token+Limits;
     if (Confirm!=Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
-    const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+    FString Failure;
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP remove unused variable")), nullptr);
     Blueprint->Modify();
     // Do not use RemoveMemberVariable: it also deletes variable nodes implicitly.
@@ -297,13 +299,9 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
     const FString ExpectedDeclarations=Declarations(Blueprint);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
     if (Declarations(Blueprint)!=ExpectedDeclarations || GraphState(Blueprint)!=BeforeGraphs)
-    {
-        const bool Undone=FTurboMCPRollback::EndAndUndoActiveTransaction();
-        const bool Restored=Undone && Declarations(Blueprint)==BeforeDeclarations && GraphState(Blueprint)==BeforeGraphs;
-        if (Restored) Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
-        return Restored?TEXT("error: Removal verification failed; declaration and graph baseline restored. Nothing saved.")
-            :TEXT("error: Removal verification failed and rollback could not be verified. Inspect the Blueprint before saving; changes may remain.");
-    }
+        Failure=TEXT("Removal verification failed.");
+    if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
     return TEXT("edited: Removed unused member variable ")+DeclaredName+TEXT(". Other declarations and graph nodes/links/defaults/positions verified unchanged. Compile and inspect before explicitly saving.")+Limits;
 }
 }
@@ -397,7 +395,8 @@ FString RemoveLocal(const FString& Asset, const FString& Function, const FString
             + TEXT("\nvariable: ") + DeclaredName + TEXT("\ndeclaration: ") + Description + TEXT("\nconfirm: ") + Token + Limits;
     }
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
-    const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+    FString Failure;
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP remove unused local variable")), nullptr);
     Blueprint->Modify();
     Entry->Modify();
@@ -406,13 +405,9 @@ FString RemoveLocal(const FString& Asset, const FString& Function, const FString
     const FString ExpectedLocals = LocalDeclarations(Blueprint);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
     if (LocalDeclarations(Blueprint) != ExpectedLocals || Declarations(Blueprint) != BeforeMembers || GraphState(Blueprint) != BeforeGraphs)
-    {
-        const bool Undone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        const bool Restored = Undone && LocalDeclarations(Blueprint) == BeforeLocals && Declarations(Blueprint) == BeforeMembers && GraphState(Blueprint) == BeforeGraphs;
-        if (Restored) Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
-        return Restored ? TEXT("error: Removal verification failed; declaration and graph baseline restored. Nothing saved.")
-            : TEXT("error: Removal verification failed and rollback could not be verified. Inspect the Blueprint before saving; changes may remain.");
-    }
+        Failure = TEXT("Removal verification failed.");
+    if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
     return TEXT("edited: Removed unused local variable ") + FunctionName + TEXT(".") + DeclaredName
         + TEXT(". Other declarations and graph state verified unchanged. Compile and inspect before saving.") + Limits;
 }
@@ -472,7 +467,9 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
         return TEXT("error: Compile the Blueprint successfully before previewing this rename.");
     const UFunction* Scope = Blueprint->SkeletonGeneratedClass->FindFunctionByName(ScopeGraph->GetFName());
     if (!Scope) return TEXT("error: Compiled function scope is unavailable. Compile and preview again.");
-    if (Name == NewName) return TEXT("unchanged: The local variable already has that name.");
+    if (Variable.VarName.ToString().Equals(NewName, ESearchCase::CaseSensitive)) return TEXT("unchanged: The local variable already has that name.");
+    // The checks compare names without letter case, so they cannot verify this rename.
+    if (Variable.VarName == FName(*NewName)) return TEXT("error: Case-only renames are not supported. Nothing renamed.");
     if (NewName.IsEmpty() || NewName.Len() > 100 || FName(*NewName).IsNone())
         return TEXT("error: NewName must be a valid identifier of 1 to 100 characters.");
     FKismetNameValidator Validator(Blueprint, Variable.VarName, Scope);
@@ -520,7 +517,8 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
     if (!Apply) return FString::Printf(TEXT("preview: Rename local %s.%s to %s; %d reference node(s). No edits performed.\n"), *FunctionName, *DeclaredName, *NewName, Affected.Num())
         + FString::Join(Paths, TEXT("\n")) + TEXT("\nconfirm: ") + Token + Limits;
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing renamed.");
-    const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+    FString Failure;
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP rename local variable")), nullptr);
     Blueprint->Modify(); Entry->Modify();
     Entry->LocalVariables[Index].VarName = NewVariableName;
@@ -534,14 +532,9 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
     }
     const FString Expected = RenameState(Blueprint);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-    if (RenameState(Blueprint) != Expected)
-    {
-        const bool Undone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        const bool Restored = Undone && RenameState(Blueprint) == Before;
-        if (Restored) Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
-        return Restored ? TEXT("error: Rename verification failed; original declarations and graph state restored.")
-            : TEXT("error: Rename verification failed and rollback is unverified. Changes may remain; inspect before saving.");
-    }
+    if (RenameState(Blueprint) != Expected) Failure = TEXT("Rename verification failed.");
+    if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
     return FString::Printf(TEXT("edited: Renamed local %s.%s to %s and updated %d reference node(s). Compile and inspect before saving."), *FunctionName, *DeclaredName, *NewName, Affected.Num()) + Limits;
 }
 }
@@ -865,10 +858,8 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     if (!Apply) return TEXT("preview: Rename one owned member and its supported references. No edits performed.") + Summary + TEXT("\nconfirm: ") + Token + Limits;
     if (Confirm != Token) return Refuse(TEXT("Confirmation is missing or stale. Preview again and copy its confirm token."));
 
-    TMap<UBlueprint*, FString> Before;
-    TMap<UPackage*, bool> Dirty;
-    for (UBlueprint* Blueprint : Affected)
-    { Before.Add(Blueprint, State(Blueprint)); Dirty.FindOrAdd(Blueprint->GetOutermost()) = Blueprint->GetOutermost()->IsDirty(); }
+    const FTurboMCPSourceSnapshot Snapshot(Affected);
+    FString Failure;
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP rename member variable")), nullptr);
     for (UBlueprint* Blueprint : Affected) Blueprint->Modify();
     FBPVariableDescription& Declaration = Owner->NewVariables[Index];
@@ -891,16 +882,10 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     // declarations implicitly. Only the approved declaration/references change.
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Owner);
     for (UBlueprint* Blueprint : Affected) if (Blueprint != Owner) FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
-    bool Verified = true;
-    for (UBlueprint* Blueprint : Affected) Verified &= State(Blueprint) == Expected[Blueprint];
-    if (!Verified)
-    {
-        bool Restored = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        for (UBlueprint* Blueprint : Affected) Restored &= State(Blueprint) == Before[Blueprint];
-        if (Restored) for (const auto& Pair : Dirty) Pair.Key->SetDirtyFlag(Pair.Value);
-        return Restored ? TEXT("error: Rename verification failed; declarations and graph baseline restored. Nothing saved.")
-            : TEXT("error: Rename verification failed and rollback is unverified. Changes may remain; inspect all affected assets before saving.") + Summary;
-    }
+    for (UBlueprint* Blueprint : Affected)
+        if (State(Blueprint) != Expected[Blueprint]) { Failure = TEXT("Rename verification failed: ") + Blueprint->GetPathName(); break; }
+    if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure + Summary, FTurboMCPRollback::EndAndUndo());
     return TEXT("edited: Renamed the member and supported references; declaration and graph state verified.") + Summary + Limits;
 }
 }

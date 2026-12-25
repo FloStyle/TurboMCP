@@ -171,8 +171,34 @@ bool FTurboMCPTidyStatusTest::RunTest(const FString&)
 		const FString Edit = Tidy(F, TEXT("rows"));
 		TestTrue(TEXT("The tidy runs: ") + Edit, Edit.StartsWith(TEXT("changed")));
 		TestEqual(TEXT("Only a shared getter gives a new node"), F.Graph->Nodes.Num() > Nodes, bSharedGetter);
+		TestEqual(TEXT("The answer states which readers are copied"), Edit.Contains(TEXT("Member variable getters are not copied")), bSharedGetter);
 		TestEqual(TEXT("Only a new node asks for a compile"), F.Blueprint->Status == BS_Dirty, bSharedGetter);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPQuotedIdListTest, "TurboMCP.Graph.QuotedIdLists", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPQuotedIdListTest::RunTest(const FString&)
+{
+	// The reader quotes a graph name that has a comma, so a list of the IDs has commas inside quotes.
+	FTurboMCPGraphTestFixture F(TEXT("BP_QuotedIds"));
+	const FString GraphName = TEXT("Load, then show");
+	F.Graph->Rename(*GraphName, nullptr, REN_DontCreateRedirectors);
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* First = F.AddPrint();
+	UK2Node_CallFunction* Second = F.AddPrint();
+	Place(Event, 0, 0);
+	Place(First, 700, 300);
+	Place(Second, 1500, 900);
+	TestTrue(TEXT("Links"), F.Link(Event, TEXT("then"), First, TEXT("execute")) && F.Link(First, TEXT("then"), Second, TEXT("execute")));
+	const FString Path = F.Id(Event) + TEXT(",") + F.Id(First) + TEXT(", ") + F.Id(Second);
+	TestTrue(TEXT("The IDs have a quoted comma: ") + Path, Path.Contains(TEXT("\"Load, then show\"")));
+
+	const FString Box = UTurboMCPPreviewToolset::PreviewTurboMCPComment(F.Asset(), GraphName, TEXT("create"), Path, TEXT(""), TEXT("Section"));
+	TestTrue(TEXT("The comment preview finds each node: ") + Box, !Box.StartsWith(TEXT("error")) && !Box.Contains(TEXT("refused"))
+		&& Box.Contains(TurboMCPNodeId::MakeKey(Second->NodeGuid)));
+	const FString Tidied = UTurboMCPPreviewToolset::PreviewTurboMCPGraphTidy(F.Asset(), GraphName, true, {}, Path, 120.0, 100.0, 280.0, F.Id(First));
+	TestTrue(TEXT("The tidy preview finds each node: ") + Tidied, Tidied.Contains(TEXT("WOULD APPLY")));
 	return true;
 }
 #endif

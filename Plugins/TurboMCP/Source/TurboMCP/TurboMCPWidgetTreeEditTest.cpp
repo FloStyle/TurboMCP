@@ -8,6 +8,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/ComboBoxString.h"
 #include "Components/NamedSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -236,6 +237,10 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 		return Style;
 	};
 	UBlueprint* Base = MakeStyle(StyleClass, TEXT("BS_Base"));
+	FEdGraphPinType StringType;
+	StringType.PinCategory = UEdGraphSchema_K2::PC_String;
+	FBlueprintEditorUtils::AddMemberVariable(Base, TEXT("Label"), StringType, TEXT("Regular"));
+	FKismetEditorUtilities::CompileBlueprint(Base);
 	UBlueprint* Child = MakeStyle(Base->GeneratedClass, TEXT("BS_Child"));
 	UBlueprint* Grandchild = MakeStyle(Child->GeneratedClass, TEXT("BS_Grandchild"));
 	UBlueprint* Own = MakeStyle(Base->GeneratedClass, TEXT("BS_Own"));
@@ -249,6 +254,14 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 	{
 		return UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Style->GetPathName(), Property).Contains(Text);
 	};
+
+	// A change of letter case only is a change.
+	Edit(Base, TEXT("Label"), TEXT("REGULAR"));
+	TestTrue(TEXT("The style has the new letter case"), UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Base->GetPathName(), TEXT("Label")).Contains(TEXT("value: REGULAR"), ESearchCase::CaseSensitive));
+	GEditor->UndoTransaction();
+	TestTrue(TEXT("One undo restores the letter case of a string"), UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Base->GetPathName(), TEXT("Label")).Contains(TEXT("value: Regular"), ESearchCase::CaseSensitive));
+	Edit(Base, TEXT("Label"), TEXT("REGULAR"));
+	TestTrue(TEXT("The same style value is unchanged"), UTurboMCPEditToolset::EditTurboMCPCommonButtonStyle(Base->GetPathName(), TEXT("Label"), TEXT("REGULAR")).StartsWith(TEXT("unchanged:")));
 
 	Edit(Own, TEXT("ButtonPadding"), TEXT("(Left=3,Top=3,Right=3,Bottom=3)"));
 	const FString Answer = Edit(Base, TEXT("ButtonPadding"), TEXT("(Left=12,Top=8,Right=12,Bottom=8)"));
@@ -552,16 +565,46 @@ bool FTurboMCPWidgetTreeEditValueCaseTest::RunTest(const FString& Parameters)
 	// A soft path is not a value field here, so these tools have no note about a missing asset.
 	const FString Soft = Add(TEXT("Third"), TEXT("{\"Icon\":\"/Game/Typo.Typo\"}"));
 	TestTrue(TEXT("A soft path is refused: ") + Soft, Soft.StartsWith(TEXT("error:")) && Soft.Contains(TEXT("Icon is not an editable value field")));
+	return !HasAnyErrors();
+}
 
-	auto Set = [&Fixture](const TCHAR* Value)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditLetterCaseTest,
+	"TurboMCP.WidgetTreeEdit.LetterCase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditLetterCaseTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+	UTextBlock* Title = Fixture.Place<UTextBlock>(TEXT("Title"), true);
+	auto Typeface = [&]() { return Title->GetFont().TypefaceFontName.ToString(); };
+	auto Set = [&](const TCHAR* Value)
 	{
 		return UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Title"), TEXT("widget"), TEXT("Font.TypefaceFontName"), Value);
 	};
 	Set(TEXT("Regular"));
+	TestTrue(TEXT("The first value is set"), Typeface().Equals(TEXT("Regular"), ESearchCase::CaseSensitive));
+	// The undo cannot restore the letter case of a name, so the tool must not write it and must give the reason.
 	const FString Upper = Set(TEXT("REGULAR"));
-	TestTrue(TEXT("A change of letter case only is a change: ") + Upper, Upper.StartsWith(TEXT("edited:")) && Upper.Contains(TEXT("after: REGULAR"), ESearchCase::CaseSensitive));
-	const FString Same = Set(TEXT("REGULAR"));
-	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")));
+	TestTrue(TEXT("A new letter case of a name is not written: ") + Upper, Upper.StartsWith(TEXT("unchanged:")) && Upper.Contains(TEXT("Only the letter case differs")));
+	TestTrue(TEXT("The name keeps its letter case"), Typeface().Equals(TEXT("Regular"), ESearchCase::CaseSensitive));
+	const FString Same = Set(TEXT("Regular"));
+	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")) && !Same.Contains(TEXT("letter case")));
+
+	// The undo record holds the characters of a string, so a new letter case of a string is a change.
+	Fixture.Place<UComboBoxString>(TEXT("Choice"), true);
+	auto SetOption = [&](const TCHAR* Value)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Choice"), TEXT("widget"), TEXT("SelectedOption"), Value);
+	};
+	auto HasOption = [&](const TCHAR* Value)
+	{
+		return UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(Fixture.Asset, TEXT("Choice"), TEXT("widget"), TEXT("SelectedOption")).Contains(FString(TEXT("value: ")) + Value, ESearchCase::CaseSensitive);
+	};
+	SetOption(TEXT("Regular"));
+	const FString NewCase = SetOption(TEXT("REGULAR"));
+	TestTrue(TEXT("A new letter case of a string is a change: ") + NewCase, NewCase.StartsWith(TEXT("edited:")) && HasOption(TEXT("REGULAR")));
+	const FString Undone = Fixture.Undo();
+	TestTrue(TEXT("One undo restores the letter case of a string: ") + Undone, HasOption(TEXT("Regular")));
 	return !HasAnyErrors();
 }
 

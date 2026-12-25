@@ -6,6 +6,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPNodeId.h"
+#include "BlueprintActionDatabase.h"
+#include "BlueprintNodeSpawner.h"
+#include "K2Node_DynamicCast.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_MakeStruct.h"
 #include "K2Node_BreakStruct.h"
@@ -551,6 +554,47 @@ namespace TurboMCPNodeId
 		return Unlocalised(InNode->GetNodeTitle(ENodeTitleType::ListView));
 	}
 
+	namespace
+	{
+		/**
+		 * `@<owner path>` when a cast to another class has the same type ID, or an empty string.
+		 *
+		 * The write tools refuse such an ID without its owner. The action database names the owner: the Blueprint
+		 * of a generated class, or the native class. The name lookup comes first, so a unique name, which is the
+		 * usual case, does not touch the database.
+		 */
+		FString CastOwnerSuffix(const UK2Node_DynamicCast& InCast)
+		{
+			const UClass* Target = InCast.TargetType;
+			if (Target == nullptr) return FString();
+			auto OwnerOf = [](const UClass* InClass) -> const UObject*
+			{
+				const UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(InClass);
+				return Blueprint != nullptr ? static_cast<const UObject*>(Blueprint) : InClass;
+			};
+			const UObject* Owner = OwnerOf(Target);
+			const FString Name = Owner->GetName();
+			TArray<UObject*> SameName;
+			for (const FName ClassName : { FName(*Name, FNAME_Find), FName(*(Name + TEXT("_C")), FNAME_Find) })
+			{
+				if (!ClassName.IsNone()) StaticFindAllObjectsFast(SameName, UClass::StaticClass(), ClassName);
+			}
+			auto HasCast = [&InCast](const UObject* InOwner)
+			{
+				const FBlueprintActionDatabase::FActionList* Actions = FBlueprintActionDatabase::Get().GetAllActions().Find(FObjectKey(InOwner));
+				return Actions != nullptr && Actions->ContainsByPredicate([&InCast](const UBlueprintNodeSpawner* Spawner)
+					{ return Spawner != nullptr && Spawner->NodeClass == InCast.GetClass(); });
+			};
+			for (const UObject* Object : SameName)
+			{
+				const UObject* Other = OwnerOf(CastChecked<UClass>(Object));
+				if (Other == Owner || !IsValid(Other) || Other->GetFName() != Owner->GetFName() || !HasCast(Other)) continue;
+				return HasCast(Owner) ? TEXT("@") + Owner->GetPathName() : FString();
+			}
+			return FString();
+		}
+	}
+
 	FString GetNodeTypeId(const UEdGraphNode* InNode)
 	{
 		if (InNode == nullptr)
@@ -663,7 +707,8 @@ namespace TurboMCPNodeId
 			return FString();
 		}
 
-		return FString::Printf(TEXT("%s|%s"), *Category, *Title);
+		const UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(InNode);
+		return FString::Printf(TEXT("%s|%s%s"), *Category, *Title, CastNode != nullptr ? *CastOwnerSuffix(*CastNode) : TEXT(""));
 	}
     namespace
     {

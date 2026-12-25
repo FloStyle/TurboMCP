@@ -269,6 +269,8 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 		Scope, TEXT("Value"), Type, nullptr, CPF_None, GetDefault<UEdGraphSchema_K2>(), Messages));
 	if (!Property || Messages.NumErrors > 0)
 		return TEXT("the declared type could not be represented as a variable property.");
+	// A container or a struct can hold a name that is too long.
+	if (!TurboMCPNameLength::FitsImport(*Property, InOutDefault)) return TurboMCPNameLength::Limit() + TEXT(".");
 	const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get());
 	if (Numeric)
 	{
