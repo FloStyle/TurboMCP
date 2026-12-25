@@ -1,0 +1,93 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPGraphTestFixture.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Kismet/GameplayStatics.h"
+#include "Misc/AutomationTest.h"
+
+// The literals that the pin default tool, Patch and Append write.
+namespace TurboMCPGraphLiteralTest
+{
+	const TCHAR* const ExistingSound = TEXT("/Engine/EngineSounds/WhiteNoise.WhiteNoise");
+	const TCHAR* const MissingAsset = TEXT("/Game/TurboMCPMissing/Missing.Missing");
+
+	FString SetPin(const FTurboMCPGraphTestFixture& F, const UEdGraphNode* Node, const TCHAR* Pin, const FString& Value)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPPinDefault(F.Asset(), F.Graph->GetName(), F.Id(Node), Pin, Value);
+	}
+
+	/** One form that names an existing node, with the given pin lines. */
+	FString Form(const FTurboMCPGraphTestFixture& F, const UEdGraphNode* Node, const FString& PinLines)
+	{
+		return FString::Printf(TEXT("(\"%s\" ; %s\n%s\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Node), *F.Id(Node), *PinLines);
+	}
+
+	FString PatchPreview(const FTurboMCPGraphTestFixture& F, const FString& Text)
+	{
+		return UTurboMCPPreviewToolset::PreviewTurboMCPGraphPatch(F.Asset(), F.Graph->GetName(), Text);
+	}
+
+	FString Patch(const FTurboMCPGraphTestFixture& F, const FString& Text)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphPatch(F.Asset(), F.Graph->GetName(), Text);
+	}
+
+	FString AppendPreview(const FTurboMCPGraphTestFixture& F, const FString& Text)
+	{
+		return UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(F.Asset(), F.Graph->GetName(), Text);
+	}
+
+	FString Append(const FTurboMCPGraphTestFixture& F, const FString& Text)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphAppend(F.Asset(), F.Graph->GetName(), Text);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMissingReferenceTest, "TurboMCP.GraphLiterals.MissingReference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMissingReferenceTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("MissingReference"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* Sound = F.AddCall(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"));
+	UK2Node_CallFunction* Find = F.AddCall(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"));
+	UK2Node_CallFunction* Soft = F.AddCall(UGameplayStatics::StaticClass(), TEXT("OpenLevelBySoftObjectPtr"));
+	const FString NotLoaded = TEXT("does not load an object");
+	const FString NotExisting = TEXT("does not exist");
+
+	TestTrue(TEXT("An existing sound is accepted"), SetPin(F, Sound, TEXT("Sound"), ExistingSound).StartsWith(TEXT("changed:")));
+	TestTrue(TEXT("An existing class is accepted"), SetPin(F, Find, TEXT("ActorClass"), TEXT("/Script/Engine.Actor")).StartsWith(TEXT("changed:")));
+	const FString Before = F.State();
+	TestTrue(TEXT("Pin default refuses a missing object"), SetPin(F, Sound, TEXT("Sound"), MissingAsset).Contains(NotLoaded));
+	TestTrue(TEXT("Pin default refuses a missing class"), SetPin(F, Find, TEXT("ActorClass"), MissingAsset).Contains(NotLoaded));
+	const FString SoundText = Form(F, Sound, FString::Printf(TEXT(" Sound \"%s\""), MissingAsset));
+	TestTrue(TEXT("Patch preview refuses"), PatchPreview(F, SoundText).Contains(NotLoaded));
+	TestTrue(TEXT("Patch edit refuses"), Patch(F, SoundText).Contains(NotLoaded));
+	const FString NewSound = FString::Printf(TEXT("(\"Function|/Script/Engine.GameplayStatics:PlaySound2D\"\n execute (-> %s:then)\n Sound \"%s\"\n)\n"), *F.Id(Event), MissingAsset);
+	TestTrue(TEXT("Append preview refuses"), AppendPreview(F, NewSound).Contains(NotLoaded));
+	TestTrue(TEXT("Append edit refuses"), Append(F, NewSound).Contains(NotLoaded));
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	TestTrue(TEXT("None clears the reference"), SetPin(F, Sound, TEXT("Sound"), TEXT("None")).StartsWith(TEXT("changed:")) && Sound->FindPin(TEXT("Sound"))->DefaultObject == nullptr);
+
+	const TCHAR* const SoftPin = TEXT("Level");
+	if (!TestNotNull(TEXT("Soft reference pin"), Soft->FindPin(SoftPin))) return false;
+	const FString SoftChanged = SetPin(F, Soft, SoftPin, MissingAsset);
+	TestTrue(TEXT("A soft reference keeps a missing path and says so"), SoftChanged.StartsWith(TEXT("changed:")) && SoftChanged.Contains(NotExisting)
+		&& Soft->FindPin(SoftPin)->DefaultValue == MissingAsset);
+	const FString SoftExisting = SetPin(F, Soft, SoftPin, TEXT("/Engine/Maps/Entry.Entry"));
+	TestTrue(TEXT("A soft reference to an asset has no note"), SoftExisting.StartsWith(TEXT("changed:")) && !SoftExisting.Contains(NotExisting));
+	const FString SoftText = Form(F, Soft, FString::Printf(TEXT(" %s \"%s\""), SoftPin, MissingAsset));
+	TestTrue(TEXT("Patch preview says that the asset is missing"), PatchPreview(F, SoftText).Contains(NotExisting));
+	const FString SoftPatched = Patch(F, SoftText);
+	TestTrue(TEXT("Patch says that the asset is missing"), SoftPatched.StartsWith(TEXT("changed:")) && SoftPatched.Contains(NotExisting));
+	const FString NewSoft = FString::Printf(TEXT("(\"Function|/Script/Engine.GameplayStatics:OpenLevelBySoftObjectPtr\"\n execute (-> %s:then)\n %s \"%s\"\n)\n"), *F.Id(Event), SoftPin, MissingAsset);
+	TestTrue(TEXT("Append preview says that the asset is missing"), AppendPreview(F, NewSoft).Contains(NotExisting));
+	const FString SoftAppended = Append(F, NewSoft);
+	AddInfo(SoftAppended);
+	TestTrue(TEXT("Append says that the asset is missing"), SoftAppended.StartsWith(TEXT("changed:")) && SoftAppended.Contains(NotExisting));
+	return !HasAnyErrors();
+}
+#endif

@@ -108,6 +108,9 @@ public:
 		/** Every way the text cannot be applied, as a sentence naming its line. */
 		TArray<FString> Refusals;
 
+		/** Facts about an accepted value that the caller must know, for example a soft reference to a missing asset. */
+		TArray<FString> Notes;
+
 		/**
 		 * Every refusal, INCLUDING THE ONES INHERITED FROM `APPEND`'s PLAN.
 		 *
