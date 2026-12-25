@@ -264,6 +264,7 @@ UNCODED_SITES = {
     ("TurboMCPCallRecorder.cpp", "unchanged: "): "the recorder passes the code to Finish",
     ("TurboMCPDataTableRows.cpp", "unchanged"): "the tool adds the restoration report, then the result line",
     ("TurboMCPGraphRepoint.cpp", "unchanged: %d refusal(s)."): "the tool writes the result line",
+    ("TurboMCPStruct.cpp", "unchanged: the complete edit was rolled back"): "the tool adds the checkout report, then the result line",
     ("TurboMCPGraphStructure.cpp", "unchanged: "): "a run-time reason of CopyNodeRefusal in an `error:` answer",
     ("TurboMCPSourceSnapshot.cpp", "unchanged: rollback=complete"): "a part of an `error:` answer",
 }
@@ -390,8 +391,7 @@ class UnchangedSiteTests(unittest.TestCase):
 UNCODED_PARTIALS = {
     ("TurboMCPDataTableRows.cpp", "partial"): "the tool adds the restoration report, then the result line",
     ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
-    ("TurboMCPStruct.cpp", "partial: these field operations"): "the tool adds the checkout report, then the result line",
-    ("TurboMCPStruct.cpp", "partial: requested settings"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the rollback failed"): "the tool adds the checkout report, then the result line",
 }
 PARTIAL_CODED = re.compile(r"\bTurboMCP(?:Refuse|Fail|Partial)\(")
 
@@ -448,7 +448,7 @@ class PartialSiteTests(unittest.TestCase):
                     missing.append("%s:%d %s" % (path.name, line, text[:80]))
         self.assertEqual(missing, [], "use TurboMCPPartial, TurboMCPFail or TurboMCPRefuse")
         # A floor against a scan that finds nothing. Tools that share one failure answer lower the count.
-        self.assertGreater(count, 40)
+        self.assertGreater(count, 40, "the scan must still find the sites")
         self.assertEqual(sorted(set(UNCODED_PARTIALS) - used), [], "stale entries in UNCODED_PARTIALS")
 
     def test_the_scan_finds_a_new_site(self):

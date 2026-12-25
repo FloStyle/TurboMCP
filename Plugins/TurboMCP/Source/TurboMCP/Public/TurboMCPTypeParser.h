@@ -10,4 +10,13 @@ class FTurboMCPTypeParser
 public:
 	/** Resolves primitives, structs, assets, containers and typed object/class references. */
 	static bool Resolve(const FString& InType, FEdGraphPinType& OutPinType, FString& OutWhy);
+
+	/**
+	 * Checks the default text of a variable or struct field, and replaces it with the form that the compiler reads.
+	 *
+	 * The compiler does not read each property text. It drops, for example, a Vector default `(X=100)` with only a
+	 * warning. The function writes no asset. An object reference in the text can load the referenced asset.
+	 * @return empty on success, otherwise the reason. `InOutDefault` then stays the same.
+	 */
+	static FString NormalizeDefault(const FEdGraphPinType& Type, FString& InOutDefault);
 };

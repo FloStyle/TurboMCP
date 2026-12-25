@@ -10,6 +10,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "K2Node_CallFunction.h"
+#include "Editor.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
@@ -56,7 +57,11 @@ bool FTurboMCPFunctionRemoveReviewTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Other function nodes retained"),Kept->Nodes.Num(),KeptNodes);
     TestTrue(TEXT("Removal dirty"),Package->IsDirty());
     TestTrue(TEXT("Output discloses no caller repair"),Result.Contains(TEXT("not repaired")));
-    TestTrue(TEXT("Output discloses no dedicated undo"),Result.Contains(TEXT("dedicated undo")));
+    TestTrue(TEXT("Output states the undo"),Result.Contains(TEXT("One editor undo restores")));
+    TestTrue(TEXT("One undo restores the function"),GEditor && GEditor->UndoTransaction() && BP->FunctionGraphs.Contains(Removed) && Removed->GetName()==TEXT("ObsoleteCalculation"));
+    FKismetEditorUtilities::CompileBlueprint(BP);
+    TestTrue(TEXT("Restored function compiles"),BP->Status!=BS_Error && BP->GeneratedClass->FindFunctionByName(TEXT("ObsoleteCalculation")));
+    TestTrue(TEXT("Second removal"),Remove(TEXT("ObsoleteCalculation")).StartsWith(TEXT("changed")));
     Package->SetDirtyFlag(false);
     TestTrue(TEXT("Repeated remove unchanged"),Remove(TEXT("ObsoleteCalculation")).StartsWith(TEXT("unchanged")));
     TestFalse(TEXT("Repeated remove stays clean"),Package->IsDirty());
