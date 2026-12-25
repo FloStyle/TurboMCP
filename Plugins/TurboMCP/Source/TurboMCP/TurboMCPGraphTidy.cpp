@@ -1910,15 +1910,21 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             // Optimize all inter-row relationships; delegates carry extra weight.
             // Adjacent swaps reduce weighted distance without disturbing execution components.
             TMap<int32,int32> Rank;
+            // Each swap needs the cost again, so the rows of each wire are found one time.
+            struct FRowWire { int32 SourceRow; int32 TargetRow; int64 Weight; };
+            TArray<FRowWire> RowWires;
+            for(const FWire& W:OutPlan.Wires)
+            {
+                const int32* SourceRow=RowOf.Find(W.SourceNodeIndex);
+                const int32* TargetRow=RowOf.Find(W.TargetNodeIndex);
+                if(SourceRow && TargetRow && *SourceRow!=*TargetRow)
+                    RowWires.Add({*SourceRow,*TargetRow,W.OutputPin && W.OutputPin->PinType.PinCategory==TEXT("delegate")?8:1});
+            }
             auto Cost=[&]()
             {
-                Rank.Empty(); for(int32 I=0;I<Rows.Num();++I) Rank.Add(Rows[I],I);
+                Rank.Reset(); for(int32 I=0;I<Rows.Num();++I) Rank.Add(Rows[I],I);
                 int64 Sum=0;
-                for(const FWire& W:OutPlan.Wires) if(RowOf.Contains(W.SourceNodeIndex) && RowOf.Contains(W.TargetNodeIndex))
-                {
-                    const int32 Weight=W.OutputPin && W.OutputPin->PinType.PinCategory==TEXT("delegate")?8:1;
-                    Sum+=int64(Weight)*FMath::Abs(Rank[RowOf[W.SourceNodeIndex]]-Rank[RowOf[W.TargetNodeIndex]]);
-                }
+                for(const FRowWire& W:RowWires) Sum+=W.Weight*FMath::Abs(Rank[W.SourceRow]-Rank[W.TargetRow]);
                 return Sum;
             };
             int64 Best=Cost();
@@ -2304,8 +2310,18 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                     }
                     double BestDistance=TNumericLimits<double>::Max();
                     double BestX=PreferredX,BestY=PreferredY;
+                    FVector2D ReaderTarget(PreferredX,PreferredY);
+                    if(Chosen)
+                    {
+                        const FNode& Consumer=OutPlan.Nodes[Chosen->TargetNodeIndex];
+                        ReaderTarget=AlignmentPinPosition(Chosen->InputPin)+FVector2D(Consumer.PlannedX-Consumer.X,Consumer.PlannedY-Consumer.Y);
+                    }
+                    const auto ReaderOutput=[&](const double X,const double Y)
+                    { return Chosen ? AlignmentPinPosition(Chosen->OutputPin)+FVector2D(X-N.X,Y-N.Y) : FVector2D(X,Y); };
                     for(double ReaderX:ReaderColumns)
                     {
+                        // The search moves a reader down only, so the horizontal distance is the best possible result.
+                        if(FMath::Abs(ReaderOutput(ReaderX,PreferredY).X-ReaderTarget.X)>=BestDistance) continue;
                         double ReaderY=PreferredY;
                         for(int32 Pass=0;Pass<=PlacedPure.Num();++Pass)
                         {
@@ -2320,14 +2336,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                             if(NextY==ReaderY) break;
                             ReaderY=NextY;
                         }
-                        double Distance=FVector2D::Distance(FVector2D(ReaderX,ReaderY),FVector2D(PreferredX,PreferredY));
-                        if(Chosen)
-                        {
-                            const FNode& Consumer=OutPlan.Nodes[Chosen->TargetNodeIndex];
-                            const FVector2D Input=AlignmentPinPosition(Chosen->InputPin)+FVector2D(Consumer.PlannedX-Consumer.X,Consumer.PlannedY-Consumer.Y);
-                            const FVector2D Output=AlignmentPinPosition(Chosen->OutputPin)+FVector2D(ReaderX-N.X,ReaderY-N.Y);
-                            Distance=FVector2D::Distance(Input,Output);
-                        }
+                        const double Distance=FVector2D::Distance(ReaderTarget,ReaderOutput(ReaderX,ReaderY));
                         if(FMath::IsFinite(Distance) && Distance<BestDistance)
                         { BestDistance=Distance;BestX=ReaderX;BestY=ReaderY; }
                     }
@@ -3502,6 +3511,13 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             double BestCopyScore = TNumericLimits<double>::Max();
             for (double CopyX : CopyColumns)
             {
+                // The search moves a candidate down only, so the start of a column or a row gives its best possible score.
+                const auto BestPossibleScore = [&](const double TopY)
+                {
+                    const FVector2D Output = FVector2D(CopyX, TopY) + Planned.OutputOffset;
+                    return FVector2D::Distance(FVector2D(Output.X, FMath::Max(Output.Y, ConsumerInput.Y)), ConsumerInput);
+                };
+                if (BestPossibleScore(CopyFloor) >= BestCopyScore) continue;
                 TArray<double> CopyRows;
                 CopyRows.Add(FMath::Max(CopyFloor, FMath::Min(CopyCeiling, FMath::RoundToDouble(ConsumerInput.Y - Planned.OutputOffset.Y))));
                 // Try the free slot above an obstacle as well as below it. This
@@ -3513,6 +3529,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                 }
                 for (double CopyY : CopyRows)
                 {
+                    if (BestPossibleScore(CopyY) >= BestCopyScore) continue;
                     for (int32 Pass = 0; Pass <= CopyObstacles.Num(); ++Pass)
                     {
                         double NextY = CopyY;
