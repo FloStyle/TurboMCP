@@ -403,28 +403,31 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeResolve(const FString& NodeIds)
 			// search runs first. It can return several, and 3.2 requires all of
 			// them to be listed rather than one being picked.
 			TArray<FTurboMCPAssetResolver::FResolved> Candidates;
-			FTurboMCPAssetResolver::FindAllByName(Parsed.AssetName, Candidates,
-				/*bContainsMatch=*/false);
+			AssetError = FTurboMCPAssetResolver::RegistryScanError(Parsed.AssetName);
+			if (AssetError.IsEmpty())
+			{
+				FTurboMCPAssetResolver::FindAllByName(Parsed.AssetName, Candidates);
 
-			if (Candidates.Num() == 0)
-			{
-				AssetError = FString::Printf(
-					TEXT("error: no asset is named '%s'."), *Parsed.AssetName);
-			}
-			else if (Candidates.Num() > 1)
-			{
-				AssetError = FString::Printf(
-					TEXT("error: '%s' fits %d assets, so it is ambiguous. ")
-					TEXT("Use the long form with the full path:"),
-					*Parsed.AssetName, Candidates.Num());
-				for (const FTurboMCPAssetResolver::FResolved& Candidate : Candidates)
+				if (Candidates.Num() == 0)
 				{
-					AssetError += FString::Printf(TEXT("\n      %s"), *Candidate.ObjectPath);
+					AssetError = FString::Printf(
+						TEXT("error: no asset is named '%s'."), *Parsed.AssetName);
 				}
-			}
-			else
-			{
-				AssetResolved = Candidates[0];
+				else if (Candidates.Num() > 1)
+				{
+					AssetError = FString::Printf(
+						TEXT("error: '%s' fits %d assets, so it is ambiguous. ")
+						TEXT("Use the long form with the full path:"),
+						*Parsed.AssetName, Candidates.Num());
+					for (const FTurboMCPAssetResolver::FResolved& Candidate : Candidates)
+					{
+						AssetError += FString::Printf(TEXT("\n      %s"), *Candidate.ObjectPath);
+					}
+				}
+				else
+				{
+					AssetResolved = Candidates[0];
+				}
 			}
 		}
 

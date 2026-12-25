@@ -7,6 +7,7 @@
 
 #include "TurboMCPAssetResolver.h"
 
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -67,23 +68,10 @@ FString FTurboMCPAssetResolver::Resolve(const FString& InInput, FResolved& OutRe
 		return FString();
 	}
 
-	// A short name is normally found through the asset registry, in FindAllByName
-	// below. An asset created in this editor session and NOT YET SAVED is loaded but
-	// may not be in the registry, so the object graph is checked first.
-	//
-	// This is not hypothetical. A Widget Blueprint created through the engine's own
-	// tools was addressable by its full path and not by its own name, which made a
-	// scaffolding script try to create it a second time and read "The path already
-	// exists" while every resolver call said the asset was missing.
-	if (!Input.Contains(TEXT("/")))
+	const FString ScanError = RegistryScanError(Input);
+	if (!ScanError.IsEmpty())
 	{
-		if (UObject* Loaded = FindObject<UObject>(nullptr, *Input))
-		{
-			if (CompleteFromObject(Loaded, OutResolved))
-			{
-				return FString();
-			}
-		}
+		return ScanError;
 	}
 
 	// Nothing exact matched, so treat the input as a short name. This is the step
@@ -383,37 +371,48 @@ void FTurboMCPAssetResolver::FindAllByName(
 		return;
 	}
 
+	// An asset name is compared as an FName. A name that no object uses has no FName, so it has no match.
+	const FName ExactName(*InName, FNAME_Find);
+	if (!bContainsMatch && ExactName.IsNone())
+	{
+		return;
+	}
+
 	// Scanning /Game recursively is the only query that covers the whole project,
 	// including assets that exist in memory and were never saved. It is only run
 	// after the exact forms have already failed, so a valid full path never pays
 	// for it.
-	TArray<FAssetData> AllGameAssets;
-	Registry->GetAssetsByPath(FName(GameRootPath), AllGameAssets, /*bRecursive=*/true,
-		/*bIncludeOnlyOnDiskAssets=*/false);
-
-	for (const FAssetData& Asset : AllGameAssets)
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName(GameRootPath));
+	Filter.bRecursivePaths = true;
+	TArray<FResolved> Redirectors;
+	Registry->EnumerateAssets(Filter, [&](const FAssetData& Asset)
 	{
-		const FString AssetName = Asset.AssetName.ToString();
-
 		// Exact by default. A contains match is a guess, so it is only ever used
 		// to build an error message and never to resolve a tool input.
-		const bool bMatches = bContainsMatch
-			? AssetName.Contains(InName, ESearchCase::IgnoreCase)
-			: AssetName.Equals(InName, ESearchCase::IgnoreCase);
-
-		if (!bMatches)
+		if (bContainsMatch ? Asset.AssetName.ToString().Contains(InName, ESearchCase::IgnoreCase)
+			: Asset.AssetName == ExactName)
 		{
-			continue;
+			CompleteFromAssetData(Asset, (Asset.IsRedirector() ? Redirectors : OutMatches).AddDefaulted_GetRef());
 		}
+		return true;
+	});
 
-		FResolved Match;
-		Match.ObjectPath = Asset.GetObjectPathString();
-		Match.PackagePath = Asset.PackageName.ToString();
-		Match.AssetName = AssetName;
-		// Set here as well as on the other two routes, or the short name form
-		// prints "class: unknown" while the package and object forms print the
-		// real class, and `T-ASSET-2` requires all forms to agree.
-		Match.AssetClass = Asset.AssetClassPath.ToString();
-		OutMatches.Add(MoveTemp(Match));
+	// A move leaves a redirector with the name of the asset, so it must not make that name ambiguous.
+	if (OutMatches.IsEmpty())
+	{
+		OutMatches = MoveTemp(Redirectors);
 	}
+}
+
+FString FTurboMCPAssetResolver::RegistryScanError(const FString& InName)
+{
+	const IAssetRegistry* Registry = IAssetRegistry::Get();
+	if (Registry == nullptr || !Registry->IsGathering())
+	{
+		return FString();
+	}
+	return FString::Printf(TEXT("error: '%s' cannot be resolved while the asset registry is still scanning. ")
+		TEXT("The asset can exist, and the name can fit more than one asset. ")
+		TEXT("Retry when the scan is complete, or pass the full path of a loaded asset."), *InName);
 }
