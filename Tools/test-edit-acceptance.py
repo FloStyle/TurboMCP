@@ -8,7 +8,9 @@ from pathlib import Path
 from tmcp import Session
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-NAMES = ("TurboMCP.Preview.StructureIsolation", "TurboMCP.Graph.EditAcceptance", "TurboMCP.Material.RollbackAcceptance")
+NAMES = ("TurboMCP.Preview.StructureIsolation", "TurboMCP.Graph.EditAcceptance", "TurboMCP.Material.RollbackAcceptance",
+         "TurboMCP.Material.DeletedNodeUndo", "TurboMCP.Material.OpenEditorRefusal",
+         "TurboMCP.Material.EditRules", "TurboMCP.Material.ReaderText")
 
 session = Session()
 session.connect()
