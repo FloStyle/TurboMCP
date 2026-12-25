@@ -1730,6 +1730,44 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 		}
 	}
 
+	// Each value to the expressions that read it, one time per reader. Built one time, because a scan of all
+	// inputs for each member is quadratic on a large material.
+	TMap<UMaterialExpression*, TArray<UMaterialExpression*>> ReadersBySource;
+	for (UMaterialExpression* Reader : InPlan.Expressions)
+	{
+		if (Reader == nullptr)
+		{
+			continue;
+		}
+		auto AddReader = [&ReadersBySource, Reader](UMaterialExpression* Source)
+		{
+			TArray<UMaterialExpression*>& Readers = ReadersBySource.FindOrAdd(Source);
+			if (Readers.IsEmpty() || Readers.Last() != Reader)
+			{
+				Readers.Add(Reader);
+			}
+		};
+		if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reader))
+		{
+			if (Usage->Declaration)
+			{
+				AddReader(Usage->Declaration);
+			}
+		}
+		for (FExpressionInputIterator It(Reader); It; ++It)
+		{
+			if (UMaterialExpression* Source = It.Input ? ResolveThroughReroutes(It.Input->Expression) : nullptr)
+			{
+				AddReader(Source);
+			}
+		}
+	}
+	TArray<TPair<FString, UMaterialExpression*>> OutputSources;
+	for (const FString& Property : ConnectedOutputs(InPlan))
+	{
+		OutputSources.Emplace(Property, OutputSource(InPlan, Property));
+	}
+
 	// The findings, gathered per box. Each one carries node IDs, which `03_TOOLS.md` requires.
 	TArray<FString> CrossBoxWires;
 	TArray<FString> InBoxLabels;
@@ -1801,47 +1839,39 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 		// ITS OUTPUTS: values that leave the box, however they leave.
 		for (UMaterialExpression* Member : Box.Members)
 		{
-			for (UMaterialExpression* Other : InPlan.Expressions)
+			const TArray<UMaterialExpression*>* Readers = ReadersBySource.Find(Member);
+			if (Readers == nullptr)
 			{
-				if (Other == nullptr || MemberSet.Contains(Other))
+				continue;
+			}
+			FString Label;
+			const FString Value = IsLabelDeclaration(Member, Label) ? TEXT("@") + Label
+				: FString::Printf(TEXT("(raw %s %s)"), *KeyOf(Member), *CaptionOf(Member));
+			for (UMaterialExpression* Reader : *Readers)
+			{
+				if (MemberSet.Contains(Reader))
 				{
 					continue;
 				}
-                if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Other))
-                {
-                    if (Usage->Declaration == Member)
-                        Outputs.AddUnique(FString::Printf(TEXT("@%s"), *LabelOfUsage(Usage)));
-                }
-				for (FExpressionInputIterator It(Other); It; ++It)
+				if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reader))
 				{
-					// `It.Input` IS A POINTER, so the member is reached with `->`. Read from
-					// `Engine/Public/Materials/MaterialExpression.h`: the iterator holds
-					// `FExpressionInput* Input;`. The dot form compiles nowhere, and this was the
-					// `error C2228: left of '.Expression' must have class/struct/union` the build
-					// reported - at a line number one off, which is why it read as a puzzle. The loop
-					// 40 lines above already had it right.
-					UMaterialExpression* Source = It.Input != nullptr
-						? ResolveThroughReroutes(It.Input->Expression) : nullptr;
-					if (Source == Member)
-					{
-						FString Label;
-						const bool bLabelled = IsLabelDeclaration(Member, Label);
-						Outputs.Add(bLabelled
-							? FString::Printf(TEXT("@%s"), *Label)
-							: FString::Printf(TEXT("(raw %s %s)"),
-								*KeyOf(Member), *CaptionOf(Member)));
-						break;
-					}
+					Outputs.AddUnique(TEXT("@") + LabelOfUsage(Usage));
+				}
+				else
+				{
+					Outputs.Add(Value);
 				}
 			}
 		}
 
-        // Material output properties are destinations outside the expression array.
-        for (const FString& Property : ConnectedOutputs(InPlan))
-        {
-            if (MemberSet.Contains(OutputSource(InPlan, Property)))
-                Outputs.AddUnique(FString::Printf(TEXT("(output %s)"), *Property));
-        }
+		// Material output properties are destinations outside the expression array.
+		for (const TPair<FString, UMaterialExpression*>& Connected : OutputSources)
+		{
+			if (MemberSet.Contains(Connected.Value))
+			{
+				Outputs.AddUnique(FString::Printf(TEXT("(output %s)"), *Connected.Key));
+			}
+		}
 
 		Inputs.Sort();
 		Outputs.Sort();
