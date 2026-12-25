@@ -80,6 +80,16 @@ bool FTurboMCPSlateVisibilityTest::RunTest(const FString&)
     CheckVisibility(Visible, true);
     CheckVisibility(Collapsed, false);
     CheckVisibility(Nested, false);
+    // SL-01: the answer names the window and the owner of each match.
+    if (const auto Located = Query(Visible, false, 10, 128); Located.IsValid() && TestEqual(TEXT("One located match"), Located->GetArrayField(TEXT("matches")).Num(), 1))
+    {
+        const TSharedPtr<FJsonObject> Match = Located->GetArrayField(TEXT("matches"))[0]->AsObject();
+        const TArray<TSharedPtr<FJsonValue>>& Windows = Located->GetArrayField(TEXT("windows"));
+        const int32 Index = static_cast<int32>(Match->GetNumberField(TEXT("window")));
+        TestTrue(TEXT("The match names its window"), Windows.IsValidIndex(Index) && Windows[Index]->AsObject()->GetStringField(TEXT("title")) == TEXT("TurboMCP visibility reproduction"));
+        TestEqual(TEXT("Text outside play belongs to the editor"), Match->GetStringField(TEXT("playWorld")), FString(TEXT("editor")));
+        TestEqual(TEXT("No play world is listed outside play"), Located->GetArrayField(TEXT("playWorlds")).Num(), 0);
+    }
     auto VisibleOnly = Query(Collapsed, false, 10, 128);
     if (VisibleOnly.IsValid()) TestEqual(TEXT("Hidden match filtered"), VisibleOnly->GetArrayField(TEXT("matches")).Num(), 0);
     if (VisibleOnly.IsValid())

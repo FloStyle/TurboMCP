@@ -34,14 +34,15 @@ class UTurboMCPReadToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-    /** Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input. Searches visible top-level windows, including hidden descendants when requested. Text comes from STextBlock or available accessibility text; custom text without either source is not covered. Visibility is not proof of clipping, hit testing, enabled input or OS foreground. Results are JSON; incomplete traversal cannot prove absence.
+    /** Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input. Searches visible windows, windows with a PIE game viewport first, and includes hidden descendants when requested. Each match names its window and its play world. The windows and playWorlds lists name what was not searched, for example a minimized client window. Text comes from STextBlock or available accessibility text; custom text without either source is not covered. Visibility is not proof of clipping, hit testing, enabled input or OS foreground. Results are JSON; incomplete traversal cannot prove absence.
      * @param Text Required nonempty case-insensitive literal substring, at most 256 characters. No wildcard syntax.
      * @param IncludeHidden Include matches hidden by the widget or an ancestor. False returns effectively visible matches only.
      * @param MatchLimit Maximum returned matches, 1..100. More matches set resultsTruncated.
-     * @param MaxDepth Maximum tree depth, 1..128. Children beyond it set traversalTruncated. At most 20000 widgets are visited.
+     * @param MaxDepth Maximum tree depth, 1..128. The count starts again at each game viewport. Children beyond the maximum set traversalTruncated. At most 20000 widgets are visited in each window.
+     * @param Target Empty searches all windows. A playWorld value of this tool, for example pie:0, or an exact token from ReadTurboMCPPlayInputState with Target=list searches only the game viewport of that PIE world. A token selects the world, not one split-screen player. Unknown targets refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString ReadTurboMCPSlateText(const FString& Text, bool IncludeHidden = true, int32 MatchLimit = 32, int32 MaxDepth = 64);
+    static FString ReadTurboMCPSlateText(const FString& Text, bool IncludeHidden = true, int32 MatchLimit = 32, int32 MaxDepth = 64, const FString& Target = TEXT(""));
 
 
     /** Inspect one exact Blueprint-callable function on an existing PIE runtime object without invoking it.
