@@ -608,6 +608,53 @@ TArray<FString> FTurboMCPMaterial::AllOutputProperties(FPlan& InPlan)
 
 UMaterialExpression* FTurboMCPMaterial::OutputSource(FPlan& InPlan, const FString& InProperty, bool bResolveReroutes)
 {
+	// A plain reroute feeding an output is looked through, because `2.5` says plain reroutes are invisible. The
+	// OUTPUT is what the reader asked about, so resolving here keeps the caller from having to know the rule.
+	const FExpressionInput* const Input = OutputInput(InPlan, InProperty);
+	return Input == nullptr ? nullptr
+		: bResolveReroutes ? ResolveThroughReroutes(Input->Expression) : Input->Expression;
+}
+
+FString FTurboMCPMaterial::LinkPart(const FExpressionInput& InInput)
+{
+	// Same walk and same bound as `ResolveThroughReroutes`: the last link of a reroute chain selects the value.
+	const FExpressionInput* Link = &InInput;
+	for (int32 Steps = 0; Steps < 64; ++Steps)
+	{
+		const UMaterialExpressionReroute* Reroute = Cast<UMaterialExpressionReroute>(Link->Expression);
+		if (Reroute == nullptr || Reroute->Input.Expression == nullptr)
+		{
+			break;
+		}
+		Link = &Reroute->Input;
+	}
+	if (Link->Expression == nullptr)
+	{
+		return FString();
+	}
+
+	FString Part;
+	if (Link->OutputIndex != 0)
+	{
+		const TArray<FExpressionOutput>& Outputs = Link->Expression->GetOutputs();
+		Part = Outputs.IsValidIndex(Link->OutputIndex) && !Outputs[Link->OutputIndex].OutputName.IsNone()
+			? Outputs[Link->OutputIndex].OutputName.ToString()
+			: FString::Printf(TEXT("output%d"), Link->OutputIndex);
+	}
+	if (Link->Mask)
+	{
+		const FString Channels = FString(Link->MaskR ? TEXT("R") : TEXT("")) + (Link->MaskG ? TEXT("G") : TEXT(""))
+			+ (Link->MaskB ? TEXT("B") : TEXT("")) + (Link->MaskA ? TEXT("A") : TEXT(""));
+		if (Part != Channels)
+		{
+			Part += TEXT("[") + Channels + TEXT("]");
+		}
+	}
+	return Part.IsEmpty() ? Part : TEXT(":") + Part;
+}
+
+const FExpressionInput* FTurboMCPMaterial::OutputInput(FPlan& InPlan, const FString& InProperty)
+{
 	// A MATERIAL FUNCTION IS RESOLVED FIRST, because a plan carries either a material or a function
 	// and never both. Its output is the `FunctionOutput` node whose `OutputName` was asked for, and
 	// the value is that node's `A` input - the same "one output, one source" shape the material
@@ -633,9 +680,7 @@ UMaterialExpression* FTurboMCPMaterial::OutputSource(FPlan& InPlan, const FStrin
 			{
 				continue;
 			}
-			// A plain reroute feeding the output is looked through, for the same reason the material
-			// branch does it: `2.5` says plain reroutes are invisible.
-			return bResolveReroutes ? ResolveThroughReroutes(FunctionOutput->A.Expression) : FunctionOutput->A.Expression;
+			return &FunctionOutput->A;
 		}
 		return nullptr;
 	}
@@ -663,17 +708,7 @@ UMaterialExpression* FTurboMCPMaterial::OutputSource(FPlan& InPlan, const FStrin
 
 		const EMaterialProperty Property =
 			static_cast<EMaterialProperty>(PropertyEnum->GetValueByIndex(Index));
-		if (FExpressionInput* Input = InPlan.Material->GetExpressionInputForProperty(Property))
-		{
-			// A plain reroute feeding an output is looked through, because `2.5` says plain reroutes
-			// are invisible. The OUTPUT is what the reader asked about, so resolving here keeps the
-			// caller from having to know the rule.
-			return bResolveReroutes ? ResolveThroughReroutes(Input->Expression) : Input->Expression;
-		}
-
-		// The property is real but unconnected. Answering null is the honest result, and it is what
-		// makes `R-MAT-TRACE` able to say "that output is not connected" rather than printing nothing.
-		return nullptr;
+		return InPlan.Material->GetExpressionInputForProperty(Property);
 	}
 
 	return nullptr;
@@ -1167,19 +1202,20 @@ FString FTurboMCPMaterial::RenderInput(const UMaterialExpression* InOwner, int32
 		// A PLAIN REROUTE IS INVISIBLE (`2.5`), so the link is followed to the value it really
 		// carries. A NAMED reroute is not followed: it prints as its label, which is the point of it.
 		UMaterialExpression* Real = ResolveThroughReroutes(InInput.Expression);
+		const FString Part = LinkPart(InInput);
 
 		FString Label;
 		if (Real != nullptr && IsLabelUsage(Real, Label))
 		{
-			return FString::Printf(TEXT("@%s"), *Label);
+			return FString::Printf(TEXT("@%s"), *Label) + Part;
 		}
         if (Real != nullptr && IsLabelDeclaration(Real, Label))
         {
             // Definitions are emitted once in RenderTree's label section.
-            return FString::Printf(TEXT("@%s"), *Label);
+            return FString::Printf(TEXT("@%s"), *Label) + Part;
         }
 
-		return RenderExpression(Real, InOutState, InDepth, InTokenBudget);
+		return RenderExpression(Real, InOutState, InDepth, InTokenBudget) + Part;
 	}
 
 	// NOT LINKED: the constant the expression keeps. `2.5` requires this to come from reflection.
@@ -1324,8 +1360,8 @@ FString FTurboMCPMaterial::RenderLabels(const FPlan& InPlan)
 
 		if (Declaration != nullptr && Declaration->Input.Expression != nullptr)
 		{
-			Out += FString::Printf(TEXT("\n    forwards %s"),
-				*Declaration->Input.Expression->GetClass()->GetName());
+			Out += FString::Printf(TEXT("\n    forwards %s%s"),
+				*Declaration->Input.Expression->GetClass()->GetName(), *LinkPart(Declaration->Input));
 		}
 		else
 		{
@@ -1502,7 +1538,7 @@ FString FTurboMCPMaterial::RenderTree(FPlan& InPlan, bool bTraceOnly, int32 InTo
 			Out += FString::Printf(TEXT("\n    %s"),
 				*RenderExpression(Source, State, 0, InTokenBudget));
 		}
-		Out += TEXT(")");
+		Out += LinkPart(*OutputInput(InPlan, Property)) + TEXT(")");
 	}
 
     // Every reachable label gets one definition, including labels reached only through usages.

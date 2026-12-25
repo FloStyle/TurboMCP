@@ -321,6 +321,16 @@ private:
 	 */
 	static TArray<FString> AllOutputProperties(FPlan& InPlan);
 
+	/** The input that feeds a material or function output, or null for an unknown output. */
+	static const FExpressionInput* OutputInput(FPlan& InPlan, const FString& InProperty);
+
+	/**
+	 * Which part of its source a link reads, as `:Name[Channels]`. Empty for the full first output.
+	 *
+	 * Without this text, the RGB link and the R link of one texture sample look like one value.
+	 */
+	static FString LinkPart(const FExpressionInput& InInput);
+
 	/** The label a usage node refers to, resolved through its declaration when the pointer is valid. */
 	static FString LabelOfUsage(const UMaterialExpressionNamedRerouteUsage* InUsage);
 

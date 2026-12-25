@@ -18,6 +18,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPMaterial.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -111,6 +112,27 @@ bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
         Function->MarkAsGarbage();
         Package->SetDirtyFlag(false);
         Package->MarkAsGarbage();
+    }
+
+    // Three links that read different parts of one texture sample. One link passes a reroute.
+    {
+        FFixture Fixture;
+        auto* Sample = Fixture.Add<UMaterialExpressionTextureSampleParameter2D>(0, 0);
+        Sample->ParameterName = TEXT("Surface");
+        Sample->Texture = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+        auto* Reroute = Fixture.Add<UMaterialExpressionReroute>(300, 0);
+        Reroute->Input.Connect(2, Sample);
+        auto* Sum = Fixture.Add<UMaterialExpressionAdd>(600, 0);
+        Sum->A.Connect(1, Sample);
+        Sum->B.Connect(0, Reroute);
+        const FString Asset = Fixture.Finish(Sample);
+        Fixture.Material->GetEditorOnlyData()->Opacity.Connect(0, Sum);
+        const FString Load = UTurboMCPReadToolset::ReadTurboMCPMaterialLoad(Asset, false, 0);
+        AddInfo(Load);
+        const FString Key = FTurboMCPMaterial::KeyOf(Sample);
+        TestTrue(TEXT("The full color link shows its channels"), Load.Contains(TEXT(":[RGB])")));
+        TestTrue(TEXT("The red link shows its output"), Load.Contains(TEXT("A $") + Key + TEXT(":R\n")));
+        TestTrue(TEXT("The green link shows its output through the reroute"), Load.Contains(TEXT("B $") + Key + TEXT(":G)")));
     }
 
     return !HasAnyErrors();
