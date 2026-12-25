@@ -10,6 +10,7 @@
 #include "TurboMCPResult.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPGraphCheck.h"
 #include "TurboMCPGraphReachability.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPGraphText.h"
@@ -231,7 +232,7 @@ bool FTurboMCPGraphReplace::Plan(const FString& InAsset, const FString& InGraphN
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GIsTransacting
 		|| GEditor->IsPlaySessionInProgress() || GCompilingBlueprint)
 		return Refuse(TEXT("replacement requires an idle editor outside PIE, compilation and transactions"));
-	if (InText.Len() > 24000)
+	if (InText.Len() > FTurboMCPGraphCheck::MaxTextChars)
 		return Refuse(TEXT("replacement text exceeds the 24000 character edit document limit"));
 
 	const TArray<FLine> Lines = SplitLines(InText);
