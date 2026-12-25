@@ -38,6 +38,9 @@ namespace
 	/** How many nodes overlap findings are printed for before the list caps. */
 	constexpr int32 MaxOverlapFindings = 20;
 
+	/** How many wires that are not level are printed before the list caps. */
+	constexpr int32 MaxLevelFindings = 128;
+
 	/** How many strays are printed before the list caps. */
 	constexpr int32 MaxStrayFindings = 12;
 
@@ -307,7 +310,7 @@ double FTurboMCPLayoutReport::WireLength(const UEdGraphPin* InPin)
 }
 
 FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
-	const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance)
+	const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance, const TSet<const UEdGraphNode*>* InScope)
 {
 	FReport Report;
 	if (InGraph == nullptr)
@@ -315,6 +318,20 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		Report.Summary = TEXT("no graph was given");
 		return Report;
 	}
+
+	// Each limit counts after this test. If not, findings outside the scope could use up the limit.
+	const auto CountFinding = [&Report, InScope](const UEdGraphNode* A, const UEdGraphNode* B = nullptr)
+	{
+		++Report.GraphFindingCount;
+		return InScope == nullptr || InScope->Contains(A) || InScope->Contains(B);
+	};
+	const auto AddLimitNote = [&Report](const TCHAR* Kind, const TCHAR* What, const int32 Found, const int32 Limit)
+	{
+		if (Found <= Limit) return;
+		FFinding& Finding = Report.Findings.AddDefaulted_GetRef();
+		Finding.Kind = Kind;
+		Finding.Detail = FString::Printf(TEXT("(%d more %s not listed)"), Found - Limit, What);
+	};
 
 	// Every node, connected or not, and never twice: the graph's own array is walked
 	// once and each node is added to this list once.
@@ -386,6 +403,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 
 	// The wires. Each link is counted once, from the output side, so an input that
 	// is linked to an output is not measured twice.
+	int32 LevelFound = 0;
 	for (const UEdGraphNode* Node : FlowNodes)
 	{
 		for (const UEdGraphPin* Pin : Node->Pins)
@@ -422,7 +440,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 					continue;
 				}
 
-                if (FMath::Abs(FTurboMCPGraphTidy::AlignmentPinPosition(Pin).Y - FTurboMCPGraphTidy::AlignmentPinPosition(Other).Y) > AlignmentTolerance && Report.Findings.Num() < 128)
+                if (FMath::Abs(FTurboMCPGraphTidy::AlignmentPinPosition(Pin).Y - FTurboMCPGraphTidy::AlignmentPinPosition(Other).Y) > AlignmentTolerance
+                    && CountFinding(Source, Target) && ++LevelFound <= MaxLevelFindings)
                 {
                     FFinding Finding;
                     Finding.Kind = bIsExec ? TEXT("exec-not-straight") : TEXT("pin-not-level");
@@ -436,7 +455,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 				const FRect SourceRect = RectOf(Source);
 				const FRect TargetRect = RectOf(Target);
 
-				if (!bFeedback && TargetRect.MinX < SourceRect.MaxX)
+				if (!bFeedback && TargetRect.MinX < SourceRect.MaxX && CountFinding(Source, Target))
 				{
 					FFinding Finding;
 					Finding.Kind = bIsExec ? TEXT("backward-exec") : TEXT("backward-data");
@@ -453,6 +472,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 	}
 
+	AddLimitNote(TEXT("pin-not-level"), TEXT("wire(s) that are not level"), LevelFound, MaxLevelFindings);
+
 	Report.bHasNoWires = Report.WireCount == 0;
 
 	// Overlapping nodes. Reported once per pair, in array order, so a pair is never
@@ -464,7 +485,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		{
 			const FRect RectA = RectOf(FlowNodes[A]);
 			const FRect RectB = RectOf(FlowNodes[B]);
-			if (!RectsOverlap(RectA, RectB))
+			if (!RectsOverlap(RectA, RectB) || !CountFinding(FlowNodes[A], FlowNodes[B]))
 			{
 				continue;
 			}
@@ -485,14 +506,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 			Report.Findings.Add(MoveTemp(Finding));
 		}
 	}
-	if (OverlapsFound > MaxOverlapFindings)
-	{
-		FFinding Finding;
-		Finding.Kind = TEXT("overlap");
-		Finding.Detail = FString::Printf(TEXT("(%d more overlapping pair(s) not listed)"),
-			OverlapsFound - MaxOverlapFindings);
-		Report.Findings.Add(MoveTemp(Finding));
-	}
+	AddLimitNote(TEXT("overlap"), TEXT("overlapping pair(s)"), OverlapsFound, MaxOverlapFindings);
 
 	struct FSegment { const UEdGraphPin* A; const UEdGraphPin* B; FVector2D P; FVector2D Q; };
 	TArray<FSegment> Segments;
@@ -515,7 +529,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 			if (Side(A.P,A.Q,B.P)*Side(A.P,A.Q,B.Q) < 0 && Side(B.P,B.Q,A.P)*Side(B.P,B.Q,A.Q) < 0)
 				++Report.WireCrossings;
 		}
-	if (Report.WireCrossings || Report.bCrossingsCapped)
+	// The crossings are a number of the whole graph, so a scope has no such finding.
+	if ((Report.WireCrossings || Report.bCrossingsCapped) && CountFinding(nullptr))
 	{
 		FFinding F; F.Kind = TEXT("wire-crossings");
 		F.Detail = FString::Printf(TEXT("%d straight-segment crossings%s; approximate pin geometry, not rendered splines"),
@@ -568,7 +583,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 				const bool bUnderneath = GetterRect.MinY >= ConsumerRect.MaxY
 					&& GetterRect.MaxX > ConsumerRect.MinX; // Below-left is an intentional forward-reading layout.
 
-				if (bToTheRight || bUnderneath)
+				if ((bToTheRight || bUnderneath) && CountFinding(Getter, ConsumerNode))
 				{
 					FFinding Finding;
 					Finding.Kind = TEXT("getter-place");
@@ -628,7 +643,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 
 		// A node with no links at all is reported by the disconnected check instead,
 		// so this one is about a node that IS linked but parked far away.
-		if (!bHasAnyLink || Nearest < StrayLinkDistance)
+		if (!bHasAnyLink || Nearest < StrayLinkDistance || !CountFinding(Node))
 		{
 			continue;
 		}
@@ -647,6 +662,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		Finding.NodeIds.Add(TurboMCPNodeId::MakeForNode(Node));
 		Report.Findings.Add(MoveTemp(Finding));
 	}
+
+	AddLimitNote(TEXT("stray"), TEXT("node(s) at the origin"), StraysFound, MaxStrayFindings);
 
 	// Disconnected groups use the same execution/value liveness rule as the graph
 	// reader and dead-node preview. Keeping one walk prevents those tools from
@@ -673,7 +690,9 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 	}
 
-	if (Disconnected.Num() > 0)
+	const bool bDisconnectedInScope = InScope == nullptr || Disconnected.ContainsByPredicate([InScope](const UEdGraphNode* Node) { return InScope->Contains(Node); });
+	if (Disconnected.Num() > 0) ++Report.GraphFindingCount;
+	if (Disconnected.Num() > 0 && bDisconnectedInScope)
 	{
 		FFinding Finding;
 		Finding.Kind = TEXT("disconnected");
@@ -719,7 +738,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
     {
         bool HasBody=false;
         for(const UEdGraphPin* Pin:Node->Pins) if(Pin && Pin->Direction==EGPD_Output && Pin->PinType.PinCategory==TEXT("exec") && !Pin->LinkedTo.IsEmpty()) HasBody=true;
-        if(!HasBody)
+        if(!HasBody && CountFinding(Node))
         {
             FFinding Finding; Finding.Kind=TEXT("empty-event-entry");
             Finding.NodeIds.Add(TurboMCPNodeId::MakeForNode(Node));
@@ -768,7 +787,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
             }
         }
         const double BoxArea=(Bounds.MaxX-Bounds.MinX)*(Bounds.MaxY-Bounds.MinY);
-        if((Members>0 || !ChildBoxes.IsEmpty()) && BoxArea>0 && OccupiedArea/BoxArea<0.20)
+        if((Members>0 || !ChildBoxes.IsEmpty()) && BoxArea>0 && OccupiedArea/BoxArea<0.20 && CountFinding(BoxNode))
         {
             FFinding Finding; Finding.Kind=TEXT("sparse-comment-box"); Finding.NodeIds.Add(TurboMCPNodeId::MakeForNode(BoxNode));
             Finding.Detail=FString::Printf(TEXT("%d contained nodes and %d direct child boxes occupy approximately %.0f%% of box area (estimated rectangles). Review whitespace; fit to explicit member IDs with the comment tool if unwanted."),Members,ChildBoxes.Num(),100.0*OccupiedArea/BoxArea);
@@ -814,7 +833,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
                 const UEdGraphNode* Target = Other->GetOwningNode();
                 if (!Target || Target->GetGraph() != InGraph) continue;
                 const UEdGraphNode* TargetBox = BoxOwners.FindRef(Target);
-                if (SourceBox == TargetBox) continue;
+                if (SourceBox == TargetBox || !CountFinding(Node, Target)) continue;
                 const double Length = FVector2D::Distance(PinPosition(Pin), PinPosition(Other));
                 const FString SourceId = TurboMCPNodeId::MakeForNode(Node);
                 const FString TargetId = TurboMCPNodeId::MakeForNode(Target);

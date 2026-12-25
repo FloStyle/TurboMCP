@@ -87,20 +87,11 @@ FString UTurboMCPLookToolset::LookTurboMCPLayoutReport(
 
 	FString GeometryError;
     if(!FTurboMCPGraphTidy::PrepareAlignment(Blueprint,Graph,GeometryError)) return TEXT("error: ")+GeometryError;
-    FTurboMCPLayoutReport::FReport Report =
-		FTurboMCPLayoutReport::Measure(Graph, Resolved.ObjectPath, AlignmentTolerance);
-
     TurboMCPReportScope::FSelection Selection;
     FString ScopeError;
     if (!TurboMCPReportScope::Resolve(Graph, Scope, Selection, ScopeError)) return TEXT("error: ") + ScopeError;
-    TSet<FString> SelectedIds;
-    for (const UEdGraphNode* Node : Selection.Nodes)
-    { SelectedIds.Add(TurboMCPNodeId::MakeForNode(Node)); SelectedIds.Add(TurboMCPNodeId::MakeForNode(Node, true)); }
-    const int32 AllFindings = Report.Findings.Num();
-    if (!Selection.bAll) Report.Findings.RemoveAll([&](const auto& Finding) {
-        for (const FString& Id : Finding.NodeIds) if (SelectedIds.Contains(Id)) return false;
-        return true;
-    });
+    FTurboMCPLayoutReport::FReport Report =
+        FTurboMCPLayoutReport::Measure(Graph, Resolved.ObjectPath, AlignmentTolerance, Selection.bAll ? nullptr : &Selection.Nodes);
     Report.Findings.StableSort([](const auto& A, const auto& B) {
         if (A.Classification != B.Classification) return A.Classification == TEXT("defect");
         if ((A.Kind == TEXT("overlap")) != (B.Kind == TEXT("overlap"))) return A.Kind == TEXT("overlap");
@@ -134,7 +125,7 @@ FString UTurboMCPLookToolset::LookTurboMCPLayoutReport(
     const int32 Next = Offset + Shown;
     const bool bOversizedRecord = Shown == 0 && Next < Report.Findings.Num();
     Out += FString::Printf(TEXT("\nfindings: matched=%d graphTotal=%d offset=%d shown=%d remaining=%d nextOffset=%d\nPages reflect live state; restart at Offset=0 after edits. Findings are diagnostic, not automatic repair instructions."),
-        Report.Findings.Num(), AllFindings, Offset, Shown, Report.Findings.Num() - Next, !bOversizedRecord && Next < Report.Findings.Num() ? Next : -1);
+        Report.Findings.Num(), Report.GraphFindingCount, Offset, Shown, Report.Findings.Num() - Next, !bOversizedRecord && Next < Report.Findings.Num() ? Next : -1);
     if (bOversizedRecord) Out += FString::Printf(TEXT("\npageBlocked: finding at Offset=%d exceeds the output budget (%d characters). No partial finding was printed. Narrow Scope to inspect relevant nodes. To explicitly skip this unprinted finding and inspect later findings, use Offset=%d. nextOffset=-1 means automatic paging stopped, not that all findings were returned."),
         Next, Report.Findings[Next].Detail.Len(), Next + 1);
     struct FWireDetail { double Length; FString Text; };

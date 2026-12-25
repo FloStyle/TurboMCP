@@ -9,6 +9,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Math/Vector2D.h"
@@ -89,7 +90,11 @@ public:
 		/** The longest single wire, so a caller can see what dominates. */
 		double LongestWire = 0.0;
 
+		/** The findings of the scope. The last finding of a kind gives the number that its limit left out. */
 		TArray<FFinding> Findings;
+
+		/** The findings of the whole graph, with those that a limit or the scope left out. */
+		int32 GraphFindingCount = 0;
 
 		/** True when the graph has no wires at all. */
 		bool bHasNoWires = false;
@@ -110,8 +115,13 @@ public:
     static FCrossBoxMeasure MeasureCrossBox(const UEdGraph* Graph,
         const TMap<const UEdGraphNode*, FRect>& RectOverrides = TMap<const UEdGraphNode*, FRect>());
 
-	/** Measures one graph. Never modifies it. */
-	static FReport Measure(const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance = 8.0);
+	/**
+	 * Measures one graph. Never modifies it.
+	 * With a scope, the report keeps only the findings that involve a node of the scope. The counts and lengths stay
+	 * those of the whole graph.
+	 */
+	static FReport Measure(const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance = 8.0,
+		const TSet<const UEdGraphNode*>* InScope = nullptr);
 
 	/** The rectangle a node occupies. */
 	static FRect RectOf(const UEdGraphNode* InNode);
