@@ -24,6 +24,7 @@
 #include "Components/Widget.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_DynamicCast.h"
 #include "K2Node_Timeline.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_VariableSet.h"
@@ -196,6 +197,71 @@ namespace
         TArray<FString> Sorted = InTypeIds.Array();
         Sorted.Sort();
         return TEXT("ambiguous display type ID; use one class-qualified ID from node-type discovery: ") + FString::Join(Sorted, TEXT(", "));
+    }
+
+    /** Splits `<type ID>@<owner object path>`, the form that selects one of several entries with one type ID. */
+    void SplitOwner(const FString& InTypeId, FString& OutTypeId, FString& OutOwnerPath)
+    {
+        int32 At = INDEX_NONE;
+        const bool bQualified = InTypeId.FindLastChar(TEXT('@'), At) && InTypeId.Mid(At + 1).StartsWith(TEXT("/"));
+        OutTypeId = bQualified ? InTypeId.Left(At) : InTypeId;
+        OutOwnerPath = bQualified ? InTypeId.Mid(At + 1) : FString();
+    }
+
+    /**
+     * True when two entries with one type ID create different nodes, for example casts to two classes with one name.
+     *
+     * Two native owners are a conflict only for casts. For another native ID a refusal could break a call
+     * that works, and project content cannot change which native entry is first.
+     */
+    bool IsOwnerConflict(const FEntry& A, const FEntry& B)
+    {
+        if (!A.Owner || !B.Owner || A.Owner == B.Owner) return false;
+        auto IsNative = [](const FEntry& Entry) { return Entry.Owner->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn); };
+        auto IsCast = [](const FEntry& Entry) { return Entry.Spawner && Entry.Spawner->NodeClass && Entry.Spawner->NodeClass->IsChildOf<UK2Node_DynamicCast>(); };
+        return !IsNative(A) || !IsNative(B) || (IsCast(A) && IsCast(B));
+    }
+
+    /**
+     * The one entry that a type ID names, or null.
+     *
+     * OutNote holds the refusal when several entries fit, and stays empty when none fits.
+     */
+    const FEntry* SelectEntry(const TArray<FEntry>& InEntries, const FString& InTypeId, FString& OutNote)
+    {
+        FString TypeId, OwnerPath;
+        SplitOwner(InTypeId, TypeId, OwnerPath);
+        const bool bHasExactId = InEntries.ContainsByPredicate([&](const FEntry& Entry) { return Entry.TypeId == TypeId; });
+        auto Fits = [&](const FEntry& Entry) { return bHasExactId ? Entry.TypeId == TypeId
+            : Entry.LegacyTypeId == TypeId || Entry.Aliases.Contains(TypeId); };
+        // Unqualified legacy member names prefer this Blueprint's declaration/parents.
+        // Exact class-qualified IDs always retain their explicitly requested owner.
+        const bool bContextOnly = !bHasExactId && (TypeId.StartsWith(TEXT("Variables|"))
+            || InEntries.ContainsByPredicate([&](const FEntry& Entry) { return Entry.bContextVariable && Fits(Entry); }));
+        TArray<const FEntry*> Matches;
+        TSet<FString> MatchingTypes;
+        for (const FEntry& Entry : InEntries)
+        {
+            if ((bContextOnly && !Entry.bContextVariable) || !Fits(Entry)
+                || (!OwnerPath.IsEmpty() && (!Entry.Owner || Entry.Owner->GetPathName() != OwnerPath))) continue;
+            Matches.Add(&Entry);
+            MatchingTypes.Add(Entry.TypeId);
+        }
+        if (Matches.IsEmpty()) return nullptr;
+        if (MatchingTypes.Num() > 1)
+        {
+            OutNote = AmbiguousTypeNote(MatchingTypes);
+            return nullptr;
+        }
+        for (const FEntry* Other : Matches)
+            if (IsOwnerConflict(*Matches[0], *Other))
+            {
+                TSet<FString> Choices;
+                for (const FEntry* Match : Matches) if (Match->Owner) Choices.Add(TypeId + TEXT("@") + Match->Owner->GetPathName());
+                OutNote = AmbiguousTypeNote(Choices);
+                return nullptr;
+            }
+        return Matches[0];
     }
 
     /**
@@ -605,26 +671,41 @@ namespace
 	}
 }
 
+namespace
+{
+	/** Every ID that the factory accepts for these entries, sorted. OutConflicts gets each type ID that needs an owner. */
+	TArray<FString> CollectTypeIds(const TArray<FEntry>& InEntries, bool bLegacy, TSet<FString>* OutConflicts = nullptr)
+	{
+		TSet<FString> Ids;
+		Ids.Reserve(InEntries.Num());
+		TMap<FString, const FEntry*> FirstOf;
+		FirstOf.Reserve(InEntries.Num());
+		for (const FEntry& Entry : InEntries)
+		{
+			Ids.Add(Entry.TypeId);
+			if (bLegacy) { Ids.Add(Entry.LegacyTypeId); }
+			for (const FString& Alias : Entry.Aliases) { Ids.Add(Alias); }
+			const FEntry*& First = FirstOf.FindOrAdd(Entry.TypeId, &Entry);
+			if (IsOwnerConflict(*First, Entry))
+			{
+				if (OutConflicts) { OutConflicts->Add(Entry.TypeId); }
+				Ids.Add(Entry.TypeId + TEXT("@") + First->Owner->GetPathName());
+				Ids.Add(Entry.TypeId + TEXT("@") + Entry.Owner->GetPathName());
+			}
+		}
+		TArray<FString> Out = Ids.Array();
+		Out.Sort();
+		return Out;
+	}
+}
+
 TArray<FString> FTurboMCPNodeType::AvailableTypeIds(UBlueprint* InBlueprint, UEdGraph* InGraph)
 {
 	TArray<FEntry> Entries;
 	CollectEntries(InBlueprint, InGraph, Entries);
 
-	TArray<FString> Out;
-	Out.Reserve(Entries.Num());
-	for (const FEntry& Entry : Entries)
-	{
-		Out.AddUnique(Entry.TypeId);
-        Out.AddUnique(Entry.LegacyTypeId);
-        for (const FString& Alias : Entry.Aliases) Out.AddUnique(Alias);
-	}
-	Out.Sort();
+	TArray<FString> Out = CollectTypeIds(Entries, /*bLegacy=*/true);
 	return Out;
-}
-
-FString FTurboMCPNodeType::CanonicalIdOf(const UEdGraphNode* InNode)
-{
-	return TurboMCPNodeId::GetNodeTypeId(InNode);
 }
 
 UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGraph* InGraph,
@@ -647,26 +728,10 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
 	// `CollectEntries` prevents a type ID from being offered by one tool and rejected by another.
 	TArray<FEntry> Entries;
 	CollectEntries(InBlueprint, InGraph, Entries);
-    const bool bHasExactId = Entries.ContainsByPredicate([&](const FEntry& Entry) { return Entry.TypeId == InTypeId; });
-    // Unqualified legacy member names prefer this Blueprint's declaration/parents.
-    // Exact class-qualified IDs always retain their explicitly requested owner.
-    const bool bHasContextVariable=!bHasExactId && Entries.ContainsByPredicate([&](const FEntry& Entry) {
-        return Entry.bContextVariable && (Entry.LegacyTypeId==InTypeId || Entry.Aliases.Contains(InTypeId)); });
-    if(bHasContextVariable || (!bHasExactId && InTypeId.StartsWith(TEXT("Variables|")))) Entries.RemoveAll([](const FEntry& Entry) { return !Entry.bContextVariable; });
-    TSet<FString> MatchingTypes;
-    for (const FEntry& Entry : Entries)
-        if (Entry.TypeId == InTypeId || (!bHasExactId && (Entry.LegacyTypeId == InTypeId || Entry.Aliases.Contains(InTypeId)))) MatchingTypes.Add(Entry.TypeId);
-    if (MatchingTypes.Num() > 1)
-    {
-        OutNote = AmbiguousTypeNote(MatchingTypes);
-        return nullptr;
-    }
-	for (const FEntry& Entry : Entries)
+	const FEntry* Selected = SelectEntry(Entries, InTypeId, OutNote);
+	if (Selected != nullptr)
 	{
-		if (Entry.TypeId != InTypeId && (bHasExactId || (Entry.LegacyTypeId != InTypeId && !Entry.Aliases.Contains(InTypeId))))
-		{
-			continue;
-		}
+		const FEntry& Entry = *Selected;
 
 		// A Return node asks its graph for the existing function signature when the
 		// stock spawner places it. Keep this scratch graph owned by the Blueprint,
@@ -716,6 +781,7 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
 		return Spawned;
 	}
 
+    if (!OutNote.IsEmpty()) return nullptr;
     OutNote = FString::Printf(TEXT("No supported creation ID in this graph matches '%s'. Use PreviewTurboMCPNodeType to discover a valid ID; nothing was created."), *InTypeId);
     // Guidance only: a familiar word never authorizes a fuzzy creation match.
     // Suggest self only when the filtered stock action actually supports it here.
@@ -767,26 +833,10 @@ FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
 	// to graph append, so all five operations consume this one filtered action list.
 	TArray<FEntry> Entries;
 	CollectEntries(InBlueprint, DiscoveryGraph ? DiscoveryGraph : InGraph, Entries);
-    const bool bHasExactId = Entries.ContainsByPredicate([&](const FEntry& Entry) { return Entry.TypeId == InTypeId; });
-    // Unqualified legacy member names prefer this Blueprint's declaration/parents.
-    // Exact class-qualified IDs always retain their explicitly requested owner.
-    const bool bHasContextVariable=!bHasExactId && Entries.ContainsByPredicate([&](const FEntry& Entry) {
-        return Entry.bContextVariable && (Entry.LegacyTypeId==InTypeId || Entry.Aliases.Contains(InTypeId)); });
-    if(bHasContextVariable || (!bHasExactId && InTypeId.StartsWith(TEXT("Variables|")))) Entries.RemoveAll([](const FEntry& Entry) { return !Entry.bContextVariable; });
-    TSet<FString> MatchingTypes;
-    for (const FEntry& Entry : Entries)
-        if (Entry.TypeId == InTypeId || (!bHasExactId && (Entry.LegacyTypeId == InTypeId || Entry.Aliases.Contains(InTypeId)))) MatchingTypes.Add(Entry.TypeId);
-    if (MatchingTypes.Num() > 1)
-    {
-        OutNote = AmbiguousTypeNote(MatchingTypes);
-        return ESpawnResult::NoSuchTypeId;
-    }
-	for (const FEntry& Entry : Entries)
+	const FEntry* Selected = SelectEntry(Entries, InTypeId, OutNote);
+	if (Selected != nullptr)
 	{
-		if (Entry.TypeId != InTypeId && (bHasExactId || (Entry.LegacyTypeId != InTypeId && !Entry.Aliases.Contains(InTypeId))))
-		{
-			continue;
-		}
+		const FEntry& Entry = *Selected;
 
         if(Entry.bDesignerGetter || !Entry.InputScope.IsEmpty())
         {
@@ -844,6 +894,7 @@ FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
 		return ESpawnResult::Spawned;
 	}
 
+    if (!OutNote.IsEmpty()) return ESpawnResult::NoSuchTypeId;
     OutNote = FString::Printf(TEXT("No supported creation ID in this graph matches '%s'. Use PreviewTurboMCPNodeType to discover a valid ID; nothing was created."), *InTypeId);
     // Guidance only: a familiar word never authorizes a fuzzy creation match.
     // Suggest self only when the filtered stock action actually supports it here.
@@ -953,16 +1004,8 @@ bool FTurboMCPNodeType::Plan(const FString& InAsset, const FString& InGraphName,
 	TArray<FEntry> Entries;
 	CollectEntries(Blueprint, Graph, Entries);
 
-	for (const FEntry& Entry : Entries)
-	{
-		OutPlan.AllTypeIds.AddUnique(Entry.TypeId);
-		for (const FString& Alias : Entry.Aliases) OutPlan.AllTypeIds.AddUnique(Alias);
-	}
-	OutPlan.AllTypeIds.Sort();
-
-	// A guess containing a `|` is treated as an id, because that is the shape of one. It is
-	// still matched the same way, so a near miss still finds something.
-	OutPlan.bLooksLikeTypeId = OutPlan.Guess.Contains(TEXT("|"));
+	TSet<FString> Conflicts;
+	OutPlan.AllTypeIds = CollectTypeIds(Entries, /*bLegacy=*/false, &Conflicts);
 
 	// An explicit limit permits bounded browsing without search words.
 	if (OutPlan.Guess.IsEmpty() && InLimit.TrimStartAndEnd().IsEmpty())
@@ -1076,7 +1119,8 @@ bool FTurboMCPNodeType::Plan(const FString& InAsset, const FString& InGraphName,
 
 		FRanked Scored;
 		Scored.Rank = Rank;
-		Scored.Match.TypeId = Entry.TypeId;
+		Scored.Match.TypeId = Entry.Owner && Conflicts.Contains(Entry.TypeId)
+			? Entry.TypeId + TEXT("@") + Entry.Owner->GetPathName() : Entry.TypeId;
 		Scored.Match.Category = CategoryOf(Entry.TypeId);
 		Scored.Match.Title = TitleOf(Entry.TypeId);
 		Scored.Match.OwningClass = Entry.OwningClass;
@@ -1293,23 +1337,6 @@ bool FTurboMCPNodePins::Plan(const FString& InAsset, const FString& InGraphName,
 		OutPlan.bLatent = OutPlan.bLatent || FunctionIsLatent(Call->GetTargetFunction());
 	}
 
-	// LATENT NODES ARE NOT ALLOWED IN A FUNCTION GRAPH, which `03_TOOLS.md` states. It is
-	// reported rather than refused, because the pins are still the pins and a caller may be
-	// asking in order to find out. The engine's filter already refused the spawn if the graph
-	// could not hold it, so reaching here means it CAN.
-	if (OutPlan.bLatent && Graph != nullptr && Graph->GetClass() != nullptr)
-	{
-		const bool bUbergraph = Blueprint->UbergraphPages.Contains(Graph);
-		if (!bUbergraph)
-		{
-			OutPlan.bAllowedHere = false;
-			OutPlan.DisallowedReason = FString::Printf(
-				TEXT("'%s' is a latent node and this is a FUNCTION graph, where the engine ")
-				TEXT("does not allow latent nodes. Create it in the event graph instead."),
-				*OutPlan.TypeId);
-		}
-	}
-
 	// The pins. `UEdGraphNode::Pins` is a public array (`EdGraphNode.h:293`), and it may be
 	// EMPTY on a node built outside the editor, because `AllocateDefaultPins` is normally run
 	// when the node is reconstructed for display. Measured on this project: a commandlet never
@@ -1428,11 +1455,6 @@ FString FTurboMCPNodePins::Render(const FPlan& InPlan)
 	Out += FString::Printf(TEXT("\n%s%s"),
 		InPlan.bPure ? TEXT("pure") : TEXT("not pure"),
 		InPlan.bLatent ? TEXT("   latent") : TEXT(""));
-
-	if (!InPlan.bAllowedHere)
-	{
-		Out += FString::Printf(TEXT("\n; %s"), *InPlan.DisallowedReason);
-	}
 
 	// The positions are per direction, which is stated once rather than per row, because a
 	// reader who does not know it will mis-read the whole table.

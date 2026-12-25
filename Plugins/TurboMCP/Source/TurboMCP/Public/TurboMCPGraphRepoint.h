@@ -61,17 +61,8 @@ public:
   ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
   ETurboMCPResultSave Save = ETurboMCPResultSave::NotRequested;
   TArray<FString> Effects;
-  /** Compile diagnostics the edit INTRODUCED, by normalized identity and multiplicity - never by count
-   *  alone (ARC04). The comparison covers the WHOLE ASSET: a new error anywhere rolls the edit back. */
-  TArray<FString> NewDiagnostics;
-  /** Diagnostic occurrences already present before the edit, over the whole asset. */
-  int32 BaselineDiagnosticCount = 0;
-  /** Diagnostic occurrences after the edit, over the whole asset. */
-  int32 AfterDiagnosticCount = 0;
   /** Whether the package was dirty before the edit, so a refusal can restore that exact state. */
   bool bDirtyBefore = false;
-  bool bCompileRan = false;
-  bool bCompileBaselineUsed = false;
   bool bChanged = false;
   double ElapsedMs = 0.0;
  };
@@ -91,10 +82,6 @@ public:
   */
  static bool ApplyTransacted(const FPlan& Plan, const FApplyContext& Context, FApplyOutcome& OutOutcome,
   FString& OutReport, FString& OutError, bool bJoinCallerTransaction = false);
- /** Read the compile diagnostics of one Blueprint, normalized to stable identity strings (ARC04). */
- static TArray<FString> ReadCompileDiagnostics(UBlueprint* Blueprint);
- /** Severity + message text for every error and warning, sorted. Duplicates are KEPT, so the comparison counts multiplicity: two identical errors before and three after is one new diagnostic (ARC04). Extends the identity-only rule to multiplicity. */
- static TArray<FString> NormalizeDiagnostics(const class FCompilerResultsLog& Log);
  /** Apply using a caller-owned transaction; never starts or rolls back a transaction. */
  static bool ApplyCore(const FPlan& Plan, const FApplyContext& Context, FString& OutReport, FString& OutError);
  /** Standalone edit transaction; compilation and saving are explicit separate operations. */

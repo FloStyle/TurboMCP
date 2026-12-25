@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "MaterialShared.h"
@@ -11,13 +12,21 @@
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
+#include "Materials/MaterialExpressionReroute.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPMaterialBlocks.h"
 #include "TurboMCPMaterialLabelsPromote.h"
 #include "TurboMCPMaterialTidy.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPTransactionGuard.h"
+#include "Engine/Texture2D.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 // Acceptance cases F06, P03 and P04: the three material layout tools. A preview changes nothing on a clean and on a
 // dirty material. A failed edit and one undo of a completed edit give the authored material and its dirty flag back.
@@ -59,7 +68,8 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
                 FString Error, Note;
                 if (!FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error)) return Error;
                 Plan.KeysBefore.Add(TEXT("missing-expression"));
-                return FTurboMCPMaterialBlocks::Apply(Plan, Note);
+                const FString Answer = FTurboMCPMaterialBlocks::Apply(Plan, Note);
+                return Answer + Note;
             }},
         {TEXT("LabelPromote"), [](const FString& Asset) { return UTurboMCPPreviewToolset::PreviewTurboMCPMaterialLabelPromote(Asset); },
             [](const FString& Asset) { return UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset); },
@@ -172,9 +182,35 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
             TestEqual(Label + TEXT(": the preview changes nothing"), State(), Before);
             TestTrue(Label + TEXT(": the preview does not compile"), Material->StateId == CompiledState);
 
+            // In the undo capture of a host, no undo of the tool can run. The answer must not report a restored material.
+            {
+                const TStrongObjectPtr<UTransBuffer> Capture(NewObject<UTransBuffer>(GetTransientPackage()));
+                Capture->Initialize(1024 * 1024);
+                FString Captured;
+                {
+                    TurboMCPTransactionGuard::FScopedHostCapture Mark(Capture.Get());
+                    const TUniquePtr<UE::AsyncFunctionResult::ICaptureStep> Step = UE::AsyncFunctionResult::BeginCaptureStep(Capture.Get());
+                    Captured = Tool.Fail(Asset);
+                    TestTrue(Label + TEXT(": the failure in a capture notes the host undo"), Mark.IsHostUndoNoted());
+                }
+                AddInfo(Label + TEXT(" failure in a host capture: ") + Captured.Left(1200));
+                TestTrue(Label + TEXT(": the failure in a capture names the host undo"),
+                    Captured.StartsWith(TEXT("FAILED")) && Captured.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::LeftToHost)));
+                TestTrue(Label + TEXT(": the failure in a capture does not report a restored material"),
+                    Captured.Contains(TEXT("NOT the same as before")) && !Captured.Contains(TEXT("DEFECT IN THIS TOOL")));
+                {
+                    TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture.Get());
+                    TestTrue(Label + TEXT(": the host undo runs"), Capture->Undo(false));
+                }
+                Package->SetDirtyFlag(bDirty);
+                TestEqual(Label + TEXT(": the host undo gives the material back"), State(), Before);
+            }
+
             const FString Failed = Tool.Fail(Asset);
             AddInfo(Label + TEXT(" failure: ") + Failed.Left(1200));
             TestTrue(Label + TEXT(": the injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
+            TestTrue(Label + TEXT(": the failure reports the undo and the comparison"),
+                Failed.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::Undone)) && Failed.Contains(TEXT("are the same as before the edit")));
             TestEqual(Label + TEXT(": the failed edit gives the material back"), State(), Before);
             if (State() != Before) continue;
 
@@ -186,6 +222,223 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
             TestEqual(Label + TEXT(": one undo gives the material back"), State(), Before);
         }
     }
+    return !HasAnyErrors();
+}
+
+// Blocks deletes merged usages and in-block reroutes. An undo must give live nodes back. Garbage collection clears
+// each link to a node that stays destroyed, so the test compares the links after a collection.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialDeletedNodeUndoTest,
+    "TurboMCP.Material.DeletedNodeUndo",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPMaterialDeletedNodeUndoTest::RunTest(const FString& Parameters)
+{
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialDeletedNodeUndo_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    const TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(Package, TEXT("M_DeletedNodeUndo"), RF_Public | RF_Standalone | RF_Transactional));
+    ON_SCOPE_EXIT
+    {
+        Material->ClearFlags(RF_Public | RF_Standalone);
+        Material->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
+    Material->MaterialDomain = MD_UI;
+    FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
+    int32 NextX = 0;
+    auto Add = [&]<typename ExpressionType>(ExpressionType* Expression)
+    {
+        Expression->Material = Material.Get();
+        Expression->MaterialExpressionGuid = FGuid::NewGuid();
+        Expression->MaterialExpressionEditorX = NextX;
+        NextX += 300;
+        Collection.AddExpression(Expression);
+        return Expression;
+    };
+    auto* Box = NewObject<UMaterialExpressionComment>(Material.Get(), NAME_None, RF_Transactional);
+    Box->MaterialExpressionEditorX = -100; Box->MaterialExpressionEditorY = -100;
+    Box->SizeX = 4000; Box->SizeY = 600;
+    Collection.AddComment(Box);
+
+    auto* Value = Add(NewObject<UMaterialExpressionVectorParameter>(Material.Get(), NAME_None, RF_Transactional));
+    Value->ParameterName = TEXT("Channels");
+    auto* Declaration = Add(NewObject<UMaterialExpressionNamedRerouteDeclaration>(Material.Get(), NAME_None, RF_Transactional));
+    Declaration->Input.Connect(1, Value);
+    Declaration->SetEditableName(TEXT("Red"));
+    auto* Merged = Add(NewObject<UMaterialExpressionAdd>(Material.Get(), NAME_None, RF_Transactional));
+    for (FExpressionInput* Input : {&Merged->A, &Merged->B})
+    {
+        auto* Usage = Add(NewObject<UMaterialExpressionNamedRerouteUsage>(Material.Get(), NAME_None, RF_Transactional));
+        Usage->Declaration = Declaration;
+        Usage->DeclarationGuid = Declaration->VariableGuid;
+        Input->Connect(0, Usage);
+    }
+    // Three reroutes: a delete of one reroute also clears the input of the next one.
+    UMaterialExpression* Previous = Value;
+    int32 PreviousOutput = 2;
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        auto* Reroute = Add(NewObject<UMaterialExpressionReroute>(Material.Get(), NAME_None, RF_Transactional));
+        Reroute->Input.Connect(PreviousOutput, Previous);
+        Previous = Reroute;
+        PreviousOutput = 0;
+    }
+    auto* Rerouted = Add(NewObject<UMaterialExpressionAdd>(Material.Get(), NAME_None, RF_Transactional));
+    Rerouted->A.Connect(0, Previous);
+    Rerouted->B.Connect(0, Merged);
+    Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Rerouted);
+    Material->PostEditChange();
+
+    auto State = [&]()
+    {
+        TArray<FString> Rows;
+        for (UMaterialExpression* Expression : Material->GetExpressions())
+        {
+            FString Row = GetNameSafe(Expression);
+            if (Expression)
+            {
+                for (FExpressionInputIterator It{ Expression }; It; ++It)
+                    Row += FString::Printf(TEXT(" <- %s:%d"), *GetNameSafe(It.Input->Expression), It.Input->OutputIndex);
+                if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+                    Row += TEXT(" @") + GetNameSafe(Usage->Declaration);
+                if (!IsValid(Expression)) Row += TEXT(" destroyed");
+            }
+            Rows.Add(MoveTemp(Row));
+        }
+        Rows.Sort();
+        return FString::Join(Rows, TEXT("\n"));
+    };
+    const FString Asset = Material->GetPathName();
+    const FString Before = State();
+
+    FTurboMCPMaterialBlocks::FPlan Plan;
+    FString Error, Note;
+    if (!TestTrue(TEXT("The plan succeeds"), FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error))) { AddError(Error); return false; }
+    TestEqual(TEXT("One usage merge is planned"), Plan.Merges.Num(), 1);
+    TestEqual(TEXT("Three reroute removals are planned"), Plan.InBlockReroutes.Num(), 3);
+
+    const FString Done = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+    AddInfo(Done);
+    if (!TestTrue(TEXT("The edit deletes nodes"), Done.StartsWith(TEXT("changed")) && Material->GetExpressions().Num() == Plan.KeysBefore.Num() - 4)) return false;
+    TestTrue(TEXT("The undo runs"), GEditor->UndoTransaction(false));
+    CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+    if (!TestEqual(TEXT("Undo and garbage collection keep each deleted node and link"), State(), Before)) return false;
+
+    if (!TestTrue(TEXT("The second plan succeeds"), FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error))) { AddError(Error); return false; }
+    {
+        // A failure before the first change: there is nothing to undo, and the answer says so without an error.
+        FTurboMCPMaterialBlocks::FPlan Early = Plan;
+        Early.Merges[0].KeepKey = TEXT("missing-expression");
+        const FString Answer = FTurboMCPMaterialBlocks::Apply(Early, Note);
+        AddInfo(Answer + Note);
+        TestTrue(TEXT("A failure before a change reports that there was nothing to undo"), Answer.StartsWith(TEXT("FAILED"))
+            && Note.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::NothingToUndo)) && Note.Contains(TEXT("are the same as before the edit")));
+    }
+    Plan.KeysBefore.Add(TEXT("missing-expression"));
+    const FString Failed = FTurboMCPMaterialBlocks::Apply(Plan, Note);
+    TestTrue(TEXT("The injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
+    CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+    TestEqual(TEXT("A failed edit and garbage collection keep each deleted node and link"), State(), Before);
+    return !HasAnyErrors();
+}
+
+// A material editor and an instance editor hold their own copy and write it over the asset later. Each edit must refuse
+// while the editor is open, and must work after the editor closes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialOpenEditorTest,
+    "TurboMCP.Material.OpenEditorRefusal",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPMaterialOpenEditorTest::RunTest(const FString& Parameters)
+{
+    UAssetEditorSubsystem* Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+    if (!TestNotNull(TEXT("Asset editor subsystem"), Editors)) return false;
+    UTexture2D* Original = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+    UTexture2D* Replacement = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"));
+    if (Original == nullptr || Replacement == nullptr) { AddError(TEXT("The engine textures are missing")); return false; }
+    if (!TestTrue(TEXT("Both textures use the color sampler"), Original->SRGB && Replacement->SRGB)) return false;
+
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialOpenEditor_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_OpenEditor"), RF_Public | RF_Standalone | RF_Transactional);
+    UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Package, TEXT("MI_OpenEditor"), RF_Public | RF_Standalone | RF_Transactional);
+    ON_SCOPE_EXIT
+    {
+        for (UObject* Asset : {static_cast<UObject*>(Instance), static_cast<UObject*>(Material)})
+        {
+            Editors->CloseAllEditorsForAsset(Asset);
+            Asset->ClearFlags(RF_Public | RF_Standalone);
+            Asset->MarkAsGarbage();
+        }
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
+    Material->MaterialDomain = MD_UI;
+    FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
+    auto Add = [&](UMaterialExpression* Expression, int32 X)
+    {
+        Expression->Material = Material;
+        Expression->MaterialExpressionGuid = FGuid::NewGuid();
+        Expression->MaterialExpressionEditorX = X;
+        Collection.AddExpression(Expression);
+    };
+    auto* Sample = NewObject<UMaterialExpressionTextureSampleParameter2D>(Material, NAME_None, RF_Transactional);
+    Sample->ParameterName = TEXT("Surface");
+    Sample->Texture = Original;
+    Sample->SamplerType = SAMPLERTYPE_Color;
+    Add(Sample, 0);
+    UMaterialExpressionAdd* Readers[2];
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        auto* Box = NewObject<UMaterialExpressionComment>(Material, NAME_None, RF_Transactional);
+        Box->Material = Material;
+        Box->MaterialExpressionEditorX = 400 + Index * 700; Box->MaterialExpressionEditorY = -100;
+        Box->SizeX = 600; Box->SizeY = 600;
+        Collection.AddComment(Box);
+        Readers[Index] = NewObject<UMaterialExpressionAdd>(Material, NAME_None, RF_Transactional);
+        Add(Readers[Index], Box->MaterialExpressionEditorX + 50);
+        Readers[Index]->A.Connect(0, Sample);
+    }
+    Readers[1]->B.Connect(0, Readers[0]);
+    Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Readers[1]);
+    Material->PostEditChange();
+    Instance->SetParentEditorOnly(Material);
+    Instance->PostEditChange();
+
+    const FString Asset = Material->GetPathName();
+    const TPair<const TCHAR*, TFunction<FString(bool)>> Tools[] = {
+        {TEXT("Tidy"), [&](bool bEdit) { return bEdit ? UTurboMCPEditToolset::EditTurboMCPMaterialTidy(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialTidy(Asset); }},
+        {TEXT("Blocks"), [&](bool bEdit) { return bEdit ? UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialBlocks(Asset); }},
+        {TEXT("LabelPromote"), [&](bool bEdit) { return bEdit ? UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialLabelPromote(Asset); }}};
+    const TArray<FString> Assignment = {TEXT("Surface = ") + Replacement->GetPathName()};
+    const FString Notice = TEXT("close the asset editor");
+    auto State = [&]()
+    {
+        return FString::Printf(TEXT("nodes=%d x=%d a=%s overrides=%d"), Material->GetExpressions().Num(), Readers[0]->MaterialExpressionEditorX,
+            *GetNameSafe(Readers[0]->A.Expression), Instance->TextureParameterValues.Num());
+    };
+    const FString Before = State();
+    for (const auto& Tool : Tools)
+        TestFalse(FString(Tool.Key) + TEXT(": no notice while no editor is open"), Tool.Value(false).Contains(Notice));
+
+    if (!TestTrue(TEXT("The material editor opens"), Editors->OpenEditorForAsset(Material) && Editors->FindEditorForAsset(Material, false))) return false;
+    for (const auto& Tool : Tools)
+    {
+        const FString Planned = Tool.Value(false);
+        TestTrue(FString(Tool.Key) + TEXT(": the preview still works and gives the notice"), Planned.StartsWith(TEXT("preview:")) && Planned.Contains(Notice));
+        const FString Edit = Tool.Value(true);
+        AddInfo(Edit);
+        TestTrue(FString(Tool.Key) + TEXT(": the edit refuses and names the editor"), Edit.StartsWith(TEXT("error:")) && Edit.Contains(Notice) && Edit.Contains(TEXT("MaterialEditor")));
+        TestEqual(FString(Tool.Key) + TEXT(": the refused edit changes nothing"), State(), Before);
+    }
+    Editors->CloseAllEditorsForAsset(Material);
+
+    if (!TestTrue(TEXT("The instance editor opens"), Editors->OpenEditorForAsset(Instance) && Editors->FindEditorForAsset(Instance, false))) return false;
+    const FString Refused = UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Instance->GetPathName(), Assignment);
+    AddInfo(Refused);
+    TestTrue(TEXT("The instance edit refuses and names the editor"), Refused.StartsWith(TEXT("error:")) && Refused.Contains(Notice) && Refused.Contains(TEXT("MaterialInstanceEditor")));
+    TestEqual(TEXT("The refused instance edit changes nothing"), State(), Before);
+    Editors->CloseAllEditorsForAsset(Instance);
+
+    TestTrue(TEXT("The instance edit works after the editor closes"), UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Instance->GetPathName(), Assignment).StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("The material edit works after the editor closes"), Tools[1].Value(true).StartsWith(TEXT("changed:")));
     return !HasAnyErrors();
 }
 #endif

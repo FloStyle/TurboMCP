@@ -263,6 +263,10 @@ bool FTurboMCPDataAssetToolsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("map reader gives exact reusable key"), ReaderDetails.Contains(TEXT("entry_key_input: ") + KeyA->GetPathName()));
     TestTrue(TEXT("map reader describes owned child fields"), ReaderDetails.Contains(TEXT("child_field: Number")));
     CheckPagedProperties(*this, Package, Asset.Get(), KeyA.Get());
+    TestTrue(TEXT("a page past the end has the stale_state code"), UTurboMCPReadToolset::ReadTurboMCPDataAssetProperty(Path, TEXT("Entries"), TEXT("values"), TEXT("asset"), 1000, 10)
+        .Contains(TEXT("\"refusal\": \"stale_state\"")));
+    TestTrue(TEXT("an unknown mode keeps the invalid_argument code"), UTurboMCPReadToolset::ReadTurboMCPDataAssetProperty(Path, TEXT("Entries"), TEXT("banana"), TEXT("asset"), 0, 10)
+        .Contains(TEXT("\"refusal\": \"invalid_argument\"")));
     const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCP.TurboMCPPreviewToolset"), TEXT("PreviewTurboMCPDataAssetProperty"));
     AddInfo(Help);
     TestTrue(TEXT("live help describes child creation and revision"), Help.Contains(TEXT("create_child")) && Help.Contains(TEXT("Revision")) && Help.Contains(TEXT("property")));
@@ -278,6 +282,7 @@ bool FTurboMCPDataAssetToolsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("successful edit marks package dirty"), Package->IsDirty());
     const FString Stale = UTurboMCPEditToolset::EditTurboMCPDataAssetProperty(Path, TEXT("Entries"), TEXT("map_remove"), KeyA->GetPathName(), TEXT(""), OriginalRevision);
     TestTrue(TEXT("stale revision refuses"), Stale.StartsWith(TEXT("refused:")));
+    TestTrue(TEXT("stale revision has the stale_state code"), Stale.Contains(TEXT("\"refusal\": \"stale_state\"")));
     TestEqual(TEXT("stale refusal preserves both entries"), Asset->Entries.Num(), 2);
     const FString Missing = UTurboMCPEditToolset::EditTurboMCPDataAssetProperty(Path, TEXT("Entries"), TEXT("map_upsert"), TEXT("/Game/Missing.Missing"), ChildA->GetPathName(), ReadRevision());
     TestTrue(TEXT("invalid map key refuses"), Missing.StartsWith(TEXT("refused:")));

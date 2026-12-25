@@ -1420,7 +1420,8 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
     {
         UEdGraph* Graph = Fixture.Negative;
         UK2Node_CallFunction* Anchor = PlacePrintString(Graph, 0x91000001, 0, 0, 200, 100);
-        UEdGraphNode_Comment* Obstacle = PlaceComment(Graph, 0x91000002, -2000, -20, 10000, 4000);
+        // A comment box around the anchor is free space, so the obstruction is a node.
+        UK2Node_CallFunction* Obstacle = PlacePrintString(Graph, 0x91000002, -2000, -20, 10000, 4000);
         // Populate the obstructed region with distinct nodes. The local search
         // must remain independent of distant graph density and preserve them all.
         for (int32 Index = 0; Index < 80; ++Index)
@@ -1479,8 +1480,8 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
     // array, so scratch measurement and live link application are both exercised.
     {
         UEdGraph* Graph=Fixture.Legacy;
-        PlaceComment(Graph,0x93000001,-3000,-3000,6000,6000);
-        const FString Text=ConnectedForms(Graph,2);
+        const FString Text=ConnectedForms(Graph,2); // Before the obstruction, because it links to a Print String of the graph.
+        PlacePrintString(Graph,0x93000001,-3000,-3000,6000,6000);
         const FGraphSnapshot Before=CaptureGraph(Graph);
         TMap<UEdGraphNode*,FIntPoint> Existing;
         for (UEdGraphNode* Node:Graph->Nodes) if (Node) Existing.Add(Node,FIntPoint(Node->NodePosX,Node->NodePosY));
@@ -1647,7 +1648,7 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
                     AddInfo(FailureError);
                     TestTrue(TEXT("Failed insertion restores graph and comment dimensions"), SameGraph(BeforeFailure, CaptureGraph(Graph)));
                     TestEqual(TEXT("Failed insertion restores dirty state"), Fixture.Package->IsDirty(), DirtyBeforeFailure);
-                    TestTrue(TEXT("Failed insertion reports verified restoration"), FailureError.Contains(TEXT("package dirty state restored")));
+                    TestTrue(TEXT("Failed insertion reports verified restoration"), FailureError.Contains(TEXT("\nunchanged: rollback=complete; ")));
                 }
                 const FString StaleToken = TokenFrom(Preview());
                 TestFalse(TEXT("Fresh insertion preview issues another token"), StaleToken.IsEmpty());

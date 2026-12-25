@@ -215,6 +215,10 @@ bool FTurboMCPCompileBaselineTest::RunTest(const FString&)
 	TestTrue(TEXT("M02: an edit without a baseline is not refused"), Report.StartsWith(TEXT("changed:")));
 	Report = Compile(TEXT("First compile"));
 	TestTrue(TEXT("M02: the first compile cannot separate diagnostics"), Report.Contains(TEXT("no earlier compile to compare with")));
+	// The engine also writes the compiler warning to the log. That copy is not a second warning.
+	TestTrue(TEXT("One compiler warning is counted once"), Report.Contains(TEXT("[clean with 1 warning(s)]")));
+	TestFalse(TEXT("One compiler warning is printed once"), Report.Contains(TEXT("the engine logged"))
+		|| Report.Contains(TEXT("engine warnings raised during compile")));
 	TestTrue(TEXT("M02: the warning has no mark"), Report.Contains(TEXT("\n    warning: ")) && Report.Contains(TEXT("OldA")));
 
 	// M08: an edit with an existing warning.

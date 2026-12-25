@@ -130,7 +130,7 @@
 | `PreviewTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `PreviewTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `PreviewTurboMCPBindFunction` | Preview connecting an existing function through a Create Event node on a transient graph; no live graph edits, compile or save |
-| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `PreviewTurboMCPVariableFlags` | Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `PreviewTurboMCPWidgetEvent` | Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
 | `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
@@ -139,9 +139,9 @@
 | `PreviewTurboMCPGraphSplitValue` | Preview copies of a shared pure value on a transient graph without editing, compiling or saving the asset; requires an idle editor |
 | `PreviewTurboMCPGraphSequence` | Preview ordered Sequence rows on a transient graph without editing the asset; no compile or save, and requires an idle editor |
 | `PreviewTurboMCPGraphPatch` | Change only what changed: name existing nodes by id and give the pins that differ |
-| `PreviewTurboMCPMaterialTidy` | Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions or instances |
-| `PreviewTurboMCPMaterialLabelPromote` | Plan named reroutes for exact material outputs read by multiple expressions |
-| `PreviewTurboMCPMaterialBlocks` | Plan material label and reroute cleanup using the loaded graph |
+| `PreviewTurboMCPMaterialTidy` | Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions, instances or materials with a collapsed graph |
+| `PreviewTurboMCPMaterialLabelPromote` | Plan named reroutes for exact material outputs read by multiple expressions; a material with a collapsed graph is refused |
+| `PreviewTurboMCPMaterialBlocks` | Plan material label and reroute cleanup using the loaded graph; a material with a collapsed graph is refused |
 | `PreviewTurboMCPDataTableRows` | Inspect proposed row edits using temporary row data; loads the table and may load objects referenced by imported values; does not write rows, compile or save |
 | `PreviewTurboMCPGraphCopy` | Plan a node copy and report external links; loads both Blueprints without applying the copy, compiling or saving |
 | `PreviewTurboMCPGraphCollapse` | Extract a supported selection into a new function |
@@ -196,7 +196,7 @@
 | `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
 | `EditTurboMCPOverrideRemove` | Delete an override event node or an entire override function graph and its contents; uses an undo transaction, may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save |
 | `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save or provide a dedicated undo transaction |
-| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile, save or dedicated undo transaction, and editor callbacks may close asset editors and regenerate the skeleton |
+| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
 | `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings |
 | `EditTurboMCPWidgetBindAdd` | Add or replace a single-cast designer binding after checking the reflected function signature and property purity |
 | `EditTurboMCPComment` | Create, change, resize or delete comment boxes in an undo transaction; loads/measures the graph and does not compile or save |
@@ -220,7 +220,7 @@
 | `EditTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `EditTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `EditTurboMCPBindFunction` | Connect an existing function through a Create Event node in one undo transaction; replaces the target input and marks the asset modified, with no compile or save |
-| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `EditTurboMCPVariableFlags` | Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `EditTurboMCPWidgetEvent` | Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
 | `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
@@ -230,10 +230,10 @@
 | `EditTurboMCPGraphSequence` | Replace an ordered synchronous call chain with Sequence rows in one undo transaction; marks the asset modified but does not compile, save or tidy it |
 | `EditTurboMCPPinDefault` | Set one unconnected K2 input pin default; records an undo transaction and marks the Blueprint dirty; schema callbacks may run and object literals may load assets; does not explicitly compile or save |
 | `EditTurboMCPGraphPatch` | The Edit twin of PreviewTurboMCPGraphPatch |
-| `EditTurboMCPMaterialTidy` | Move material expressions and write comment boxes in an undo transaction; recompiles before and after layout and runs editor callbacks, but does not save; failure cleanup is attempted, not certified restoration |
-| `EditTurboMCPMaterialLabelPromote` | Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes |
-| `EditTurboMCPMaterialBlocks` | Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback |
-| `EditTurboMCPMaterialInstanceSet` | Set texture overrides on a Material Instance Constant; loads the instance and textures and runs PostEditChange, which may update rendering resources; no tool-owned undo transaction or save is performed |
+| `EditTurboMCPMaterialTidy` | Move material expressions and write comment boxes in an undo transaction; does not compile or save; failure cleanup is attempted, not certified restoration; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialLabelPromote` | Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialBlocks` | Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialInstanceSet` | Set texture overrides on a Material Instance Constant in one undo step; loads the instance and textures and runs PostEditChange, which may update rendering resources; does not save; refused while the instance is open in an asset editor |
 | `EditTurboMCPDataTableRows` | Set or remove DataTable rows in an undo transaction; removals discard row data and edits may run editor callbacks and mark the package dirty; does not explicitly compile or save |
 | `EditTurboMCPGraphCopy` | Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save |
 | `EditTurboMCPGraphCollapse` | Extract a supported selection into a new function |
@@ -249,6 +249,25 @@
 4. Call `PreviewTurboMCPGraphReplace` and inspect each listed addition, update and deletion. Submit the same text to `EditTurboMCPGraphReplace` if the preview is correct. If the graph changes, read a fresh edit export and review the changes again.
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
+
+### Append nodes to a graph
+
+`PreviewTurboMCPGraphAppend` and `EditTurboMCPGraphAppend` create nodes, and link them to each other and to existing nodes.
+
+| Rule | Behavior |
+| --- | --- |
+| Existing nodes | A form with a node ID accepts links only. A new value on an existing node is refused; use `EditTurboMCPGraphPatch` for it. |
+| Occupied inputs | An input holds one link. A new link replaces the old one, and the preview and the answer list each replaced link. |
+| Equal types | When a type ID matches more than one other new node, a link by that type ID is refused. Write `; label Name` after the form, then use the label. |
+| Comment boxes | `Placement=local` puts new nodes in the comment box that holds the attachment node. Other boxes stay obstacles. |
+| Pins that change | A link can rebuild the pins of a node, for example an enum on `Index` of a Select node. A link to a pin that no longer exists is refused, and the refusal lists the current pins. |
+
+Append and Patch also share these rules:
+
+- The text has at most 24000 characters.
+- A text default is written as the reader prints it: `InText (text "Hello")`. A quoted literal without the mark is also accepted.
+- A path that does not load is refused on an object or class pin. A soft reference keeps the path, and the answer says that the asset does not exist.
+- A value or a link on a split pin is refused. Use the sub pins.
 
 ### Patch defaults and links of existing nodes
 

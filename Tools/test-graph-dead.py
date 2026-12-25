@@ -5,7 +5,7 @@ import runpy
 from pathlib import Path
 from tmcp import Session, READ_TOOLSET, EDIT_TOOLSET, PREVIEW_TOOLSET
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-name = "TurboMCP.Graph.DeadCleanup"
+names = ("TurboMCP.Graph.DeadCleanup", "TurboMCP.Graph.DeadRoots")
 session = Session()
 session.connect()
 for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphDead"), (EDIT_TOOLSET, "EditTurboMCPGraphDead")):
@@ -21,9 +21,10 @@ print(refusal)
 if not refusal.startswith("error:") or "NoSuchGraph" not in refusal:
     raise RuntimeError("Cleanup did not refuse an unknown graph by name")
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-entry, report = support["parse_run_tests_report"](raw, name)
-if entry["warnings"]:
-    raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
+for name in names:
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    entry, report = support["parse_run_tests_report"](raw, name)
+    if entry["warnings"]:
+        raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
 print("RESULT: PASS")

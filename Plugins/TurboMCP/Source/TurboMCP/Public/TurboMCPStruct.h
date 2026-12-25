@@ -12,6 +12,8 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
+#include "TurboMCPRefusal.h"
+#include "TurboMCPResult.h"
 
 class UUserDefinedStruct;
 
@@ -84,7 +86,7 @@ public:
 		/** The display name, which is the caller's key for this field. */
 		FString Name;
 
-		/** The type text exactly as the caller wrote it. */
+		/** The type text exactly as the caller wrote it. Empty in a change that keeps the type of the field. */
 		FString TypeText;
 
 		/** The default as text, or empty. Set through `ChangeVariableDefaultValue`. */
@@ -95,6 +97,9 @@ public:
 
 		/** The display category, or empty. It is the `Category` metadata of the field, not its pin type. */
 		FString Category;
+
+		/** From `ReadFields`: the stored pin category when it is not a type, otherwise empty. The field is then damaged. */
+		FString UnknownType;
 	};
 
 	/** One loaded asset that would be damaged by removing a field. */
@@ -126,6 +131,15 @@ public:
 
 		/** The field to add, change or remove. For a reorder this is the field being MOVED. */
 		FField Field;
+
+		/** For a change: true when the named type differs from the pin type of the field. */
+		bool bTypeChanges = false;
+
+		/** For a type change without a new default: the default that the engine clears, or empty. */
+		FString OldDefault;
+
+		/** For a type change: true when `OldDefault` is valid for the new type and is written again. */
+		bool bKeepsDefault = false;
 
 		/** For a reorder: the field it is moved relative to. */
 		FString Anchor;
@@ -201,8 +215,11 @@ public:
 	/** The preview text for `P-STRUCT-FIELDS`. */
 	static FString RenderPreviewFields(const FPlanFields& InPlan);
 
-	/** Apply the plan. One transaction; re-resolves every field by key. */
-	static FString ApplyFields(const FPlanFields& InPlan);
+	/**
+	 * Apply the plan. One transaction; re-resolves every field by key. A failed operation rolls the whole
+	 * edit back. `OutFailure` is then the reason, otherwise `None`. The caller adds its own text, so the caller writes the result line.
+	 */
+	static FString ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal& OutFailure, ETurboMCPResultRollback& OutRollback);
 
 	/**
 	 * The loaded readers of a struct, listed by path and class.
@@ -220,6 +237,11 @@ public:
 	/** The fields a user struct currently declares, in order, read from its editor data. */
 	static void ReadFields(const UUserDefinedStruct* InStruct, TArray<FField>& OutFields);
 
-	/** Parse a field list into fields, without touching any asset. Shared by both plans. */
-	static bool ParseFields(const FString& InFields, TArray<FField>& OutFields, FString& OutError);
+	/**
+	 * Parse a field list into fields, without touching any asset. Shared by both plans.
+	 *
+	 * With `bInTypeRequired` false, `Name: option=value` is accepted and `TypeText` stays empty.
+	 */
+	static bool ParseFields(const FString& InFields, TArray<FField>& OutFields, FString& OutError,
+		bool bInTypeRequired = true);
 };

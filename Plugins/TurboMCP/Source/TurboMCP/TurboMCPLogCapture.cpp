@@ -30,6 +30,24 @@ namespace
 
 	/** Ensure lines kept. A compile result names only the first one. */
 	constexpr int32 MaxStoredEnsures = 16;
+
+	/** The part of a line that the capture stores, without a line break. */
+	FString StoredLine(FString Message)
+	{
+		Message.TrimStartAndEndInline();
+		int32 Newline = INDEX_NONE;
+		if (Message.FindChar(TEXT('\n'), Newline))
+		{
+			Message.LeftInline(Newline);
+			Message.TrimEndInline();
+		}
+		return Message;
+	}
+
+	FString CutLine(const FString& Line)
+	{
+		return Line.Len() > MaxStoredLineChars ? Line.Left(MaxStoredLineChars).TrimEnd() + TEXT("...") : Line;
+	}
 }
 
 FTurboMCPLogCapture::FTurboMCPLogCapture()
@@ -133,10 +151,7 @@ void FTurboMCPLogCapture::RecordLine(
 		SecondLine.TrimStartAndEndInline();
 	}
 
-	if (Message.Len() > MaxStoredLineChars)
-	{
-		Message = Message.Left(MaxStoredLineChars).TrimEnd() + TEXT("...");
-	}
+	Message = CutLine(Message);
 
 	// A compile must state that an ensure fired. The condition line and
 	// the message line arrive as two log lines, or as one line with a newline
@@ -264,6 +279,47 @@ FString FTurboMCPLogCapture::SummariseErrorsSince(int32 InMarkErrorTotal, int32 
 	}
 
 	return Summary;
+}
+
+void FTurboMCPLogCapture::RemoveCompilerMessages(int32 InWarningMark, int32 InErrorMark,
+	const TArray<TSharedRef<FTokenizedMessage>>& InMessages)
+{
+	static const FString Marker = TEXT("[Compiler] ");
+	static const FString Category = TEXT("LogBlueprint");
+	int32 UnmatchedWarnings = 0;
+	int32 UnmatchedErrors = 0;
+	for (const TSharedRef<FTokenizedMessage>& Compiled : InMessages)
+	{
+		const EMessageSeverity::Type Severity = Compiled->GetSeverity();
+		const bool bError = Severity == EMessageSeverity::Error;
+		if (!bError && Severity != EMessageSeverity::Warning && Severity != EMessageSeverity::PerformanceWarning)
+		{
+			continue;
+		}
+		TArray<FEntry>& Entries = bError ? ErrorEntries : WarningEntries;
+		int32& Total = bError ? ErrorCountValue : WarningTotal;
+		const FString Text = StoredLine(Compiled->ToText().ToString());
+		bool bFound = false;
+		for (int32 Index = FMath::Clamp(bError ? InErrorMark : InWarningMark, 0, Entries.Num()); Index < Entries.Num() && !bFound; ++Index)
+		{
+			const FEntry& Entry = Entries[Index];
+			const int32 At = Entry.Category == Category ? Entry.Message.Find(Marker, ESearchCase::CaseSensitive) : INDEX_NONE;
+			// The stored line was cut after the asset prefix, so the message is cut at the same column.
+			if (At != INDEX_NONE && CutLine(Entry.Message.Left(At + Marker.Len()) + Text) == Entry.Message)
+			{
+				Entries.RemoveAt(Index);
+				--Total;
+				bFound = true;
+			}
+		}
+		if (!bFound)
+		{
+			++(bError ? UnmatchedErrors : UnmatchedWarnings);
+		}
+	}
+	// A line past the storage cap has only its count.
+	WarningTotal -= FMath::Clamp(WarningTotal - FMath::Max(InWarningMark, WarningEntries.Num()), 0, UnmatchedWarnings);
+	ErrorCountValue -= FMath::Clamp(ErrorCountValue - FMath::Max(InErrorMark, ErrorEntries.Num()), 0, UnmatchedErrors);
 }
 
 FString FTurboMCPLogCapture::FirstEnsureSince(int32 InMarkEnsureTotal) const

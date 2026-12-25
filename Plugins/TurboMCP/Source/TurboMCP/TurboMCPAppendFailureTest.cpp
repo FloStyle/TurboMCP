@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "TurboMCPGraphAppend.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPNodeId.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -48,6 +49,7 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
         Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
         Graph->AddNode(Node, false, false);
         Node->CreateNewGuid();
+        Node->PostPlacedNewNode(); // An undo reconstructs the node and sets the same DevelopmentOnly state.
         Node->AllocateDefaultPins();
         Node->NodePosX = X;
         return Node;
@@ -80,10 +82,8 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Mutation core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false, bJoined));
         Caller.Reset();
         TestTrue(TEXT("Failure occurs after node creation at pin lookup"), Error.Contains(TEXT("has no pin named 'MissingPinForFailureTest'")));
-        TestTrue(TEXT("Undo completion reported"), Error.Contains(TEXT("undo completed")));
-        TestTrue(TEXT("Restoration uncertainty reported"), Error.Contains(TEXT("restoration is unverified")));
+        TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
         TestFalse(TEXT("No false no-write claim"), Error.Contains(TEXT("NOTHING was written")));
-        TestFalse(TEXT("No complete rollback claim"), Error.Contains(TEXT("rollback=complete")));
         TestFalse(TEXT("No transaction left active"), GEditor->IsTransactionActive());
         TestEqual(TEXT("Created node removed"), Graph->Nodes.Num(), 3);
         auto Find = [&](const FGuid& Id)->UEdGraphNode*
@@ -98,6 +98,32 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Default retained"), C->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve-me")));
         TestEqual(TEXT("Position retained"), C->NodePosX, 300);
         TestFalse(TEXT("Rollback restores the clean flag"), Package->IsDirty());
+    }
+
+    // A change without an undo record stays after the undo. The answer must name it and must not claim a restoration.
+    {
+        const FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
+        {
+            FScopedTransaction Edit(NSLOCTEXT("TurboMCP", "AppendFailureEdit", "Append failure test edit"));
+            Consumer->Modify();
+            Consumer->NodePosX = 500;
+            Target->NodePosX = 700;
+        }
+        bool bRestored = true;
+        const FString Status = Snapshot.VerifyUndo(GEditor->UndoTransaction(false) ? ETurboMCPUndo::Undone : ETurboMCPUndo::Failed, bRestored);
+        AddInfo(Status);
+        TestEqual(TEXT("The recorded change is undone"), Consumer->NodePosX, 300);
+        TestFalse(TEXT("The lost change is no restoration"), bRestored);
+        TestTrue(TEXT("The status names the node that differs"), Status.StartsWith(TEXT("partial: rollback=not_confirmed; "))
+            && Status.Contains(Target->GetPathName()) && !Status.Contains(TEXT("restored")));
+        const FString Answer = Snapshot.FailureStatus(ETurboMCPUndo::Undone);
+        TestTrue(TEXT("The failure status adds a result line with the code"), Answer.StartsWith(Status) && Answer.Contains(TEXT("; tmcp-result-v1:"))
+            && Answer.Contains(TEXT("\"refusal\": \"verify_failed\"")));
+        Target->NodePosX = 600;
+        TestTrue(TEXT("The equal state is a restoration"), Snapshot.VerifyUndo(ETurboMCPUndo::NothingToUndo, bRestored).StartsWith(TEXT("unchanged:")) && bRestored);
+        TestFalse(TEXT("A complete restoration has no result line"), Snapshot.FailureStatus(ETurboMCPUndo::Undone).Contains(TEXT("tmcp-result-v1")));
+        TestTrue(TEXT("An undo that did not run is no restoration"),
+            Snapshot.VerifyUndo(ETurboMCPUndo::Failed, bRestored).StartsWith(TEXT("partial:")) && !bRestored);
     }
     return !HasAnyErrors();
 }

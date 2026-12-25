@@ -21,9 +21,9 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
-#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
 #include "K2Node_Knot.h"
-#include "K2Node_Tunnel.h"
+#include "K2Node_Timeline.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -32,36 +32,86 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPBlueprintRead.h"
 #include "TurboMCPGraphReachability.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPRollback.h"
 
 namespace
 {
-	/** True when the two names match, case-insensitively. */
-	bool NameMatches(const FName& InA, const FString& InB)
-	{
-		return InA.ToString().Equals(InB, ESearchCase::IgnoreCase);
-	}
-
 	FString KeyOf(const UEdGraphNode* InNode)
 	{
 		return InNode != nullptr ? TurboMCPNodeId::MakeKey(InNode->NodeGuid) : FString();
 	}
 
 	/**
-	 * True when this node is an ENTRY and must never be removed.
+	 * The reason why this node keeps its group, or an empty string.
 	 *
-	 * `03_TOOLS.md` names events, custom events and function entries. `K2Node_Tunnel` is added
-	 * because it is what a function or macro entry and exit actually are in a compiled graph, and
-	 * removing one would leave a graph that cannot be entered at all. `K2Node_Knot` is NOT an entry
-	 * but is skipped as a node in its own right, because a knot is a piece of wire.
+	 * An entry node is never here, because the reachability walk starts from it.
 	 */
-	bool IsEntryNode(const UEdGraphNode* InNode)
+	FString ProtectionOf(const UEdGraphNode* InNode)
 	{
-		return Cast<UK2Node_Event>(InNode) != nullptr
-			|| Cast<UK2Node_CustomEvent>(InNode) != nullptr
-			|| Cast<UK2Node_FunctionEntry>(InNode) != nullptr
-			|| Cast<UK2Node_Tunnel>(InNode) != nullptr;
+		if (const UK2Node_FunctionResult* Result = Cast<UK2Node_FunctionResult>(InNode))
+		{
+			for (const UEdGraphPin* Pin : Result->Pins)
+			{
+				// The node stores the outputs of the function, so its removal changes the signature.
+				if (Pin != nullptr && Pin->Direction == EGPD_Input && Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec)
+				{
+					return FString::Printf(TEXT("%s is a Return node of a function with outputs"), *KeyOf(InNode));
+				}
+			}
+		}
+		if (!InNode->CanUserDeleteNode())
+		{
+			return FString::Printf(TEXT("the editor does not allow the deletion of %s (%s)"),
+				*KeyOf(InNode), *InNode->GetClass()->GetName());
+		}
+		for (const UEdGraphPin* Pin : InNode->Pins)
+		{
+			if (Pin == nullptr) { continue; }
+			for (const UEdGraphPin* Linked : Pin->LinkedTo)
+			{
+				const UEdGraphNode* Other = Linked != nullptr ? Linked->GetOwningNode() : nullptr;
+				if (Other != nullptr && Other->IsA<UK2Node_Timeline>())
+				{
+					return FString::Printf(TEXT("%s is linked to the Timeline %s"), *KeyOf(InNode), *KeyOf(Other));
+				}
+			}
+		}
+		return FString();
+	}
+
+	/** Adds each live data input that reads InNode. A reroute is a wire, so the walk continues to its consumers. */
+	void AddLiveInputs(const UEdGraphNode* InNode, const TSet<const UEdGraphNode*>& InReachable, TArray<FString>& OutInputs)
+	{
+		TArray<const UEdGraphNode*> Pending{ InNode };
+		TSet<const UEdGraphNode*> Seen{ InNode };
+		while (!Pending.IsEmpty())
+		{
+			for (const UEdGraphPin* Pin : Pending.Pop()->Pins)
+			{
+				if (Pin == nullptr || Pin->Direction != EGPD_Output || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
+				{
+					continue;
+				}
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					const UEdGraphNode* Consumer = Linked != nullptr ? Linked->GetOwningNode() : nullptr;
+					if (Consumer == nullptr || !InReachable.Contains(Consumer)) { continue; }
+					if (!Consumer->IsA<UK2Node_Knot>())
+					{
+						OutInputs.AddUnique(FString::Printf(TEXT("%s (%s) pin %s"), *KeyOf(Consumer),
+							*TurboMCPNodeId::GetNodeTitle(Consumer), *Linked->PinName.ToString()));
+					}
+					else if (!Seen.Contains(Consumer))
+					{
+						Seen.Add(Consumer);
+						Pending.Add(Consumer);
+					}
+				}
+			}
+		}
 	}
 
 	/** The variable a node writes, or an empty name. */
@@ -150,95 +200,30 @@ namespace
 		}
 	}
 
-	/** Every variable any REACHABLE node in the whole Blueprint reads. */
-	void CollectLiveReads(UBlueprint* InBlueprint, const TSet<const UEdGraphNode*>& InReachableThisGraph,
-		UEdGraph* InThisGraph, TSet<FName>& OutReads)
+	/** Every variable and every called function that live code uses, in all graphs of the Blueprint. */
+	void CollectLiveUse(const UBlueprint& InBlueprint, const UEdGraph& InThisGraph,
+		const TSet<const UEdGraphNode*>& InReachableThisGraph, TSet<FName>& OutVariables, TSet<FName>& OutCalls)
 	{
 		TArray<UEdGraph*> Graphs;
-		for (UEdGraph* Graph : InBlueprint->UbergraphPages)
+		FTurboMCPBlueprintRead::CollectGraphs(&InBlueprint, Graphs);
+		TSet<const UEdGraphNode*> Reachable;
+		for (const UEdGraph* Graph : Graphs)
 		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-		for (UEdGraph* Graph : InBlueprint->FunctionGraphs)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-		for (UEdGraph* Graph : InBlueprint->MacroGraphs)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-		for (UEdGraph* Graph : InBlueprint->EventGraphs)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-
-		for (UEdGraph* Graph : Graphs)
-		{
-			TSet<const UEdGraphNode*> Reachable;
-			if (Graph == InThisGraph)
+			if (Graph != &InThisGraph)
 			{
-				// The graph being examined already has its own answer, so it is reused rather than
-				// recomputed; recomputing would be the same walk twice and could disagree.
-				Reachable = InReachableThisGraph;
-			}
-			else
-			{
+				// A graph that the walk cannot examine counts as live in full.
 				TurboMCPGraphReachability::MarkReachable(Graph, Reachable);
 			}
-
-			for (const UEdGraphNode* Node : Reachable)
+			for (const UEdGraphNode* Node : Graph == &InThisGraph ? InReachableThisGraph : Reachable)
 			{
 				// Conservatively retain writes to any variable used by reachable code,
-                // including another writer; this does not prove execution order.
+				// including another writer; this does not prove execution order.
 				const FName Read = ReadOf(Node);
-				if (!Read.IsNone()) { OutReads.Add(Read); }
+				if (!Read.IsNone()) { OutVariables.Add(Read); }
 				const FName Write = WriteOf(Node);
-				if (!Write.IsNone()) { OutReads.Add(Write); }
-			}
-		}
-	}
-
-	/** Every function name called by live code anywhere in the Blueprint. */
-	void CollectLiveCalls(UBlueprint* InBlueprint, const TSet<const UEdGraphNode*>& InReachableThisGraph,
-		UEdGraph* InThisGraph, TSet<FName>& OutCalls)
-	{
-		TArray<UEdGraph*> Graphs;
-		for (UEdGraph* Graph : InBlueprint->UbergraphPages)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-		for (UEdGraph* Graph : InBlueprint->FunctionGraphs)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-		for (UEdGraph* Graph : InBlueprint->MacroGraphs)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-		for (UEdGraph* Graph : InBlueprint->EventGraphs)
-		{
-			if (Graph != nullptr) { Graphs.Add(Graph); }
-		}
-
-		for (UEdGraph* Graph : Graphs)
-		{
-			TSet<const UEdGraphNode*> Reachable;
-			if (Graph == InThisGraph)
-			{
-				Reachable = InReachableThisGraph;
-			}
-			else
-			{
-				TurboMCPGraphReachability::MarkReachable(Graph, Reachable);
-			}
-
-			for (const UEdGraphNode* Node : Reachable)
-			{
+				if (!Write.IsNone()) { OutVariables.Add(Write); }
 				const FName Call = CallOf(Node);
-				if (!Call.IsNone())
-				{
-					OutCalls.Add(Call);
-				}
+				if (!Call.IsNone()) { OutCalls.Add(Call); }
 			}
 		}
 	}
@@ -248,11 +233,11 @@ bool FTurboMCPGraphDead::Plan(const FString& InAsset, const FString& InGraphName
 	FPlan& OutPlan, FString& OutError)
 {
 	OutError.Empty();
-    OutPlan = FPlan();
-	OutPlan.Asset = InAsset.TrimStartAndEnd();
-	OutPlan.GraphName = InGraphName.TrimStartAndEnd();
+	OutPlan = FPlan();
+	const FString Asset = InAsset.TrimStartAndEnd();
+	const FString GraphName = InGraphName.TrimStartAndEnd();
 
-	if (OutPlan.Asset.IsEmpty())
+	if (Asset.IsEmpty())
 	{
 		OutError = TEXT("no asset given. Pass a Blueprint in any path form, for example ")
 			TEXT("BP_NodeTest.");
@@ -260,7 +245,7 @@ bool FTurboMCPGraphDead::Plan(const FString& InAsset, const FString& InGraphName
 	}
 
 	FTurboMCPAssetResolver::FResolved Resolved;
-	const FString ResolveError = FTurboMCPAssetResolver::Resolve(OutPlan.Asset, Resolved);
+	const FString ResolveError = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
 	if (!ResolveError.IsEmpty())
 	{
 		OutError = ResolveError;
@@ -275,82 +260,63 @@ bool FTurboMCPGraphDead::Plan(const FString& InAsset, const FString& InGraphName
 		return false;
 	}
 
-	// The graph, by name or the event graph by default.
-	TArray<UEdGraph*> Graphs;
-	for (UEdGraph* Graph : Blueprint->UbergraphPages)
+	int32 MatchCount = 0;
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint,
+		GraphName.IsEmpty() ? FString(TEXT("EventGraph")) : GraphName, MatchCount);
+	if (MatchCount > 1)
 	{
-		if (Graph != nullptr) { Graphs.Add(Graph); }
+		OutError = FString::Printf(TEXT("%d graphs of this Blueprint have the name '%s', so the name does not select one graph."),
+			MatchCount, *Graph->GetName());
+		return false;
 	}
-	for (UEdGraph* Graph : Blueprint->FunctionGraphs)
+	if (Graph == nullptr)
 	{
-		if (Graph != nullptr) { Graphs.Add(Graph); }
+		TArray<UEdGraph*> Graphs;
+		FTurboMCPBlueprintRead::CollectGraphs(Blueprint, Graphs);
+		if (Graphs.IsEmpty())
+		{
+			OutError = TEXT("the Blueprint has no graphs.");
+			return false;
+		}
+		if (!GraphName.IsEmpty())
+		{
+			TArray<FString> Names;
+			for (const UEdGraph* Candidate : Graphs) { Names.Add(Candidate->GetName()); }
+			OutError = FString::Printf(
+				TEXT("'%s' is not a graph of this Blueprint. Its graphs are: %s"),
+				*GraphName, *FString::Join(Names, TEXT(", ")));
+			return false;
+		}
+		Graph = !Blueprint->UbergraphPages.IsEmpty() && Blueprint->UbergraphPages[0] ? Blueprint->UbergraphPages[0].Get()
+			: !Blueprint->FunctionGraphs.IsEmpty() && Blueprint->FunctionGraphs[0] ? Blueprint->FunctionGraphs[0].Get()
+			: Graphs[0];
 	}
-	for (UEdGraph* Graph : Blueprint->MacroGraphs)
+	return Plan(*Blueprint, *Graph, OutPlan, OutError);
+}
+
+bool FTurboMCPGraphDead::Plan(const UBlueprint& InBlueprint, UEdGraph& InGraph, FPlan& OutPlan, FString& OutError)
+{
+	OutError.Empty();
+	OutPlan = FPlan();
+	OutPlan.Asset = InBlueprint.GetPathName();
+	OutPlan.GraphName = InGraph.GetName();
+	OutPlan.NodeCountBefore = InGraph.Nodes.Num();
+
+	TSet<const UEdGraphNode*> Reachable;
+	if (!TurboMCPGraphReachability::MarkReachable(&InGraph, Reachable))
 	{
-		if (Graph != nullptr) { Graphs.Add(Graph); }
-	}
-	for (UEdGraph* Graph : Blueprint->EventGraphs)
-	{
-		if (Graph != nullptr) { Graphs.Add(Graph); }
-	}
-	if (Graphs.Num() == 0)
-	{
-		OutError = TEXT("the Blueprint has no graphs.");
+		OutError = FString::Printf(
+			TEXT("graph '%s' uses the schema %s. Dead-node analysis supports only event, function and macro graphs, so no node was examined."),
+			*OutPlan.GraphName, *GetNameSafe(InGraph.Schema));
 		return false;
 	}
 
-	UEdGraph* Graph = nullptr;
-	if (OutPlan.GraphName.IsEmpty())
-	{
-		for (UEdGraph* Candidate : Graphs)
-		{
-			if (NameMatches(Candidate->GetFName(), TEXT("EventGraph")))
-			{
-				Graph = Candidate;
-				break;
-			}
-		}
-		if (Graph == nullptr)
-		{
-			Graph = Graphs[0];
-		}
-	}
-	else
-	{
-		for (UEdGraph* Candidate : Graphs)
-		{
-			if (NameMatches(Candidate->GetFName(), OutPlan.GraphName))
-			{
-				Graph = Candidate;
-				break;
-			}
-		}
-		if (Graph == nullptr)
-		{
-			TArray<FString> Names;
-			for (UEdGraph* Candidate : Graphs) { Names.Add(Candidate->GetName()); }
-			Names.Sort();
-			OutError = FString::Printf(
-				TEXT("'%s' is not a graph of this Blueprint. Its graphs are: %s"),
-				*OutPlan.GraphName, *FString::Join(Names, TEXT(", ")));
-			return false;
-		}
-	}
-
-	OutPlan.GraphName = Graph->GetName();
-	OutPlan.Asset = Resolved.ObjectPath;
-	OutPlan.NodeCountBefore = Graph->Nodes.Num();
-
-	TSet<const UEdGraphNode*> Reachable;
-	TurboMCPGraphReachability::MarkReachable(Graph, Reachable);
-
 	TSet<FName> LiveReads;
-	CollectLiveReads(Blueprint, Reachable, Graph, LiveReads);
 	TSet<FName> LiveCalls;
-	CollectLiveCalls(Blueprint, Reachable, Graph, LiveCalls);
+	CollectLiveUse(InBlueprint, InGraph, Reachable, LiveReads, LiveCalls);
 
 	TArray<TArray<UEdGraphNode*>> Groups;
-	CollectUnreachableGroups(Graph, Reachable, Groups);
+	CollectUnreachableGroups(&InGraph, Reachable, Groups);
 
 	for (const TArray<UEdGraphNode*>& GroupNodes : Groups)
 	{
@@ -365,13 +331,11 @@ bool FTurboMCPGraphDead::Plan(const FString& InAsset, const FString& InGraphName
 			Group.Keys.Add(KeyOf(Node));
 			ClassNames.Add(Node->GetClass()->GetName());
 
-			if (IsEntryNode(Node))
+			if (Group.Protection.IsEmpty())
 			{
-				// NEVER A CANDIDATE. Named separately from the reachability test, because an entry
-				// node in an unreachable group is still an entry: a custom event nothing calls yet
-				// is a hook the user made on purpose.
-				Group.bHoldsEntry = true;
+				Group.Protection = ProtectionOf(Node);
 			}
+			AddLiveInputs(Node, Reachable, Group.LiveInputs);
 
 			const FName Write = WriteOf(Node);
 			if (!Write.IsNone())
@@ -437,7 +401,7 @@ bool FTurboMCPGraphDead::Plan(const FString& InAsset, const FString& InGraphName
 
 		// Require recognized behavior as well as disconnection and unused writes.
         // Unknown groups are kept, matching the reason printed by preview.
-		if (!Added.bHoldsEntry && Added.bWritesAreUnread && Added.bUnreachable
+		if (Added.Protection.IsEmpty() && Added.bWritesAreUnread && Added.bUnreachable
             && (Added.Writes.Num() > 0 || Added.Calls.Num() > 0))
 		{
 			OutPlan.CandidateIndices.Add(Index);
@@ -470,11 +434,9 @@ FString FTurboMCPGraphDead::RenderPreview(const FPlan& InPlan)
 			bCandidate ? TEXT("WOULD REMOVE") : TEXT("would KEEP  "), *Group.Summary);
 		Out += FString::Printf(TEXT("\n    nodes: %s"), *FString::Join(Group.Keys, TEXT(", ")));
 
-		if (Group.bHoldsEntry)
+		if (!Group.Protection.IsEmpty())
 		{
-			Out += TEXT("\n    KEPT: it holds an event, a custom event or a function entry. An ")
-				TEXT("entry is never removed, even when nothing reaches it — a hook the user made ")
-				TEXT("on purpose looks the same as one nothing calls.");
+			Out += FString::Printf(TEXT("\n    KEPT: %s."), *Group.Protection);
 		}
 		if (!Group.bWritesAreUnread)
 		{
@@ -482,9 +444,14 @@ FString FTurboMCPGraphDead::RenderPreview(const FPlan& InPlan)
 				TEXT("\n    KEPT: it writes %s, which live code reads."),
 				*FString::Join(Group.Writes, TEXT(", ")));
 		}
-		if (Group.Writes.Num() == 0 && Group.Calls.Num() == 0 && !Group.bHoldsEntry)
+		if (Group.Writes.Num() == 0 && Group.Calls.Num() == 0 && Group.Protection.IsEmpty())
 		{
 			Out += TEXT("\n    Kept: this group has no recognized variable write or function call, so it does not meet the removal heuristic. External dependencies were not ruled out.");
+		}
+		if (bCandidate && Group.LiveInputs.Num() > 0)
+		{
+			Out += FString::Printf(TEXT("\n    LIVE INPUTS THAT LOSE THEIR LINK: %s. Each one then uses its pin default."),
+				*FString::Join(Group.LiveInputs, TEXT("; ")));
 		}
 
 		if (Group.bRepeatsLiveLogic)
@@ -576,33 +543,62 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
             if (Match) return TurboMCPRefuse(ETurboMCPRefusal::AmbiguousId, TEXT("unchanged: a node identity is ambiguous. No nodes were removed."));
             Match = Node;
         }
-        if (!Match || IsEntryNode(Match) || Cast<UEdGraphNode_Comment>(Match))
+        if (!Match || TurboMCPGraphReachability::IsEntryNode(Match) || !ProtectionOf(Match).IsEmpty() || Cast<UEdGraphNode_Comment>(Match))
             return TurboMCPRefuse(Match ? ETurboMCPRefusal::UnsafeScope : ETurboMCPRefusal::NotFound, TEXT("unchanged: a candidate is missing or protected. No nodes were removed."));
         NodesToRemove.Add(Match);
     }
-    const int32 Before = Graph->Nodes.Num();
-    int32 Removed = 0;
-    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveDeadNodes", "Remove disconnected Blueprint nodes"), nullptr);
-    Blueprint->Modify();
-    Graph->Modify();
-    for (UEdGraphNode* Node : NodesToRemove)
-    {
-        Node->Modify();
-        FBlueprintEditorUtils::RemoveNode(Blueprint, Node, /*bDontRecompile=*/true);
-        ++Removed;
-    }
-
-	if (Removed > 0)
+	const int32 Before = Graph->Nodes.Num();
+	TSet<FGuid> Expected;
+	Expected.Reserve(Before);
+	for (const UEdGraphNode* Node : Graph->Nodes)
 	{
-		Graph->MarkPackageDirty();
+		if (Node != nullptr) { Expected.Add(Node->NodeGuid); }
+	}
+	for (const UEdGraphNode* Node : NodesToRemove) { Expected.Remove(Node->NodeGuid); }
+
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveDeadNodes", "Remove disconnected Blueprint nodes"), nullptr);
+	Blueprint->Modify();
+	Graph->Modify();
+	for (UEdGraphNode* Node : NodesToRemove)
+	{
+		Node->Modify();
+		FBlueprintEditorUtils::RemoveNode(Blueprint, Node, /*bDontRecompile=*/true);
+	}
+	Graph->MarkPackageDirty();
+
+	// A node callback can add or delete other nodes, so the graph is the evidence, not the loop count.
+	TSet<FGuid> Remaining;
+	Remaining.Reserve(Graph->Nodes.Num());
+	for (const UEdGraphNode* Node : Graph->Nodes)
+	{
+		if (Node != nullptr) { Remaining.Add(Node->NodeGuid); }
+	}
+	if (Remaining.Num() != Expected.Num() || !Remaining.Includes(Expected))
+	{
+		const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction();
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(
+			TEXT("partial: the nodes that stay in %s : %s after the removal are not the planned nodes; rollback=%s; restoration=unverified. ")
+			TEXT("Inspect the graph before you retry or save; compile=not_run; save=not_requested."),
+			*Resolved.ObjectPath, *Graph->GetName(), bUndone ? TEXT("applied") : TEXT("not_confirmed")),
+			ETurboMCPResultRollback::Failed);
 	}
 
 	FString Out = FString::Printf(TEXT("changed: removed %d node(s) from %s : %s"),
-		Removed, *Resolved.ObjectPath, *Graph->GetName());
+		NodesToRemove.Num(), *Resolved.ObjectPath, *Graph->GetName());
 	Out += FString::Printf(TEXT("\nnodes: %d -> %d"), Before, Graph->Nodes.Num());
+	TArray<FString> LostInputs;
+	for (const int32 Index : Current.CandidateIndices)
+	{
+		for (const FString& Input : Current.Groups[Index].LiveInputs) { LostInputs.AddUnique(Input); }
+	}
+	if (LostInputs.Num() > 0)
+	{
+		Out += FString::Printf(TEXT("\nlive inputs that lost their link and now use their pin default: %s"),
+			*FString::Join(LostInputs, TEXT("; ")));
+	}
 
-    Out += TEXT("\nChanges are in memory in one undo transaction. No compilation or save was performed. Inspect the graph, compile explicitly, then save if correct. Static reachability does not prove runtime behavior.");
-    return Out;
+	Out += TEXT("\nChanges are in memory in one undo transaction. No compilation or save was performed. Inspect the graph, compile explicitly, then save if correct. Static reachability does not prove runtime behavior.");
+	return Out;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
