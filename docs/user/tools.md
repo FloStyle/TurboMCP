@@ -250,6 +250,25 @@ Generated from plugin declarations. For validation and compatibility limits, see
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
 
+### Append nodes to a graph
+
+`PreviewTurboMCPGraphAppend` and `EditTurboMCPGraphAppend` create nodes, and link them to each other and to existing nodes.
+
+| Rule | Behavior |
+| --- | --- |
+| Existing nodes | A form with a node ID accepts links only. A new value on an existing node is refused; use `EditTurboMCPGraphPatch` for it. |
+| Occupied inputs | An input holds one link. A new link replaces the old one, and the preview and the answer list each replaced link. |
+| Equal types | When a type ID matches more than one other new node, a link by that type ID is refused. Write `; label Name` after the form, then use the label. |
+| Comment boxes | `Placement=local` puts new nodes in the comment box that holds the attachment node. Other boxes stay obstacles. |
+| Pins that change | A link can rebuild the pins of a node, for example an enum on `Index` of a Select node. A link to a pin that no longer exists is refused, and the refusal lists the current pins. |
+
+Append and Patch also share these rules:
+
+- The text has at most 24000 characters.
+- A text default is written as the reader prints it: `InText (text "Hello")`. A quoted literal without the mark is also accepted.
+- A path that does not load is refused on an object or class pin. A soft reference keeps the path, and the answer says that the asset does not exist.
+- A value or a link on a split pin is refused. Use the sub pins.
+
 ### Patch defaults and links of existing nodes
 
 `PreviewTurboMCPGraphPatch` and `EditTurboMCPGraphPatch` change literal defaults and links of existing nodes. They add and remove no node.

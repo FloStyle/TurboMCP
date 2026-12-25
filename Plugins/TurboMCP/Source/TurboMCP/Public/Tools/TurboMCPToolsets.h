@@ -1275,6 +1275,9 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Whitespace-only pin names are quoted exactly as shown by NodePins: `" " (-> Source:" ")`.
      * Preserve the spaces inside those quotes; they are engine pin names, not missing values.
      * To feed an existing node, copy its reader form header with its node ID, then add that input link.
+     * Such a form accepts links only. To change a value on an existing node, use EditTurboMCPGraphPatch.
+     * When several new nodes have one type ID, a link names its source by label, not by type ID.
+     * The text has at most 24000 characters.
      * Do not write a reverse link on a source output pin. Discover creation IDs with PreviewTurboMCPNodeType;
      * use PreviewTurboMCPNodePins for exact pin names. Native engine search IDs are not interchangeable.
      * In a function graph, use Function|Result for another Return; link execute from a reachable branch and set or link its result inputs.
@@ -2304,7 +2307,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
 	/**
      * Add nodes and connections without deleting existing nodes; Placement=local searches nearby; Placement=outside uses space beyond existing bounds and may create long wires. Placement=per-anchor places each disconnected component near its own fixed connection, preserving existing nodes; missing or conflicting anchors and blocked local space refuse.
-     * Explicit links to occupied inputs can replace their current connections.
+     * A link to an input that already has a source replaces that link. The preview and the answer list each replaced link.
      * Does not change function signatures, compile, save or prove runtime behavior.
      * Preview validates a temporary graph; edit replans against the current graph.
      * A successful preview is not a reservation or a guarantee of later success.
@@ -2323,6 +2326,9 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Whitespace-only pin names are quoted exactly as shown by NodePins: `" " (-> Source:" ")`.
      * Preserve the spaces inside those quotes; they are engine pin names, not missing values.
      * To feed an existing node, copy its reader form header with its node ID, then add that input link.
+     * Such a form accepts links only. To change a value on an existing node, use EditTurboMCPGraphPatch.
+     * When several new nodes have one type ID, a link names its source by label, not by type ID.
+     * The text has at most 24000 characters.
      * Do not write a reverse link on a source output pin. Discover creation IDs with PreviewTurboMCPNodeType;
      * use PreviewTurboMCPNodePins for exact pin names. Native engine search IDs are not interchangeable.
      * In a function graph, use Function|Result for another Return; link execute from a reachable branch and set or link its result inputs.
