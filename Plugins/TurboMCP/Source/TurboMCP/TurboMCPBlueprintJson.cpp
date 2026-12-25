@@ -27,7 +27,7 @@
 
 namespace
 {
-	/** How many names a JSON list carries before it caps, matching the text output. */
+	/** How many names a JSON list carries before it caps. The text manifest has its own limit. */
 	constexpr int32 MaxManifestNames = 40;
 }
 
@@ -436,8 +436,7 @@ FString FTurboMCPBlueprintJson::Write(const UBlueprint* InBlueprint,
 		OutError = FString::Printf(
 			TEXT("JSON output for detail '%s' requires %d characters, exceeding the per-asset budget of %d. ")
 			TEXT("The document was not returned or truncated. Raise TokenBudget or narrow GraphFilter. ")
-			TEXT("For smaller output, request manifest detail; if already at manifest, increase the budget. ")
-			TEXT("Format=read can reduce detail, but does not enforce a hard response limit."),
+			TEXT("For smaller output, request manifest detail; if already at manifest, increase the budget."),
 			DetailName, Out.Len(), InBudgetChars);
 		return FString();
 	}
