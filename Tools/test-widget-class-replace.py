@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MPL-2.0
 """Check the class replacement of a placed widget (NOV05-16, GitHub issue 9).
 
-The native case TurboMCP.Widget.ClassReplace builds its own disposable fixture: it checks the preview,
+Each native case builds its own disposable fixtures. TurboMCP.Widget.ClassReplace checks the preview,
 the refusals, the stale token, the edit, the undo before a compile, a separate compile, a rollback, a
-panel replacement and a host undo capture. This suite runs it, then checks the public result lines of
+panel replacement and a host undo capture. The other cases cover one kind of item each: graph references,
+named slots, animations, list views, bindings, child classes, the variable flag and a failure in the
+middle of the edit. This suite runs them, then checks the public result lines of
 the two tools over MCP: each refusal carries a code that the central table classifies.
 """
 import os
@@ -18,6 +20,8 @@ from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, call_stru
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NATIVE = "TurboMCP.Widget.ClassReplace"
+NATIVE_CASES = [NATIVE] + [NATIVE + name for name in (
+    "VariableFlag", "GraphReferences", "NamedSlots", "Animations", "DataViews", "Bindings", "ChildClasses", "MidwayFailure")]
 MISSING = "/Game/Tests/WBP_ClassReplaceMissing"
 
 failures = []
@@ -33,16 +37,17 @@ def main():
     session = Session()
     session.connect()
 
-    print("=== native case %s ===" % NATIVE)
     session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [NATIVE]})
-    print(raw)
-    try:
-        entry, _ = support["parse_run_tests_report"](raw, NATIVE)
-        check("the native case passes", True)
-        check("the native case has no warning", not entry["warnings"], str(entry["warnings"])[:400])
-    except ValueError as exc:
-        check("the native case passes", False, str(exc)[:400])
+    for native in NATIVE_CASES:
+        print("=== native case %s ===" % native)
+        raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [native]})
+        print(raw)
+        try:
+            entry, _ = support["parse_run_tests_report"](raw, native)
+            check("%s passes" % native, True)
+            check("%s has no warning" % native, not entry["warnings"], str(entry["warnings"])[:400])
+        except ValueError as exc:
+            check("%s passes" % native, False, str(exc)[:400])
 
     print("=== result lines over MCP ===")
     preview = call_structured(session, PREVIEW_TOOLSET, "PreviewTurboMCPWidgetClassReplace",

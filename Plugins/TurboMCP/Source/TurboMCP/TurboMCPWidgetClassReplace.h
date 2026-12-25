@@ -9,11 +9,7 @@
 
 #include "CoreMinimal.h"
 
-/**
- * Test access to the class replacement of a placed widget (PreviewTurboMCPWidgetClassReplace and
- * EditTurboMCPWidgetClassReplace in TurboMCPWidgetClassReplace.cpp). The tools themselves are
- * declared in Tools/TurboMCPToolsets.h.
- */
+/** Test access to the class replacement of a placed widget. */
 namespace TurboMCPWidgetClassReplace
 {
 #if WITH_DEV_AUTOMATION_TESTS
@@ -22,5 +18,8 @@ namespace TurboMCPWidgetClassReplace
 	 * test can drive the rollback through the real edit. The edit clears the flag. Game thread only.
 	 */
 	extern bool bFailNextEditForTest;
+
+	/** Makes the next edit fail after the new widget enters the tree and before its content moves. The edit clears the flag. Game thread only. */
+	extern bool bFailNextEditMidwayForTest;
 #endif
 }
