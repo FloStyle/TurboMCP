@@ -23,20 +23,17 @@
     IT DOES NOT BUILD. A build takes a mutex and replaces the DLL; doing it here would reintroduce exactly
     the collision this script exists to remove. Run the build FIRST, then this.
 
-.PARAMETER Suites
-    Suite names without the `.py`, or `all` for every `test-*.py` in Tools/ that is not excluded.
+    `Tools/execute-tests.py` starts this script. A direct call is refused for a suite that needs an editor.
 
-.PARAMETER SkipSlow
-    Skip `test-capture`, which renders a frame and is slow on a cold shader cache.
+.PARAMETER Suites
+    Suite names without the `.py`.
 
 .EXAMPLE
-    pwsh -File Tools\run-suites.ps1
-    pwsh -File Tools\run-suites.ps1 -Suites test-graph-knots,test-graph-tidy
+    python Tools\execute-tests.py --profile engine --suites test-graph-knots,test-graph-tidy --execute
 #>
 [CmdletBinding()]
 param(
-    [string[]] $Suites = @('all'),
-    [switch] $SkipSlow,
+    [string[]] $Suites,
     # -Fast defers the editor-side fixture reload until the end. It is for focused timing only; the default path
     # restores disk bytes and loaded packages after every suite, and is the fixture-isolation proof.
     [switch] $Fast
@@ -46,9 +43,6 @@ $ErrorActionPreference = 'Stop'
 if (-not $env:TURBOMCP_OWNER_ID) { $env:TURBOMCP_OWNER_ID = "run-suites:$PID" }
 $Repo = Split-Path -Parent $PSScriptRoot
 $StartEditor = Join-Path $PSScriptRoot 'start-editor.ps1'
-
-# A suite that is slow and whose value does not change per run.
-$SlowSuites = @('test-capture')
 
 # ---------------------------------------------------------------------------------------------
 # A WALL-CLOCK DEADLINE PER SUITE, WHICH IS THE ONLY THING THAT CAN BOUND A RUN.
@@ -295,7 +289,7 @@ function Start-EditorAndWait {
     # Keep editor work at low priority. Render-dependent suites need a real RHI.
     $oldStartingEditor = $env:TURBOMCP_RUNNER_STARTING_EDITOR
     $env:TURBOMCP_RUNNER_STARTING_EDITOR = '1'
-    # Use resolved names so comma-separated batches and 'all' honor rendering requirements.
+    # Use resolved names so comma-separated batches honor rendering requirements.
     $renderSuites = @('test-tidy-loop-cascade', 'test-material-tidy', 'test-material-label-promote', 'test-material-blocks', 'test-material-instance-quality', 'test-material-texture-parameters', 'test-graph-copy-review', 'test-bind-function-review', 'test-split-value-review', 'test-sequence-review', 'test-knots-review', 'test-positions-review', 'test-backward-review', 'test-graph-fix-backward', 'test-graph-edit-workflow', 'test-tool-controls', 'test-collapse-function', 'test-function-flags', 'test-custom-event', 'test-scoped-tidy', 'test-graph-tidy', 'test-graph-tidy-scope', 'test-graph-knots', 'test-graph-append-chain', 'test-monday-disk-loop', 'test-input-entry', 'test-graph-append', 'test-edit-acceptance', 'test-node-search-json', 'test-vision-workflow', 'test-play-targets', 'test-widget-binding-workflow', 'test-widget-variable-workflow', 'test-override-remove-workflow', 'test-override-workflow', 'test-bind-event-workflow', 'test-common-button-workflow', 'test-call-swap-workflow', 'test-event-connect-workflow', 'test-purchase-workflow', 'test-field-open-diagnostic', 'test-widget-preview', 'test-widget-roundtrip', 'test-layout-output', 'test-layout', 'test-capture', 'test-capture-selectors', 'test-capture-asset', 'test-capture-framing', 'test-host-capture', 'test-mcp-media-runtime')
     $diagnosticRender = @($Selected | Where-Object { $_ -in $renderSuites }).Count -gt 0
     try {
@@ -575,7 +569,6 @@ if (-not $selection.Ok) {
 $Selected = @($selection.Selected)
 # A fake suite is never asked for an editor: starting one would fail for a reason unrelated to what the fake
 # suite is testing, and the fake root exists only to exercise verdict and selection decisions.
-if ($SkipSlow) { $Selected = @($Selected | Where-Object { $SlowSuites -notcontains $_ }) }
 $Static = @($Selected | Where-Object {
     $NoEditorSuites -contains $_ -or $script:ExtraStaticSuites -contains $_
 })
@@ -583,14 +576,6 @@ $NeedsEditor = @($Selected | Where-Object { $Static -notcontains $_ })
 if ($NeedsEditor.Count -gt 0) {
 & python (Join-Path $PSScriptRoot 'execution_runtime.py') --authorize $Repo $EnginePath
 if ($LASTEXITCODE -ne 0) { throw 'Owned execution context required' }
-}
-
-
-# A selection that survives the name check but loses every entry to -SkipSlow is also an empty run.
-if ($Selected.Count -eq 0) {
-    Write-Output ("RESULT: REFUSED (the selection resolved to no suite after filters; requested: " +
-                  "$($Suites -join ', '))")
-    exit $script:SelectionExitCode
 }
 
 $fullClock = [Diagnostics.Stopwatch]::StartNew()
