@@ -5,6 +5,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "K2Node_MakeArray.h"
 #include "K2Node_Select.h"
+#include "K2Node_SpawnActorFromClass.h"
+#include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 
@@ -318,6 +320,27 @@ bool FTurboMCPAppendAmbiguousTypeTest::RunTest(const FString& Parameters)
 	const FString Chain = Append(F, FString::Printf(TEXT("(\"%s\"\n execute (-> %s:then)\n)\n(\"%s\"\n execute (-> %s:then)\n)\n"), *Print, *Print, *Print, *F.Id(Event)));
 	AddInfo(Chain);
 	TestTrue(TEXT("A form can name the one other form of its type"), Chain.StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPinDefaultLostLinkTest, "TurboMCP.GraphLiterals.ClassRemovesLink",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPinDefaultLostLinkTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("ClassRemovesLink"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_SpawnActorFromClass* Spawn = F.Add<UK2Node_SpawnActorFromClass>([](UK2Node_SpawnActorFromClass*) {});
+	UK2Node_CallFunction* Read = F.AddCall(APawn::StaticClass(), TEXT("GetController"));
+	const FString First = SetPin(F, Spawn, TEXT("Class"), TEXT("/Script/Engine.Pawn"));
+	TestTrue(TEXT("First class"), First.StartsWith(TEXT("changed:")) && !First.Contains(TEXT("warning:")));
+	if (!TestTrue(TEXT("Fixture linked"), F.Link(Spawn, TEXT("ReturnValue"), Read, TEXT("self")))) return false;
+	const FString Subclass = SetPin(F, Spawn, TEXT("Class"), TEXT("/Script/Engine.Character"));
+	TestTrue(TEXT("A compatible class keeps the link"), Subclass.StartsWith(TEXT("changed:")) && !Subclass.Contains(TEXT("warning:")) && F.Linked(Spawn, TEXT("ReturnValue"), Read, TEXT("self")));
+	const FString Other = SetPin(F, Spawn, TEXT("Class"), TEXT("/Script/Engine.PointLight"));
+	AddInfo(Other);
+	TestFalse(TEXT("The engine removes a link that does not fit"), F.Linked(Spawn, TEXT("ReturnValue"), Read, TEXT("self")));
+	TestTrue(TEXT("The answer names the lost link"), Other.StartsWith(TEXT("changed:")) && Other.Contains(TEXT("warning: the new value removed the link")) && Other.Contains(F.Id(Read)));
 	return !HasAnyErrors();
 }
 #endif

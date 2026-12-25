@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPPinLiteral.h"
 #include "Editor.h"
@@ -83,6 +84,11 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     if (Parsed.Matches(*Pin))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;
+    // A new class can rebuild the pins of the node, and the engine then drops each link that no longer fits.
+    TArray<TurboMCPGraphLinks::FLink> LinksBefore;
+    for (const UEdGraphPin* NodePin : Pin->GetOwningNode()->Pins)
+        if (NodePin)
+            for (const UEdGraphPin* Other : NodePin->LinkedTo) LinksBefore.Emplace(NodePin, Other);
     TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
     Blueprint->Modify(); Graph->Modify(); Pin->GetOwningNode()->Modify();
     Schema->TrySetDefaultValue(*Pin, Value, true);
@@ -102,7 +108,14 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
                     if (ValueMatches) VerifiedDescription = DescribePinDefault(*Current);
                 }
     if (Matches == 1 && ValueMatches)
+    {
+        for (const TurboMCPGraphLinks::FLink& Link : LinksBefore)
+            if (!Link.Exists())
+                VerifiedDescription += FString::Printf(TEXT("\nwarning: the new value removed the link between %s:%s and %s:%s"),
+                    *TurboMCPNodeId::MakeForNode(Link.A.Node, true), *Link.A.Name.ToString(),
+                    *TurboMCPNodeId::MakeForNode(Link.B.Node, true), *Link.B.Name.ToString());
         return FString(TEXT("changed: pin default verified; undo=one; compile=not_run; save=not_requested")) + VerifiedDescription;
+    }
 
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
