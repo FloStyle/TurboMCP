@@ -125,6 +125,39 @@ bool FTurboMCPMemberRenameUsersTest::RunTest(const FString&)
     return true;
 }
 
+// "Convert Function to Event" gives a child an event node in place of an override graph.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberChildEventTest, "TurboMCP.Members.ChildEvent",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberChildEventTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Owner = Fixture.Make(TEXT("BP_EventOwner"));
+    if (!TestNotNull(TEXT("Owner"), Owner)) return false;
+    const UEdGraph* Function = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("OpenDoor"));
+    if (!TestTrue(TEXT("Owner compiles"), Function && Compiles(Owner))) return false;
+    UBlueprint* Child = Fixture.Make(TEXT("BP_EventChild"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("Child"), Child)) return false;
+    UK2Node_Event* Event = AddNode<UK2Node_Event>(Child->UbergraphPages[0], [Owner](UK2Node_Event& Node)
+        { Node.EventReference.SetExternalMember(TEXT("OpenDoor"), Owner->GeneratedClass); Node.bOverrideFunction = true; });
+    if (!TestTrue(TEXT("Child compiles"), Compiles(Child))) return false;
+    const FString Asset = Owner->GetPathName();
+    for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")),
+            UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")),
+            UTurboMCPPreviewToolset::PreviewTurboMCPFunctionFlags(Asset, TEXT("OpenDoor"), TEXT("keep"), TEXT("true")),
+            UTurboMCPEditToolset::EditTurboMCPFunctionFlags(Asset, TEXT("OpenDoor"), TEXT("keep"), TEXT("true"))})
+    {
+        AddInfo(Answer);
+        TestTrue(TEXT("The child event is refused by name"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(Event->GetPathName()));
+    }
+    TestEqual(TEXT("The function keeps its name"), Function->GetFName(), FName(TEXT("OpenDoor")));
+    TestTrue(TEXT("The child still compiles"), Compiles(Child));
+    FBlueprintEditorUtils::RemoveNode(Child, Event, true);
+    TestTrue(TEXT("Child without the event compiles"), Compiles(Child));
+    TestTrue(TEXT("The rename runs without the event"), UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")).StartsWith(TEXT("edited:")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberDefaultsTest, "TurboMCP.Members.VariableDefaults",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
@@ -136,7 +169,8 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
     if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target)) return false;
     // Property text, which the compiler does not read for these types without a conversion.
     const FString Added = UTurboMCPEditToolset::EditTurboMCPVarsAdd(Source->GetPathName(), TEXT("Place: transform default=(Translation=(X=100,Y=2,Z=3),Scale3D=(X=2,Y=2,Z=2)), ")
-        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain"));
+        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain, ")
+        TEXT("Spun: transform default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=1,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"));
     AddInfo(Added);
     if (!TestTrue(TEXT("Variables added"), Added.StartsWith(TEXT("changed")))) return false;
     TestTrue(TEXT("Source compiles"), Compiles(Source));
@@ -155,14 +189,24 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
         const FTransform Place = Value(TEXT("Place"), FTransform::Identity);
         TestEqual(Blueprint->GetName() + TEXT(" transform translation"), Place.GetTranslation(), FVector(100, 2, 3));
         TestEqual(Blueprint->GetName() + TEXT(" transform scale"), Place.GetScale3D(), FVector(2));
+        // The rotation is stored in degrees with six decimals, so it has a tolerance.
+        const FTransform Spun = Value(TEXT("Spun"), FTransform::Identity);
+        TestTrue(Blueprint->GetName() + TEXT(" transform with a rotation"), Spun.GetRotation().Equals(FQuat(0, 0, 0.7071068, 0.7071068))
+            && Spun.GetTranslation() == FVector(1, 2, 3) && Spun.GetScale3D() == FVector::OneVector);
         TestEqual(Blueprint->GetName() + TEXT(" vector"), Value(TEXT("Offset"), FVector::ZeroVector), FVector(100, 0, 0));
         TestEqual(Blueprint->GetName() + TEXT(" rotator"), Value(TEXT("Turn"), FRotator::ZeroRotator), FRotator(90, 0, 0));
         TestEqual(Blueprint->GetName() + TEXT(" color"), Value(TEXT("Tint"), FLinearColor::Transparent), FLinearColor(1, 0.5f, 0, 0.25f));
         TestEqual(Blueprint->GetName() + TEXT(" decimal integer"), Value(TEXT("Count"), int32(0)), 10);
         TestEqual(Blueprint->GetName() + TEXT(" name"), Value(TEXT("Kind"), FName()), FName(TEXT("Plain")));
     }
-    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)")})
+    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)"),
+        // The compiler reads these complete texts and stores zero for the bad member.
+        TEXT("Bad: vector default=(X=abc,Y=1,Z=2)"), TEXT("Bad: vector default=(X=,Y=1,Z=2)"), TEXT("Bad: rotator default=(Pitch=1,Yaw=abc,Roll=2)"),
+        TEXT("Bad: transform default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=0.0000001,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"),
+        TEXT("Bad: linearcolor default=(R=abc,G=1,B=1,A=1)"), TEXT("Bad: linearcolor default=(R=1,G=1,B=1,A=x)")})
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
+    for (const TCHAR* Good : {TEXT("Good: vector default=(X=1,Y=-2.5,Z=3e2)"), TEXT("Good: rotator default=(Pitch=1, Yaw=2, Roll=3)"), TEXT("Good: linearcolor default=(R=1.0f,G=1,B=1)")})
+        TestTrue(FString::Printf(TEXT("Accepted: %s"), Good), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Good).StartsWith(TEXT("preview:")));
     return true;
 }
 
