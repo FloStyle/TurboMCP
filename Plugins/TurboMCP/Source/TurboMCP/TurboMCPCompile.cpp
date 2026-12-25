@@ -550,6 +550,12 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	ETurboMCPRefusal FirstRefusal = ETurboMCPRefusal::None;
 	FString Lines;
 	FString Errors;
+	auto Refuse = [&RefusedCount, &FirstRefusal, &Errors](ETurboMCPRefusal Code, const FString& Line)
+	{
+		Errors += TEXT("\n") + Line;
+		FirstRefusal = FirstRefusal == ETurboMCPRefusal::None ? Code : FirstRefusal;
+		++RefusedCount;
+	};
 
 	// The default save error device is GError on Unreal 5.8. On Windows, any message to GError stops
 	// the editor, so a failed save validation would lose all unsaved work (issue #60). This device
@@ -563,8 +569,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 		const FString ResolveError = FTurboMCPAssetResolver::Resolve(Part, Resolved);
 		if (!ResolveError.IsEmpty())
 		{
-			Errors += TEXT("\n") + ResolveError;
-			++FailedCount;
+			Refuse(TurboMCPRefusal::FromToolAnswer(ResolveError, false), ResolveError);
 			continue;
 		}
 
@@ -583,19 +588,16 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 			AssetObject = LoadObject<UObject>(nullptr, *Resolved.ObjectPath);
 			if (AssetObject == nullptr)
 			{
-				Errors += FString::Printf(
-					TEXT("\nerror: %s could not be loaded for saving."), *Resolved.ObjectPath);
-				++FailedCount;
+				Refuse(ETurboMCPRefusal::NotFound, FString::Printf(
+					TEXT("error: %s could not be loaded for saving."), *Resolved.ObjectPath));
 				continue;
 			}
 			TargetReason = SaveTargetRefusal(Resolved, AssetObject, bWithoutThumbnail, TargetRefusal);
 		}
 		if (!TargetReason.IsEmpty())
 		{
-			Errors += FString::Printf(TEXT("\nerror: %s was not saved: %s The save was not attempted, so no file changed."),
-				*Resolved.ObjectPath, *TargetReason);
-			FirstRefusal = FirstRefusal == ETurboMCPRefusal::None ? TargetRefusal : FirstRefusal;
-			++RefusedCount;
+			Refuse(TargetRefusal, FString::Printf(TEXT("error: %s was not saved: %s The save was not attempted, so no file changed."),
+				*Resolved.ObjectPath, *TargetReason));
 			continue;
 		}
 
@@ -604,8 +606,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
         UPackage* Package = AssetObject->GetOutermost();
         if (!Package || Package->GetName() != Resolved.PackagePath)
         {
-            Errors += FString::Printf(TEXT("\nerror: %s resolved to an unexpected package; save not attempted."), *Resolved.ObjectPath);
-            ++FailedCount;
+            Refuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
+                TEXT("error: %s resolved to an unexpected package; save not attempted."), *Resolved.ObjectPath));
             continue;
         }
 
@@ -617,14 +619,12 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
         if (FPackageName::DoesPackageExist(Package->GetName(), &ExistingPackageFile)
             && IFileManager::Get().IsReadOnly(*ExistingPackageFile))
         {
-            Errors += FString::Printf(
-                TEXT("\nerror: %s was not saved: its package file %s is read-only. ")
+            Refuse(ETurboMCPRefusal::ReadOnlyFile, FString::Printf(
+                TEXT("error: %s was not saved: its package file %s is read-only. ")
                 TEXT("The save was not attempted, so the file is unchanged. ")
                 TEXT("Check out the asset with EditTurboMCPVcsCheckout, then save again. ")
                 TEXT("For a file outside source control, clear its read-only attribute."),
-                *Resolved.ObjectPath, *FPaths::ConvertRelativePathToFull(ExistingPackageFile));
-            FirstRefusal = FirstRefusal == ETurboMCPRefusal::None ? ETurboMCPRefusal::ReadOnlyFile : FirstRefusal;
-            ++RefusedCount;
+                *Resolved.ObjectPath, *FPaths::ConvertRelativePathToFull(ExistingPackageFile)));
             continue;
         }
 
@@ -646,8 +646,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
                 if (!FPackageName::TryConvertLongPackageNameToFilename(SavePackageName, WithoutThumbnailFileName,
                     FPackageName::GetAssetPackageExtension()))
                 {
-                    Errors += FString::Printf(TEXT("\nerror: cannot resolve mounted filename for %s; save not attempted"), *SavePackageName);
-                    ++FailedCount;
+                    Refuse(ETurboMCPRefusal::UnsupportedKind, FString::Printf(
+                        TEXT("error: cannot resolve mounted filename for %s; save not attempted"), *SavePackageName));
                     continue;
                 }
                 WithoutThumbnailFileName = FPaths::ConvertRelativePathToFull(WithoutThumbnailFileName);
