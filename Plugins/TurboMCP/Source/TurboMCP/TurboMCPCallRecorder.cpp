@@ -450,7 +450,7 @@ namespace
                             : TEXT("\ndirty_packages: before snapshot unavailable off game thread; changes cannot be attributed to this call");
                         if (!Delta.IsEmpty())
                         {
-                            if (Result.HasError()) Result = MakeError(Result.GetError() + Delta);
+                            if (Result.HasError()) Result = MakeError(InsertDirtyReport(Result.GetError(), Delta));
                             else Result = MakeValue(AppendDirtyReport(Result.GetValue(), Delta));
                         }
                     }
@@ -471,10 +471,6 @@ namespace
 		const UClass* ToolsetClass = nullptr;
 	};
 
-	/**
-	 * Wraps each TurboMCP toolset that the registry holds without a wrapper, and returns how many it
-	 * wrapped. A toolset that is already wrapped is left alone.
-	 */
 	/** The registered name and the class path of one TurboMCP toolset. Both stay the same across a reload. */
 	struct FToolsetIdentity
 	{
@@ -501,6 +497,10 @@ namespace
 		return Identities;
 	}
 
+	/**
+	 * Wraps each TurboMCP toolset that the registry holds without a wrapper, and returns how many it
+	 * wrapped. A toolset that is already wrapped is left alone.
+	 */
 	int32 WrapRegisteredToolsets(UE::ToolsetRegistry::FToolsetRegistry& Registry)
 	{
 		// The swap below makes the registry broadcast its change event. The change handler ignores
@@ -550,9 +550,15 @@ namespace
 			TSharedPtr<FRecordingToolset> Wrapper = MakeShared<FRecordingToolset>(Inner, Class);
 			if (!Registry.RegisterToolset(Wrapper))
 			{
-				// PUT THE ENGINE'S OWN HANDLER BACK, so a failed swap leaves no toolset missing. A toolset
-				// that cannot be reached is worse than one whose calls are not recorded.
-				Registry.RegisterToolset(Inner);
+				// Only the wrapper refuses an edit during a play session or in an open transaction, so an edit
+				// toolset without it is not safe. A read toolset without it only loses its records.
+				const bool bNeedsWrapper = Identity.Name.EndsWith(TEXT("EditToolset")) || Identity.Name.EndsWith(TEXT("PreviewToolset"));
+				if (!bNeedsWrapper)
+				{
+					Registry.RegisterToolset(Inner);
+				}
+				UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP could not install its call checks on %s. %s"), *Identity.Name,
+					bNeedsWrapper ? TEXT("The toolset stays unregistered. Restart the editor.") : TEXT("Its calls are not recorded."));
 				continue;
 			}
 

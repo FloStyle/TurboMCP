@@ -511,7 +511,7 @@ trap {
 # ---------------------------------------------------------------------------------------------
 $NoEditorSuites = @(
     'audit-tool-coverage', 'audit-suite-quality', 'check-includes', 'check-plugin',
-    'check-probe-graphs', 'test-kit-ta17-ta19', 'test-lookup-guards', 'test-panel',
+    'check-probe-graphs', 'test-fixture-commandlets', 'test-kit-ta17-ta19', 'test-lookup-guards', 'test-panel',
     'test-traps-plugin-identity', 'test-widget-tree-nested'
 )
 # Offline infrastructure tests never require starting or stopping an editor.

@@ -41,7 +41,8 @@
  * when a call began is what a timeline is for. An `engine` `end` for a key that is already closed is
  * THE ENGINE'S OWN VIEW OF THAT SAME CALL and is merged rather than counted: that is the whole reason
  * one call does not become two rows. An `engine` `end` for a key that was never opened by this plugin
- * is a call of its own, which is what every engine tool still is.
+ * is a call of its own, which is what every engine tool still is. The `call_tool` record of a dispatch
+ * that ran a tool is dropped. A dispatch that found no tool has no other record, so it stays a call.
  *
  * A `start` with no `end` is returned as it stands, so a reader can print it as `completion not observed` - the shape
  * a crash leaves, and the shape `T02`'s start record exists for.

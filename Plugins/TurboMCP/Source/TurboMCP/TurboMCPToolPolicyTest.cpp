@@ -65,6 +65,26 @@ bool FTurboMCPToolPolicyTest::RunTest(const FString&)
     FString Reason;
     TestFalse(TEXT("Domain blocks graph reader"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPGraphLoad"),Reason));
     TestTrue(TEXT("Recovery status remains available"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPStatus"),Reason));
+    // The names of these edits have no Blueprint word, so only the exception table puts them in the domain.
+    for (const TCHAR* Stem : {TEXT("BatchEdit"), TEXT("BindNewEvent"), TEXT("Compile"), TEXT("CustomEventAdd"),
+        TEXT("DelegateRetarget"), TEXT("DispatcherAdd"), TEXT("InterfaceAdd"), TEXT("InterfaceRemove"), TEXT("MergeMembers"),
+        TEXT("OverrideAdd"), TEXT("OverrideRemove"), TEXT("PropertyValues"), TEXT("VariableFlags"), TEXT("VariableRemove"),
+        TEXT("VariableRename"), TEXT("VarsAdd")})
+    {
+        const FString Edit = FString(TEXT("EditTurboMCP")) + Stem;
+        TestTrue(Edit + TEXT(" is registered"), Names.Contains(Edit));
+        TestFalse(TEXT("Blueprint domain blocks ") + Edit, TurboMCPToolPolicy::IsAllowed(Edit, Reason));
+    }
+    for (const FString& Name : Names)
+        if (Name.StartsWith(TEXT("EditTurboMCP")) && Name != TEXT("EditTurboMCPVcsCheckout"))
+            TestNotEqual(Name + TEXT(" has a named domain"), TurboMCPToolPolicy::Domain(Name), FString(TEXT("Other")));
+    TestSettings->DisabledToolDomains = {TEXT("Other"), TEXT("Diagnostics")};
+    TurboMCPToolPolicy::Initialize(*TestSettings, Names);
+    TestFalse(TEXT("A saved Other preference still blocks a moved edit"), TurboMCPToolPolicy::IsAllowed(TEXT("EditTurboMCPVarsAdd"), Reason));
+    TestFalse(TEXT("A saved Diagnostics preference still blocks the material trace"), TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPMaterialTrace"), Reason));
+    TestTrue(TEXT("Other does not block a graph edit"), TurboMCPToolPolicy::IsAllowed(TEXT("EditTurboMCPGraphConnect"), Reason));
+    TestSettings->DisabledToolDomains = {TEXT("Blueprint")};
+    TurboMCPToolPolicy::Initialize(*TestSettings, Names);
     TestSettings->ToolOverrides.Add(TEXT("ReadTurboMCPGraphLoad"),true);
     TestFalse(TEXT("Preference change is not live"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPGraphLoad"),Reason));
     TestTrue(TEXT("Pending restart diagnosed"),TurboMCPToolPolicy::Describe(*TestSettings).Contains(TEXT("restart: yes")));

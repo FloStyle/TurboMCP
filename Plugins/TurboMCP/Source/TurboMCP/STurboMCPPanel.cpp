@@ -631,6 +631,33 @@ FSlateColor STurboMCPPanel::GetServerDotColor() const
 FReply STurboMCPPanel::OnRefreshClicked()
 {
 	CachedStatus = GetTurboMCPStatusText();
+
+	const FString PreviousToolset = SelectedToolset.IsValid() ? *SelectedToolset : FString();
+	const FString PreviousTool = SelectedTool.IsValid() ? *SelectedTool : FString();
+	const FText PreviousArguments = ArgumentsText;
+	const FText PreviousResult = ResultText;
+	ReloadToolLists();
+
+	const auto FindOption = [](const TArray<TSharedPtr<FString>>& Options, const FString& Name)
+	{
+		const TSharedPtr<FString>* Found = Options.FindByPredicate(
+			[&Name](const TSharedPtr<FString>& Option) { return *Option == Name; });
+		return Found != nullptr ? *Found : TSharedPtr<FString>();
+	};
+	const TSharedPtr<FString> SameToolset = FindOption(ToolsetOptions, PreviousToolset);
+	ToolsetComboBox->RefreshOptions();
+	ToolsetComboBox->SetSelectedItem(SameToolset.IsValid() ? SameToolset : SelectedToolset);
+	if (SameToolset.IsValid())
+	{
+		const TSharedPtr<FString> SameTool = FindOption(ToolOptions, PreviousTool);
+		if (SameTool.IsValid())
+		{
+			// The user can have typed arguments or can be reading a result. A refresh keeps both.
+			ToolComboBox->SetSelectedItem(SameTool);
+			ArgumentsText = PreviousArguments;
+			ResultText = PreviousResult;
+		}
+	}
 	return FReply::Handled();
 }
 
@@ -650,18 +677,14 @@ void STurboMCPPanel::OnCallLogCheckStateChanged(ECheckBoxState InState)
 	GetCallLog().SetEnabled(InState == ECheckBoxState::Checked);
 }
 
-FText STurboMCPPanel::GetCallLogSummary() const
+FText STurboMCPPanel::MakeCallLogSummary(const TArray<FTurboMCPCallLog::FEntry>& Entries,
+	const TArray<FTurboMCPCallLog::FEntry>& Calls, bool bRecording)
 {
-	const FTurboMCPCallLog& Log = GetCallLog();
-	const FTurboMCPCallLog::FSnapshot Snapshot = Log.GetSnapshot();
-	const TArray<FTurboMCPCallLog::FEntry>& Entries = Snapshot.Entries;
-
 	// *** TWO NUMBERS CALLED "CALLS" IS THE DEFECT THIS METHOD HAD, AND THE CAPTURE SHOWED IT: the
 	// summary counted `end` RECORDS and printed `15 calls` while the timeline below it printed `11 of
 	// 11 call(s)`, because one call now leaves up to four records. *** A reader had no way to tell which
 	// was right, and BOTH were - they were answers to different questions with the same word on them.
 	// The assembly in `FTurboMCPCallTimeline` is the one definition, so the summary uses it too.
-	const TArray<FTurboMCPCallLog::FEntry> Calls = FTurboMCPCallTimeline::RepresentativeRecords(Entries);
 	// The figures come from the calls themselves rather than from a running counter, so a number shown
 	// here is a number that was measured.
 	int32 UnfinishedCalls = 0;
@@ -693,7 +716,7 @@ FText STurboMCPPanel::GetCallLogSummary() const
 
 	// `P1`: never show nothing. A window that says only "0" leaves a reader unsure whether the log
 	// is off, empty, or broken.
-	if (!Log.IsEnabled())
+	if (!bRecording)
 	{
 		return FText::FromString(FString::Printf(
 			TEXT("off  |  %d entr%s held, nothing new is being recorded"),
@@ -749,8 +772,8 @@ void STurboMCPPanel::Tick(const FGeometry& InAllottedGeometry, const double InCu
 
 bool STurboMCPPanel::RefreshTimelineIfChanged()
 {
-	const uint64 Revision = GetCallLog().GetRevision();
-	if (bHasTimelineRevision && Revision == LastTimelineRevision)
+	const FTurboMCPCallLog& Log = GetCallLog();
+	if (bHasTimelineRevision && Log.GetRevision() == LastTimelineRevision && Log.IsEnabled() == bSummaryRecording)
 	{
 		return false;
 	}
@@ -778,8 +801,10 @@ void STurboMCPPanel::RebuildTimelineRows()
 
 	// THE DENOMINATOR FIRST, because a list that is short looks the same whether the filter removed the
 	// rows or nothing was recorded - and those two need different actions from a reader.
-	TimelineCallCountBeforeFilter = FTurboMCPCallTimeline::Select(Records,
-		FTurboMCPCallTimeline::FFilter()).Num();
+	const TArray<FTurboMCPCallLog::FEntry> Calls = FTurboMCPCallTimeline::RepresentativeRecords(Records);
+	TimelineCallCountBeforeFilter = Calls.Num();
+	bSummaryRecording = GetCallLog().IsEnabled();
+	CallLogSummary = MakeCallLogSummary(Records, Calls, bSummaryRecording);
 
 	FTurboMCPCallTimeline::FFilter Filter;
 	Filter.Toolset = TimelineToolsetFilter;
@@ -1142,20 +1167,14 @@ void STurboMCPPanel::OnToolsetChanged(TSharedPtr<FString> InItem, ESelectInfo::T
 	SelectedTool.Reset();
 	ToolOptions.Reset();
 
-	if (!InItem.IsValid())
-	{
-		return;
-	}
-
 	TArray<FTurboMCPPanelToolRunner::FToolInfo> Tools;
 	FString Error;
-	if (!FTurboMCPPanelToolRunner::ListTools(*InItem, Tools, Error))
+	if (InItem.IsValid() && !FTurboMCPPanelToolRunner::ListTools(*InItem, Tools, Error))
 	{
+		Tools.Reset();
 		ResultText = FText::FromString(FString::Printf(
 			TEXT("the tools of '%s' could not be listed.\n\n%s"), **InItem, *Error));
-		return;
 	}
-
 	for (const FTurboMCPPanelToolRunner::FToolInfo& Tool : Tools)
 	{
 		ToolOptions.Add(MakeShared<FString>(Tool.BareName));
@@ -1163,10 +1182,17 @@ void STurboMCPPanel::OnToolsetChanged(TSharedPtr<FString> InItem, ESelectInfo::T
 
 	// The first tool is selected and its example arguments filled in, so the window is immediately usable and a
 	// human sees what an argument list looks like before typing one.
-	if (ToolOptions.Num() > 0)
+	const TSharedPtr<FString> FirstTool = ToolOptions.IsEmpty() ? nullptr : ToolOptions[0];
+	if (ToolComboBox.IsValid())
 	{
-		SelectedTool = ToolOptions[0];
-		OnToolChanged(SelectedTool, ESelectInfo::Direct);
+		// The combo box keeps its own selection and its own rows. The selection change calls `OnToolChanged`.
+		ToolComboBox->RefreshOptions();
+		ToolComboBox->SetSelectedItem(FirstTool);
+	}
+	else
+	{
+		// The first load runs before the combo box exists.
+		OnToolChanged(FirstTool, ESelectInfo::Direct);
 	}
 }
 

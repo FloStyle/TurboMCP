@@ -46,12 +46,7 @@
  * in every session, and it is the only shape that can ask for the doubly-qualified path a join applied
  * twice produces.
  *
- * THE COMMANDLET THAT WOULD HAVE DONE THIS WITHOUT A SUITE CANNOT RUN, and that is the ENGINE's
- * constraint rather than this project's: `TurboMCP.Build.cs:61` depends on `Kismet`, so the process
- * reaches `FBlueprintEditorModule::StartupModule()` and dies on its FIRST statement, `check(GEditor);`
- * (`Editor/Kismet/Private/BlueprintEditorModule.cpp:214`) - before any commandlet's `Main` is reached,
- * and with none of that commandlet's own output in the log. `TurboMCPCallCostCommandlet` is kept as
- * the evidence of that, and it is not modified.
+ * The automation test `TurboMCP.Diagnostics.CallCost` checks the same two functions natively.
  *
  * SO THE ASSERTIONS HAVE TO RUN WHERE `GEditor` EXISTS, WHICH IS HOW EVERY OTHER CHECK IN THIS
  * PROJECT RUNS: a suite, over MCP, calling a tool. This class is that tool's implementation, and it

@@ -403,6 +403,16 @@ When the project setting Skip Assigning Gamepad to Player 1 is on, Unreal gives 
 | The editor main window is also hidden or minimized | The front visible window. |
 | No window is visible | None. The call refuses. |
 
+### Access modes
+
+Each TurboMCP tool gives its access mode to Unreal 5.9. The MCP server sends `readOnlyHint=true` for a `Read` tool only. A host can use this hint to run a tool without a question to the user.
+
+| Mode | Tools |
+| --- | --- |
+| `Read` | The `Read`, `Look` and `Preview` tools, except the tools below. A call can load assets, and a load can run project callbacks. |
+| `Write` | The `Edit` tools, except the tools below. Also `ReadTurboMCPBulkExport`, which writes a report file, and `LookTurboMCPCapture` and `LookTurboMCPLayoutDoneCheck`, which can open an asset editor and move its view. |
+| `Execute` | `EditTurboMCPPlayInvoke`, `EditTurboMCPPlayInput`, `EditTurboMCPMenuActivate`, `ReadTurboMCPPlayCheck` and `LookTurboMCPWidgetPreview`. These tools run project code. |
+
 ### Capture files
 
 Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. TurboMCP never deletes an image that the current call wrote, so the folder can hold more files than the limit until the next write.

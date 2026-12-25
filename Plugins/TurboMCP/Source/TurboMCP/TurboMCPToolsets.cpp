@@ -201,7 +201,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPStatus()
     const FString Binary = FModuleManager::Get().GetModuleFilename(TEXT("TurboMCP"));
     Result += FString::Printf(TEXT("engine: %s\nbinary: %s\nbinary file timestamp (not revision proof): %s\nsource revision: unknown\n"),
         *FEngineVersion::Current().ToString(), *Binary, *IFileManager::Get().GetTimeStamp(*Binary).ToIso8601());
-    Result += TEXT("safety: selected native DataTable/pin/compile/script routes are filtered; use TurboMCP replacements. Direct Python is outside this protection.\n");
+    Result += TEXT("safety: selected native DataTable/pin/compile routes are filtered; use TurboMCP replacements. Direct Python is outside this protection.\n");
     Result += TEXT("effects: ReadTurboMCPPlayCheck starts PIE and runs project code. Compile success does not prove execution reachability or disk persistence.\n");
 	Result += TurboMCPToolsets::DescribeServerState();
 	Result += TurboMCPToolsets::DescribeRegisteredToolsets();

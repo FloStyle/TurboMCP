@@ -30,7 +30,7 @@ Both paths use the same statistics and the same refusal codes.
 
 ```text
 FRecordingToolset (TurboMCP calls)  --\
-                                       +--> FTurboMCPCallLog::Write --> disk sink (opt-in, local)
+                                       +--> FTurboMCPCallLog::Write --> disk sink (on by default, local)
 FTurboMCPAnalyticsProvider (engine) --/            |
                                                    +--> observer --> FTurboMCPTelemetryEmitter
                                                                        |  aggregator (pure core)
@@ -57,6 +57,7 @@ FTurboMCPAnalyticsProvider (engine) --/            |
 | `phase=end`, `source=plugin` | One TurboMCP call | Full detail from the recorder |
 | `phase=end`, `source=engine`, toolset is not a TurboMCP toolset | One engine call | Engine event only |
 | `phase=end`, `source=engine`, TurboMCP toolset | Skipped | The plugin record already counts the call |
+| `phase=end`, `source=engine`, `(top-level).call_tool` | Skipped | The engine writes a second record for the tool that the dispatcher ran |
 | `phase=start`, `phase=rotate` | Skipped | Not a completed call |
 
 ### 3.2 Threads and locks
@@ -305,7 +306,7 @@ The emitter caches the answer per toolset and evaluates it on the game thread.
 * TurboMCP never adds a login, a machine name or an IP address.
 * An unknown tool name stays a hash (5.5).
 * The allowlist and the value check (5.1) enforce these rules at run time, before the sink.
-* The local call log keeps its ARC14 status: opt-in, local, and it can contain project text.
+* The local call log keeps its ARC14 status: on by default, local, and it can contain project text.
   `friction-report.py` prints only counts and the names of 5.5.
 
 The engine adds data that TurboMCP does not control. Verified in the 5.9 source:

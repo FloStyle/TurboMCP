@@ -53,7 +53,7 @@ public:
 	/** The settings, or null. */
 	static const UTurboMCPSettings* Get();
 
-	/** The config section name, so `SaveConfig` writes where the loader reads. */
+	/** The place of the settings page: Editor Preferences > Plugins. */
 	virtual FName GetContainerName() const override { return TEXT("Editor"); }
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 };

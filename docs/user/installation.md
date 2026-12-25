@@ -23,7 +23,7 @@ TurboMCP is editor-only. Only the plugin folder is installed into the project; r
 
 Enable Unreal's MCP server for the local editor and use its generated client configuration. Follow [Epic's connection guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8) for the engine setup.
 
-Keep the listener local. The Unreal Editor also opens TCP port 1985 for its trace control on all network interfaces. This port belongs to the engine, not to TurboMCP; block it in the firewall if other computers can reach yours. Logging can include project paths, arguments and results, so enable it only when appropriate for your project.
+Keep the listener local. The Unreal Editor also opens TCP port 1985 for its trace control on all network interfaces. This port belongs to the engine, not to TurboMCP; block it in the firewall if other computers can reach yours. The call log is on by default. It is a local file that can contain project paths, arguments and results. See [The call log](telemetry.md#the-call-log) for its contents and for how to turn it off.
 
 ## First use
 
@@ -41,11 +41,25 @@ When disabled at startup, TurboMCP does not register its tools, panel, recording
 
 Changes require an editor restart. Until then the current session keeps its previous activation state. While enabled, `ReadTurboMCPStatus` reports both the current state and the saved preference, including a pending restart. When disabled, that tool is absent too; use Editor Preferences or the `LogTurboMCP` startup message to identify the reason.
 
-**Record every tool call** is now a personal preference on the same page, shared with the panel checkbox. Old project-wide call-log configuration no longer controls this per-user setting; check the checkbox after upgrading. Logging still defaults to enabled.
+**Record every tool call** is now a personal preference on the same page, shared with the panel checkbox. Old project-wide call-log configuration no longer controls this per-user setting; check the checkbox after upgrading. The call log is on by default.
 
 ## Choose which TurboMCP tools are available
 
 In **Editor Preferences > Plugins > TurboMCP > Tool Controls**, expand **Disabled Tool Domains** and add any of these exact names: `Blueprint`, `Widget`, `Assets`, `Play`, `Vision`, `Diagnostics`, or `Other`. This disables the tools assigned to those domains after the next editor restart.
+
+The table gives the tools of each domain without the prefix: `GraphConnect` is `PreviewTurboMCPGraphConnect` and `EditTurboMCPGraphConnect`.
+
+| Domain | Tools |
+| --- | --- |
+| `Blueprint` | BPLint, BatchEdit, BindFunction, BindNewEvent, BlueprintCreate, BlueprintLoad, BlueprintReparent, Comment, CommentList, Compile, CustomEventAdd, DelegateRetarget, DispatcherAdd, FunctionAdd, FunctionFlags, FunctionLibraryCreate, FunctionRemove, FunctionRename, GraphAppend, GraphCheck, GraphCollapse, GraphConnect, GraphCopy, GraphDead, GraphFixBackward, GraphGroupMove, GraphGroupPlacement, GraphKnots, GraphLoad, GraphPatch, GraphPositions, GraphRemove, GraphReplace, GraphRepoint, GraphSequence, GraphSplitValue, GraphSwapCall, GraphTidy, GraphTransfer, InterfaceAdd, InterfaceRemove, LocalVariableAdd, LocalVariableRemove, LocalVariableRename, LocalVars, MergeMembers, NodeContext, NodeFind, NodePinGrowth, NodePins, NodeResolve, NodeType, OverrideAdd, OverrideRemove, Overrides, PinDefault, PropertyValues, VariableFlags, VariableRemove, VariableRename, VarsAdd |
+| `Widget` | CommonButtonStyle, WidgetAdd, WidgetBindAdd, WidgetClassReplace, WidgetEvent, WidgetInventory, WidgetProperty, WidgetRemove, WidgetRename, WidgetRetarget, WidgetSubtreeCopy, WidgetTree, WidgetsAsVars |
+| `Assets` | AssetCost, AssetDelete, AssetDescribe, AssetDuplicate, AssetRevert, AssetSearch, AssetUndo, DataAssetCreate, DataAssetProperty, DataTable, DataTableRows, DirtyList, EnumAdd, MaterialBlocks, MaterialInstance, MaterialInstanceSet, MaterialLabelPromote, MaterialLabels, MaterialLoad, MaterialTidy, MaterialTrace, Refs, RefsBatch, Save, SaveWithoutThumbnail, StructFields, StructNew |
+| `Play` | MenuActivate, PlayCheck, PlayFunction, PlayInput, PlayInputState, PlayInvoke |
+| `Vision` | Each `Look` tool: Capture, GraphPositions, LayoutDoneCheck, LayoutReport, Toolset, WidgetPreview |
+| `Diagnostics` | CallLog, CallLogClear, DiagnosticConsole, EditorLog, Status, Trace |
+| `Other` | BulkExport, CallCost, EditQueue, PureChecks, SlateText, ToolHelp, ToolIndex, ToolSchema, Toolset, TypeFind, VcsCheckout, VcsState |
+
+Before version 2.1.0, the `Other` domain contained BPLint, BatchEdit, BindNewEvent, Compile, CustomEventAdd, DelegateRetarget, DispatcherAdd, EnumAdd, InterfaceAdd, InterfaceRemove, MergeMembers, OverrideAdd, OverrideRemove, Overrides, PropertyValues, Refs, RefsBatch, VariableFlags, VariableRemove, VariableRename and VarsAdd. The `Diagnostics` domain contained MaterialTrace. If you disable the old domain of one of these tools, the tool stays disabled.
 
 Expand **Tool Overrides** to set an exact bare tool name, such as `ReadTurboMCPNodeFind`. A checked value enables that tool; an unchecked value disables it. Remove the entry to inherit the domain setting. An explicit choice overrides the domain, but disabling a matching preview also disables its edit tool. The master **Enable TurboMCP** checkbox overrides everything.
 
