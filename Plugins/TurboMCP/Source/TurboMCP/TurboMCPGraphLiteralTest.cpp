@@ -270,4 +270,27 @@ bool FTurboMCPSelectIndexTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The new node has the option pins of the enum now"), bNewHasOption);
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAppendReplacedLinkTest, "TurboMCP.GraphLinks.AppendReplacesDataLink",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPAppendReplacedLinkTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("AppendReplacesDataLink"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CallFunction* Old = F.AddCall(AActor::StaticClass(), TEXT("K2_GetActorLocation"));
+	UK2Node_CallFunction* Move = F.AddCall(AActor::StaticClass(), TEXT("K2_SetActorLocation"));
+	TestTrue(TEXT("Fixture linked"), F.Link(Old, TEXT("ReturnValue"), Move, TEXT("NewLocation")));
+	const FString Text = FString::Printf(TEXT("(\"Function|/Script/Engine.Actor:GetActorForwardVector\" ; label Forward\n)\n"))
+		+ Form(F, Move, TEXT(" NewLocation (-> Forward:ReturnValue)"));
+	const FString Replaced = FString::Printf(TEXT("replaced existing wire: %s:ReturnValue -> %s:NewLocation"), *F.Id(Old), *F.Id(Move));
+	const FString Preview = AppendPreview(F, Text);
+	AddInfo(Preview);
+	TestTrue(TEXT("Preview names the replaced link"), Preview.Contains(Replaced));
+	TestTrue(TEXT("Preview keeps the link"), F.Linked(Old, TEXT("ReturnValue"), Move, TEXT("NewLocation")));
+	const FString Changed = Append(F, Text);
+	TestTrue(TEXT("Edit names the replaced link"), Changed.StartsWith(TEXT("changed:")) && Changed.Contains(Replaced));
+	TestFalse(TEXT("The new link replaces the old one"), F.Linked(Old, TEXT("ReturnValue"), Move, TEXT("NewLocation")));
+	return !HasAnyErrors();
+}
 #endif
