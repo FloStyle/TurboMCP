@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "K2Node_MakeArray.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 
@@ -135,6 +136,45 @@ bool FTurboMCPLiteralCaseTest::RunTest(const FString& Parameters)
 		return Pin != nullptr && Pin->DefaultValue.Equals(TEXT("HELLO"), ESearchCase::CaseSensitive);
 	});
 	TestTrue(TEXT("Append writes a value that differs from the engine default only by case"), bWritten);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNamedNodeTypeTest, "TurboMCP.GraphLiterals.NamedNode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPNamedNodeTypeTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("NamedNode"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	// The first node of the type has two inputs, and the second one has three.
+	UK2Node_MakeArray* Short = F.Add<UK2Node_MakeArray>([](UK2Node_MakeArray* Node) { Node->NumInputs = 2; });
+	UK2Node_MakeArray* Long = F.Add<UK2Node_MakeArray>([](UK2Node_MakeArray* Node) { Node->NumInputs = 3; });
+	UK2Node_CallFunction* Print = F.AddPrint();
+	UK2Node_VariableGet* Names = F.AddGetter(TEXT("Names"));
+	TestEqual(TEXT("Both arrays have one type ID"), TurboMCPNodeId::GetNodeTypeId(Short), TurboMCPNodeId::GetNodeTypeId(Long));
+	const FString Before = F.State();
+
+	const FString ThirdInput = TEXT(" [2] \"x\"");
+	const FString LongPreview = PatchPreview(F, Form(F, Long, ThirdInput));
+	TestFalse(TEXT("The named node decides which pins exist"), LongPreview.Contains(TEXT("is not a pin of")));
+	TestTrue(TEXT("A pin that the named node does not have is refused"), PatchPreview(F, Form(F, Short, ThirdInput)).Contains(TEXT("[2]' is not a pin of")));
+
+	const FString WrongType = FString::Printf(TEXT("(\"%s\" ; %s\n InString \"x\"\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Names), *F.Id(Print));
+	const FString WrongPreview = PatchPreview(F, WrongType);
+	AddInfo(WrongPreview);
+	TestTrue(TEXT("Preview refuses the type of another node"), WrongPreview.Contains(TEXT("but the form gives the type")));
+	TestTrue(TEXT("Edit refuses the type of another node"), Patch(F, WrongType).Contains(TEXT("but the form gives the type")));
+	// The ID can be in a comment line after the pins.
+	const FString LateId = FString::Printf(TEXT("(\"%s\"\n InString \"x\"\n ; %s\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Names), *F.Id(Print));
+	TestTrue(TEXT("A later ID line is checked also"), PatchPreview(F, LateId).Contains(TEXT("but the form gives the type")));
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+
+	const FString CreationId = FString::Printf(TEXT("(\"Function|/Script/Engine.KismetSystemLibrary:PrintString\" ; %s\n InString \"by creation ID\"\n)\n"), *F.Id(Print));
+	TestTrue(TEXT("The creation ID of the named node is accepted"), Patch(F, CreationId).StartsWith(TEXT("changed:")));
+
+	// A new node has the pins of its type, not the pins of a node that is in the graph.
+	const FString NewArray = FString::Printf(TEXT("(\"%s\"\n [2] \"x\"\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Long));
+	TestTrue(TEXT("A new node does not get the pins of a live node"), AppendPreview(F, NewArray).Contains(TEXT("[2]' is not a pin of")));
 	return !HasAnyErrors();
 }
 #endif
