@@ -11,8 +11,10 @@
 #include "Components/BorderSlot.h"
 #include "Components/Button.h"
 #include "Components/EditableText.h"
+#include "Components/ExpandableArea.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/NamedSlot.h"
 #include "Components/RichTextBlock.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
@@ -585,6 +587,99 @@ bool FTurboMCPWidgetClassReplaceGraphTest::RunTest(const FString& Parameters)
 		&& Fixture.BP->UbergraphPages[0]->Nodes.Contains(Event) && Event->ComponentPropertyName == TEXT("Buy") && Event->DelegatePropertyName == TEXT("OnClicked"));
 	Fixture.Compile();
 	TestTrue(TEXT("The kept bound event compiles"), Fixture.IsCompiled());
+	return !HasAnyErrors();
+}
+
+// Named slot content and the inner widgets of a placed user widget.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceNamedSlotTest,
+	"TurboMCP.Widget.ClassReplaceNamedSlots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceNamedSlotTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture OldHost;
+	FFixture NewHost;
+	FFixture OtherHost;
+	FFixture Fixture;
+	if (!TestTrue(TEXT("Widget fixtures"), OldHost.Root && NewHost.Root && OtherHost.Root && Fixture.Root)) return false;
+	OldHost.Place<UTextBlock>(TEXT("Caption"), true);
+	OldHost.Place<UNamedSlot>(TEXT("Body"), true);
+	NewHost.Place<UTextBlock>(TEXT("Caption"), true);
+	NewHost.Place<UNamedSlot>(TEXT("Body"), true);
+	OtherHost.Place<UNamedSlot>(TEXT("Side"), true);
+	OldHost.Compile();
+	NewHost.Compile();
+	OtherHost.Compile();
+	UUserWidget* Card = Fixture.Place<UUserWidget>(TEXT("Card"), true, OldHost.BP->GeneratedClass);
+	UTextBlock* Content = Fixture.Make<UTextBlock>(TEXT("Content"), false);
+	Content->SetText(FText::FromString(TEXT("In the slot")));
+	Card->SetContentForSlot(TEXT("Body"), Content);
+	UExpandableArea* Area = Fixture.Place<UExpandableArea>(TEXT("Area"), true);
+	Area->SetContentForSlot(TEXT("Header"), Fixture.Make<UTextBlock>(TEXT("AreaHeader"), false));
+	Fixture.Compile();
+	TestTrue(TEXT("The fixture compiles"), Fixture.IsCompiled());
+
+	// No matching slot: the refusal names the slot and the content.
+	const FString Lost = Fixture.Preview(TEXT("Card"), OtherHost.Asset);
+	AddInfo(Lost);
+	TestTrue(TEXT("Content without a matching slot refuses by name"), Lost.StartsWith(TEXT("refused:")) && Lost.Contains(TEXT("named slot Body holds Content"))
+		&& Lost.Contains(TEXT("has no named slot Body")) && HasCode(Lost, TEXT("widget_replace_unsafe")));
+	const FString LostHeader = Fixture.Preview(TEXT("Area"), TEXT("/Script/UMG.Spacer"));
+	TestTrue(TEXT("Content of a native host refuses by name"), LostHeader.StartsWith(TEXT("refused:")) && LostHeader.Contains(TEXT("named slot Header holds AreaHeader")));
+	const FString InSlot = Fixture.Preview(TEXT("Content"), TEXT("/Script/UMG.EditableText"));
+	TestTrue(TEXT("The content widget itself refuses and names its slot"), InSlot.StartsWith(TEXT("refused:")) && InSlot.Contains(TEXT("The slot is Body of Card")));
+	const FString Declared = OldHost.Preview(TEXT("Body"), TEXT("/Script/UMG.Border"));
+	TestTrue(TEXT("The slot declaration itself refuses"), Declared.StartsWith(TEXT("refused:")) && Declared.Contains(TEXT("the widget is the named slot Body")));
+
+	// The content is part of the token.
+	const FString Token = TokenOf(Fixture.Preview(TEXT("Card"), NewHost.Asset));
+	Card->SetContentForSlot(TEXT("Body"), Fixture.Make<UTextBlock>(TEXT("Other"), false));
+	TestTrue(TEXT("Another slot content makes the token stale"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Fixture.Asset, TEXT("Card"), NewHost.Asset, Token), TEXT("stale_preview")));
+	Card->SetContentForSlot(TEXT("Body"), Content);
+	// The compiler expects no guid of a widget that is outside the tree.
+	Fixture.BP->WidgetVariableNameToGuidMap.Remove(TEXT("Other"));
+
+	const FString Kept = Fixture.Edit(TEXT("Card"), NewHost.Asset);
+	AddInfo(Kept);
+	const UUserWidget* NewCard = Cast<UUserWidget>(Fixture.Find(TEXT("Card")));
+	TestTrue(TEXT("The content moves to the same slot of the new class"), Kept.StartsWith(TEXT("edited:")) && NewCard && NewCard->GetClass() == NewHost.BP->GeneratedClass
+		&& NewCard->GetContentForSlot(TEXT("Body")) == Content && Fixture.Find(TEXT("Content")) == Content);
+	TestTrue(TEXT("One undo runs"), GEditor->UndoTransaction());
+	TestTrue(TEXT("The undo restores the host and its content"), Fixture.Find(TEXT("Card")) == Card && Card->GetContentForSlot(TEXT("Body")) == Content);
+	TestTrue(TEXT("The edit applies again"), Fixture.Edit(TEXT("Card"), NewHost.Asset).StartsWith(TEXT("edited:")));
+	Fixture.Compile();
+	NewCard = Cast<UUserWidget>(Fixture.Find(TEXT("Card")));
+	TestTrue(TEXT("The compile keeps the content"), Fixture.IsCompiled() && NewCard && NewCard->GetContentForSlot(TEXT("Body")) == Content);
+
+	// An initialized user widget points to the widgets of its own tree. These pointers are not authored values.
+	auto PlaceLive = [&](const TCHAR* Name)
+	{
+		// The typed constructor initializes the widget, but not inside a tree that has the archetype flag.
+		Fixture.BP->WidgetTree->ClearFlags(RF_ArchetypeObject);
+		UUserWidget* Live = Fixture.BP->WidgetTree->ConstructWidget<UUserWidget>(OldHost.BP->GeneratedClass.Get(), Name);
+		Live->bIsVariable = true;
+		Fixture.BP->WidgetVariableNameToGuidMap.Add(Live->GetFName(), FGuid::NewGuid());
+		Fixture.Root->AddChildToVerticalBox(Live);
+		const FObjectProperty* Caption = FindFProperty<FObjectProperty>(Live->GetClass(), TEXT("Caption"));
+		const bool bTemplate = Live->IsTemplate();
+		AddInfo(FString::Printf(TEXT("%s: template %d, tree %s, caption property %d"), Name, bTemplate, *GetNameSafe(Live->WidgetTree), Caption != nullptr));
+		TestTrue(TEXT("The fixture has a live inner widget"), Live->WidgetTree && Caption && Caption->GetObjectPropertyValue_InContainer(Live));
+		return Live;
+	};
+	PlaceLive(TEXT("Live"));
+	const FString LiveEdit = Fixture.Edit(TEXT("Live"), OtherHost.Asset);
+	AddInfo(LiveEdit);
+	UUserWidget* Filled = PlaceLive(TEXT("Filled"));
+	Filled->SetContentForSlot(TEXT("Body"), Fixture.Make<UTextBlock>(TEXT("Inner"), false));
+	const FString LiveSlot = Fixture.Preview(TEXT("Filled"), NewHost.Asset);
+	TestTrue(TEXT("Slot content inside a live inner tree refuses by name"), LiveSlot.StartsWith(TEXT("refused:")) && LiveSlot.Contains(TEXT("named slot Body holds Inner"))
+		&& LiveSlot.Contains(TEXT("live inner tree")));
+	Fixture.Root->RemoveChild(Filled);
+	Fixture.BP->WidgetVariableNameToGuidMap.Remove(TEXT("Filled"));
+	Fixture.BP->WidgetVariableNameToGuidMap.Remove(TEXT("Inner"));
+	TestTrue(TEXT("The inner widgets do not block a user widget"), LiveEdit.StartsWith(TEXT("edited:")) && Fixture.Find(TEXT("Live"))->GetClass() == OtherHost.BP->GeneratedClass);
+	Fixture.Compile();
+	TestTrue(TEXT("The replaced user widget compiles"), Fixture.IsCompiled());
 	return !HasAnyErrors();
 }
 #endif
