@@ -841,7 +841,7 @@ namespace
 			return false;
 		}
 		// Unique, never saved, and non-transient so dirty tracking is observable.
-		OutFixture.Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(
+		OutFixture.Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 			OutFixture.Package, FName(*Leaf), BPTYPE_Normal, UUserWidget::StaticClass(),
 			UCanvasPanel::StaticClass(), TEXT("TurboMCPWidgetRoundtripTest"), false);
 		if (OutFixture.Blueprint == nullptr || OutFixture.Blueprint->WidgetTree == nullptr)
@@ -862,7 +862,7 @@ namespace
 		OutFixture.Title = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("TitleText"));
 		if (OutFixture.Title == nullptr
-			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Title,
+			|| !UWidgetBlueprintEditorSubsystem::AddWidget(OutFixture.Blueprint, OutFixture.Title,
 				OutFixture.Root, 0, WidgetError))
 		{
 			OutFixture.LastError = TEXT("TitleText add failed: ") + WidgetError.ToString();
@@ -886,7 +886,7 @@ namespace
 		OutFixture.Status = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("StatusText"));
 		if (OutFixture.Status == nullptr
-			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Status,
+			|| !UWidgetBlueprintEditorSubsystem::AddWidget(OutFixture.Blueprint, OutFixture.Status,
 				OutFixture.Root, 1, WidgetError))
 		{
 			OutFixture.LastError = TEXT("StatusText add failed: ") + WidgetError.ToString();

@@ -7,6 +7,7 @@
 
 #include "TurboMCPStruct.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "Editor.h"
 #include "TurboMCPTypeParser.h"
 
@@ -948,7 +949,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 {
 	// Struct editor operations compile and notify dependents; do not nest them in another edit.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested"));
 	const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *InPlan.PackagePath, *InPlan.AssetName);
 
 	// REFUSED RATHER THAN OVERWRITTEN. A name someone else chose is not this tool's to replace, which is what `P8`
@@ -956,8 +957,8 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	if (FindObject<UObject>(nullptr, *ObjectPath) != nullptr
 		|| FPackageName::DoesPackageExist(InPlan.PackagePath))
 	{
-		return FString::Printf(
-			TEXT("unchanged: %s already exists, so it was not touched. Choose another package path."), *InPlan.PackagePath);
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
+			TEXT("unchanged: %s already exists, so it was not touched. Choose another package path."), *InPlan.PackagePath));
 	}
 
 	UPackage* Package = CreatePackage(*InPlan.PackagePath);
@@ -1596,7 +1597,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 {
 	// Struct editor operations compile and notify dependents; do not nest them in another edit.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; save=not_requested"));
 	// THE TARGET IS RE-RESOLVED HERE, NOT TRUSTED FROM THE PLAN. `D-45` requires it and the reason is that a plan is
 	// made and applied in two calls, so the object can be gone in between.
 	UObject* Loaded = LoadObject<UObject>(nullptr, *InPlan.ObjectPath);

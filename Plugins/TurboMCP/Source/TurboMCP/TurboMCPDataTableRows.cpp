@@ -7,6 +7,7 @@
 
 #include "TurboMCPDataTableRows.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "DataTableEditorUtils.h"
 #include "Editor.h"
@@ -798,7 +799,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	OutReport.Reset();
 	if (!NamesFit(Plan.Ops)) return TEXT("error: oversized row or field name; nothing was written.");
 
-    if (!IsInGameThread()) return TEXT("unchanged: DataTable edits require the game thread");
+    if (!IsInGameThread()) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edits require the game thread"));
 	if (Table == nullptr)
 	{
 		return TEXT("error: no data table.");
@@ -820,8 +821,8 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	Simulate(Table, Struct, Plan.Ops, nullptr, Sequence, StaleReasons, nullptr);
 	if (!StaleReasons.IsEmpty())
 	{
-		return TEXT("unchanged: the table changed after planning, so the operations no longer apply in order; nothing was written: ")
-			+ FString::Join(StaleReasons, TEXT("; "));
+		return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: the table changed after planning, so the operations no longer apply in order; nothing was written: ")
+			+ FString::Join(StaleReasons, TEXT("; ")));
 	}
 
 	const int32 RowsBefore = Table->GetRowMap().Num();
@@ -834,7 +835,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         TUniquePtr<FStructOnScope> Scratch = MakeUnique<FStructOnScope>(Struct);
         FString ValidationError;
         if (!ImportRow(Struct, Scratch->GetStructMemory(), Table, Row.Text, ValidationError))
-            return FString::Printf(TEXT("unchanged: invalid row '%s': %s"), *Row.Spelling, *ValidationError);
+            return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: invalid row '%s': %s"), *Row.Spelling, *ValidationError));
         // Compare read-back with the engine's canonical representation, not input spelling.
         Row.Text = WholeRowText(Struct, Scratch->GetStructMemory(), Table);
         for (TPair<FName, FString>& Field : Row.Expected)
@@ -851,15 +852,15 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         bAsPlanned = (End == Final.State || (Final.State == ERowFinal::Unchanged && (End == ERowFinal::Changed || End == ERowFinal::Replaced)))
             && (!Sequence[Index].bExists || Sequence[Index].Text.Equals(Final.Text, ESearchCase::CaseSensitive));
     }
-    if (!bAsPlanned) return TEXT("unchanged: the table changed after planning. Preview again; nothing was written.");
+    if (!bAsPlanned) return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: the table changed after planning. Preview again; nothing was written."));
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: DataTable edit requires an idle editor outside an active transaction");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edit requires an idle editor outside an active transaction"));
     // Retain value evidence, never live row pointers, for failure restoration checks.
     const bool bDirtyBefore = Table->GetOutermost()->IsDirty();
     TMap<FName, FString> RowsBeforeEdit;
     for (const TPair<FName, uint8*>& Pair : Table->GetRowMap())
     {
-        if (!Pair.Value) return TEXT("unchanged: null row storage prevents rollback verification");
+        if (!Pair.Value) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: null row storage prevents rollback verification"));
         RowsBeforeEdit.Add(Pair.Key, WholeRowText(Struct, Pair.Value, Table));
     }
     // A row that keeps its values is not written: no undo step, no dirty package and no rebuild of a composite table.
@@ -902,7 +903,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
     const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!OwnedId.IsValid())
-        return TEXT("unchanged: DataTable edit could not acquire an owned undo record");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edit could not acquire an owned undo record"));
     auto RollbackRows = [&]()
     {
         // Finalize this scope exactly once. Never adopt another edit's record.

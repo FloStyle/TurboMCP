@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "TurboMCPRollback.h"
 #include "TurboMCPAssetResolver.h"
@@ -817,7 +818,7 @@ FString FTurboMCPGraphAppend::RenderPreview(const FPlan& InPlan)
 			Out += FString::Printf(TEXT("\n  reason: %s"), *Refusal);
 		}
 		Out += TEXT("\nNo append was applied to the target graph. Resolve the reasons above, then call PreviewTurboMCPGraphAppend again. No compile or save was requested.");
-		return Out;
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(InPlan.Refusals, TEXT("\n"))), Out);
 	}
 
 	if (InPlan.bNothingToDo)

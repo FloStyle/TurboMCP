@@ -12,6 +12,7 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 namespace
 {
@@ -156,7 +157,7 @@ namespace
 		// Plan, not in Apply, so the Preview and its Edit twin refuse the SAME input."*
 		if (!Plan.bAcceptable())
 		{
-			return TEXT("error: Row edit refused; nothing was written.\n") + PreviewText(Table, Plan);
+			return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(Plan.Refusals, TEXT("\n"))), TEXT("error: Row edit refused; nothing was written.\n") + PreviewText(Table, Plan));
 		}
 
 		if (!bWrite)
@@ -169,7 +170,8 @@ namespace
 		{
 			// `Apply` always reads the written rows back, INCLUDING after a partial write. Do not hide that
 			// measurement behind the refusal: it names every requested field that is missing or differs.
-			return OutReport.IsEmpty() ? Error : FString::Printf(TEXT("%s\n\n%s"), *Error, *OutReport);
+			return OutReport.IsEmpty() ? Error : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("%s\n\n%s"), *Error, *OutReport),
+				Error.StartsWith(TEXT("unchanged:")) ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
 		}
 
 		if (OutReport.StartsWith(TEXT("unchanged:"))) return OutReport;

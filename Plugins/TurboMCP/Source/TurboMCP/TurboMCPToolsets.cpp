@@ -46,20 +46,8 @@ namespace TurboMCPToolsets
 	}
 
 	/**
-	 * The `<Module>.<ClassName>` name the engine registers this class under.
-	 *
-	 * The leading `U` is stripped. This was verified against the live server
-	 * rather than assumed: `list_toolsets` returns
-	 * `TurboMCP.TurboMCPReadToolset`, not `TurboMCP.UTurboMCPReadToolset`.
-	 *
-	 * The reason is that the name actually comes from the `ScriptName` metadata
-	 * that UnrealHeaderTool writes for the class, which drops the `U` prefix
-	 * (`ToolsetRegistry.cpp`). `FFunctionLibraryToolset::GetToolsetClassName`
-	 * builds a name from the raw C++ class name and keeps the `U`, so copying
-	 * that function gives a name no toolset answers to.
-	 *
-	 * A name that no tool accepts is worse than no name: it costs the caller a
-	 * failed call, which is what `P7` exists to prevent.
+	 * The `<Module>.<ClassName>` name that the engine gives a toolset class. Empty for null.
+	 * The name has no `U` prefix: `list_toolsets` returns `TurboMCP.TurboMCPReadToolset`.
 	 */
 	FString GetToolsetName(const UClass* InClass)
 	{
@@ -68,11 +56,7 @@ namespace TurboMCPToolsets
 			return FString();
 		}
 
-		FString ClassName = InClass->GetName();
-		if (ClassName.StartsWith(TEXT("U")))
-		{
-			ClassName.RightChopInline(1);
-		}
+		const FString ClassName = InClass->GetName();
 
 		const UObject* Outer = InClass->GetOuter();
 		if (Outer == nullptr)
@@ -132,7 +116,7 @@ namespace TurboMCPToolsets
 			State += TEXT("\ncall_tool arguments example: {\"toolset_name\":\"TurboMCP.TurboMCPReadToolset\",\"tool_name\":\"ReadTurboMCPStatus\",\"arguments\":{}}");
 			State += TEXT("\nUse separate toolset_name and bare tool_name fields. Omitting toolset_name searches top-level MCP tools only; a joined Toolset.Tool name is not a substitute. For Tool not found, check these fields and discovery before restarting.");
 		}
-		State += TEXT("\nTurboMCP safety policy filters native DataTableTools.add_rows/set_rows/rename_rows, BlueprintTools.set_pin_value/compile_blueprint and ProgrammaticToolset.execute_tool_script, and on Unreal 5.9 DataTableToolset.AddRows/SetRows/RenameRows and BlueprintToolset.SetPinValue/CompileBlueprint. They may be absent from discovery; this is intentional. Other native write tools are not filtered.");
+		State += TEXT("\nTurboMCP safety policy filters native DataTableToolset.AddRows/SetRows/RenameRows and BlueprintToolset.SetPinValue/CompileBlueprint. They may be absent from discovery; this is intentional. Other native write tools are not filtered.");
 		State += TEXT("\nReplacements: Preview/EditTurboMCPDataTableRows, EditTurboMCPPinDefault (or Preview/EditTurboMCPGraphPatch), EditTurboMCPCompile and EditTurboMCPSave. For supported graph batches use Preview/EditTurboMCPBatchEdit; arbitrary scripts have no equivalent. Discover exact schemas before calling.");
 
 		return State;

@@ -278,7 +278,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		OutPlan.Refusals.Add(FString::Printf(
 			TEXT("%s has no comment box, so it is ONE block and D-17 has no boundary to enforce. Nothing ")
 			TEXT("here crosses a block, no label is declared and read in the same place under different ")
-			TEXT("boxes, and no reroute is in a block of its own. Run P/E-MAT-TIDY first if the blocks ")
+			TEXT("boxes, and no reroute is in a block of its own. Run PreviewTurboMCPMaterialTidy first if the blocks ")
 			TEXT("should exist."), *OutPlan.Asset));
 		return true;
 	}

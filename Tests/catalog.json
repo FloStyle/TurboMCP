@@ -198,6 +198,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-capture-asset-layout",
+      "path": "Tools/test-capture-asset-layout.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-capture-asset",
       "path": "Tools/test-capture-asset.py",
       "tier": "engine",
@@ -410,6 +417,13 @@
     {
       "id": "test-editor-log",
       "path": "Tools/test-editor-log.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-editor-log-cost",
+      "path": "Tools/test-editor-log-cost.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
