@@ -1469,11 +1469,8 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	OutPlan.WireCount = OutPlan.Wires.Num();
 
     TMap<int32,int32> MainPredecessor;
-    TArray<FString> WrapIds;
-    WrapAfter.ParseIntoArray(WrapIds,TEXT(","),true);
-    for(FString Id:WrapIds)
+    for(const FString& Id:TurboMCPNodeId::SplitList(WrapAfter))
     {
-        Id=Id.TrimStartAndEnd();
         const int32 Found=FindPlannedNodeIndex(Graph,IndexByNode,TEXT("WrapAfter"),Id,OutError);
         if(Found==INDEX_NONE) return false;
         if(OutPlan.Nodes[Found].bIsPure || OutPlan.Nodes[Found].bIsComment
@@ -1551,7 +1548,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
         { OutError = TEXT("WrapAfter optional-action region contains a cycle. Unchanged."); return false; }
         for (int32 Parent : Incoming) OutPlan.WrapBoundaryEdges.Add(FPlan::WrapEdgeKey(Parent, Join));
     }
-    TArray<FString> MainIds; MainPath.ParseIntoArray(MainIds,TEXT(","),true);
+    TArray<FString> MainIds=TurboMCPNodeId::SplitList(MainPath);
     const bool bAutoMainPath = MainPath.TrimStartAndEnd().Equals(TEXT("auto"),ESearchCase::IgnoreCase);
     if(bAutoMainPath)
     {
@@ -1578,7 +1575,6 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
         }
         for(int32 I:Longest) MainIds.Add(TurboMCPNodeId::MakeForNode(OutPlan.Nodes[I].Node));
     }
-    for(FString& Id:MainIds) Id=Id.TrimStartAndEnd();
     int32 Previous=INDEX_NONE; TSet<int32> MainSeen;
     for(const FString& Id:MainIds)
     {

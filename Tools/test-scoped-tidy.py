@@ -24,7 +24,7 @@ session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 failures = []
 for name in ("TurboMCP.Graph.ScopedTidy", "TurboMCP.Graph.GroupMovement", "TurboMCP.Graph.TidyBoxedFeedback",
              "TurboMCP.Graph.TidyBoxMembers", "TurboMCP.Graph.TidyChainCorner",
-             "TurboMCP.Graph.TidyStatus"):
+             "TurboMCP.Graph.TidyStatus", "TurboMCP.Graph.QuotedIdLists"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     try:

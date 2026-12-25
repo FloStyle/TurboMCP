@@ -356,7 +356,7 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 	OutPlan.GraphName = Graph->GetName();
 	OutPlan.Asset = Resolved.ObjectPath;
 
-	OutPlan.NodeKeys = FTurboMCPAssetResolver::SplitList(InNodes);
+	OutPlan.NodeKeys = TurboMCPNodeId::SplitList(InNodes);
 	OutPlan.BoxKey = InBox.TrimStartAndEnd();
     OutPlan.bRefit = ActionText == TEXT("refit");
     if (OutPlan.bRefit && (OutPlan.BoxKey.IsEmpty() || OutPlan.NodeKeys.IsEmpty()))
