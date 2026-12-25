@@ -1270,7 +1270,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         if (!Undone || Before.IsEmpty() || Blueprint->FunctionGraphs.Contains(Destination)
             || FTurboMCPGraphText::EditSnapshot(*Blueprint,*Source,Body,Issues)!=Before)
         {
-            Error=TEXT("partial: Function extraction failed, and the rollback is not verified. Nothing saved. Inspect the source graph and the new function before you continue.");
+            Error=TurboMCPFail(ETurboMCPRefusal::VerifyFailed,TEXT("partial: Function extraction failed, and the rollback is not verified. Nothing saved. Inspect the source graph and the new function before you continue."),ETurboMCPResultRollback::Failed);
             return false;
         }
         // The skeleton class still has the new function, and its name would refuse a second try.

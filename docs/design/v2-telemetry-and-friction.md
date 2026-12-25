@@ -201,8 +201,19 @@ It does not change the human text of a refusal. About 1200 refusal sites build f
 classifies these sites centrally. Of the fixed refusal texts with `error:`, `refused:`,
 `failed:` or `unchanged` plus `refused`, 8 wrapper texts keep `other`. Texts that consist only
 of a run-time value are classified at run time and have no fixed count. The refusals that start with
-a bare `unchanged:` write an exact code at the site. An answer that starts with `partial:` or
-`unconfirmed:` and has no result line still gives no code.
+a bare `unchanged:` write an exact code at the site.
+
+The text rule does not read an answer that starts with `partial:` or `unconfirmed:`. Such an answer
+always has a result line, and its `code` is a code from 4.1:
+
+| Answer | Writer | Outcome in the line |
+| --- | --- | --- |
+| A write stopped, or its state is not verified | `TurboMCPFail` | `failed`, with `refusal` |
+| Nothing was read, for example during the registry scan | `TurboMCPRefuse` | `refused`, with `refusal` |
+| A part of the request is done and nothing is lost | `TurboMCPPartial` | `partial`, without `refusal` |
+
+The call log counts no refusal for the outcome `partial`. `Tools/test-friction-report.py` lists each
+site and fails when a site has no code.
 
 ## 5. Event schema
 
