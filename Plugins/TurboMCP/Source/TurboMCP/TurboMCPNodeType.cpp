@@ -708,8 +708,13 @@ TArray<FString> FTurboMCPNodeType::AvailableTypeIds(UBlueprint* InBlueprint, UEd
 	return Out;
 }
 
+struct FTurboMCPNodeType::FActions
+{
+	TArray<FEntry> Entries;
+};
+
 UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGraph* InGraph,
-	const FString& InTypeId, FString& OutNote)
+	const FString& InTypeId, FString& OutNote, TSharedPtr<FActions>* InOutActions)
 {
 	OutNote.Empty();
 
@@ -726,8 +731,14 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
 
 	// Lookup, check and writers all consume the SAME filtered action list. Keeping the lookup in
 	// `CollectEntries` prevents a type ID from being offered by one tool and rejected by another.
-	TArray<FEntry> Entries;
-	CollectEntries(InBlueprint, InGraph, Entries);
+	TSharedPtr<FActions> Actions = InOutActions ? *InOutActions : nullptr;
+	if (!Actions)
+	{
+		Actions = MakeShared<FActions>();
+		CollectEntries(InBlueprint, InGraph, Actions->Entries);
+		if (InOutActions) { *InOutActions = Actions; }
+	}
+	const TArray<FEntry>& Entries = Actions->Entries;
 	const FEntry* Selected = SelectEntry(Entries, InTypeId, OutNote);
 	if (Selected != nullptr)
 	{

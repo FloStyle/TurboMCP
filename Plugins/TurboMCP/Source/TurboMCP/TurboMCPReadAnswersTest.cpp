@@ -12,6 +12,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
@@ -19,7 +20,10 @@
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -159,6 +163,85 @@ bool FTurboMCPReadAnswersCastTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("The ID with an owner creates a cast"), Cast))
 		TestEqual(TEXT("The cast has the requested class"), Cast->TargetType.Get(), Second->GeneratedClass.Get());
 	if (Probe) FTurboMCPNodeType::RetireProbe(Probe);
+
+	// The reader prints an ID that the write tools accept, for each cast class.
+	auto PlaceCast = [Graph](UClass* NodeClass, UClass* Target)
+	{
+		UK2Node_DynamicCast* Node = NewObject<UK2Node_DynamicCast>(Graph, NodeClass, NAME_None, RF_Transactional);
+		Node->TargetType = Target;
+		Graph->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->AllocateDefaultPins();
+		return Node;
+	};
+	FBlueprintActionDatabase::Get().RefreshAssetActions(User);
+	for (UClass* NodeClass : { UK2Node_DynamicCast::StaticClass(), UK2Node_ClassDynamicCast::StaticClass() })
+	{
+		for (const UBlueprint* Target : { First, Second })
+		{
+			const FString Id = TurboMCPNodeId::GetNodeTypeId(PlaceCast(NodeClass, Target->GeneratedClass));
+			TestTrue(TEXT("The reader names the owner: ") + Id, Id.EndsWith(TEXT("@") + Target->GetPathName()));
+			UEdGraphNode* Copy = FTurboMCPNodeType::BuildProbeNode(User, Graph, Id, Note);
+			const UK2Node_DynamicCast* CopiedCast = ::Cast<UK2Node_DynamicCast>(Copy);
+			if (TestNotNull(TEXT("The printed ID creates a node: ") + Note, CopiedCast))
+				TestTrue(TEXT("The new node has the class of the original"), CopiedCast->TargetType.Get() == Target->GeneratedClass.Get() && CopiedCast->GetClass() == NodeClass);
+			if (Copy) FTurboMCPNodeType::RetireProbe(Copy);
+		}
+		const FString Unique = TurboMCPNodeId::GetNodeTypeId(PlaceCast(NodeClass, User->GeneratedClass));
+		TestTrue(TEXT("A unique cast keeps its short ID: ") + Unique, Unique.Contains(User->GetName()) && !Unique.Contains(TEXT("@")));
+	}
+
+	// A form with a node ID can give the short ID, because the node ID selects the node.
+	const UEdGraphNode* Placed = PlaceCast(UK2Node_DynamicCast::StaticClass(), Second->GeneratedClass);
+	const FString Full = TurboMCPNodeId::GetNodeTypeId(Placed);
+	for (const FString& Written : { Full, Full.Left(Full.Find(TEXT("@"))) })
+	{
+		const FString Checked = UTurboMCPPreviewToolset::PreviewTurboMCPGraphCheck(User->GetPathName(), Graph->GetName(),
+			FString::Printf(TEXT("(%s ; %s\n)"), *Written, *TurboMCPNodeId::MakeForNode(Placed, true)));
+		TestTrue(TEXT("The check accepts the type of the existing node: ") + Checked, Checked.Contains(TEXT("1 node form(s)")) && Checked.Contains(TEXT("0 finding(s)")));
+	}
+	return true;
+}
+
+// The ID of a local variable names the Blueprint, not the function. The action database offers only the local variables
+// of the graph. So the ID selects the variable of the function that gets the node.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPReadAnswersLocalTest, "TurboMCP.Read.Answers.LocalVariableScope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPReadAnswersLocalTest::RunTest(const FString& Parameters)
+{
+	FReadFixture Fixture;
+	UBlueprint* Blueprint = Fixture.NewBlueprint(TEXT("A"), TEXT("BP_Locals_") + Fixture.Suffix);
+	if (!TestNotNull(TEXT("Fixture created"), Blueprint)) return false;
+	FEdGraphPinType Int;
+	Int.PinCategory = UEdGraphSchema_K2::PC_Int;
+	UEdGraph* Functions[3];
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Functions[Index] = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, FString::Printf(TEXT("Work%d"), Index));
+		// The third function has no variable with this name.
+		if (Index < 2) TestTrue(TEXT("Local variable added"), FBlueprintEditorUtils::AddLocalVariable(Blueprint, Functions[Index], TEXT("Total"), Int));
+	}
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
+	for (UClass* NodeClass : { UK2Node_VariableGet::StaticClass(), UK2Node_VariableSet::StaticClass() })
+	{
+		UK2Node_Variable* Node = NewObject<UK2Node_Variable>(Functions[0], NodeClass, NAME_None, RF_Transactional);
+		Node->VariableReference.SetLocalMember(TEXT("Total"), Functions[0]->GetName(), FBlueprintEditorUtils::FindLocalVariableGuidByName(Blueprint, Functions[0], TEXT("Total")));
+		Functions[0]->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->AllocateDefaultPins();
+		const FString Id = TurboMCPNodeId::GetNodeTypeId(Node);
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			FString Note;
+			UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Functions[Index], Id, Note);
+			const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Probe);
+			if (Index == 2) TestNull(TEXT("A function without the variable refuses the ID: ") + Id, Probe);
+			else if (TestNotNull(TEXT("The ID creates a node: ") + Id + TEXT(" ") + Note, Variable))
+				TestEqual(TEXT("The node reads the variable of its own function"), Variable->VariableReference.GetMemberScopeName(), Functions[Index]->GetName());
+			if (Probe) FTurboMCPNodeType::RetireProbe(Probe);
+		}
+	}
 	return true;
 }
 

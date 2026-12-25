@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPPlayInput.h"
 #include "TurboMCPFocusGuard.h"
+#include "TurboMCPNameLength.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
@@ -432,6 +433,7 @@ FString StartSequence(FPlayInputTarget& Target,const FString& Json)
             || !FMath::IsFinite(Event.At) || !FMath::IsFinite(Event.Duration) || Event.At<0 || Event.At<PreviousAt || Event.Duration<0.05 || Event.Duration>5 || Event.At+Event.Duration>5)
             return TEXT("error: Events require nondecreasing finite at >= 0, duration 0.05..5 and completion by 5 seconds. No input was sent.");
         PreviousAt=Event.At;
+        if (!TurboMCPNameLength::Fits(Key)) return TEXT("error: A sequence key is too long: ")+TurboMCPNameLength::Limit()+TEXT(". No input was sent.");
         Event.Input.Key=FKey(*Key);
         const FKey InputKey=Event.Input.Key;
         const FString RoutingError=PlayRoutingRefusal(Target,InputKey);
@@ -580,6 +582,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPlayInput(const FString& Target,const 
             DisplacedChild ? TEXT("yes") : TEXT("no"), FSlateApplication::Get().IsActive() ? TEXT("yes") : TEXT("no"));
     }
     if (Action!=TEXT("hold")) return TEXT("error: Action must be activate, activate_gameplay, focus, hold, sequence or release. A short bounded hold is a tap; no indefinite key-down is supported.");
+    if (!TurboMCPNameLength::Fits(Key)) return TEXT("error: Key is too long: ")+TurboMCPNameLength::Limit()+TEXT(". No input was sent.");
     const FKey InputKey(*Key);
     const FString RoutingError=PlayRoutingRefusal(Resolved,InputKey);
     if (!RoutingError.IsEmpty()) return RoutingError;
