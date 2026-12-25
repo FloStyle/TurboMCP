@@ -266,8 +266,8 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 	Edit(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("77"));
 	Edit(Base, TEXT("NormalHovered.TintColor.SpecifiedColor"), TEXT("(R=0.2,G=0.4,B=0.8,A=1)"));
 	TestTrue(TEXT("The child receives the inherited field of a changed struct"), Has(Own, TEXT("NormalHovered.TintColor.SpecifiedColor"), TEXT("B=0.800000")));
-	TestTrue(TEXT("The child keeps its own field of that struct"), Has(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
-	TestFalse(TEXT("The own field does not reach the base"), Has(Base, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
+	TestTrue(TEXT("The child keeps its own field of that struct"), Has(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("value: 77")));
+	TestFalse(TEXT("The own field does not reach the base"), Has(Base, TEXT("NormalHovered.ImageSize.X"), TEXT("value: 77")));
 	return !HasAnyErrors();
 }
 
