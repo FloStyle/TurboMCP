@@ -27,46 +27,6 @@
 
 namespace
 {
-    FString ConnectionKey(const FExpressionInput& Input)
-    {
-        return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"),
-            *FTurboMCPMaterial::KeyOf(Input.Expression), Input.OutputIndex,
-            Input.Mask, Input.MaskR, Input.MaskG, Input.MaskB, Input.MaskA);
-    }
-
-    FString ConnectionSnapshot(FTurboMCPMaterial::FPlan& Read, bool bIncludeLayout = true)
-    {
-        TArray<FString> Entries;
-        for (UMaterialExpression* Expression : Read.Expressions)
-        {
-            if (!Expression) continue;
-            const FString Key = FTurboMCPMaterial::KeyOf(Expression);
-            Entries.Add(FString::Printf(TEXT("%s:%s"), *Key, *Expression->GetClass()->GetName()));
-            if (bIncludeLayout) Entries.Add(FString::Printf(TEXT("%s:%s:%d:%d"), *Key,
-                *Expression->GetClass()->GetName(), Expression->MaterialExpressionEditorX,
-                Expression->MaterialExpressionEditorY));
-            for (FExpressionInputIterator It{ Expression }; It; ++It)
-                if (It.Input) Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
-            if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
-                Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
-            if (const auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
-                Entries.Add(Key + TEXT("name=") + Declaration->GetEditableName());
-        }
-        if (Read.Material)
-        {
-            for (int32 Index = 0; Index < MP_MAX; ++Index)
-                if (FExpressionInput* Input = Read.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
-                    Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
-            if (bIncludeLayout) for (const UMaterialExpressionComment* Box : Read.Material->GetExpressionCollection().EditorComments)
-                if (Box) Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"),
-                    Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
-        }
-        if (bIncludeLayout && Read.Material) Entries.Add(FString::Printf(TEXT("root:%d:%d"), Read.Material->EditorX, Read.Material->EditorY));
-        Entries.Sort();
-        return FString::Join(Entries, TEXT("\n"));
-    }
-
-
 	/**
 	 * The size this pass uses for an expression, and whether it is a substitution.
 	 *
@@ -117,7 +77,7 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
 		return false;
 	}
 
-	OutPlan.ConnectionSnapshot = ConnectionSnapshot(Read);
+	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 	OutPlan.Asset = Read.Asset;
 	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
@@ -475,7 +435,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 	FString CurrentError;
 	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks,
 		FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
-		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+		FTurboMCPMaterial::ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing changed.");
 
 	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
@@ -483,7 +443,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
 	}
 
-	const FString WiringBefore = ConnectionSnapshot(Current, false);
+	const FString WiringBefore = FTurboMCPMaterial::ConnectionSnapshot(Current, false);
 	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
 	// Group geometry edits in a transaction; failure paths request undo without certifying restoration.
@@ -672,7 +632,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 			TEXT("could NOT be verified and undo was requested; restoration was not verified. Inspect the material before retrying or saving."), *ReadError);
 	}
 
-    if (ConnectionSnapshot(ReadAfter, false) != WiringBefore)
+    if (FTurboMCPMaterial::ConnectionSnapshot(ReadAfter, false) != WiringBefore)
     {
         FTurboMCPRollback::EndAndUndoActiveTransaction();
         return TEXT("FAILED: expression identities, labels or connections changed during layout. Undo was requested but restoration was not verified. Inspect the material before saving.");
