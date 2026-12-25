@@ -69,6 +69,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     if (Input.Len() > 65536 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Input), FieldsJSON) || !FieldsJSON)
         return Refuse(TEXT("InitialFieldsJSON must be a JSON object, at most 65536 characters, with reflected field names and Unreal property-text string values."));
     TArray<FInitialField> Fields;
+    TArray<FString> Notes;
     for (const auto& Item : FieldsJSON->Values)
     {
         FProperty* Property = FindFProperty<FProperty>(Class, *Item.Key);
@@ -88,16 +89,18 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
                 Planned.Value->Get(), Planned.Reference, Error))
                 return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
         }
-        else if (!TurboMCPDataAssetValues::ParseValue(Property, Value, Planned.Value->Get(), Error))
+        else if (!TurboMCPDataAssetValues::ParseValue(Property, Value, Planned.Value->Get(), Error, &Notes))
             return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
         Fields.Add(MoveTemp(Planned));
     }
+    FString NoteText;
+    for (const FString& Note : Notes) NoteText += TEXT("\nnote: ") + Note;
     const FString Name = FPackageName::GetLongPackageAssetName(PackagePath);
     const FString ObjectPath = PackagePath + TEXT(".") + Name;
     if (!Apply)
         return TEXT("unchanged\npreview: create ") + ObjectPath + TEXT("\nclass: ") + ClassPath +
             FString::Printf(TEXT("\ninitial_fields: %d\nsave_requested: %s\nsource_control_add_requested: %s"),
-                Fields.Num(), Save ? TEXT("yes") : TEXT("no"), AddToSourceControl ? TEXT("yes") : TEXT("no")) +
+                Fields.Num(), Save ? TEXT("yes") : TEXT("no"), AddToSourceControl ? TEXT("yes") : TEXT("no")) + NoteText +
             TEXT("\nNo package, asset or constructor was created or invoked. Disk permissions and source-control availability are not guaranteed by preview.");
     if (Occupied()) return Refuse(TEXT("The destination became occupied during preflight."));
     UPackage* Package = nullptr;
@@ -129,10 +132,10 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     {
         return TEXT("changed\nasset: ") + ObjectPath + TEXT("\nclass: ") + Asset->GetClass()->GetPathName() +
             TEXT("\nrevision: ") + TurboMCPDataAssetValues::Revision(Asset) +
-            TEXT("\nunsaved_changes: ") + (Package->IsDirty() ? TEXT("yes") : TEXT("no"));
+            TEXT("\nunsaved_changes: ") + (Package->IsDirty() ? TEXT("yes") : TEXT("no")) + NoteText;
     };
     for (const FInitialField& Field : Fields)
-        if (!Field.Property->Identical(Field.Property->ContainerPtrToValuePtr<void>(Asset), Field.Value->Get(), PPF_None))
+        if (!TurboMCPDataAssetValues::SameValue(Field.Property, Field.Property->ContainerPtrToValuePtr<void>(Asset), Field.Value->Get()))
             return Result() + TEXT("\nerror: initial field readback failed. Nothing was saved. Inspect the created asset; do not retry creation.");
     if (!Save)
         return Result() + TEXT("\nsave: not requested\nsource_control_add: not requested\nThe asset exists in editor memory only. Inspect it before saving.");

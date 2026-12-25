@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "TurboMCPDataAssetValues.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/PackageName.h"
+#include "StructUtils/InstancedStruct.h"
 #include "TurboMCPHash.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
@@ -91,6 +96,15 @@ bool IsFinite(const FProperty* Property, const void* Value)
     return true;
 }
 
+/** True when the export text of both values is equal, with letter case. FString and FName compare without case. */
+bool SameText(const FProperty* Property, const void* A, const void* B)
+{
+    FString TextA, TextB;
+    Property->ExportTextItem_Direct(TextA, A, nullptr, nullptr, PPF_None);
+    Property->ExportTextItem_Direct(TextB, B, nullptr, nullptr, PPF_None);
+    return TextA.Equals(TextB, ESearchCase::CaseSensitive);
+}
+
 /** Split "(a,(b,c),"d,e")" into its depth-one elements. False when the text is not one parenthesized list. */
 bool SplitList(const FString& Text, TArray<FString>& Out)
 {
@@ -146,35 +160,250 @@ FString StructFieldNames(const UScriptStruct* Struct)
     return Names.IsEmpty() ? FString(TEXT("(none)")) : FString::Join(Names, TEXT(", "));
 }
 
-/**
- * Collect the fields that struct values in Text name and their struct does not have.
- * The engine importer skips an unknown field without a message, so the field keeps its old or
- * default value and the import still reports success.
- */
-void FindUnknownFields(const FProperty* Property, const FString& Text, const FString& Path, TArray<FString>& Problems, int32 Depth)
+/** Element count of a container value, or INDEX_NONE for any other property. */
+int32 ContainerCount(const FProperty* Property, const void* Value)
 {
-    constexpr int32 MaxDepth = 16;
-    constexpr int32 MaxProblems = 32;
-    if (Property == nullptr || Depth > MaxDepth || Problems.Num() >= MaxProblems) return;
-    TArray<FString> Parts;
-    if (const auto* StructProperty = CastField<FStructProperty>(Property))
+    if (const auto* Array = CastField<FArrayProperty>(Property)) return FScriptArrayHelper(Array, Value).Num();
+    if (const auto* Set = CastField<FSetProperty>(Property)) return FScriptSetHelper(Set, Value).Num();
+    if (const auto* Map = CastField<FMapProperty>(Property)) return FScriptMapHelper(Map, Value).Num();
+    return INDEX_NONE;
+}
+struct FImportMessages : FOutputDevice
+{
+    FString Text;
+    void Serialize(const TCHAR* Message, ELogVerbosity::Type, const FName&) override
     {
-        const UScriptStruct* Struct = StructProperty->Struct;
-        // A native text importer defines its own syntax, which is not Field=Value.
-        if (Struct == nullptr || (Struct->StructFlags & STRUCT_ImportTextItemNative) || !SplitList(Text, Parts)) return;
-        TArray<FString> Unknown;
-        for (const FString& RawPart : Parts)
+        if (!Text.IsEmpty()) Text += TEXT("; ");
+        Text += Message;
+    }
+};
+
+/** True when the complete text is one decimal number. The engine reads the longest prefix and drops the rest. */
+bool IsFloatLiteral(const FString& Text)
+{
+    const TCHAR* Cursor = *Text;
+    auto SkipSign = [&Cursor] { if (*Cursor == TCHAR('+') || *Cursor == TCHAR('-')) ++Cursor; };
+    auto SkipDigits = [&Cursor]
+    {
+        const TCHAR* Start = Cursor;
+        while (FChar::IsDigit(*Cursor)) ++Cursor;
+        return Cursor != Start;
+    };
+    SkipSign();
+    bool bDigits = SkipDigits();
+    if (*Cursor == TCHAR('.')) { ++Cursor; bDigits |= SkipDigits(); }
+    if (!bDigits) return false;
+    if (*Cursor == TCHAR('e') || *Cursor == TCHAR('E')) { ++Cursor; SkipSign(); if (!SkipDigits()) return false; }
+    if (*Cursor == TCHAR('f') || *Cursor == TCHAR('F')) ++Cursor;
+    return *Cursor == TCHAR('\0');
+}
+
+/** Read a complete decimal or 0x integer that the property can hold. OutBits has the two's complement form. */
+bool ReadInteger(const FNumericProperty& Numeric, const FString& Text, uint64& OutBits)
+{
+    const bool bNegative = Text.StartsWith(TEXT("-"));
+    int32 Index = bNegative || Text.StartsWith(TEXT("+")) ? 1 : 0;
+    const bool bHex = Text.Mid(Index, 2).Equals(TEXT("0x"), ESearchCase::IgnoreCase);
+    if (bHex) Index += 2;
+    if (Index >= Text.Len()) return false;
+    const uint64 Base = bHex ? 16 : 10;
+    uint64 Magnitude = 0;
+    for (; Index < Text.Len(); ++Index)
+    {
+        const TCHAR Character = Text[Index];
+        if (bHex ? !FChar::IsHexDigit(Character) : !FChar::IsDigit(Character)) return false;
+        const uint64 Digit = FParse::HexDigit(Character);
+        if (Magnitude > (MAX_uint64 - Digit) / Base) return false;
+        Magnitude = Magnitude * Base + Digit;
+    }
+    OutBits = bNegative ? 0 - Magnitude : Magnitude;
+    if (!bNegative) return Numeric.CanHoldValue(Magnitude);
+    return Magnitude <= static_cast<uint64>(MAX_int64) + 1 && Numeric.CanHoldValue(static_cast<int64>(OutBits));
+}
+
+/** True for text that asks for an empty reference. */
+bool IsEmptyReferenceText(const FString& Text)
+{
+    const FString Value = Text.TrimStartAndEnd().TrimQuotes();
+    return Value.IsEmpty() || Value == TEXT("()") || Value.Equals(TEXT("None"), ESearchCase::IgnoreCase);
+}
+
+/** True when the target of a soft path is in memory, or its package is on disk and holds that asset. Loads nothing. */
+bool SoftTargetExists(const FSoftObjectPath& Path)
+{
+    if (Path.ResolveObject() != nullptr) return true;
+    const FString Package = Path.GetLongPackageName();
+    FString Filename;
+    // The conversion comes first, because DoesPackageExist writes a log warning for a path without a mount point.
+    if (!FPackageName::TryConvertLongPackageNameToFilename(Package, Filename) || !FPackageName::DoesPackageExist(Package)) return false;
+    TArray<FAssetData> Assets;
+    if (const IAssetRegistry* Registry = IAssetRegistry::Get()) Registry->GetAssetsByPackageName(FName(*Package), Assets, /*bIncludeOnlyOnDiskAssets=*/true);
+    // The registry can be incomplete during its first scan. The package on disk is then the only evidence.
+    if (Assets.IsEmpty()) return true;
+    const FString Name = Path.GetAssetName();
+    // A Blueprint class has the asset name with the suffix _C, and the registry lists only the Blueprint.
+    return Assets.ContainsByPredicate([&Name](const FAssetData& Asset)
+    {
+        const FString AssetName = Asset.AssetName.ToString();
+        return Name.Equals(AssetName, ESearchCase::IgnoreCase) || Name.Equals(AssetName + TEXT("_C"), ESearchCase::IgnoreCase);
+    });
+}
+
+/** The soft path that a value holds, or null when the property is not a soft reference. */
+const FSoftObjectPath* AsSoftPath(const FProperty* Property, const void* Value)
+{
+    if (CastField<FSoftObjectProperty>(Property)) return &static_cast<const FSoftObjectPtr*>(Value)->GetUniqueID();
+    const auto* StructProperty = CastField<FStructProperty>(Property);
+    return StructProperty && (StructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get() || StructProperty->Struct == TBaseStructure<FSoftClassPath>::Get())
+        ? static_cast<const FSoftObjectPath*>(Value) : nullptr;
+}
+
+/**
+ * The importers need another spelling for some values that the engine itself accepts in a field list.
+ * An empty container and an empty quoted string can have no text at all. A flags enum can have quotes.
+ */
+FString ImporterText(const FProperty* Property, const FString& Text, int32 PortFlags)
+{
+    const FString Trimmed = Text.TrimStartAndEnd();
+    if (Trimmed.IsEmpty())
+    {
+        if (CastField<FSetProperty>(Property) || CastField<FMapProperty>(Property)) return TEXT("()");
+        if ((PortFlags & PPF_Delimited) && (CastField<FStrProperty>(Property) || CastField<FTextProperty>(Property))) return TEXT("\"\"");
+    }
+    else if (CastField<FEnumProperty>(Property) && Trimmed.Len() > 1 && Trimmed.StartsWith(TEXT("\"")) && Trimmed.EndsWith(TEXT("\"")))
+        return Trimmed.Mid(1, Trimmed.Len() - 2);
+    return Text;
+}
+
+/** True when the longest part of Text between delimiters can go into an FName. A longer part stops the editor. */
+bool TokensFitNames(const FString& Text)
+{
+    int32 Length = 0;
+    for (const TCHAR Character : Text)
+    {
+        Length = FCString::Strchr(TEXT("\"'(),="), Character) ? 0 : Length + 1;
+        if (Length >= NAME_SIZE) return false;
+    }
+    return true;
+}
+
+/**
+ * Compares each part of an import text with the value that the text asks for.
+ * The engine importer reports no message for an unknown struct field, for a struct field whose text does not
+ * parse and for a reference that does not resolve. The field then keeps its old value, or it gets a default.
+ * So each part is imported alone into scratch storage and checked there.
+ */
+struct FImportCheck
+{
+    UObject* Owner = nullptr;
+    TArray<FString>* Notes = nullptr;
+    TArray<FString> Problems;
+
+    static constexpr int32 MaxDepth = 32;
+    static constexpr int32 MaxProblems = 32;
+
+    /** Imported is the value after the real import, or null before it and for an element of a set or map. */
+    void Value(const FProperty* Property, const FString& InText, const FString& Path, int32 PortFlags, void* Imported, int32 Depth)
+    {
+        if (Problems.Num() >= MaxProblems) return;
+        if (Depth > MaxDepth)
         {
-            const FString Part = RawPart.TrimStartAndEnd();
-            if (Part.IsEmpty()) continue;
+            Problems.Add(Path + TEXT(": the value has too many nested levels."));
+            return;
+        }
+        // An unbound delegate exports text that its own importer does not read, so the text of a delegate proves nothing.
+        if (CastField<FDelegateProperty>(Property) || CastField<FMulticastDelegateProperty>(Property)) return;
+        const FString Text = ImporterText(Property, InText, PortFlags);
+        if (const auto* StructProperty = CastField<FStructProperty>(Property))
+        {
+            const UScriptStruct* Struct = StructProperty->Struct;
+            if (Depth > 0 && Text.IsEmpty())
+            {
+                // The engine skips a struct field without a value.
+                Problems.Add(Path + TEXT(": the value is missing."));
+                return;
+            }
+            if (!(Struct->StructFlags & STRUCT_ImportTextItemNative)) Fields(Struct, Text, Path, PortFlags, Imported, Depth);
+            else NativeStruct(StructProperty, Text, Path, PortFlags, Imported, Depth);
+            return;
+        }
+        if (ContainerElements(Property, Text, Path, PortFlags | PPF_Delimited, Imported, Depth)) return;
+        if (!Leaf(Property, Text, Path, PortFlags, Imported)) return;
+        if (const auto* Optional = CastField<FOptionalProperty>(Property))
+        {
+            const FString List = Text.TrimStartAndEnd();
+            if (List.Len() > 2 && List[0] == TCHAR('(') && List[List.Len() - 1] == TCHAR(')'))
+                Value(Optional->GetValueProperty(), List.Mid(1, List.Len() - 2).TrimStartAndEnd(), Path, PortFlags,
+                    Imported ? Optional->GetValuePointerForReplaceIfSet(Imported) : nullptr, Depth + 1);
+        }
+    }
+
+private:
+    /** Check a value whose struct reads its own syntax. */
+    void NativeStruct(const FStructProperty* Property, const FString& Text, const FString& Path, int32 PortFlags, void* Imported, int32 Depth)
+    {
+        const UScriptStruct* Struct = Property->Struct;
+        // JSON text can have a long string, and its importer creates no name from that string.
+        if (Struct->GetFName() != TEXT("JsonObjectWrapper") && !TokensFitNames(Text))
+        {
+            Problems.Add(FString::Printf(TEXT("%s: a part of the text has %d characters or more."), *Path, NAME_SIZE));
+            return;
+        }
+        if (Text.TrimStart().StartsWith(TEXT("(")))
+        {
+            // The engine reads the text as a field list when the native importer refuses it.
+            // The gameplay tag importers accept a field list and call the same generic importer.
+            FValue Scratch(Property);
+            FImportMessages Ignored;
+            const TCHAR* Cursor = *Text;
+            if (!Struct->GetCppStructOps()->ImportTextItem(Cursor, Scratch.Get(), PortFlags, Owner, &Ignored)
+                || Struct->GetFName() == TEXT("GameplayTag") || Struct->GetFName() == TEXT("GameplayTagContainer"))
+            {
+                Fields(Struct, Text, Path, PortFlags, Imported, Depth);
+                return;
+            }
+        }
+        if (!Leaf(Property, Text, Path, PortFlags, Imported) || Struct != TBaseStructure<FInstancedStruct>::Get()) return;
+        // An instanced struct has the text <struct path>(Field=Value).
+        FValue Scratch(Property);
+        FImportMessages Ignored;
+        Property->ImportText_Direct(*Text, Scratch.Get(), Owner, PortFlags, &Ignored);
+        const UScriptStruct* Inner = static_cast<const FInstancedStruct*>(Scratch.Get())->GetScriptStruct();
+        const int32 List = Text.Find(TEXT("("), ESearchCase::CaseSensitive);
+        if (Inner && List != INDEX_NONE && !(Inner->StructFlags & STRUCT_ImportTextItemNative))
+            Fields(Inner, Text.Mid(List), Path, PortFlags, Imported ? static_cast<FInstancedStruct*>(Imported)->GetMutableMemory() : nullptr, Depth);
+    }
+
+    /** Check "(Field=Value,...)". */
+    void Fields(const UScriptStruct* Struct, const FString& Text, const FString& Path, int32 PortFlags, void* Imported, int32 Depth)
+    {
+        TArray<FString> Parts;
+        // The engine reads past the closing parenthesis of a list that holds only spaces.
+        if (!SplitList(Text, Parts) || (Parts.IsEmpty() && Text.TrimStartAndEnd().Len() > 2))
+        {
+            Problems.Add(FString::Printf(TEXT("%s: '%s' is not a list of the form (Field=Value,Field=Value)."), *Path, *Text.Left(80)));
+            return;
+        }
+        TArray<FString> Unknown;
+        for (int32 PartIndex = 0; PartIndex < Parts.Num(); ++PartIndex)
+        {
+            const FString Part = Parts[PartIndex].TrimStartAndEnd();
+            if (Part.IsEmpty())
+            {
+                // The engine accepts a comma at the end. A comma without a field before it hides the next field.
+                if (PartIndex < Parts.Num() - 1) Problems.Add(Path + TEXT(": the text has a comma without a field."));
+                continue;
+            }
             int32 NameEnd = 0;
             FString Name;
             if (Part[0] == TCHAR('"'))
             {
                 const int32 Close = Part.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
-                if (Close == INDEX_NONE) continue;
-                Name = Part.Mid(1, Close - 1);
-                NameEnd = Close + 1;
+                if (Close != INDEX_NONE)
+                {
+                    Name = Part.Mid(1, Close - 1);
+                    NameEnd = Close + 1;
+                }
             }
             int32 Delimiter = INDEX_NONE;
             for (int32 Index = NameEnd; Index < Part.Len() && Delimiter == INDEX_NONE; ++Index)
@@ -211,107 +440,196 @@ void FindUnknownFields(const FProperty* Property, const FString& Text, const FSt
                     *Path, *Field->GetName(), ElementIndex, Field->ArrayDim));
                 continue;
             }
-            FindUnknownFields(Field, Part.Mid(ValueStart), Path + TEXT(".") + Field->GetName(), Problems, Depth + 1);
+            void* Address = Imported ? Field->ContainerPtrToValuePtr<void>(Imported, FMath::Max(ElementIndex, 0)) : nullptr;
+            const auto* Array = ElementIndex != INDEX_NONE ? CastField<FArrayProperty>(Field) : nullptr;
+            if (Array != nullptr)
+            {
+                // The engine writes Field[0]=Value to one element of a dynamic array.
+                if (Address)
+                {
+                    FScriptArrayHelper Elements(Array, Address);
+                    Address = Elements.IsValidIndex(ElementIndex) ? Elements.GetRawPtr(ElementIndex) : nullptr;
+                }
+                Field = Array->Inner;
+            }
+            Value(Field, Part.Mid(ValueStart).TrimStartAndEnd(), Path + TEXT(".") + Field->GetName(), PortFlags | PPF_Delimited, Address, Depth + 1);
         }
+        bUnknownField |= !Unknown.IsEmpty();
         if (!Unknown.IsEmpty())
             Problems.Add(FString::Printf(TEXT("%s: struct %s has no field %s. Valid fields: %s."),
                 *Path, *Struct->GetName(), *FString::Join(Unknown, TEXT(", ")), *StructFieldNames(Struct)));
-        return;
     }
-    const FProperty* Element = nullptr;
-    if (const auto* Array = CastField<FArrayProperty>(Property)) Element = Array->Inner;
-    else if (const auto* Set = CastField<FSetProperty>(Property)) Element = Set->ElementProp;
-    if (Element != nullptr)
-    {
-        if (!SplitList(Text, Parts)) return;
-        for (int32 Index = 0; Index < Parts.Num(); ++Index)
-            FindUnknownFields(Element, Parts[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), Problems, Depth + 1);
-        return;
-    }
-    if (const auto* Map = CastField<FMapProperty>(Property))
-    {
-        if (!SplitList(Text, Parts)) return;
-        TArray<FString> Pair;
-        for (int32 Index = 0; Index < Parts.Num(); ++Index)
-        {
-            if (!SplitList(Parts[Index], Pair) || Pair.Num() != 2) continue;
-            FindUnknownFields(Map->KeyProp, Pair[0], FString::Printf(TEXT("%s[%d].key"), *Path, Index), Problems, Depth + 1);
-            FindUnknownFields(Map->ValueProp, Pair[1], FString::Printf(TEXT("%s[%d].value"), *Path, Index), Problems, Depth + 1);
-        }
-    }
-}
 
-/** Element count of a container value, or INDEX_NONE for any other property. */
-int32 ContainerCount(const FProperty* Property, const void* Value)
-{
-    if (const auto* Array = CastField<FArrayProperty>(Property)) return FScriptArrayHelper(Array, Value).Num();
-    if (const auto* Set = CastField<FSetProperty>(Property)) return FScriptSetHelper(Set, Value).Num();
-    if (const auto* Map = CastField<FMapProperty>(Property)) return FScriptMapHelper(Map, Value).Num();
-    return INDEX_NONE;
-}
-struct FImportMessages : FOutputDevice
-{
-    FString Text;
-    void Serialize(const TCHAR* Message, ELogVerbosity::Type, const FName&) override
+    /** Check "(a,b)" or "((key,value),...)". False when Property is not a container. */
+    bool ContainerElements(const FProperty* Property, const FString& Text, const FString& Path, int32 PortFlags, void* Imported, int32 Depth)
     {
-        if (!Text.IsEmpty()) Text += TEXT("; ");
-        Text += Message;
+        const auto* Array = CastField<FArrayProperty>(Property);
+        const auto* Set = CastField<FSetProperty>(Property);
+        const auto* Map = CastField<FMapProperty>(Property);
+        if (!Array && !Set && !Map) return false;
+        TArray<FString> Parts;
+        // An array without elements exports no text.
+        if (!Text.TrimStartAndEnd().IsEmpty() && !SplitList(Text, Parts))
+        {
+            Problems.Add(FString::Printf(TEXT("%s: '%s' is not a list of the form %s."), *Path, *Text.Left(80),
+                Map ? TEXT("((key,value),(key,value))") : TEXT("(value,value)")));
+            return true;
+        }
+        // The importer gives an empty element a default value and drops a repeated set or map key.
+        const int32 Stored = Imported ? ContainerCount(Property, Imported) : Parts.Num();
+        if (Stored != Parts.Num())
+        {
+            Problems.Add(FString::Printf(TEXT("%s: the text has %d element(s) and the imported value has %d. Remove the empty element or the repeated key."),
+                *Path, Parts.Num(), Stored));
+            return true;
+        }
+        TArray<FString> Pair;
+        for (int32 Index = 0; Index < Parts.Num() && Problems.Num() < MaxProblems; ++Index)
+        {
+            const FString Element = Parts[Index].TrimStartAndEnd();
+            const FString ElementPath = FString::Printf(TEXT("%s[%d]"), *Path, Index);
+            if (Element.IsEmpty()) Problems.Add(ElementPath + TEXT(": the element is empty."));
+            else if (Array) Value(Array->Inner, Element, ElementPath, PortFlags,
+                Imported ? FScriptArrayHelper(Array, Imported).GetRawPtr(Index) : nullptr, Depth + 1);
+            else if (Set) Value(Set->ElementProp, Element, ElementPath, PortFlags, nullptr, Depth + 1);
+            else if (!SplitList(Element, Pair) || Pair.Num() != 2)
+                Problems.Add(FString::Printf(TEXT("%s: '%s' is not in the form (key,value)."), *ElementPath, *Element.Left(80)));
+            else
+            {
+                Value(Map->KeyProp, Pair[0].TrimStartAndEnd(), ElementPath + TEXT(".key"), PortFlags, nullptr, Depth + 1);
+                Value(Map->ValueProp, Pair[1].TrimStartAndEnd(), ElementPath + TEXT(".value"), PortFlags, nullptr, Depth + 1);
+            }
+        }
+        return true;
     }
+
+    /** Import one part alone. Adds a problem and returns false when the engine does not store what the text asks for. */
+    bool Leaf(const FProperty* Property, const FString& Text, const FString& Path, int32 PortFlags, void* Imported)
+    {
+        auto Refuse = [&](const FString& Reason)
+        {
+            Problems.Add(FString::Printf(TEXT("%s: '%s' %s"), *Path, *Text.Left(80), *Reason));
+            return false;
+        };
+        const auto* Numeric = CastField<FNumericProperty>(Property);
+        if (Numeric && Numeric->GetIntPropertyEnum()) Numeric = nullptr;
+        const FString Number = Numeric ? Text.TrimEnd() : FString();
+        uint64 Bits = 0;
+        if (Numeric && Numeric->IsFloatingPoint())
+        {
+            if (!IsFloatLiteral(Number)) return Refuse(TEXT("is not a number."));
+        }
+        // The engine reads a word in an integer as the name of a value of any loaded enum.
+        else if (Numeric && !ReadInteger(*Numeric, Number, Bits))
+        {
+            const bool bTrue = Number.Equals(TEXT("True"), ESearchCase::IgnoreCase);
+            if (!CastField<FByteProperty>(Numeric) || (!bTrue && !Number.Equals(TEXT("False"), ESearchCase::IgnoreCase)))
+                return Refuse(FString::Printf(TEXT("is not a number that the type %s can hold."), *Property->GetCPPType()));
+            Bits = bTrue ? 1 : 0;
+        }
+        if (!Numeric && !CastField<FStrProperty>(Property) && !CastField<FTextProperty>(Property) && !CastField<FStructProperty>(Property)
+            && !CastField<FOptionalProperty>(Property) && Text.Len() >= NAME_SIZE)
+            return Refuse(FString::Printf(TEXT("has %d characters or more."), NAME_SIZE));
+
+        FValue Scratch(Property);
+        FImportMessages Messages;
+        const TCHAR* End = Property->ImportText_Direct(*Text, Scratch.Get(), Owner, PortFlags, &Messages);
+        if (!Messages.Text.IsEmpty()) return Refuse(TEXT("is not accepted. The engine reports: ") + Messages.Text);
+        if (!End)
+            return Refuse(CastField<FTextProperty>(Property) ? FString(TEXT("is not a text value. Put plain text in double quotes."))
+                : FString::Printf(TEXT("is not a valid %s value."), *Property->GetCPPType()));
+        // IsFloatLiteral read the complete text. The engine stops before an exponent but uses the exponent.
+        if (!(Numeric && Numeric->IsFloatingPoint()) && !FString(End).TrimStartAndEnd().IsEmpty())
+            return Refuse(FString::Printf(TEXT("has text after the value: '%s'. Put a value with spaces in double quotes."), *FString(End).Left(40)));
+        if (!IsFinite(Property, Scratch.Get())) return Refuse(TEXT("is outside the range of the type."));
+        if (Numeric && Numeric->IsInteger())
+        {
+            // The engine reads 0x2A as 0 in most integer types.
+            if (static_cast<uint64>(Numeric->GetSignedIntPropertyValue(Scratch.Get())) != Bits)
+            {
+                Numeric->SetIntPropertyValue(Scratch.Get(), Bits);
+                if (Imported) Numeric->SetIntPropertyValue(Imported, Bits);
+                else if (bImported) return Refuse(TEXT("needs the decimal form in a set or a map."));
+            }
+        }
+        if (const FSoftObjectPath* Soft = AsSoftPath(Property, Scratch.Get()))
+        {
+            if (Soft->IsNull() && !IsEmptyReferenceText(Text)) return Refuse(TEXT("is not a full object path."));
+            if (Notes && !bImported && !Soft->IsNull() && !SoftTargetExists(*Soft))
+                Notes->AddUnique(FString::Printf(TEXT("%s: the asset %s does not exist. The soft reference keeps this path."), *Path, *Soft->ToString()));
+        }
+        else if (const auto* Reference = CastField<FObjectPropertyBase>(Property))
+        {
+            if (!Reference->GetObjectPropertyValue(Scratch.Get()) && !IsEmptyReferenceText(Text))
+                return Refuse(FString::Printf(TEXT("does not resolve to an object of the type %s. Use None to clear the reference."), *Property->GetCPPType()));
+        }
+        if (Imported && !Property->Identical(Imported, Scratch.Get(), PPF_None) && !SameText(Property, Imported, Scratch.Get()))
+        {
+            FString Stored;
+            Property->ExportTextItem_Direct(Stored, Imported, nullptr, Owner, PPF_None);
+            return Refuse(FString::Printf(TEXT("was imported as '%s'."), *Stored.Left(80)));
+        }
+        return true;
+    }
+
+public:
+    /** True in the pass after the real import. */
+    bool bImported = false;
+    bool bUnknownField = false;
 };
 }
 
-bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error)
+bool SameValue(const FProperty* Property, const void* A, const void* B)
 {
-    Error.Reset();
+    return Property->Identical(A, B, PPF_None) && SameText(Property, A, B);
+}
+
+bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error, TArray<FString>* Notes)
+{
     if (!IsValueType(Property) || Text.Len() > 65536)
     {
         Error = TEXT("Select a supported scalar or value-struct field and provide at most 65536 characters. References require an exact object path.");
         return false;
     }
-    FImportMessages Messages;
-    const TCHAR* End = Property->ImportText_Direct(*Text, Temporary, nullptr, PPF_None, &Messages);
-    if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Messages.Text.IsEmpty() || !IsFinite(Property, Temporary))
-    {
-        Error = TEXT("Invalid property text: the value is incomplete, contains trailing text, produces an import warning, or contains a non-finite number. ") + Messages.Text;
-        return false;
-    }
-    return true;
+    return ImportValue(Property, Text, Temporary, nullptr, Error, PPF_None, Notes);
 }
 
-bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error)
+bool ImportValue(const FProperty* Property, const FString& InText, void* Temporary, UObject* Owner, FString& Error, int32 PortFlags, TArray<FString>* Notes)
 {
     Error.Reset();
-    if (!Property || !Temporary || Text.Len() > 65536)
+    if (!Property || !Temporary || InText.Len() > 65536)
     {
         Error = TEXT("Provide at most 65536 characters of property text.");
         return false;
     }
-    TArray<FString> Problems;
-    FindUnknownFields(Property, Text, Property->GetName(), Problems, 0);
-    if (!Problems.IsEmpty())
+    const FString Text = ImporterText(Property, InText, PortFlags);
+    FImportCheck Check;
+    Check.Owner = Owner;
+    Check.Notes = Notes;
+    Check.Value(Property, Text, Property->GetName(), PortFlags, nullptr, 0);
+    if (!Check.Problems.IsEmpty())
     {
-        Error = TEXT("Unknown field names; nothing was imported. ") + FString::Join(Problems, TEXT(" "));
+        Error = (Check.bUnknownField ? TEXT("Unknown field names; nothing was imported. ") : TEXT("Invalid property text; nothing was imported. "))
+            + FString::Join(Check.Problems, TEXT(" "));
         return false;
     }
     FImportMessages Messages;
-    const TCHAR* End = Property->ImportText_Direct(*Text, Temporary, Owner, PPF_None, &Messages);
-    if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Messages.Text.IsEmpty() || !IsFinite(Property, Temporary))
+    const TCHAR* End = Property->ImportText_Direct(*Text, Temporary, Owner, PortFlags, &Messages);
+    const auto* Numeric = CastField<FNumericProperty>(Property);
+    // The check above read a floating-point number to its end. The engine stops before an exponent.
+    const bool bTrailing = End && !(Numeric && Numeric->IsFloatingPoint()) && !FString(End).TrimStartAndEnd().IsEmpty();
+    if (!End || bTrailing || !Messages.Text.IsEmpty() || !IsFinite(Property, Temporary))
     {
         Error = TEXT("Invalid property text: the value is incomplete, contains trailing text, produces an import warning, or contains a non-finite number. ") + Messages.Text;
         return false;
     }
-    // The importer gives an empty element a default value and drops a repeated set or map key.
-    TArray<FString> Parts;
-    const int32 Imported = ContainerCount(Property, Temporary);
-    if (Imported != INDEX_NONE && SplitList(Text, Parts))
+    // Compare the imported value with each part of the request, because the engine can skip a part without a message.
+    Check.bImported = true;
+    Check.Value(Property, Text, Property->GetName(), PortFlags, Temporary, 0);
+    if (!Check.Problems.IsEmpty())
     {
-        int32 Written = 0;
-        for (const FString& Part : Parts) if (!Part.TrimStartAndEnd().IsEmpty()) ++Written;
-        if (Written != Imported)
-        {
-            Error = FString::Printf(TEXT("The text has %d element(s) and the imported value has %d. Remove the empty element or the repeated key."), Written, Imported);
-            return false;
-        }
+        Error = TEXT("Invalid property text; the imported value differs from the text. ") + FString::Join(Check.Problems, TEXT(" "));
+        return false;
     }
     return true;
 }
