@@ -45,10 +45,10 @@ bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
     {
         FTurboMCPSourceSnapshot::bFailNextEditForTest = false;
         FAssetRegistryModule::AssetDeleted(Blueprint);
+        // The undo buffer keeps the Create Event node. Do not mark the Blueprint as garbage: the garbage collector then
+        // clears the owner of the skeleton class, and the engine stops on it when it looks at each such node.
         Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
         Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
     };
     for (const TCHAR* const Name : {TEXT("FirstHandler"), TEXT("SecondHandler")})
     {
@@ -81,6 +81,14 @@ bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
     UK2Node_CallFunction* const First = MakeCall(TEXT("PrintString"), 300, 400);
     UK2Node_CallFunction* const Second = MakeCall(TEXT("PrintString"), 700, 400);
     UK2Node_CallFunction* const Third = MakeCall(TEXT("PrintString"), 1100, 400);
+    // The timeline template is not in the graph, but the removal of its node deletes it. The new timeline
+    // compiles the skeleton, so it comes before the event that must not have a signature.
+    UTimelineTemplate* const Template = FBlueprintEditorUtils::AddNewTimeline(Blueprint, TEXT("FadeTimeline"));
+    if (!TestNotNull(TEXT("The timeline exists"), Template)) return false;
+    UK2Node_Timeline* const Timeline = NewObject<UK2Node_Timeline>(Graph, NAME_None, RF_Transactional);
+    Timeline->TimelineName = TEXT("FadeTimeline");
+    Timeline->TimelineGuid = Template->TimelineGuid;
+    Place(Timeline, 1100, 700);
     UK2Node_CustomEvent* const Event = NewObject<UK2Node_CustomEvent>(Graph, NAME_None, RF_Transactional);
     Event->CustomFunctionName = TEXT("NeverCompiledEvent");
     Place(Event, 0, 0);
@@ -90,13 +98,6 @@ bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
     Place(Self, 0, 200);
     UK2Node_CreateDelegate* const Delegate = NewObject<UK2Node_CreateDelegate>(Graph, NAME_None, RF_Transactional);
     Place(Delegate, 500, 200);
-    // The timeline template is not in the graph, but the removal of its node deletes it.
-    UTimelineTemplate* const Template = FBlueprintEditorUtils::AddNewTimeline(Blueprint, TEXT("FadeTimeline"));
-    if (!TestNotNull(TEXT("The timeline exists"), Template)) return false;
-    UK2Node_Timeline* const Timeline = NewObject<UK2Node_Timeline>(Graph, NAME_None, RF_Transactional);
-    Timeline->TimelineName = TEXT("FadeTimeline");
-    Timeline->TimelineGuid = Template->TimelineGuid;
-    Place(Timeline, 1100, 700);
     UK2Node_CallFunction* const DelegateTimer = MakeCall(TEXT("K2_SetTimerDelegate"), 1700, 0);
 
     TestTrue(TEXT("The new event links to the reroute"), Schema->TryCreateConnection(Event->FindPinChecked(UK2Node_Event::DelegateOutputName), Knot->GetInputPin()));
