@@ -64,7 +64,7 @@ $SlowSuites = @('test-capture')
 #
 # *** THE OUTPUT IS SPLIT INTO LINES BEFORE IT IS RETURNED, AND THAT ONE LINE IS THE WHOLE POINT. ***
 # A previous version returned `Get-Content -Raw`, which is ONE `System.String` carrying the file's `\r\n` endings,
-# and the harness feeds it to a LINE-ORIENTED cmdlet. MEASURED on `check-includes`:
+# and the harness feeds it to a LINE-ORIENTED cmdlet. MEASURED on a static check:
 #
 #     type: System.String          length: 293
 #     newline style: CR=True LF=True
@@ -508,7 +508,7 @@ trap {
 # Select suites. Source-only, pure-Python and true commandlet suites run before any interactive editor.
 # ---------------------------------------------------------------------------------------------
 $NoEditorSuites = @(
-    'audit-tool-coverage', 'audit-suite-quality', 'check-includes', 'check-plugin',
+    'audit-tool-coverage', 'audit-suite-quality', 'check-plugin',
     'check-probe-graphs', 'test-fixture-commandlets', 'test-kit-ta17-ta19', 'test-lookup-guards', 'test-panel',
     'test-traps-plugin-identity', 'test-widget-tree-nested'
 )

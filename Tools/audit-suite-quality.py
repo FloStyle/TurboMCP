@@ -13,7 +13,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(REPO, "Tools")
 
-SKIP = {"tmcp.py", "check-includes.py", "check-mcp-server.py", "test-helper.py",
+SKIP = {"tmcp.py", "check-mcp-server.py", "test-helper.py",
         "audit-tool-coverage.py", "audit-suite-quality.py"}
 
 
