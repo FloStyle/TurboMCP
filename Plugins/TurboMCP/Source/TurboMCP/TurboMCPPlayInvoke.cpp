@@ -14,6 +14,7 @@
 #include "Misc/SecureHash.h"
 #include "HAL/PlatformTime.h"
 #include "TurboMCPLogCapture.h"
+#include "TurboMCPNameLength.h"
 
 namespace
 {
@@ -104,7 +105,7 @@ bool ValidValue(const FProperty* P,const TSharedPtr<FJsonValue>& V,int32 Depth=0
     if (!V.IsValid() || V->Type==EJson::Null || Depth>16) return false;
     const FNumericProperty* N=CastField<FNumericProperty>(P);
     const UEnum* Enum=CastField<FEnumProperty>(P)?CastField<FEnumProperty>(P)->GetEnum():(N?N->GetIntPropertyEnum():nullptr);
-    if (Enum) return V->Type==EJson::String && Enum->GetValueByName(FName(*V->AsString()),EGetByNameFlags::CheckAuthoredName)!=INDEX_NONE;
+    if (Enum) return V->Type==EJson::String && TurboMCPNameLength::Fits(V->AsString()) && Enum->GetValueByName(FName(*V->AsString()),EGetByNameFlags::CheckAuthoredName)!=INDEX_NONE;
     if (N)
     {
         if (V->Type!=EJson::Number) return false;
@@ -117,7 +118,7 @@ bool ValidValue(const FProperty* P,const TSharedPtr<FJsonValue>& V,int32 Depth=0
         return Number >= (Unsigned?0.0:-Limit) && Number<Limit;
     }
     if (CastField<FBoolProperty>(P)) return V->Type==EJson::Boolean;
-    if (CastField<FStrProperty>(P) || CastField<FNameProperty>(P) || CastField<FTextProperty>(P)) return V->Type==EJson::String;
+    if (CastField<FStrProperty>(P) || CastField<FNameProperty>(P) || CastField<FTextProperty>(P)) return V->Type==EJson::String && (!CastField<FNameProperty>(P) || TurboMCPNameLength::Fits(V->AsString()));
     const FProperty* Element=nullptr;
     if (const auto* A=CastField<FArrayProperty>(P)) Element=A->Inner;
     if (const auto* A=CastField<FSetProperty>(P)) Element=A->ElementProp;
@@ -138,7 +139,7 @@ bool ValidValue(const FProperty* P,const TSharedPtr<FJsonValue>& V,int32 Depth=0
     {
         for (const auto& Pair:V->AsObject()->Values)
         {
-            const FProperty* Field=FindFProperty<FProperty>(S->Struct,FName(*Pair.Key));
+            const FProperty* Field=TurboMCPNameLength::Fits(FString(*Pair.Key))?FindFProperty<FProperty>(S->Struct,FName(*Pair.Key)):nullptr;
             if (!Field || !ValidValue(Field,Pair.Value,Depth+1)) return false;
         }
         return true;

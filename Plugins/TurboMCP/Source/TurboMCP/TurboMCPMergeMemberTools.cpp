@@ -103,20 +103,18 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
     if (Entries.Num() != 1) return TEXT("error: Function must have exactly one entry node. Nothing changed.");
     FEdGraphPinType PinType;
     if (!FTurboMCPTypeParser::Resolve(Type, PinType, Error)) return TEXT("error: ") + Error + TEXT(" Nothing changed.");
-    // Empty means Unreal's type default. A nonempty value is validated using
-    // a detached pin, so preview never adds temporary nodes to the asset.
+    // Empty means Unreal's type default.
+    FString StoredDefault = Default;
     if (!Default.IsEmpty())
     {
         if (PinType.IsContainer() || PinType.PinCategory == UEdGraphSchema_K2::PC_Object || PinType.PinCategory == UEdGraphSchema_K2::PC_Class || PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject || PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass)
             return TEXT("error: Explicit container and object/class defaults are not supported here. Use an empty Default for the type default, then assign the value in the function. Nothing changed.");
-        UK2Node_FunctionEntry* Probe = NewObject<UK2Node_FunctionEntry>(GetTransientPackage());
-        UEdGraphPin* Pin = Probe->CreatePin(EGPD_Input, PinType, TEXT("Value"));
-        Error = GetDefault<UEdGraphSchema_K2>()->IsPinDefaultValid(Pin, Default, nullptr, FText::GetEmpty());
+        Error = FTurboMCPTypeParser::NormalizeDefault(PinType, StoredDefault);
         if (!Error.IsEmpty()) return TEXT("error: Invalid local default: ") + Error + TEXT(" Nothing changed.");
     }
     for (const FBPVariableDescription& Local : Entries[0]->LocalVariables)
         if (Local.VarName == FName(*Name))
-            return Local.VarType == PinType && Local.DefaultValue == Default
+            return Local.VarType == PinType && Local.DefaultValue == StoredDefault
                 ? TEXT("unchanged: The function already declares this local with the same type and default. Nothing saved.")
                 : TEXT("error: A local with this name has a different type or default. Nothing changed.");
     for (UEdGraphNode* Node : Graph->Nodes)
@@ -125,9 +123,9 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
                 if (Pin && Pin->PinName == FName(*Name)) return TEXT("error: Name conflicts with a function parameter. Nothing changed.");
     if (BP->SkeletonGeneratedClass && FindFProperty<FProperty>(BP->SkeletonGeneratedClass, FName(*Name)))
         return TEXT("error: Name conflicts with a member variable. Choose a distinct local name. Nothing changed.");
-    const FString Summary = FString::Printf(TEXT("asset: %s\nfunction: %s\nlocal: %s\ntype: %s\ndefault: %s\n"), *BP->GetPathName(), *Graph->GetName(), *Name, *Type, Default.IsEmpty() ? TEXT("Unreal type default") : *Default);
+    const FString Summary = FString::Printf(TEXT("asset: %s\nfunction: %s\nlocal: %s\ntype: %s\ndefault: %s\n"), *BP->GetPathName(), *Graph->GetName(), *Name, *Type, Default.IsEmpty() ? TEXT("Unreal type default") : *StoredDefault);
     if (!bApply) return TEXT("preview: Declare function local. No changes made.\n") + Summary + TEXT("This declares storage only; it does not add getter/setter nodes or copy source logic. Structural refresh may compile dependent Blueprints. Nothing will be saved.");
-    if (!FBlueprintEditorUtils::AddLocalVariable(BP, Graph, FName(*Name), PinType, Default))
+    if (!FBlueprintEditorUtils::AddLocalVariable(BP, Graph, FName(*Name), PinType, StoredDefault))
         return TEXT("error: Unreal refused the local declaration. No save requested.");
     return TEXT("edited: Function local declared.\n") + Summary + TEXT("No getter/setter nodes or source logic were added. Structural refresh requested; this is not compile-success evidence. No save requested. Undo is not guaranteed across structural compilation. Read the function and compile the target before continuing the merge.");
 }
