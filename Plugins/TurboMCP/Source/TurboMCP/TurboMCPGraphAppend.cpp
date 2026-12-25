@@ -473,6 +473,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	//
 	// Resolve reader-emitted short keys through the shared identity rules and
 	// retain only full keys in the mutation plan. Ambiguity must never pick a node.
+	TSharedPtr<FTurboMCPNodeType::FActions> Actions;
 	for (FNewNode& Form : OutPlan.Nodes)
 	{
 		if (!Form.ExistingNodeId.IsEmpty())
@@ -501,7 +502,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 		// `MarkPackageDirty` a no-op while preserving the same action filtering, class and pin resolution.
 		FString SpawnNote;
 		UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, Form.TypeId,
-			SpawnNote);
+			SpawnNote, &Actions);
 		if (Probe == nullptr)
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d, column %d: %s"),

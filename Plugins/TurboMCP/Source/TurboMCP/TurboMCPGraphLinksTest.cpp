@@ -179,4 +179,40 @@ bool FTurboMCPPromotionLinksTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The Enum to String node keeps its links"), F.Linked(Mode, TEXT("ModeA"), EnumText, TEXT("Enumerator")) && F.Linked(EnumText, TEXT("ReturnValue"), Print, TEXT("InString")));
 	return !HasAnyErrors();
 }
+
+// Probes that share one action list are equal to probes that collect the list each time.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSharedActionsTest, "TurboMCP.GraphLinks.SharedActionList",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPSharedActionsTest::RunTest(const FString& Parameters)
+{
+	FTurboMCPGraphTestFixture F(TEXT("SharedActions"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	const TCHAR* Types[] = {TEXT("Function|/Script/Engine.KismetSystemLibrary:PrintString"), TEXT("Function|/Script/Engine.KismetMathLibrary:MakeVector"),
+		TEXT("Function|/Script/Engine.KismetMathLibrary:Add_VectorVector"), TEXT("NoSuchType"), TEXT("Function|/Script/Engine.KismetSystemLibrary:Delay")};
+	auto Describe = [](UEdGraphNode* Probe, const FString& Note)
+	{
+		FString Out = Probe ? Probe->GetClass()->GetName() : TEXT("none: ") + Note;
+		if (Probe) for (const UEdGraphPin* Pin : Probe->Pins) Out += TEXT("|") + Pin->PinName.ToString();
+		FTurboMCPNodeType::RetireProbe(Probe);
+		return Out;
+	};
+	TSharedPtr<FTurboMCPNodeType::FActions> Actions;
+	double Separate = 0;
+	double Shared = 0;
+	for (const TCHAR* Type : Types)
+	{
+		FString Note;
+		double Start = FPlatformTime::Seconds();
+		UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(F.Blueprint, F.Graph, Type, Note);
+		Separate += FPlatformTime::Seconds() - Start;
+		const FString Expected = Describe(Probe, Note);
+		Start = FPlatformTime::Seconds();
+		Probe = FTurboMCPNodeType::BuildProbeNode(F.Blueprint, F.Graph, Type, Note, &Actions);
+		Shared += FPlatformTime::Seconds() - Start;
+		TestEqual(Type, Describe(Probe, Note), Expected);
+	}
+	AddInfo(FString::Printf(TEXT("%d probes: %.1f ms with one collection each, %.1f ms with one shared collection"), int32(UE_ARRAY_COUNT(Types)), Separate * 1000.0, Shared * 1000.0));
+	return !HasAnyErrors();
+}
 #endif
