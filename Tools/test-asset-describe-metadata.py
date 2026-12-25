@@ -1,4 +1,4 @@
-"""Find and describe exact unloaded assets without editing or loading them."""
+"""Find and describe exact assets without editing or loading them."""
 from tmcp import Session, READ_TOOLSET
 s = Session()
 s.connect()
@@ -12,8 +12,21 @@ for tool, parameters in (("ReadTurboMCPAssetSearch", ("query",)),
     for parameter in parameters:
         assert parameter in help_text.lower(), help_text
 
-for asset in ("/Game/Tests/BP_NodeTest", "/Game/Tests/WBP_NodeTest"):
-    query = "path:/Game/Tests " + asset.rsplit("/", 1)[-1]
+# No other suite loads this asset, so it proves that a description does not load an asset.
+UNLOADED = "/Game/Tests/Kit/TA13_KitPath/TA13_KitPath"
+
+
+def check_state(text, asset):
+    """An earlier suite of the same editor can load a shared asset. Each state must come with its own facts."""
+    loaded = "loaded: yes" in text
+    assert loaded or "loaded: no" in text, text
+    if UNLOADED in asset:
+        assert not loaded, text
+    assert ("unsaved changes: unknown" in text) != loaded, text
+
+
+for asset in (UNLOADED, "/Game/Tests/BP_NodeTest", "/Game/Tests/WBP_NodeTest"):
+    query = "path:%s %s" % (asset.rsplit("/", 1)[0], asset.rsplit("/", 1)[-1])
     found = s.call(READ_TOOLSET, "ReadTurboMCPAssetSearch", {"query": query})
     print(found, flush=True)
     assert not found.startswith(("error:", "partial:")), found
@@ -23,7 +36,7 @@ for asset in ("/Game/Tests/BP_NodeTest", "/Game/Tests/WBP_NodeTest"):
     second = s.call(READ_TOOLSET, "ReadTurboMCPAssetDescribe", {"assets": asset})
     print(first, flush=True)
     assert not first.startswith(("error:", "!!")), first
-    assert "loaded: no" in first and "loaded: no" in second, (first, second)
+    check_state(first, asset)
     assert first == second, (first, second)
     assert "this asset kind has no generated class" not in first, first
     assert "generated class: unknown" in first or "_C" in first, first
@@ -33,7 +46,7 @@ def describe(target):
     return s.call(READ_TOOLSET, "ReadTurboMCPAssetDescribe", {"assets": target})
 
 
-def expect_unloaded(target, package, object_path, asset_class):
+def expect_described(target, package, object_path, asset_class):
     first = describe(target)
     second = describe(target)
     lines = first.splitlines()
@@ -41,7 +54,8 @@ def expect_unloaded(target, package, object_path, asset_class):
     assert f"package: {package}" in lines, first
     assert f"  object: {object_path}" in lines, first
     assert f"  class: {asset_class}" in lines, first
-    assert "  loaded: no" in lines and first == second, (first, second)
+    check_state(first, object_path)
+    assert first == second, (first, second)
 
 
 material_package = "/Game/Tests/TurboMCPMaterialFixture"
@@ -49,9 +63,9 @@ material_object = material_package + ".M_TurboMCPFixture"
 map_package = "/Game/Tests/TurboMCPTestMap"
 blueprint_package = "/Game/Tests/BP_NodeTest"
 blueprint_object = blueprint_package + ".BP_NodeTest"
-expect_unloaded(material_object, material_package, material_object, "Material")
-expect_unloaded(map_package + ".TurboMCPTestMap", map_package, map_package + ".TurboMCPTestMap", "World")
-expect_unloaded(blueprint_object + "_C", blueprint_package, blueprint_object, "Blueprint")
+expect_described(material_object, material_package, material_object, "Material")
+expect_described(map_package + ".TurboMCPTestMap", map_package, map_package + ".TurboMCPTestMap", "World")
+expect_described(blueprint_object + "_C", blueprint_package, blueprint_object, "Blueprint")
 
 for refused_path in (material_package, map_package,
                      material_package + ".MissingExactObject", map_package + ".MissingExactObject",
@@ -92,4 +106,4 @@ missing = s.call(READ_TOOLSET, "ReadTurboMCPAssetSearch", {"query": "NoSuchAsset
 assert "0 match(es)" in missing and "Nothing matched" in missing, missing
 mixed = s.call(READ_TOOLSET, "ReadTurboMCPAssetDescribe", {"assets": "/Game/Tests/BP_NodeTest|/Game/NoSuchAssetUnique987654"})
 assert "1 described, 1 refused" in mixed, mixed
-print("RESULT: PASS; unloaded exact asset and generated-class identities, search and refusals checked.")
+print("RESULT: PASS; exact asset and generated-class identities, search and refusals checked.")
