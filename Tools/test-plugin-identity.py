@@ -1,5 +1,6 @@
-"""Negative controls for duplicate discovery and stale binary acceptance."""
+"""Negative controls for duplicate discovery, undeclared plugins and stale binary acceptance."""
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import tempfile
@@ -20,6 +21,28 @@ class IdentityTests(unittest.TestCase):
             duplicate=engine/'Engine/Plugins/Marketplace/Other/Other.uplugin';duplicate.parent.mkdir(parents=True)
             duplicate.write_text(json.dumps(descriptor))
             with self.assertRaises(ValueError):check_discovery(repo,engine)
+
+    def test_missing_plugin_declaration_is_found(self):
+        spec = importlib.util.spec_from_file_location('check_plugin', Path(__file__).with_name('check-plugin.py'))
+        checker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checker)
+        root = Path(__file__).resolve().parents[1]/'Plugins/TurboMCP'
+        rules = (root/'Source/TurboMCP/TurboMCP.Build.cs').read_text(encoding='utf-8')
+        descriptor = json.loads((root/'TurboMCP.uplugin').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as temp:
+            for name in (entry['Name'] for entry in descriptor['Plugins']):
+                source = Path(temp)/'Engine/Plugins/Group'/name/'Source'/name
+                source.mkdir(parents=True)
+                (source/(name+'.Build.cs')).touch()
+                (source.parents[1]/(name+'.uplugin')).touch()
+            owners = checker.engine_plugin_modules(temp)
+        self.assertEqual(checker.dependency_problems(rules, descriptor, owners)[1], [])
+        kept = [entry for entry in descriptor['Plugins'] if entry['Name'] != 'PythonScriptPlugin']
+        problems = checker.dependency_problems(rules, {**descriptor, 'Plugins': kept}, owners)[1]
+        self.assertEqual(len(problems), 1)
+        self.assertIn('module PythonScriptPlugin', problems[0])
+        unknown = {**descriptor, 'Plugins': descriptor['Plugins']+[{'Name': 'NoSuchPlugin'}]}
+        self.assertIn('NoSuchPlugin', checker.dependency_problems(rules, unknown, owners)[1][0])
 
     def test_same_name_or_bytes_do_not_replace_the_expected_artifact(self):
         with tempfile.TemporaryDirectory() as temp:
