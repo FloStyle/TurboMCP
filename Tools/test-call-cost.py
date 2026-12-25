@@ -330,7 +330,9 @@ def main():
     total_in_full = re.search(
         r"counts:\s*\d+ call\(s\) from \d+ record\(s\) in the log,\s*(\d+) considered", text)
     check("the cap does NOT reduce how many entries were considered",
-          total_in_cap is not None and total_in_full is not None,
+          # The calls between the two reads can only add records.
+          total_in_cap is not None and total_in_full is not None
+          and int(total_in_cap.group(1)) >= int(total_in_full.group(1)),
           "cap=%s full=%s" % (total_in_cap and total_in_cap.group(1),
                               total_in_full and total_in_full.group(1)))
 
