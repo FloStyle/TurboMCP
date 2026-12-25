@@ -717,7 +717,7 @@ FString WidgetPropertyOperation(const FString& Asset, const FString& Widget, con
     const FString Proposed = ExportWidgetField(Property, ProposedValue, Object);
     const FString LoadNote = bReference ? TEXT(" Exact reference validation can load the named asset and run native load hooks; no asset was saved.\n") : TEXT("");
     if (!bApply) return TEXT("preview: Widget property only; nothing changed.\n") + Header + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Proposed + TEXT("\n") + LoadNote + TEXT("Edit revalidates against current state. Compile/save are separate.");
-    if (Property->Identical(Live, ProposedValue)) return TEXT("unchanged: Property already has the requested value.\n") + Header + TEXT("\nvalue: ") + Before;
+    if (TurboMCPDataAssetValues::SameValue(Property, Live, ProposedValue)) return TEXT("unchanged: Property already has the requested value.\n") + Header + TEXT("\nvalue: ") + Before;
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetProperty", "Set widget property"), nullptr);
     Blueprint->Modify();
     Object->SetFlags(RF_Transactional);
@@ -883,7 +883,7 @@ FString ApplySlotFields(UObject* Slot, const TArray<FSlotFieldRequest>& Requests
         const FString Actual = ResolveWidgetFieldPath(Slot, Requests[Index].Path, Readback)
             ? ExportWidgetField(Readback.Leaf, Readback.Live, Slot) : FString(TEXT("<unavailable>"));
         OutLines.Add(FString::Printf(TEXT("%s = %s"), *Requests[Index].Path, *Actual));
-        if (Actual != Expected[Index])
+        if (!Actual.Equals(Expected[Index], ESearchCase::CaseSensitive))
             Mismatches.Add(FString::Printf(TEXT("%s requested %s, read back %s"), *Requests[Index].Path, *Expected[Index], *Actual));
     }
     return Mismatches.IsEmpty() ? FString() : TEXT("read-back differs: ") + FString::Join(Mismatches, TEXT("; "));

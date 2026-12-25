@@ -532,6 +532,39 @@ bool FTurboMCPWidgetTreeEditNoClearTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditValueCaseTest,
+	"TurboMCP.WidgetTreeEdit.ValueCase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditValueCaseTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	FFixture Fixture(UUserWidget::StaticClass(), UTurboMCPWidgetTreeEditPanel::StaticClass());
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP) || !TestNotNull(TEXT("Panel fixture"), Fixture.Root)) return false;
+	auto Add = [&Fixture](const TCHAR* Name, const TCHAR* Fields)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Fixture.Asset, Fixture.Root->GetName(), TEXT("/Script/UMG.TextBlock"), Name, Fields);
+	};
+	const FString Added = Add(TEXT("Title"), TEXT("{\"Label\":\"LOUD\"}"));
+	TestTrue(TEXT("The slot keeps this value: ") + Added, Added.StartsWith(TEXT("edited:")));
+	const FString Changed = Add(TEXT("Second"), TEXT("{\"Label\":\"Quiet\"}"));
+	TestTrue(TEXT("The answer reports the other letter case: ") + Changed, Changed.StartsWith(TEXT("error:"))
+		&& Changed.Contains(TEXT("Label requested Quiet, read back QUIET"), ESearchCase::CaseSensitive));
+	TestNull(TEXT("The failed add leaves no widget"), Fixture.Find(TEXT("Second")));
+	// A soft path is not a value field here, so these tools have no note about a missing asset.
+	const FString Soft = Add(TEXT("Third"), TEXT("{\"Icon\":\"/Game/Typo.Typo\"}"));
+	TestTrue(TEXT("A soft path is refused: ") + Soft, Soft.StartsWith(TEXT("error:")) && Soft.Contains(TEXT("Icon is not an editable value field")));
+
+	auto Set = [&Fixture](const TCHAR* Value)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Title"), TEXT("widget"), TEXT("Font.TypefaceFontName"), Value);
+	};
+	Set(TEXT("Regular"));
+	const FString Upper = Set(TEXT("REGULAR"));
+	TestTrue(TEXT("A change of letter case only is a change: ") + Upper, Upper.StartsWith(TEXT("edited:")) && Upper.Contains(TEXT("after: REGULAR"), ESearchCase::CaseSensitive));
+	const FString Same = Set(TEXT("REGULAR"));
+	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")));
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditAbstractTest,
 	"TurboMCP.WidgetTreeEdit.AbstractPreview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditAbstractTest::RunTest(const FString& Parameters)
