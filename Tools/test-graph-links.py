@@ -28,6 +28,7 @@ NAMES = (
     "TurboMCP.GraphLinks.RepointNewTargetPosition",
     "TurboMCP.GraphLinks.BatchWildcardSource",
     "TurboMCP.GraphLinks.PromotionOnSplitMacro",
+    "TurboMCP.GraphLinks.SharedActionList",
 )
 session = Session()
 session.connect()
