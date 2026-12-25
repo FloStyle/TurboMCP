@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "Tools" / "run-suites.ps1"
@@ -271,6 +272,18 @@ sys.exit(0)
         if entry and entry.get("logPath") and pathlib.Path(entry["logPath"]).is_file():
             text = pathlib.Path(entry["logPath"]).read_text(encoding="utf-8", errors="replace")
             record("H05 partial output is in the log", "will never finish" in text)
+
+        # --- H05: the catalog gives the deadline of a suite, and the override can only shorten it ---
+        rows = [{"id": "test-fake-hang", "timeout_seconds": 2}, {"id": "test-fake-pass", "timeout_seconds": 90}]
+        (fake / "catalog.json").write_text(json.dumps({"suites": rows}), encoding="utf-8")
+        started = time.monotonic()
+        code, out, manifest = run_runner(fake, "test-fake-hang", log_root=logs, timeout_s=500)
+        elapsed = time.monotonic() - started
+        entry = suite_entry(manifest, "test-fake-hang")
+        record("H05 the catalog deadline stops a suite, and a longer override does not extend it",
+               code != 0 and entry is not None and entry.get("timedOut") is True and elapsed < 120,
+               "%.0f s" % elapsed)
+        (fake / "catalog.json").unlink()
 
         # --- the child tree, not the machine ------------------------------------------------------
         unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
