@@ -11,6 +11,7 @@
 #include "TurboMCPGraphTextLex.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPPinLiteral.h"
@@ -672,7 +673,8 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		UEdGraphPin* To = nullptr;
 		if (!LinkPins(Target, Make.Link, From, To))
 		{
-			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: an end of the link %s is missing in the scratch copy."), Make.Line, *Make.Describe()));
+			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: an end of the link %s does not exist after the earlier edits of this text, because one of them changed the pins of its node. ")
+				TEXT("Apply those edits first, then read the graph again."), Make.Line, *Make.Describe()));
 			continue;
 		}
 		if (HasLink(From, To))
@@ -695,7 +697,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 				Make.Line, *Make.Describe(), *Response.Message.ToString()));
 			continue;
 		}
-		if (!Schema->TryCreateConnection(From, To) || !HasLink(From, To))
+		if (!TurboMCPGraphLinks::Connect(*Schema, From, To))
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: the schema did not make the link %s."), Make.Line, *Make.Describe()));
 		}
@@ -714,7 +716,8 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		if (!LinkPins(Target, Make.Link, From, To) || !HasLink(From, To))
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: another link of this text replaces the link %s, because the ")
-				TEXT("pin holds one link. Write one link per single-link pin."), Make.Line, *Make.Describe()));
+				TEXT("pin holds one link or because the other link changes the pins of the node. Write one link per single-link pin, or apply the links in two calls."),
+				Make.Line, *Make.Describe()));
 		}
 	}
 	if (Target->Nodes.Num() != Graph->Nodes.Num())
@@ -1095,7 +1098,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		{
 			return Fail(FString::Printf(TEXT("line %d: an end of the link %s disappeared at apply time"), Make.Line, *Make.Describe()));
 		}
-		if (!HasLink(From, To) && (!Schema->TryCreateConnection(From, To) || !HasLink(From, To)))
+		if (!HasLink(From, To) && !TurboMCPGraphLinks::Connect(*Schema, From, To))
 		{
 			return Fail(FString::Printf(TEXT("line %d: the schema did not make the link %s"), Make.Line, *Make.Describe()));
 		}

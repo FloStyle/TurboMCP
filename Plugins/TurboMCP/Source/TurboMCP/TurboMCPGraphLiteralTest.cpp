@@ -4,6 +4,7 @@
 #include "TurboMCPGraphTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "K2Node_MakeArray.h"
+#include "K2Node_Select.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 
@@ -230,6 +231,43 @@ bool FTurboMCPSplitPinTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Append edit refuses a link to a split input"), Append(F, ToSplit).Contains(Expected));
 	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
 	TestTrue(TEXT("A sub pin is accepted"), SetPin(F, Move, TEXT("NewLocation_X"), TEXT("5")).StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSelectIndexTest, "TurboMCP.GraphLinks.SelectIndex",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPSelectIndexTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("SelectIndex"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_Select* Select = F.Add<UK2Node_Select>([](UK2Node_Select*) {});
+	UK2Node_VariableGet* Mode = F.AddGetter(TEXT("ModeA"));
+	UK2Node_VariableGet* Names = F.AddGetter(TEXT("Names"));
+	const TCHAR* const EnumOption = TEXT("KeepRelative");
+	const FString Type = TurboMCPNodeId::GetNodeTypeId(Select);
+	const FString IndexLine = FString::Printf(TEXT(" Index (-> %s:ModeA)\n"), *F.Id(Mode));
+	const FString OptionLine = FString::Printf(TEXT(" \"Option 0\" (-> %s:Names)\n"), *F.Id(Names));
+	const FString Before = F.State();
+	// An enum on the index renames the option pins, so the link to `Option 0` cannot stay.
+	for (const FString& Lines : {OptionLine + IndexLine, IndexLine + OptionLine})
+	{
+		const FString Text = FString::Printf(TEXT("(\"%s\"\n%s)\n"), *Type, *Lines);
+		const FString Preview = AppendPreview(F, Text);
+		AddInfo(Preview);
+		TestTrue(TEXT("Append refuses a link that the enum removes"), Preview.Contains(TEXT("append preflight refused")));
+		const FString Patched = PatchPreview(F, Form(F, Select, Lines));
+		AddInfo(Patched);
+		TestTrue(TEXT("Patch refuses a link that the enum removes"), Patched.Contains(TEXT("refused line")));
+	}
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+
+	TestTrue(TEXT("Patch links the index"), Patch(F, Form(F, Select, IndexLine)).StartsWith(TEXT("changed:")));
+	TestNotNull(TEXT("The node has the option pins of the enum now"), Select->FindPin(EnumOption));
+	TestTrue(TEXT("Append links the index"), Append(F, FString::Printf(TEXT("(\"%s\"\n%s)\n"), *Type, *IndexLine)).StartsWith(TEXT("changed:")));
+	const bool bNewHasOption = F.Graph->Nodes.ContainsByPredicate([&](const UEdGraphNode* Node)
+		{ return Node != Select && Node->IsA<UK2Node_Select>() && Node->FindPin(EnumOption) != nullptr; });
+	TestTrue(TEXT("The new node has the option pins of the enum now"), bNewHasOption);
 	return !HasAnyErrors();
 }
 #endif
