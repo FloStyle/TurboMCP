@@ -41,31 +41,52 @@
 
 namespace
 {
-    FString CallerRoots(UEdGraphNode* Start)
+    /**
+     * The entry nodes that lead to each node of one graph, sorted and separated by commas.
+     *
+     * One walk for each entry node replaces one walk for each call node. The walk follows the execution flow, and from
+     * a node to the pure nodes that give it a value.
+     */
+    TMap<const UEdGraphNode*, FString> FindCallerRoots(const UEdGraph& Graph)
     {
-        TArray<UEdGraphNode*> Pending; Pending.Add(Start);
-        TSet<UEdGraphNode*> Seen;
-        TArray<FString> Roots;
-        for (int32 Index = 0; Index < Pending.Num(); ++Index)
+        TArray<TPair<FString, const UEdGraphNode*>> Entries;
+        for (const UEdGraphNode* Node : Graph.Nodes)
+            if (Node && (Node->IsA<UK2Node_Event>() || Node->IsA<UK2Node_FunctionEntry>()))
+                Entries.Emplace(TurboMCPNodeId::MakeForNode(Node, true), Node);
+        Entries.Sort([](const TPair<FString, const UEdGraphNode*>& A, const TPair<FString, const UEdGraphNode*>& B) { return A.Key < B.Key; });
+
+        TMap<const UEdGraphNode*, FString> Roots;
+        TArray<const UEdGraphNode*> Pending;
+        TSet<const UEdGraphNode*> Seen;
+        for (const TPair<FString, const UEdGraphNode*>& Entry : Entries)
         {
-            UEdGraphNode* Node = Pending[Index];
-            if (!Node || Seen.Contains(Node)) continue;
-            Seen.Add(Node);
-            if (Node->IsA<UK2Node_Event>() || Node->IsA<UK2Node_FunctionEntry>())
-                Roots.AddUnique(TurboMCPNodeId::MakeForNode(Node, true));
-            for (UEdGraphPin* Pin : Node->Pins)
+            Seen.Reset();
+            Seen.Add(Entry.Value);
+            Pending.Add(Entry.Value);
+            while (!Pending.IsEmpty())
             {
-                if (!Pin) continue;
-                // Walk exec predecessors; for a pure call first follow its value consumers.
-                const UK2Node* K2 = Cast<UK2Node>(Node);
-                const bool bPure = K2 && K2->IsNodePure();
-                if ((Pin->Direction == EGPD_Input && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-                    || (bPure && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec))
-                    for (UEdGraphPin* Other : Pin->LinkedTo) if (Other) Pending.Add(Other->GetOwningNode());
+                const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+                FString& Names = Roots.FindOrAdd(Node);
+                if (!Names.IsEmpty()) Names += TEXT(", ");
+                Names += Entry.Key;
+                for (const UEdGraphPin* Pin : Node->Pins)
+                {
+                    if (!Pin) continue;
+                    const bool bExec = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+                    if (bExec != (Pin->Direction == EGPD_Output)) continue;
+                    for (const UEdGraphPin* Linked : Pin->LinkedTo)
+                    {
+                        const UEdGraphNode* Other = Linked ? Linked->GetOwningNodeUnchecked() : nullptr;
+                        const UK2Node* Source = bExec ? nullptr : Cast<UK2Node>(Other);
+                        if (!Other || (!bExec && !(Source && Source->IsNodePure()))) continue;
+                        bool bSeen = false;
+                        Seen.Add(Other, &bSeen);
+                        if (!bSeen) Pending.Add(Other);
+                    }
+                }
             }
         }
-        Roots.Sort();
-        return Roots.IsEmpty() ? TEXT("no static entry path found") : FString::Join(Roots, TEXT(", "));
+        return Roots;
     }
 
 	/**
@@ -684,6 +705,13 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 	for (UEdGraph* Graph : InGraphs)
 	{
 		const FString GraphName = Graph->GetName();
+
+		const TMap<const UEdGraphNode*, FString> RootsByNode = FindCallerRoots(*Graph);
+		const auto CallerRoots = [&RootsByNode](const UEdGraphNode* InNode)
+		{
+			const FString* Names = RootsByNode.Find(InNode);
+			return Names ? *Names : FString(TEXT("no static entry path found"));
+		};
 
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
