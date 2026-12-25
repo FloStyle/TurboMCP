@@ -103,12 +103,19 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	Fixture.Prove(TEXT("FunctionFlags"), Source, [&] { return FTools::EditTurboMCPFunctionFlags(Asset, TEXT("Compute"), TEXT("true"), TEXT("true")); }, Asset);
 	Fixture.ProveWithFailure(TEXT("DispatcherAdd"), Source, [&] { return FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("OnScored"), TEXT("Value:int,Label:string")); }, Asset);
 	Fixture.ProveWithFailure(TEXT("FunctionAdd"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Measure"), TEXT("Value:int"), TEXT("Result:bool")); }, Asset);
+	Fixture.ProveWithFailure(TEXT("FunctionRename"), Source, [&] { return FTools::EditTurboMCPFunctionRename(Asset, TEXT("Refresh"), TEXT("Reload")); });
 	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh")); }, Asset);
 	// A call node without its function exists after this removal, so the add must refresh that node.
 	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"));
 	TestTrue(TEXT("The function of the call is absent: ") + Removed, Removed.StartsWith(TEXT("changed")) && !FunctionNamed(Owner, TEXT("Refresh")));
 	Fixture.ProveWithFailure(TEXT("FunctionAdd for an existing call"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Refresh")); }, Asset);
 	TestTrue(TEXT("The removal can be undone after the add was undone"), GEditor->UndoTransaction() && FunctionNamed(Owner, TEXT("Refresh")) == Refresh);
+
+	// A string default keeps its letter case, so a different case is a different default.
+	auto AddNote = [&](const TCHAR* Default) { return FTools::EditTurboMCPLocalVariableAdd(Asset, TEXT("Compute"), TEXT("Note"), TEXT("string"), Default); };
+	TestTrue(TEXT("The local is new"), AddNote(TEXT("Ready")).StartsWith(TEXT("edited")));
+	TestTrue(TEXT("The same default is no change"), AddNote(TEXT("Ready")).StartsWith(TEXT("unchanged")));
+	TestTrue(TEXT("A default in another letter case is refused"), AddNote(TEXT("ready")).StartsWith(TEXT("error: A local with this name")));
 
 	for (UBlueprint* const Blueprint : {Owner, Child})
 	{
