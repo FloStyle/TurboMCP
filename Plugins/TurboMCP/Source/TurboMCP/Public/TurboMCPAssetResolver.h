@@ -102,6 +102,8 @@ public:
 	 * Naming the ambiguity is only possible if the caller can ask for all the
 	 * candidates, so this is not an implementation detail.
 	 *
+	 * A redirector is returned only when no other asset matches.
+	 *
 	 * @param InName         The name to match.
 	 * @param bContainsMatch True for a substring match, false for a whole-name
 	 *                       match. Substring matching is what `R-ASSET-SEARCH`
@@ -111,6 +113,13 @@ public:
 		const FString& InName,
 		TArray<FResolved>& OutMatches,
 		bool bContainsMatch = false);
+
+	/**
+	 * The refusal for a name search while the asset registry scans, or an empty string when the search is reliable.
+	 *
+	 * A caller of FindAllByName MUST test this first, because an incomplete registry can hide a match.
+	 */
+	static FString RegistryScanError(const FString& InName);
 
 private:
 	/**
