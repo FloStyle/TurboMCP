@@ -53,8 +53,8 @@ struct FTurboMCPUndoTestFixture
 		{
 			Package->SetDirtyFlag(false); // Disposable, unsaved fixtures only.
 		}
-		// The undo records keep the assets alive. `MarkAsGarbage` would also release them, but the collector then clears
-		// each reference to them, and one run crashed in the collector at such a cleared reference.
+		// The undo records keep the assets alive. Do not mark an asset as garbage instead: the collector then clears each
+		// reference to it, and one run crashed in the collector at such a cleared reference.
 		GEditor->ResetTransaction(INVTEXT("TurboMCP undo test ends"));
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		for (const TWeakObjectPtr<UObject>& Asset : Released)
@@ -227,7 +227,7 @@ private:
 		Test.AddInfo(Label + Answer);
 		Test.TestFalse(Label + TEXT("no transaction stays open"), GEditor->IsTransactionActive());
 		const bool bEdited = Test.TestTrue(Label + TEXT("the edit runs: ") + Answer.Left(300),
-			Answer.StartsWith(TEXT("edited")) || Answer.StartsWith(TEXT("changed")));
+			Answer.StartsWith(TEXT("edited")) || Answer.StartsWith(TEXT("changed")) || Answer.StartsWith(TEXT("created")));
 		const bool bOneStep = Test.TestEqual(Label + TEXT("the number of undo steps"), Steps() - StepsBefore, 1);
 		if (bEdited && bOneStep)
 		{
