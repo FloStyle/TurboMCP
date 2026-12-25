@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Editor.h"
 #include "Engine/DataTable.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNameLength.h"
@@ -93,6 +94,47 @@ bool FTurboMCPDataTableUnnamedFieldsTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("The new row exists"), Row)) return false;
     for (TFieldIterator<FProperty> It(FTurboMCPValueRow::StaticStruct()); It; ++It)
         TestTrue(FString::Printf(TEXT("%s of the new row"), *It->GetName()), It->Identical_InContainer(Row, &Expected));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableLetterCaseTest,
+    "TurboMCP.DataTable.LetterCase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPDataTableLetterCaseTest::RunTest(const FString& Parameters)
+{
+    FValueTable Fixture;
+    FTurboMCPValueRow Start;
+    Start.Tag = TEXT("Plain");
+    Start.Label = TEXT("Plain");
+    Fixture.Table->AddRow(TEXT("Row"), Start);
+    Fixture.Package->SetDirtyFlag(false);
+    auto Has = [&](const TCHAR* Tag, const TCHAR* Label)
+    {
+        const FTurboMCPValueRow* Row = Fixture.Find(TEXT("Row"));
+        return Row && Row->Tag.ToString().Equals(Tag, ESearchCase::CaseSensitive) && Row->Label.Equals(Label, ESearchCase::CaseSensitive);
+    };
+
+    // The undo cannot restore the letter case of a name, so the tool must not write it and must give the reason.
+    const FString Name = Fixture.Edit(TEXT("Row = Tag=\"PLAIN\""));
+    TestTrue(TEXT("A new letter case of a name is not written: ") + Name, Name.StartsWith(TEXT("unchanged:")) && Name.Contains(TEXT("Only the letter case differs")));
+    TestTrue(TEXT("The name keeps its letter case"), Has(TEXT("Plain"), TEXT("Plain")));
+    TestFalse(TEXT("The package stays clean"), Fixture.Package->IsDirty());
+
+    // The other field of the same request is written, and one undo restores the complete row.
+    const FString Both = Fixture.Edit(TEXT("Row = Tag=\"PLAIN\", Label=\"PLAIN\""));
+    TestTrue(TEXT("A new letter case of a string is written: ") + Both, Both.StartsWith(TEXT("written: 1 row(s) set")) && Both.Contains(TEXT("field 'Tag' keeps its value")));
+    TestTrue(TEXT("Only the string has the new letter case"), Has(TEXT("Plain"), TEXT("PLAIN")));
+    GEditor->UndoTransaction();
+    TestTrue(TEXT("One undo restores the row"), Has(TEXT("Plain"), TEXT("Plain")));
+
+    // A removal starts the row again, but the result is still equal to the current row.
+    const FString Again = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Fixture.Table->GetPathName(), {TEXT("- Row"), TEXT("Row = Tag=\"PLAIN\", Label=\"Plain\"")});
+    TestTrue(TEXT("The row that is added again is unchanged: ") + Again, Again.StartsWith(TEXT("unchanged:")));
+    TestTrue(TEXT("The name still keeps its letter case"), Has(TEXT("Plain"), TEXT("Plain")));
+
+    // A new row has no old spelling.
+    Fixture.Edit(TEXT("New = Tag=\"DEFAULTTAG\""));
+    const FTurboMCPValueRow* New = Fixture.Find(TEXT("New"));
+    TestTrue(TEXT("A new row gets the requested spelling"), New && New->Tag.ToString().Equals(TEXT("DEFAULTTAG"), ESearchCase::CaseSensitive));
     return !HasAnyErrors();
 }
 
