@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -9,6 +11,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -32,6 +35,11 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 		const FTurboMCPTestAssets Inner;
 		TestEqual(TEXT("an asset of an earlier test is not reported"), Inner.NewPackages().Num(), 0);
 		Clean = Make(TEXT("Clean"));
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("TurboMCPTest", "TestAssets", "Test assets"));
+			Clean->Modify();
+		}
+		TestTrue(TEXT("the undo buffer holds the Blueprint"), GEditor->Trans->GetQueueLength() > 0);
 		Clean->GetPackage()->SetDirtyFlag(false);
 		Saved = Make(TEXT("Saved"));
 		FSavePackageArgs SaveArgs;
@@ -42,6 +50,7 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("a saved asset is reported"), Leaks.Contains(Saved->GetPackage()));
 		TestEqual(TEXT("each asset is reported once"), Leaks.Num(), 2);
 	}
+	TestEqual(TEXT("the undo buffer is empty"), GEditor->Trans->GetQueueLength(), 0);
 	TestFalse(TEXT("the clean Blueprint is released"), IsValid(Clean));
 	TestFalse(TEXT("the saved Blueprint is released"), IsValid(Saved));
 	TestFalse(TEXT("the file is deleted"), IFileManager::Get().FileExists(*File));
