@@ -12,7 +12,7 @@ import time
 import uuid
 from execution_runtime import ResourceLocks, canonical, run_owned
 from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine, DEFAULT_MCP_PORT, RUNNER_MCP_PORT, MCP_PORT_VARIABLE
-from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure, restored_side_effects
+from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure, displaced, restored_side_effects
 from engine_execution import preflight, finish_lease
 import engine_distribution
 import package_consumer
@@ -200,6 +200,10 @@ def main():
                     # run_owned has closed the Job Object before returning or raising.
                     preflight(engine,mcp_port)
                     report['restored_files']=restore(ROOT,run)
+                    report['displaced_files']=displaced(run)
+                    if report['displaced_files']:
+                        print('DISPLACED: %d changed fixture file(s); copies are in %s'
+                              %(len(report['displaced_files']),run/'displaced'),flush=True)
                     # An expected editor write outside the fixtures, restored and named, not hidden.
                     report['restored_side_effects']=restored_side_effects(run)
                     for name in report['restored_side_effects']:
