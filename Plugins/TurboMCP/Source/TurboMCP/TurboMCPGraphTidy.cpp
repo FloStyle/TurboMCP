@@ -3242,6 +3242,9 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             const FNode& Consumer=OutPlan.Nodes[Only->TargetNodeIndex];
             const double X=FMath::RoundToDouble(Consumer.PlannedX-Reader.Width-GetterClearance);
             if (X<=Reader.PlannedX) continue;
+            // A routed wire drops to a lowered merge beside the merge, so keep that corridor free of readers.
+            const int32* Before=Routing==TEXT("orthogonal")?OutPlan.MergePredecessors.Find(Only->TargetNodeIndex):nullptr;
+            if (Before && OutPlan.Nodes[*Before].PlannedY+OutPlan.Nodes[*Before].Height<Consumer.PlannedY) continue;
             bool Clear=true;
             for (int32 J=0;J<OutPlan.Nodes.Num();++J)
             {
@@ -5861,14 +5864,8 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
             }
         // The blocker of the candidate that got furthest is the reason a skipped route reports.
         int32 BlockedStep=-1; const TCHAR* BlockedKind=nullptr; FObstacle BlockedBy{0,0,0,0,INDEX_NONE};
-        // The first candidates are the vertical drops. A constant reader sits 4 units under the last segment,
-        // so when no candidate is clear, try the drops again with a reroute that can touch the top of a node.
-        const int32 DropCount=Wire.OutputPin->PinType.PinCategory==TEXT("exec")?VerticalChannels.Num():0;
-        for(int32 Try=0;Try<Candidates.Num()+DropCount;++Try)
+        for(TArray<FVector2D>& Candidate:Candidates)
         {
-            const bool bTouch=Try>=Candidates.Num();
-            if(bTouch && !Route.KnotPositions.IsEmpty()) break;
-            TArray<FVector2D>& Candidate=Candidates[bTouch?Try-Candidates.Num():Try];
             const TCHAR* HitKind=nullptr; FObstacle HitBy{0,0,0,0,INDEX_NONE}; int32 HitStep=-1;
             auto Fail=[&](int32 Step,const TCHAR* Kind,const FObstacle* Obstacle)
             {
@@ -5929,8 +5926,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                     }
                     if(!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || P.X<MIN_int32 || P.X>MAX_int32 || P.Y<MIN_int32 || P.Y>MAX_int32) bClear=false;
                     for(const FObstacle& Obstacle:Obstacles)
-                        if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B
-                            && P.Y+KnotSize.Y>Obstacle.T+(bTouch && Obstacle.NodeIndex!=INDEX_NONE?8:0)) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
+                        if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B && P.Y+KnotSize.Y>Obstacle.T) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
                     Previous=P+OutputOffset;
                 }
             }
