@@ -2092,8 +2092,8 @@ public:
     static FString EditTurboMCPWidgetRename(const FString& Asset, const FString& Widget, const FString& NewName);
 
 	/**
-	 * Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction.
-	 * Resolves all names before changing flags. Existing requested values are not counted as changes; names are deduplicated ignoring case.
+	 * Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save. One undo restores the flags.
+	 * Requires an idle editor outside PIE. Resolves all names before changing flags. Existing requested values are not counted as changes; names are deduplicated ignoring case.
 	 * Disabling is refused for the whole request if self-variable getter/setter nodes in this Blueprint still reference a selected widget. External/dynamic references are not checked. Repair references first.
 	 * This exposes existing widgets to graph logic; it does not create widgets, change appearance or connect nodes.
 	 * Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.
@@ -2153,8 +2153,8 @@ public:
 	static FString EditTurboMCPFunctionRemove(const FString& Asset, const FString& Name);
 
 	/**
-	 * Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile, save or dedicated undo transaction.
-	 * Rechecks bindings before removal and reports remaining delegate failures. Keeps other bindings and leaves reported call nodes unchanged. Does not validate bound functions or signatures.
+	 * Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings.
+	 * Requires an idle editor outside PIE. Rechecks bindings before removal and reports remaining delegate failures. Keeps other bindings and leaves reported call nodes unchanged. Does not validate bound functions or signatures.
 	 * @param Asset Required Widget Blueprint path or unique name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved and non-Widget Blueprint assets are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))

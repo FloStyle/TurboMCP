@@ -15,7 +15,7 @@ class UWidgetBlueprint;
 
 /** Inspect and remove widget bindings with missing widgets or delegates.
  * Delegate presence is not full binding validation. Call nodes are diagnostic only.
- * This helper does not reparent widgets, compile, save or create an undo transaction.
+ * This helper does not reparent widgets, compile or save. One undo restores the removed bindings.
  */
 class FTurboMCPWidgetRetarget
 {

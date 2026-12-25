@@ -20,7 +20,10 @@
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "ScopedTransaction.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPTransactionGuard.h"
 
 namespace
 {
@@ -287,6 +290,8 @@ FString FTurboMCPWidgetRetarget::Apply(const FPlan& InPlan)
 	// the loop.
 	TArray<FString> Removed;
 	int32 Remaining = 0;
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRetarget", "Remove broken widget bindings"), nullptr);
+	WidgetBlueprint->Modify();
 
 	for (int32 Index = WidgetBlueprint->Bindings.Num() - 1; Index >= 0; --Index)
 	{
@@ -311,11 +316,13 @@ FString FTurboMCPWidgetRetarget::Apply(const FPlan& InPlan)
 			continue;
 		}
 
-		Removed.Add(FString::Printf(TEXT("%s.%s"),
-			*Binding.ObjectName, *Binding.PropertyName.ToString()));
-		WidgetBlueprint->Modify();
+		Removed.Add(FString::Printf(TEXT("%s.%s, because %s"),
+			*Binding.ObjectName, *Binding.PropertyName.ToString(),
+			TargetWidget != nullptr ? TEXT("the widget's current class has no such delegate") : TEXT("the widget does not exist in the tree")));
 		WidgetBlueprint->Bindings.RemoveAt(Index);
 	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
 
 	FString Out = FString::Printf(TEXT("changed: removed %d binding(s) from %s"),
 		Removed.Num(), *Resolved.ObjectPath);
@@ -324,8 +331,7 @@ FString FTurboMCPWidgetRetarget::Apply(const FPlan& InPlan)
 
 	for (const FString& Name : Removed)
 	{
-		Out += FString::Printf(TEXT("\n  removed %s, because the widget's current class has no ")
-			TEXT("such delegate"), *Name);
+		Out += FString::Printf(TEXT("\n  removed %s"), *Name);
 	}
 
 	Out += FString::Printf(TEXT("\n%d call node(s) were reported and NOT touched, because ")
@@ -366,5 +372,6 @@ FString FTurboMCPWidgetRetarget::Apply(const FPlan& InPlan)
 
 	Out += TEXT("\n; changes are in memory; no compile or save was requested. Function and signature validity remain unchecked. Use EditTurboMCPCompile to validate, then EditTurboMCPSave when ready.");
 
+	Out += TEXT("\n; one undo restores the removed bindings.");
 	return Out;
 }
