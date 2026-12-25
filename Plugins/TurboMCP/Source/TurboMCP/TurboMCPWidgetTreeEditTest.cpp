@@ -339,4 +339,56 @@ bool FTurboMCPWidgetTreeEditAddAgainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The rename to the free name succeeds: ") + Renamed, Renamed.StartsWith(TEXT("edited:")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditRemoveTest,
+	"TurboMCP.WidgetTreeEdit.Remove", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditRemoveTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	const FBlueprintableFixture Blueprintable;
+	FFixture Fixture(UTurboMCPWidgetTreeEditFixture::StaticClass());
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+	Fixture.Place<UTextBlock>(TEXT("Title"), true);
+	Fixture.Place<UTextBlock>(TEXT("Source"), true);
+	Fixture.Place<UTextBlock>(TEXT("Called"), true);
+	UBorder* Box = Fixture.Place<UBorder>(TEXT("Box"), true);
+	UTextBlock* Inner = Fixture.BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Inner"));
+	Fixture.BP->WidgetVariableNameToGuidMap.Add(Inner->GetFName(), FGuid::NewGuid());
+	Box->AddChild(Inner);
+	Fixture.Compile();
+	if (!TestTrue(TEXT("The fixture compiles"), Fixture.IsCompiled())) return false;
+
+	auto Refuses = [&](const TCHAR* Widget, const TCHAR* Reason)
+	{
+		const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetRemove(Fixture.Asset, Widget);
+		TestTrue(FString::Printf(TEXT("The removal of %s is refused: %s"), Widget, *Preview), Preview.StartsWith(TEXT("unchanged:")) && Preview.Contains(Reason));
+	};
+	Refuses(TEXT("Title"), TEXT("required BindWidget property Title"));
+
+	FDelegateEditorBinding& Binding = Fixture.BP->Bindings.AddDefaulted_GetRef();
+	Binding.ObjectName = TEXT("Title");
+	Binding.PropertyName = TEXT("Text");
+	Binding.Kind = EBindingKind::Property;
+	Binding.SourcePath = FEditorPropertyPath({Fixture.BP->SkeletonGeneratedClass->FindPropertyByName(TEXT("Source")),
+		UTextBlock::StaticClass()->FindPropertyByName(TEXT("Text"))});
+	Refuses(TEXT("Source"), TEXT("designer binding of Title.Text reads Source"));
+	Fixture.BP->Bindings.Reset();
+
+	AddMemberCall(Fixture.BP, TEXT("Called"), UTextBlock::StaticClass()->FindFunctionByName(TEXT("SetText")));
+	Refuses(TEXT("Called"), TEXT("references this subtree"));
+
+	UUserWidget* Defaults = Fixture.BP->GeneratedClass->GetDefaultObject<UUserWidget>();
+	Defaults->SetDesiredFocusWidget(FName(TEXT("Inner")));
+	const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetRemove(Fixture.Asset, TEXT("Box"));
+	TestTrue(TEXT("The preview reports the desired focus: ") + Preview, Preview.StartsWith(TEXT("preview:")) && Preview.Contains(TEXT("desired focus: Inner")));
+	const FString Removed = UTurboMCPEditToolset::EditTurboMCPWidgetRemove(Fixture.Asset, TEXT("Box"));
+	TestTrue(TEXT("The removal succeeds: ") + Removed, Removed.StartsWith(TEXT("edited:")));
+	TestTrue(TEXT("The subtree is gone"), Fixture.Find(TEXT("Box")) == nullptr && Fixture.Find(TEXT("Inner")) == nullptr);
+	const FString Undone = Fixture.Undo();
+	TestTrue(TEXT("The asset undo accepts the removal: ") + Undone, Undone.StartsWith(TEXT("changed:")));
+	TestTrue(TEXT("The undo restores the subtree"), Fixture.Find(TEXT("Box")) == Box && Fixture.Find(TEXT("Inner")) == Inner && Inner->GetParent() == Box);
+	TestEqual(TEXT("The undo restores the desired focus"),
+		Fixture.BP->GeneratedClass->GetDefaultObject<UUserWidget>()->GetDesiredFocusWidgetName(), FName(TEXT("Inner")));
+	return !HasAnyErrors();
+}
 #endif
