@@ -670,7 +670,7 @@ FString FTurboMCPGraphText::RenderPinValue(const UEdGraphPin* InPin, EDetail InD
 	if (!InPin->DefaultTextValue.IsEmpty())
 	{
 		// `2.3`: text values are marked as text, not string.
-		return FString::Printf(TEXT("(text \"%s\")"), *InPin->DefaultTextValue.ToString());
+		return TEXT("(text ") + TurboMCPGraphTextLex::QuoteLiteral(InPin->DefaultTextValue.ToString()) + TEXT(")");
 	}
 
 	return FString();
