@@ -464,6 +464,62 @@ function Test-TurboMCPOwnsProcess {
     }
 }
 
+function Get-TurboMCPForeignEditorConflict {
+    <#
+    .SYNOPSIS
+        The shared resource that an editor of another project holds, or an empty string when it holds none.
+
+    .DESCRIPTION
+        Call it for an editor that `Test-TurboMCPOwnsProcess` does not claim. Such an editor is never stopped.
+        It blocks this repository only when a build or a suite run can collide with it: it runs from this
+        engine (a build can write the engine binaries that it loaded), it opened this project, or its command
+        line does not prove otherwise.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string] $CommandLine,
+        [Parameter(Mandatory)][AllowEmptyString()][string] $ExecutablePath,
+        [Parameter(Mandatory)][string] $Project,
+        [Parameter(Mandatory)][string] $Engine
+    )
+
+    if (-not $CommandLine -or -not $ExecutablePath) { return 'its command line could not be read' }
+    $named = Get-TurboMCPCommandLineProject -CommandLine $CommandLine
+    if (-not $named -or $named -notmatch '^([A-Za-z]:|\\)[\\/]') { return 'its command line names no absolute project path' }
+    try {
+        if ([IO.Path]::GetFullPath($named) -eq [IO.Path]::GetFullPath($Project)) { return 'it opened this project' }
+        $engineRoot = [IO.Path]::GetFullPath($Engine).TrimEnd('\') + '\'
+        $executable = [IO.Path]::GetFullPath($ExecutablePath)
+    } catch { return 'its command line could not be read' }
+    if ($executable.StartsWith($engineRoot, [StringComparison]::OrdinalIgnoreCase)) { return 'it runs from this engine' }
+    return ''
+}
+
+function Get-TurboMCPStopDecision {
+    <#
+    .SYNOPSIS
+        Whether a stop request can continue, from the owned and the foreign editors of the machine.
+
+    .DESCRIPTION
+        `Foreign` entries carry `Id` and `Conflict` (see `Get-TurboMCPForeignEditorConflict`). The answer never
+        permits a stop of a foreign editor, and no argument changes that. An owned editor can always be stopped.
+        Without one, a foreign editor that holds a shared resource is a refusal, because the caller must not
+        read "nothing to stop" as "the resource is free".
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]] $Owned,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]] $Foreign
+    )
+
+    $blocking = @($Foreign | Where-Object { $_.Conflict })
+    if ($Owned.Count -gt 0 -or $blocking.Count -eq 0) { return [pscustomobject]@{ Permitted = $true; Reason = '' } }
+    $reason = 'an editor is running that this repository does not own: pid ' +
+        ((@($blocking | ForEach-Object { "$($_.Id) ($($_.Conflict))" })) -join ', pid ') +
+        '. Nothing was stopped. Close it in the editor.'
+    return [pscustomobject]@{ Permitted = $false; Reason = $reason }
+}
+
 function Select-TurboMCPOwnedProcesses {
     <#
     .SYNOPSIS
