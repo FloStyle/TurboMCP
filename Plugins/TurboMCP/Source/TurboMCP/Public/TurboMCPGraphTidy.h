@@ -85,10 +85,6 @@ public:
 		bool bIsKnot = false;
 		bool bIsPure = false;
 		bool bIsGetter = false;
-
-		/** True when no entry point can reach it. Excluded from the layout, never moved. */
-		bool bUnreachable = false;
-
 	};
 
     /** A semantic execution block; spatial rows may contain several blocks. */
@@ -244,9 +240,6 @@ public:
 		/** How many pins the before-measure summed, so a caller can see the number's basis. */
 		int32 WireCount = 0;
 
-
-		/** Nodes no entry point reaches. Reported, and left exactly where they are. */
-		int32 UnreachableCount = 0;
 
 		/** Nodes whose planned position differs from the current one. */
 		int32 NodesToMove = 0;
