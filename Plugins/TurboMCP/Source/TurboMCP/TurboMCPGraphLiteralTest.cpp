@@ -408,4 +408,42 @@ bool FTurboMCPRepointNewTargetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The answer gives the position"), Answer.Contains(FString::Printf(TEXT("new node position: (%d, %d)"), New->NodePosX, New->NodePosY)));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTextLiteralTest, "TurboMCP.GraphLiterals.TextRoundtrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPTextLiteralTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("TextRoundtrip"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* Print = F.AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintText"));
+	TestTrue(TEXT("Fixture linked"), F.Link(Event, TEXT("then"), Print, TEXT("execute")));
+	const FString Value = TEXT("Say \"hi\" (now)\nand ; wait\\");
+	TestTrue(TEXT("Text is set"), SetPin(F, Print, TEXT("InText"), Value).StartsWith(TEXT("changed:")));
+	const FString Read = UTurboMCPReadToolset::ReadTurboMCPGraphLoad(F.Asset(), F.Graph->GetName(), TEXT("read"), TEXT("full"));
+	AddInfo(Read);
+	TArray<FString> Lines;
+	Read.ParseIntoArrayLines(Lines);
+	const FString* Line = Lines.FindByPredicate([](const FString& Each) { return Each.TrimStart().StartsWith(TEXT("InText ")); });
+	if (!TestNotNull(TEXT("The reader prints the text pin on one line"), Line)) return false;
+	TestTrue(TEXT("The reader marks and escapes the text"), Line->Contains(TEXT("(text \"Say \\\"hi\\\" (now)\\nand ; wait\\\\\")")));
+	// Only the literal part of the line, because the line can also close the form of the reader.
+	const int32 Start = Line->Find(TEXT("(text "));
+	const int32 End = Line->Find(TEXT("\")"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	const FString Literal = Line->Mid(Start, End + 2 - Start);
+	auto Current = [Print]() { return Print->FindPin(TEXT("InText"))->DefaultTextValue.ToString(); };
+	const FString Same = Patch(F, Form(F, Print, TEXT(" InText ") + Literal));
+	AddInfo(Same);
+	TestTrue(TEXT("Its own output changes nothing"), Same.StartsWith(TEXT("unchanged")) && !Same.Contains(TEXT("not a wire")) && !Same.Contains(TEXT("refused")));
+	TestTrue(TEXT("Another text"), SetPin(F, Print, TEXT("InText"), TEXT("Other")).StartsWith(TEXT("changed:")));
+	const FString Back = Patch(F, Form(F, Print, TEXT(" InText ") + Literal));
+	AddInfo(Back);
+	TestTrue(TEXT("Patch accepts the output of the reader"), Back.StartsWith(TEXT("changed:")));
+	TestEqualSensitive(TEXT("Patch writes the same text"), Current(), Value);
+	const FString Added = Append(F, FString::Printf(TEXT("(\"%s\"\n execute (-> %s:then)\n InText %s)\n"), *TurboMCPNodeId::GetNodeTypeId(Print), *F.Id(Print), *Literal));
+	AddInfo(Added);
+	TestTrue(TEXT("Append accepts the output of the reader"), Added.StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
 #endif
