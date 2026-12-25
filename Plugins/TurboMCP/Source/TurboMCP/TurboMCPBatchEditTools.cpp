@@ -275,13 +275,14 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
 
     const FString Payload = TEXT("[") + Operation(TEXT("first"), Source, Target, TEXT("then")) + TEXT(",")
         + Operation(TEXT("second"), Target, FinalTarget, TEXT("then")) + TEXT("]");
-    const FTurboMCPSourceSnapshot ControlSnapshot(Blueprint);
+    TOptional<FTurboMCPSourceSnapshot> ControlSnapshot;
+    ControlSnapshot.Emplace(Blueprint);
     FString Difference;
-    TestTrue(TEXT("Snapshot matches unchanged source objects"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("Snapshot matches unchanged source objects"), ControlSnapshot->Matches(Difference));
     Consumer->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("detect-this-change");
-    TestFalse(TEXT("Snapshot rejects an unrelated default change"), ControlSnapshot.Matches(Difference));
+    TestFalse(TEXT("Snapshot rejects an unrelated default change"), ControlSnapshot->Matches(Difference));
     Consumer->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("preserve-me");
-    TestTrue(TEXT("Snapshot matches restored default"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("Snapshot matches restored default"), ControlSnapshot->Matches(Difference));
     TArray<FBatchOperation> Ops;
     FString Error;
     if (!TestTrue(TEXT("Production batch planning succeeds"), ParseBatch(Payload, Ops, Error))) { AddError(Error); return false; }
@@ -317,7 +318,7 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     AddInfo(TEXT("B02: ") + ThirdResult);
     TestTrue(TEXT("B02: the third operation fails after two applied"), ThirdResult.StartsWith(TEXT("unchanged"))
         && ThirdResult.Contains(TEXT("failed id=third")) && ThirdResult.Contains(TEXT("appliedBeforeFailure=first,second")));
-    TestTrue(TEXT("B02: the source snapshot matches"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("B02: the source snapshot matches"), ControlSnapshot->Matches(Difference));
     TestTrue(TEXT("B02: only the original link remains"), Input->LinkedTo.Num() == 1 && Input->LinkedTo.Contains(OriginalOutput)
         && Target->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty() && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
     TestFalse(TEXT("B02: the clean flag is restored"), Package->IsDirty());
@@ -331,13 +332,14 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     AddInfo(TEXT("Failure before the first change: ") + EarlyResult);
     TestTrue(TEXT("A failure before the first change leaves the asset unchanged"), EarlyResult.StartsWith(TEXT("unchanged"))
         && EarlyResult.Contains(TEXT("rollback=nothing_recorded")) && EarlyResult.Contains(TEXT("recoveryRequired=false")));
-    TestTrue(TEXT("The source snapshot matches after the early failure"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("The source snapshot matches after the early failure"), ControlSnapshot->Matches(Difference));
     TestFalse(TEXT("The early failure keeps the clean flag"), Package->IsDirty());
     TestFalse(TEXT("The early failure does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
     TestTrue(TEXT("A second batch edit is accepted"), UTurboMCPEditToolset::EditTurboMCPBatchEdit(Payload).StartsWith(TEXT("changed")));
-    TestTrue(TEXT("The undo of the second batch edit runs"), GEditor->UndoTransaction(false) && ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("The undo of the second batch edit runs"), GEditor->UndoTransaction(false) && ControlSnapshot->Matches(Difference));
 
     // The undo invalidates the dependency cache of a compiled asset. That is no source difference and needs no recovery.
+    ControlSnapshot.Reset(); // The compile replaces objects that a snapshot holds.
     FKismetEditorUtilities::CompileBlueprint(Blueprint);
     Ops.Reset();
     if (!TestTrue(TEXT("Compiled baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
