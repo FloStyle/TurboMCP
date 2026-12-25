@@ -19,6 +19,7 @@
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_Variable.h"
 #include "K2Node_GetClassDefaults.h"
 #include "WidgetBlueprint.h"
@@ -205,6 +206,9 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
             if (const auto* Defaults=Cast<UK2Node_GetClassDefaults>(Node))
                 if (DerivesFrom(Defaults->GetInputClass(),Owner))
                     References |= Defaults->FindPin(Variable.VarName)!=nullptr;
+            // A bound event stores only the variable name, and it does not implement ReferencesVariable.
+            if (const auto* Event=Cast<UK2Node_ComponentBoundEvent>(Node))
+                References |= Inherits && Event->GetComponentPropertyName()==Variable.VarName;
             if (const auto* K2=Cast<UK2Node>(Node))
                 References |= K2->ReferencesVariable(Variable.VarName,Owner->SkeletonGeneratedClass);
             if (References) return TEXT("error: Variable is referenced by node ")+Node->GetPathName()+TEXT(". Remove or rewire the reference explicitly first; no nodes or variables were removed.");
@@ -828,6 +832,9 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
             }
             else
             {
+                const auto* Event = Cast<UK2Node_ComponentBoundEvent>(Node);
+                if (Event && Inherits && Event->GetComponentPropertyName() == Variable.VarName)
+                    return Refuse(TEXT("A bound event uses the variable. Delete the event or rename the variable in the Blueprint editor: ") + Node->GetPathName());
                 const auto* Defaults = Cast<UK2Node_GetClassDefaults>(Node);
                 const auto* K2 = Cast<UK2Node>(Node);
                 if ((Defaults && DerivesFrom(Defaults->GetInputClass(), Owner) && Defaults->FindPin(Variable.VarName))

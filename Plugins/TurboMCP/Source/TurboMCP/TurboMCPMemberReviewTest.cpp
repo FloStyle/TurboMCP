@@ -15,7 +15,13 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "Components/PrimitiveComponent.h"
+#include "Engine/TimelineTemplate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_Timeline.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -200,6 +206,68 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
     TestFalse(TEXT("A long name default is refused"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Name), Default).IsEmpty());
     TestTrue(TEXT("A long string default is accepted"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_String), Default).IsEmpty());
     TestTrue(TEXT("A long enumerator is refused"), UTurboMCPPreviewToolset::PreviewTurboMCPEnumAdd(TEXT("/Game/Tests/E_Long"), Long).StartsWith(TEXT("error:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberBoundEventTest, "TurboMCP.Members.BoundEventUse",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberBoundEventTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_BoundEvent"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint)) return false;
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Hit"), Type(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Free"), Type(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+    if (!TestTrue(TEXT("Blueprint compiles"), Compiles(Blueprint))) return false;
+    UK2Node_ComponentBoundEvent* Event = AddNode<UK2Node_ComponentBoundEvent>(Blueprint->UbergraphPages[0], [&](UK2Node_ComponentBoundEvent& Node)
+    {
+        Node.InitializeComponentBoundEventParams(FindFProperty<FObjectProperty>(Blueprint->SkeletonGeneratedClass, TEXT("Hit")),
+            FindFProperty<FMulticastDelegateProperty>(UPrimitiveComponent::StaticClass(), TEXT("OnComponentHit")));
+    });
+    if (!TestTrue(TEXT("Blueprint with the event compiles"), Compiles(Blueprint))) return false;
+    const FString Asset = Blueprint->GetPathName();
+    const FString Removal = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("Hit"));
+    TestTrue(TEXT("Removal names the event: ") + Removal, Removal.StartsWith(TEXT("error:")) && Removal.Contains(Event->GetName()));
+    const FString Rename = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("Hit"), TEXT("Impact"));
+    TestTrue(TEXT("Rename names the event: ") + Rename, Rename.StartsWith(TEXT("error:")) && Rename.Contains(Event->GetName()));
+    TestTrue(TEXT("A variable without an event is accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("Free")).StartsWith(TEXT("preview:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberNodeDataTest, "TurboMCP.Members.RemovedNodeData",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberNodeDataTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_NodeData"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !GEditor) return false;
+    UEdGraph* Graph = Blueprint->UbergraphPages[0];
+    UTimelineTemplate* Template = FBlueprintEditorUtils::AddNewTimeline(Blueprint, TEXT("Fade"));
+    UK2Node_Timeline* Timeline = AddNode<UK2Node_Timeline>(Graph, [&](UK2Node_Timeline& Node) { Node.TimelineName = TEXT("Fade"); Node.TimelineGuid = Template->TimelineGuid; });
+    UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(Graph, NAME_None, RF_Transactional);
+    Graph->AddNode(Collapsed, false, false); Collapsed->CreateNewGuid(); Collapsed->PostPlacedNewNode(); Collapsed->AllocateDefaultPins();
+    UK2Node_CustomEvent* Event = AddNode<UK2Node_CustomEvent>(Graph, [](UK2Node_CustomEvent& Node) { Node.CustomFunctionName = TEXT("Ping"); });
+    if (!TestTrue(TEXT("Blueprint compiles"), Compiles(Blueprint))) return false;
+    if (!TestEqual(TEXT("One timeline"), Blueprint->Timelines.Num(), 1) || !TestEqual(TEXT("One inner graph"), Graph->SubGraphs.Num(), 1)) return false;
+    const FString Nodes = FString::Printf(TEXT("[\"%s\",\"%s\",\"%s\"]"), *Timeline->GetPathName(), *Collapsed->GetPathName(), *Event->GetPathName());
+    const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphRemove(Blueprint->GetPathName(), Graph->GetName(), Nodes, TEXT("[]"));
+    AddInfo(Preview);
+    TestTrue(TEXT("The preview keeps the timeline"), Blueprint->Timelines.Num() == 1 && Template->GetOuter() == Blueprint->GeneratedClass);
+    TestTrue(TEXT("The preview keeps the inner graph"), Graph->SubGraphs.Num() == 1 && Collapsed->BoundGraph);
+    const FString Edit = UTurboMCPEditToolset::EditTurboMCPGraphRemove(Blueprint->GetPathName(), Graph->GetName(), Nodes, TEXT("[]"));
+    AddInfo(Edit);
+    TestTrue(TEXT("Nodes removed"), Edit.StartsWith(TEXT("changed")));
+    TestEqual(TEXT("The timeline template is removed"), Blueprint->Timelines.Num(), 0);
+    TestEqual(TEXT("The inner graph is removed"), Graph->SubGraphs.Num(), 0);
+    TestNull(TEXT("The skeleton has no event"), Blueprint->SkeletonGeneratedClass->FindFunctionByName(TEXT("Ping")));
+    TestTrue(TEXT("Blueprint compiles after the removal"), Compiles(Blueprint));
+    TestTrue(TEXT("One undo"), GEditor->UndoTransaction());
+    TestEqual(TEXT("Undo restores the timeline"), Blueprint->Timelines.Num(), 1);
+    TestEqual(TEXT("Undo restores the inner graph"), Graph->SubGraphs.Num(), 1);
+    TestTrue(TEXT("Undo restores the nodes"), Graph->Nodes.Contains(Timeline) && Graph->Nodes.Contains(Collapsed) && Graph->Nodes.Contains(Event));
+    TestTrue(TEXT("Blueprint compiles after the undo"), Compiles(Blueprint));
     return true;
 }
 #endif
