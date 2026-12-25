@@ -29,7 +29,7 @@ NEEDS = {
     "nothing, static": [
         "audit-tool-coverage.py", "audit-suite-quality.py", "check-plugin.py",
         "check-refs.py", "count-plan.py", "check-suite-shapes.py", "make-questions-index.py",
-        "make-tools-doc.py", "apply-license-header.ps1", "common.ps1", "tmcp_paths.py",
+        "apply-license-header.ps1", "common.ps1", "tmcp_paths.py",
         "license-header.txt",
     ],
     "a running editor": [
