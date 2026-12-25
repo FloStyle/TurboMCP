@@ -33,6 +33,7 @@ CASES
     E07  the client's identity for a lost response-> an unknown-outcome error, never a silent replay
 """
 
+import importlib.util
 import json
 import os
 import pathlib
@@ -40,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 from execution_runtime import canonical
 
@@ -508,6 +510,27 @@ def main():
         code, out = ps_json(            "$t = Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT; Write-Output ('HITS:' + $t.Count)",
             {"text": setup_text})
         record("E04 setup-engine.ps1 no longer instructs a token in a URL", "HITS:0" in out, out.strip()[-140:])
+
+        # --- E07: the probe names a foreign editor of another checkout ---------------------------------
+        def probe_owner(lines, exit_code=0):
+            """owner_check of check-mcp-server.py, with the answer of its process query replaced."""
+            def query(_command, stdout, **_options):
+                stdout.write(lines)
+                return subprocess.CompletedProcess(_command, exit_code)
+            with patch.object(probe.subprocess, "run", query):
+                return probe.owner_check(str(repo_project))
+
+        spec = importlib.util.spec_from_file_location("probe", ROOT / "Tools" / "check-mcp-server.py")
+        probe = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / "Tools"))
+        spec.loader.exec_module(probe)
+        slashes = str(repo_project).replace("\\", "/").upper()
+        record("E07 the probe accepts the editor of this checkout",
+               probe_owner('12|"UnrealEditor.exe" "%s"\n' % slashes)[0] is True)
+        ok, why = probe_owner('12|"UnrealEditor.exe" "%s"\n' % foreign_project)
+        record("E07 the probe refuses the same project file name in another checkout", ok is False, why[:120])
+        ok, why = probe_owner("", exit_code=1)
+        record("E07 the probe refuses when the process query fails", ok is False, why[:120])
 
         # --- E07: the client's identity for an ambiguous mutation --------------------------------------
         client = ROOT / "Tools" / "tmcp.py"
