@@ -282,15 +282,14 @@ def main():
                              size="40x40")
     empty_key = re.search(r"refer to it later as (\w{6})", empty_box)
     empty_key = empty_key.group(1) if empty_key else None
+    check("the empty box was created and has a key", empty_key is not None, empty_box[:200])
     if empty_key:
         created.append(empty_key)
-    if empty_key:
         # The box is 40x40 at the node's corner, so it cannot contain it.
         listing = comment(session, "fit")
         check("a box too small to hold its node is reported as holding nothing",
-              "hold NOTHING" in listing or "no box is empty" in listing, listing[-300:])
-        if "hold NOTHING" in listing:
-            check("the empty box is named by its key", empty_key in listing, listing[-200:])
+              "hold NOTHING" in listing and empty_key in listing.split("hold NOTHING", 1)[-1],
+              listing[-300:])
         comment_edit(session, "delete", box=empty_key)
 
     print()
