@@ -302,7 +302,7 @@ FString FTurboMCPBlueprintRead::RenderManifest(const UBlueprint* InBlueprint, co
 	}
 	if (Graphs.Num() > MaxManifestNames)
 	{
-		Out += FString::Printf(TEXT("\n    (%d more, at detail signatures or above)"),
+		Out += FString::Printf(TEXT("\n    (%d more; pass part of a graph name in GraphFilter to select them)"),
 			Graphs.Num() - MaxManifestNames);
 	}
 
