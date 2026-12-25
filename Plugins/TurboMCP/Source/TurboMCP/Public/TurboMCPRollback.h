@@ -9,6 +9,8 @@
 
 #include "CoreMinimal.h"
 
+class FProperty;
+
 /** What a rollback did with the transaction that a failed edit owns. */
 enum class ETurboMCPUndo : uint8
 {
@@ -54,6 +56,12 @@ struct FTurboMCPRollback
 
 	/** `EndAndUndo` for a caller that needs one answer: true when no recorded change remains. */
 	static bool EndAndUndoActiveTransaction();
+
+	/**
+	 * True when the undo of the editor can revert a change from A to B, two values of Property. An undo record
+	 * compares names without letter case, so the engine drops a record where only the case of a name differs.
+	 */
+	static bool CanRevert(const FProperty& Property, const void* A, const void* B);
 
 	/** One sentence for the answer of the tool. It does not claim a verified restoration. */
 	static const TCHAR* Describe(ETurboMCPUndo Result);

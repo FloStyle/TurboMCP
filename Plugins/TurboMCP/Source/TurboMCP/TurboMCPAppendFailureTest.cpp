@@ -62,7 +62,6 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
     Package->SetDirtyFlag(false);
     const FGuid SourceId = Source->NodeGuid, ConsumerId = Consumer->NodeGuid, TargetId = Target->NodeGuid;
 
-    for (bool bJoined : {false, true})
     {
         FTurboMCPGraphAppend::FPlan Plan;
         FString Report, Error;
@@ -77,10 +76,7 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
         Plan.Nodes[0].Pins.Add(BadPin);
         // Bypass only scratch preflight, which would catch this deliberately malformed plan.
         // The production mutation core creates a node before looking up this missing pin.
-        TUniquePtr<FScopedTransaction> Caller;
-        if (bJoined) Caller = MakeUnique<FScopedTransaction>(NSLOCTEXT("TurboMCP", "AppendFailureCaller", "Append failure test caller"));
-        TestFalse(TEXT("Mutation core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false, bJoined));
-        Caller.Reset();
+        TestFalse(TEXT("Mutation core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false));
         TestTrue(TEXT("Failure occurs after node creation at pin lookup"), Error.Contains(TEXT("has no pin named 'MissingPinForFailureTest'")));
         TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
         TestFalse(TEXT("No false no-write claim"), Error.Contains(TEXT("NOTHING was written")));

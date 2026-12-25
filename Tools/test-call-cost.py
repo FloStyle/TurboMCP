@@ -45,6 +45,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tmcp import EDIT_TOOLSET, READ_TOOLSET, Session  # noqa: E402
 
+# A row of "SLOWEST BY DURATION": the UTC time of the call, then its duration.
+SLOWEST_LINE = re.compile(r"\d{4}-\d{2}-\d{2}T.*\d ?ms\b")
+
 failures = []
 checks_run = [0]
 
@@ -232,7 +235,7 @@ def main():
     # has recorded ten times, and this instance was mine.
     slowest_line = next((l for l in slowest_section.splitlines() if "|" in l), "")
     check("the slowest call is NAMED, with a timestamp and a duration",
-          slowest_line.strip().startswith("2026") and "ms" in slowest_line,
+          SLOWEST_LINE.match(slowest_line.strip()) is not None,
           "line=[%s] section=[%s]" % (slowest_line.strip(), slowest_section.strip()[:160]))
 
     # ---------------------------------------------------------------------------------------------
@@ -327,7 +330,9 @@ def main():
     total_in_full = re.search(
         r"counts:\s*\d+ call\(s\) from \d+ record\(s\) in the log,\s*(\d+) considered", text)
     check("the cap does NOT reduce how many entries were considered",
-          total_in_cap is not None and total_in_full is not None,
+          # The calls between the two reads can only add records.
+          total_in_cap is not None and total_in_full is not None
+          and int(total_in_cap.group(1)) >= int(total_in_full.group(1)),
           "cap=%s full=%s" % (total_in_cap and total_in_cap.group(1),
                               total_in_full and total_in_full.group(1)))
 

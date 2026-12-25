@@ -22,7 +22,7 @@ def main():
         print("RESULT: FAIL (editor connection)"); return 1
     read_args = {"asset": ASSET, "graphName": GRAPH, "detail": "full", "format": "read", "offset": 0, "maxChars": 24000, "revision": "", "entryFilter": ""}
     before = session.call(READ_TOOLSET, "ReadTurboMCPGraphLoad", read_args)
-    if before.startswith("error:") or "!! isError" in before:
+    if before.startswith("error:"):
         print("RESULT: FAIL (graph read failed: %s)" % before); return 1
     keys = re.findall(r"/Game/Tests/TurboMCPAcceptance\.TurboMCPAcceptance:%s:([0-9a-f]{6}) ; class K2Node_CallFunction" % GRAPH, before)
     if len(keys) < 3:
@@ -48,7 +48,9 @@ def main():
         preview.startswith("preview:") and "reader(s) would move" in preview,
         "unchanged:" in refusal and "NoSuchPin" in refusal,
         edit.startswith("changed:") and "1 reader(s)" in edit,
-        (":%s)" % keys[2]) in after,
+        # The input of the reader names its source, so the source must change in the graph and not only in the answer.
+        (":%s)" % keys[0]) in before and (":%s)" % keys[2]) not in before,
+        (":%s)" % keys[2]) in after and (":%s)" % keys[0]) not in after,
     ]
     for ok in checks: print("  %s" % ("ok" if ok else "FAIL"))
     print("RESULT: %s" % ("PASS" if all(checks) else "FAIL"))

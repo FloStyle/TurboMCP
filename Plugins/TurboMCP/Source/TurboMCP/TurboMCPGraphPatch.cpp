@@ -16,6 +16,7 @@
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPPinLiteral.h"
+#include "TurboMCPSourceSnapshot.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -857,7 +858,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		return false;
 	}
 
-	// Record the state before the change. The report and the rollback check compare against it.
+	// Record the state before the change. The read-back compares against it.
 	const int32 NodesBefore = Graph->Nodes.Num();
 	const TSet<FGuid> GuidsBefore = CollectNodes(Graph);
 	auto SameNodes = [&]() -> bool
@@ -873,15 +874,6 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		return false;
 	}
 
-	struct FPinBefore
-	{
-		FGuid Node;
-		FString Pin;
-		FString Value;
-		TObjectPtr<UObject> Object;
-		FText Text;
-	};
-	TArray<FPinBefore> PinsBefore;
 	for (const FUpdate& Update : InPlan.Updates)
 	{
 		UEdGraphNode* Node = TurboMCPGraphScratch::ByGuid(Graph, Update.NodeGuid);
@@ -892,13 +884,11 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		}
 		for (const TurboMCPGraphTextLex::FPinForm& Pin : Update.Pins)
 		{
-			const UEdGraphPin* Current = PinByName(Node, Pin.Name);
-			if (Current == nullptr)
+			if (PinByName(Node, Pin.Name) == nullptr)
 			{
 				OutError = FString::Printf(TEXT("unchanged: line %d: pin '%s' is missing after planning; preview again; no write attempted"), Pin.Line, *Pin.Name);
 				return false;
 			}
-			PinsBefore.Add(FPinBefore{Update.NodeGuid, Pin.Name, Current->DefaultValue, Current->DefaultObject, Current->DefaultTextValue});
 		}
 	}
 
@@ -940,7 +930,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		OutError = TEXT("unchanged: undo is unavailable, so the graph patch was not started");
 		return false;
 	}
-	const bool bDirtyBefore = Blueprint->GetOutermost()->IsDirty();
+	const FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
 	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext,
 		NSLOCTEXT("TurboMCP", "GraphPatch", "TurboMCP patch a graph"), nullptr);
 	// Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
@@ -952,40 +942,11 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		return false;
 	}
 
-	// The full state that one undo must give back: node set, links, the described defaults and the dirty flag.
-	auto RestorationVerified = [&]() -> bool
-	{
-		if (Blueprint->GetOutermost()->IsDirty() != bDirtyBefore || !SameNodes()) return false;
-		TSet<FLinkId> LinksNow;
-		CollectLinks(Graph, LinksNow);
-		if (!SameLinks(LinksNow, LinksBefore)) return false;
-		for (const FPinBefore& Before : PinsBefore)
-		{
-			const UEdGraphPin* Pin = PinByName(TurboMCPGraphScratch::ByGuid(Graph, Before.Node), Before.Pin);
-			if (Pin == nullptr || !Pin->DefaultValue.Equals(Before.Value, ESearchCase::CaseSensitive) || Pin->DefaultObject != Before.Object
-				|| !Pin->DefaultTextValue.EqualTo(Before.Text))
-			{
-				return false;
-			}
-		}
-		return true;
-	};
 	auto Fail = [&](const FString& Reason) -> bool
 	{
 		// End this scope exactly once, then undo only the record that this call owns.
 		Transaction.Reset();
-		const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-		const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-		const bool bUndone = Buffer->ActiveCount == 0 && Record != nullptr && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-		// Inside a host undo capture the capture keeps a transaction open, so the owned undo cannot run.
-		if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-		const bool bVerified = bUndone && RestorationVerified();
-		OutError = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("%s: %s; %s; compile=not_run; save=not_requested"),
-			bVerified ? TEXT("unchanged") : TEXT("partial"), *Reason,
-			bVerified ? TEXT("rollback=complete; the node set, the links, the described pin defaults and the dirty state match the state before the call")
-				: (bUndone ? TEXT("rollback=undo_applied; restoration=not_verified; inspect the graph before retrying")
-					: TEXT("rollback=failed or left to the undo of the host; inspect the graph before retrying"))),
-			bVerified ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
+		OutError = Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Reason, FTurboMCPRollback::UndoEndedTransaction(OwnedId));
 		return false;
 	};
 

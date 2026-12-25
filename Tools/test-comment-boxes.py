@@ -257,19 +257,15 @@ def main():
     fitted = comment_edit(session, "fit")
     print(fitted)
     print()
-    check("it opens with changed: or unchanged:",
-          fitted.startswith("changed:") or fitted.startswith("unchanged:"), fitted[:70])
-    check("it reports each box it touched or none", "->" in fitted or "unchanged" in fitted)
-    # THE EMPTY-BOX SENTENCE IS REQUIRED ONLY WHEN THERE ARE EMPTY BOXES. The first version demanded
-    # it unconditionally and went red on a graph where every box was full — a tool reporting
-    # `fitted 3` and nothing else was right, and the CHECK was wrong.
+    check("it opens with changed:", fitted.startswith("changed:"), fitted[:70])
+    # The set call above gave this box a size that does not fit its node.
+    check("it reports the new size of the box that did not fit",
+          re.search(r"(?m)^\s*%s\b.*: 600x400 -> \d+x\d+" % re.escape(first_key), fitted) is not None, fitted[:300])
+    # The sentence is required only when there is an empty box.
     if "LEFT ALONE" in fitted or "hold NOTHING" in fitted:
         check("when an empty box is left alone, the reason is given",
               "no size to fit" in fitted or "hold nothing" in fitted.lower(),
               fitted[-260:])
-    else:
-        check("with no empty box, none is claimed",
-              "LEFT ALONE" not in fitted, fitted[-200:])
 
     print()
     print("=== a box holding nothing is listed, and fit does not shrink it away ===")
@@ -283,15 +279,14 @@ def main():
                              size="40x40")
     empty_key = re.search(r"refer to it later as (\w{6})", empty_box)
     empty_key = empty_key.group(1) if empty_key else None
+    check("the empty box was created and has a key", empty_key is not None, empty_box[:200])
     if empty_key:
         created.append(empty_key)
-    if empty_key:
         # The box is 40x40 at the node's corner, so it cannot contain it.
         listing = comment(session, "fit")
         check("a box too small to hold its node is reported as holding nothing",
-              "hold NOTHING" in listing or "no box is empty" in listing, listing[-300:])
-        if "hold NOTHING" in listing:
-            check("the empty box is named by its key", empty_key in listing, listing[-200:])
+              "hold NOTHING" in listing and empty_key in listing.split("hold NOTHING", 1)[-1],
+              listing[-300:])
         comment_edit(session, "delete", box=empty_key)
 
     print()

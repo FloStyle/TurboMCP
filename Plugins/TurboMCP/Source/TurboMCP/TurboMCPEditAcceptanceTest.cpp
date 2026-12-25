@@ -261,7 +261,7 @@ bool FTurboMCPPreviewIsolationTest::RunTest(const FString& Parameters)
         BadPin.Name = TEXT("MissingPin");
         BadPin.Value = TEXT("1");
         Plan.Nodes[0].Pins.Add(BadPin);
-        TestFalse(TEXT("Timeline append fails after the spawner"), FTurboMCPGraphAppend::ExecuteGraph(Plan, F.Blueprint, F.Graph, Report, Error, false, false));
+        TestFalse(TEXT("Timeline append fails after the spawner"), FTurboMCPGraphAppend::ExecuteGraph(Plan, F.Blueprint, F.Graph, Report, Error, false));
         AddInfo(Error);
         TestEqual(TEXT("Rollback restores the graph"), GraphState(F.Graph), Before);
         TestEqual(TEXT("Rollback removes the template"), F.Blueprint->Timelines.Num(), 0);

@@ -12,7 +12,7 @@ import time
 import uuid
 from execution_runtime import ResourceLocks, canonical, run_owned
 from tmcp_paths import ENGINE_TARGETS, expected_engine, find_engine, DEFAULT_MCP_PORT, RUNNER_MCP_PORT, MCP_PORT_VARIABLE
-from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure, restored_side_effects
+from execution_recovery import atomic_json, snapshot, restore, pending, collect_failure, displaced, restored_side_effects
 from engine_execution import preflight, finish_lease
 import engine_distribution
 import package_consumer
@@ -98,6 +98,15 @@ def commands(request, engine):
     return steps
 
 
+def child_environment(inherited):
+    """The caller's environment without automation overrides and common credential variables.
+
+    A TMCP_* variable of an earlier focused run would make a suite skip its main case.
+    """
+    return {k:v for k,v in inherited.items() if not k.upper().startswith(('TURBOMCP_','TMCP_'))
+            and not any(w in k.upper() for w in ('TOKEN','SECRET','PASSWORD','API_KEY','AUTHORIZATION'))}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile',choices=['fast','offline','persistence-native',*ENGINE_PROFILES],default='fast')
@@ -128,8 +137,7 @@ def main():
     if not consumer:
         run.mkdir(parents=True)
         run_created=True
-    # Remove inherited automation overrides and common credential variables from children.
-    env={k:v for k,v in os.environ.items() if not k.startswith('TURBOMCP_') and not any(w in k.upper() for w in ('TOKEN','SECRET','PASSWORD','API_KEY','AUTHORIZATION'))}
+    env=child_environment(os.environ)
     env['PYTHONIOENCODING']='utf-8';env['MSBUILDDISABLENODEREUSE']='1'
     context={'repo':canonical(ROOT),'engine':engine,'pid':os.getpid(),'token':secrets.token_hex(32)}
     context_path=run/'context.json'
@@ -200,6 +208,10 @@ def main():
                     # run_owned has closed the Job Object before returning or raising.
                     preflight(engine,mcp_port)
                     report['restored_files']=restore(ROOT,run)
+                    report['displaced_files']=displaced(run)
+                    if report['displaced_files']:
+                        print('DISPLACED: %d changed fixture file(s); copies are in %s'
+                              %(len(report['displaced_files']),run/'displaced'),flush=True)
                     # An expected editor write outside the fixtures, restored and named, not hidden.
                     report['restored_side_effects']=restored_side_effects(run)
                     for name in report['restored_side_effects']:

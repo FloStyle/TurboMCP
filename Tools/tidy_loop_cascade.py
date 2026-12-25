@@ -1180,6 +1180,11 @@ def record_visual_review(call, evidence, persist):
         call('EditTurboMCPAssetUndo', asset=item['asset'], confirm=confirm.group(1))
 
 
+def edit_agrees(preview, edit):
+    """The edit uses the options of the preview, so it changes the graph exactly when the preview would apply."""
+    return edit.startswith('changed:') == ('WOULD APPLY:' in preview)
+
+
 def record_compact_candidates(call, evidence, persist, comments_only=False):
     """Retain failures and verify read-back/undo; visual acceptance is separate."""
     cases = [('cascade', evidence['asset'], 'LoopCascade', []),
@@ -1205,6 +1210,9 @@ def record_compact_candidates(call, evidence, persist, comments_only=False):
         if row['after_preview_positions'] != row['before_positions'] or row['after_preview_graph'] != row['before_graph']:
             raise RuntimeError(name+': compact preview changed the graph')
         row['edit']=call('EditTurboMCPGraphTidy',**args)
+        if not edit_agrees(row['preview'], row['edit']):
+            raise RuntimeError(name + ': the preview and the edit do not agree: '
+                               + row['preview'].splitlines()[0] + ' / ' + row['edit'].splitlines()[0])
         row['after_graph']=read_complete_graph(call,asset,graph)
         row['after_positions']=read_positions(call,asset,graph)
         row['reader_equal']=row['after_graph']==row['before_graph']
@@ -1318,6 +1326,12 @@ def record_compact_candidates(call, evidence, persist, comments_only=False):
         persist()
 
 
+def blocked(scope):
+    """End a focused run whose checks passed. It is no pass, because the suite did not run."""
+    print('RESULT: BLOCKED (focused run: ' + scope + ')', flush=True)
+    return 3
+
+
 def run():
     root = Path(__file__).resolve().parents[1]
     context = json.loads(Path(os.environ['TURBOMCP_EXECUTION_CONTEXT']).read_text(encoding='utf-8'))
@@ -1342,8 +1356,7 @@ def run():
         print(answer, flush=True)
         if entry['state'] != 'Success' or entry['errors']:
             raise RuntimeError('Focused Tidy feedback regression failed')
-        print('RESULT: PASS (focused Tidy feedback only; not cascade acceptance)', flush=True)
-        return
+        return blocked('Tidy feedback only; not cascade acceptance')
     # A tracked selection survives the supervisor's deliberate environment filter.
     scenario = json.loads((root / 'Tests' / 'tidy-loop-cascade.json').read_text(encoding='utf-8'))
     subset = os.environ.get('TURBOMCP_TIDY_BASELINE_SUBSET', scenario.get('run_subset', 'all'))
@@ -1405,8 +1418,7 @@ def run():
             evidence['stage'] = 'focused_routing_checks_passed_visual_acceptance_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (focused J2 routing only; full cascade and visual acceptance remain pending)')
-            return
+            return blocked('J2 routing only; full cascade and visual acceptance remain pending')
         if subset == 'preview':
             # Narrow native rendering check, not a substitute for cascade acceptance.
             record_event_regressions(call, evidence, persist, only_case='J2')
@@ -1427,15 +1439,13 @@ def run():
             evidence['stage'] = 'detail_preview_immutability_passed_image_review_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (focused J2 preview only; screenshot inspection and cascade acceptance remain pending)')
-            return
+            return blocked('J2 preview only; screenshot inspection and cascade acceptance remain pending')
         if subset == 'events':
             record_event_regressions(call, evidence, persist)
             evidence['stage'] = 'event_baselines_recorded_acceptance_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (J1/J2/J6 baseline checkpoint only; full fixture and acceptance not run)')
-            return
+            return blocked('J1/J2/J6 baseline checkpoint only; full fixture and acceptance not run')
         asset = '/Game/Tests/TidyFixture_LoopCascade_' + uuid.uuid4().hex
         evidence['asset'] = asset
         call('PreviewTurboMCPFunctionLibraryCreate', packagePath=asset)
@@ -1502,22 +1512,19 @@ def run():
             evidence['stage'] = 'focused_cascade_routing_passed_visual_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (cascade routing only; visual review pending)', flush=True)
-            return
+            return blocked('cascade routing only; visual review pending')
         record_baseline(call, evidence, persist)
         if os.environ.get('TMCP_TIDY_CASCADE_VISUAL') == '1':
             record_loop_locals(call, evidence, persist, keep_for_layout=True)
             record_visual_review(call, evidence, persist)
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (cascade visual capture only; review the images)', flush=True)
-            return
+            return blocked('cascade visual capture only; review the images')
         record_scoped_loop_boundary(call, evidence, persist)
         if subset == 'boundary':
             evidence['stage'] = 'scoped_loop_boundary_passed_full_cascade_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (focused J5 boundary only; full cascade and visual acceptance remain pending)')
-            return
+            return blocked('J5 boundary only; full cascade and visual acceptance remain pending')
         record_loop_locals(call, evidence, persist)
         record_scoped_regression(call, evidence, persist)
         record_break_regression(call, evidence, persist)
@@ -1546,6 +1553,7 @@ def run():
         persist()
         print('Evidence: ' + str(directory), flush=True)
         print('RESULT: PASS (baseline evidence checkpoint only; layout acceptance remains false)')
+        return 0
     except Exception as error:
         evidence['failure'] = str(error)
         evidence['stage'] = 'failed'

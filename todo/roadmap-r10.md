@@ -24,7 +24,7 @@ R18
 - Help/trap data loads from the plugin identity, including renamed mount folders.
 
 ## Verification
-- `python Tools/make-tools-doc.py`
+- `python Tools/test-tool-parameters.py`
 - `python Tools/test-traps-plugin-identity.py`
 - `python Tools/execute-tests.py --profile engine --suites test-agent-help,test-call-cost --execute`
 
@@ -69,7 +69,6 @@ Reviewed at private main `6aee9dfd92a4c06a73e89c091973f982d715b7a2`. These sourc
 
 - [Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp](../Plugins/TurboMCP/Source/TurboMCP/TurboMCPAgentHelp.cpp)
 - [Plugins/TurboMCP/Source/TurboMCP/TurboMCPTraps.cpp](../Plugins/TurboMCP/Source/TurboMCP/TurboMCPTraps.cpp)
-- [Tools/make-tools-doc.py](../Tools/make-tools-doc.py)
 - [README.md](../README.md)
 
 Starting checks for the assigned follow-up:
