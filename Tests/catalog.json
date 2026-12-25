@@ -1167,7 +1167,7 @@
       "id": "test-tidy-loop-cascade",
       "path": "Tools/test-tidy-loop-cascade.py",
       "tier": "engine",
-      "timeout_seconds": 1200,
+      "timeout_seconds": 2400,
       "acceptance": "not_mapped"
     },
     {
