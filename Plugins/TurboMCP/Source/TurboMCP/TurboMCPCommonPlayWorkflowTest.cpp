@@ -570,6 +570,15 @@ static TArray<FString> PlayTargetTokens(const FString& List)
     return Tokens;
 }
 
+// The project setting "Skip Assigning Gamepad to Player 1", restored at the end of a test.
+struct FSkipGamepadSetting
+{
+    const bool Saved=GetDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds;
+    FSkipGamepadSetting() {Set(false);}
+    ~FSkipGamepadSetting() {Set(Saved);}
+    static void Set(bool Value) {GetMutableDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds=Value;}
+};
+
 // Two clients in one process. It owns only the PIE session it starts and never saves editor preferences or project assets.
 class FPlayTargetProbe : public IAutomationLatentCommand
 {
@@ -582,7 +591,9 @@ class FPlayTargetProbe : public IAutomationLatentCommand
     double Next=0;
     FMenuIsolation Menus;
     FString Evidence;
+    FSkipGamepadSetting SkipGamepad;
     FString GamepadHold;
+    int32 GamepadCase=0;
     int32 GamepadTarget=1;
     bool WasActive=false;
     bool OwnsPlay=false;
@@ -712,11 +723,14 @@ public:
             Test->TestTrue(TEXT("Selected player received key"),Worlds[0]->GetFirstPlayerController()->IsInputKeyDown(EKeys::K));
             Test->TestFalse(TEXT("Other player did not receive key"),Worlds[1]->GetFirstPlayerController()->IsInputKeyDown(EKeys::K));
             Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[0],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
-            GamepadTarget=1;Stage=3;return false;
+            Stage=3;return false;
         }
         if (Stage==3)
         {
-            // Gamepad to each client in turn. Isolation is the contract: never the other client.
+            // Gamepad to each client in turn, with the skip setting off and then on. Each client has one player,
+            // so the setting has no next player to redirect to, and each hold must reach its own client.
+            GamepadTarget=1-GamepadCase%2;
+            FSkipGamepadSetting::Set(GamepadCase>=2);
             // An axis, not a face button: CommonUI consumes face buttons as UI actions before the player.
             Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("focus"),TEXT(""),TEXT(""),TEXT("")));
             GamepadHold=UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("hold"),TEXT("Gamepad_RightX"),TEXT("0.5"),TEXT("1"));Record(GamepadHold);
@@ -727,20 +741,12 @@ public:
             const bool SelectedDown=Worlds[GamepadTarget]->GetFirstPlayerController()->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f;
             const bool OtherDown=Worlds[1-GamepadTarget]->GetFirstPlayerController()->GetInputAnalogKeyState(EKeys::Gamepad_RightX)!=0.f;
             Test->TestFalse(TEXT("Gamepad input did not reach the other client"),OtherDown);
-            if (GamepadHold.StartsWith(TEXT("error:")))
-            {
-                Test->TestTrue(TEXT("Gamepad refusal states that no input was sent"),GamepadHold.Contains(TEXT("no input was sent"),ESearchCase::IgnoreCase));
-                Test->TestFalse(TEXT("Refused gamepad input reached no client"),SelectedDown);
-            }
-            else
-            {
-                Test->TestTrue(TEXT("Selected client received the gamepad axis"),SelectedDown);
-                Record(UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[GamepadTarget]));
-                Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
-            }
-            Record(FString::Printf(TEXT("Gamepad result for client %d: %s; selected player axis set: %s"),GamepadTarget,
-                GamepadHold.StartsWith(TEXT("error:"))?TEXT("refused"):TEXT("admitted"),SelectedDown?TEXT("yes"):TEXT("no")));
-            if (GamepadTarget==1) {GamepadTarget=0;Stage=3;return false;}
+            Test->TestTrue(FString::Printf(TEXT("Gamepad hold for client %d is admitted: %s"),GamepadTarget,*GamepadHold),GamepadHold.StartsWith(TEXT("play input: routed ")));
+            Test->TestTrue(TEXT("Selected client received the gamepad axis"),SelectedDown);
+            Record(UTurboMCPReadToolset::ReadTurboMCPPlayInputState(Tokens[GamepadTarget]));
+            Record(UTurboMCPEditToolset::EditTurboMCPPlayInput(Tokens[GamepadTarget],TEXT("release"),TEXT(""),TEXT(""),TEXT("")));
+            if (++GamepadCase<4) {Stage=3;return false;}
+            FSkipGamepadSetting::Set(false);
             // Each client window is captured by its token.
             for (int32 Index=0;Index<2;++Index)
             {
@@ -779,6 +785,7 @@ class FSplitScreenLoop : public IAutomationLatentCommand
     TArray<FString> Tokens;
     FMenuIsolation Menus;
     FString Evidence;
+    FSkipGamepadSetting SkipGamepad;
     FPlatformUserId SecondUser=PLATFORMUSERID_NONE;
     int32 Stage=0;
     double Next=FPlatformTime::Seconds()+2;
@@ -875,6 +882,7 @@ public:
                 TGuardValue<bool> Offset(GetMutableDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds,true);
                 Test->TestTrue(TEXT("A redirected gamepad key refuses"),Input(Tokens[0],TEXT("hold"),TEXT("Gamepad_RightX"),TEXT("0.5"),TEXT("1")).Contains(TEXT("would redirect this input to the next local player")));
             }
+            // The same key is admitted without the setting.
             HoldAxis(0);Stage=4;return false;
         }
         case 4:

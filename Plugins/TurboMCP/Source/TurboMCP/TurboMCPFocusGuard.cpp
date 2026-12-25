@@ -177,7 +177,7 @@ bool FTurboMCPFocusGuard::IsActive()
 	return GInstalled;
 }
 
-bool FTurboMCPFocusGuard::HasRememberedWindow()
+void*& FTurboMCPFocusGuard::RememberedWindowForTest()
 {
-	return GPreviousForeground != nullptr;
+	return GPreviousForeground;
 }
