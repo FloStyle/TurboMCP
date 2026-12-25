@@ -39,7 +39,8 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
         return Refuse(TEXT("An idle editor game thread outside PIE and active transactions is required."));
     if (AddToSourceControl && !Save)
         return Refuse(TEXT("AddToSourceControl requires Save=true. No asset was created."));
-    UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+    // A name or path of NAME_SIZE characters or more stops the editor when the engine makes an FName from it.
+    UClass* Class = ClassPath.Len() < NAME_SIZE ? FindObject<UClass>(nullptr, *ClassPath) : nullptr;
     if (!IsValid(Class) || Class->GetPathName() != ClassPath || !Class->IsChildOf(UDataAsset::StaticClass()) ||
         Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Transient) ||
         Class->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
@@ -51,7 +52,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
         return Refuse(TEXT("The class default object is not initialized. Initialize the class explicitly before creating an asset."));
     TStrongObjectPtr<UClass> HeldClass(Class);
     FText Reason;
-    if (!PackagePath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(PackagePath, false, &Reason))
+    if (PackagePath.Len() >= NAME_SIZE || !PackagePath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(PackagePath, false, &Reason))
         return Refuse(TEXT("PackagePath must be a new /Game package path without an object suffix or extension. ") + Reason.ToString());
     FString Filename;
     if (!FPackageName::TryConvertLongPackageNameToFilename(PackagePath, Filename, FPackageName::GetAssetPackageExtension()))
@@ -72,7 +73,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     TArray<FString> Notes;
     for (const auto& Item : FieldsJSON->Values)
     {
-        FProperty* Property = FindFProperty<FProperty>(Class, *Item.Key);
+        FProperty* Property = Item.Key.Len() < NAME_SIZE ? FindFProperty<FProperty>(Class, *Item.Key) : nullptr;
         FString Value, Error;
         if (!Property || Property->ArrayDim != 1 || !Property->HasAnyPropertyFlags(CPF_Edit) ||
             Property->HasAnyPropertyFlags(CPF_EditConst | CPF_Transient | CPF_Deprecated | CPF_DisableEditOnTemplate) ||
