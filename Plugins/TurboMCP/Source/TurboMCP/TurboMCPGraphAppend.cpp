@@ -771,7 +771,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 				// Only an existing node can have a split pin. A created end has no node here.
 				auto SplitIssueOf = [](const UEdGraphNode* Node, const FString& Name, EEdGraphPinDirection Direction)
 				{
-					const UEdGraphPin* End = Node != nullptr ? Node->FindPin(FName(*Name), Direction) : nullptr;
+					const UEdGraphPin* End = Node != nullptr ? Node->FindPin(Name, Direction) : nullptr;
 					return End != nullptr ? TurboMCPPinLiteral::SplitPinIssue(*End) : FString();
 				};
 				FString SplitIssue = SplitIssueOf(ToNode, NewLink.ToPin, EGPD_Input);
@@ -799,7 +799,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 			for (const TurboMCPGraphTextLex::FPinForm& Pin : Form.Pins)
 			{
 				if (TurboMCPGraphTextLex::ValueIsALink(Pin.Value) || Pin.Value.IsEmpty() || Pin.Value == TEXT("self")) continue;
-				const UEdGraphPin* Current = Existing->FindPin(FName(*Pin.Name), EGPD_Input);
+				const UEdGraphPin* Current = Existing->FindPin(Pin.Name, EGPD_Input);
 				TurboMCPPinLiteral::FValue Value;
 				FString Unused;
 				if (Current != nullptr && TurboMCPPinLiteral::Parse(*K2Schema, *Current, Unquote(Pin.Value), Value, Unused) && Value.Matches(*Current)) continue;

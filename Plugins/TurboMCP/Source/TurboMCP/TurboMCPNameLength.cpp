@@ -9,6 +9,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Class.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -61,6 +62,30 @@ bool TurboMCPNameLength::FitsPin(const FEdGraphPinType& InType, const FString& I
 		&& Category != UEdGraphSchema_K2::PC_Class && Category != UEdGraphSchema_K2::PC_Interface
 		&& Category != UEdGraphSchema_K2::PC_SoftObject && Category != UEdGraphSchema_K2::PC_SoftClass
 		&& !Cast<UEnum>(InType.PinSubCategoryObject.Get()));
+}
+
+bool TurboMCPNameLength::FitsImport(const FProperty& InProperty, const FString& InText)
+{
+	if (Fits(InText)) { return true; }
+	const FProperty* Property = &InProperty;
+	while (const FArrayProperty* Array = CastField<FArrayProperty>(Property)) { Property = Array->Inner; }
+	// A string importer makes no name. A text importer makes one only for the table of a LOCTABLE reference.
+	if (CastField<FStrProperty>(Property) || (CastField<FTextProperty>(Property) && !InText.Contains(TEXT("LOCTABLE")))) { return true; }
+
+	int32 Length = 0;
+	TCHAR Quote = 0;
+	for (int32 Index = 0; Index < InText.Len(); ++Index)
+	{
+		const TCHAR Character = InText[Index];
+		const bool bQuote = Quote ? Character == Quote : Character == TEXT('"') || Character == TEXT('\'');
+		if (bQuote) { Quote = Quote ? 0 : Character; }
+		// An escaped quote does not end the token.
+		else if (Quote && Character == TEXT('\\')) { ++Index; }
+		const bool bDelimiter = !Quote && (Character == TEXT('(') || Character == TEXT(')') || Character == TEXT(',') || Character == TEXT('='));
+		Length = bQuote || bDelimiter ? 0 : Length + 1;
+		if (Length > MaxLength) { return false; }
+	}
+	return true;
 }
 
 bool TurboMCPNameLength::CheckArguments(const UFunction& InFunction, const FString& InJson, FString& OutError)
