@@ -339,7 +339,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 
 		UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
 		if (Blueprint->FunctionGraphs.Contains(Graph))
-			return FString::Printf(TEXT("partial: the editor created '%s' instead of '%s', and cleanup left that graph present. Inspect it before retrying; no save was requested."), *Actual, *Wanted);
+			return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("partial: the editor created '%s' instead of '%s', and cleanup left that graph present. Inspect it before retrying; no save was requested."), *Actual, *Wanted), ETurboMCPResultRollback::Failed);
 
 		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("unchanged: the engine would not create a function named '%s' and made ")
@@ -359,9 +359,9 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	{
 		UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
 		const bool bRemoved = !Blueprint->FunctionGraphs.Contains(Graph);
-		return FString::Printf(TEXT("%s: the new function '%s' has no unique entry node; cleanup=%s. Other asset effects were not restored; inspect before retrying."),
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("%s: the new function '%s' has no unique entry node; cleanup=%s. Other asset effects were not restored; inspect before retrying."),
 			bRemoved ? TEXT("error") : TEXT("partial"), *Wanted,
-			bRemoved ? TEXT("graph removed") : TEXT("graph still present"));
+			bRemoved ? TEXT("graph removed") : TEXT("graph still present")), ETurboMCPResultRollback::Failed);
 	}
 	for (const FSignaturePin& Pin : Inputs)
 	{
@@ -372,9 +372,9 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
         {
             UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
             const bool bRemoved = !Blueprint->FunctionGraphs.Contains(Graph);
-            return FString::Printf(TEXT("%s: signature pin '%s' could not be created with the requested name/type/direction; new function cleanup=%s"),
+            return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("%s: signature pin '%s' could not be created with the requested name/type/direction; new function cleanup=%s"),
                 bRemoved ? TEXT("error") : TEXT("partial"), *Pin.Name,
-                bRemoved ? TEXT("removed") : TEXT("not_confirmed"));
+                bRemoved ? TEXT("removed") : TEXT("not_confirmed")), ETurboMCPResultRollback::Failed);
         }
 	}
 	UK2Node_FunctionResult* Result = nullptr;
@@ -385,9 +385,9 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 		{
 			UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
 			const bool bRemoved = !Blueprint->FunctionGraphs.Contains(Graph);
-		return FString::Printf(TEXT("%s: the new function '%s' has no result node; cleanup=%s. Other asset effects were not restored; inspect before retrying."),
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("%s: the new function '%s' has no result node; cleanup=%s. Other asset effects were not restored; inspect before retrying."),
 			bRemoved ? TEXT("error") : TEXT("partial"), *Wanted,
-			bRemoved ? TEXT("graph removed") : TEXT("graph still present"));
+			bRemoved ? TEXT("graph removed") : TEXT("graph still present")), ETurboMCPResultRollback::Failed);
 		}
 		for (const FSignaturePin& Pin : Outputs)
 		{
@@ -398,9 +398,9 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
         {
             UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
             const bool bRemoved = !Blueprint->FunctionGraphs.Contains(Graph);
-            return FString::Printf(TEXT("%s: signature pin '%s' could not be created with the requested name/type/direction; new function cleanup=%s"),
+            return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("%s: signature pin '%s' could not be created with the requested name/type/direction; new function cleanup=%s"),
                 bRemoved ? TEXT("error") : TEXT("partial"), *Pin.Name,
-                bRemoved ? TEXT("removed") : TEXT("not_confirmed"));
+                bRemoved ? TEXT("removed") : TEXT("not_confirmed")), ETurboMCPResultRollback::Failed);
         }
 		}
 	}
@@ -471,7 +471,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 
 	Out += bComplete ? TEXT("\n; the change is in memory and NOT saved. Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.")
         : TEXT("\n; partial change remains in memory; save=not_requested.");
-	return Out;
+	return bComplete ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }
 
 FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
@@ -524,7 +524,7 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
         for (UEdGraph* Candidate : Blueprint->FunctionGraphs)
             if (Candidate && NameMatches(Candidate->GetFName(), Wanted)) bStillPresent = true;
         if (bStillPresent)
-            return FString::Printf(TEXT("partial: function removal did not remove '%s'; inspect the graph before retrying; save=not_requested"), *Wanted);
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: function removal did not remove '%s'; inspect the graph before retrying; save=not_requested"), *Wanted), ETurboMCPResultRollback::NotSupported);
 		const FNameCheck AfterCheck = CheckName(Blueprint, Wanted);
 
 		FString Out = FString::Printf(TEXT("changed: removed function '%s' from %s"),

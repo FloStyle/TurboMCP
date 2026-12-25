@@ -19,8 +19,7 @@ TOOLS_DIR = os.path.join(REPO, "Tools")
 
 # Suites that are not acceptance tests of a tool, so a tool named only there is not covered.
 NON_ACCEPTANCE = {"tmcp.py", "check-includes.py", "check-mcp-server.py", "test-helper.py",
-                  "make-acceptance-asset.ps1", "start-editor.ps1", "build-test-graph.py",
-                  "make-test-blueprint.py"}
+                  "make-acceptance-asset.ps1", "start-editor.ps1", "make-test-blueprint.py"}
 
 
 def split_parameters(params_text):

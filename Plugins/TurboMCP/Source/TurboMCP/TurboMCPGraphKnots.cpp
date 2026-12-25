@@ -1108,21 +1108,21 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 
 	if (Created.Num() == 0)
 	{
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %d wire(s) were planned and none was successfully routed. ")
 			TEXT("Restoration is not verified; inspect links and unsaved changes before saving.%s%s"),
 			Pending.Num(),
 			Failed.Num() > 0 ? *FString::Printf(TEXT(" Failed: %s"),
 				*FString::Join(Failed, TEXT("; "))) : TEXT(""),
 			Skipped.Num() > 0 ? *FString::Printf(TEXT(" Skipped: %s"),
-				*FString::Join(Skipped, TEXT("; "))) : TEXT(""));
+				*FString::Join(Skipped, TEXT("; "))) : TEXT("")), ETurboMCPResultRollback::Failed);
 	}
 
     FString MeasurementError;
     if (!FTurboMCPGraphTidy::PrepareAlignment(Resolved.Blueprint, Graph, MeasurementError))
     {
         Graph->MarkPackageDirty();
-        return TEXT("partial: reroutes were inserted but geometry could not be remeasured; inspect or undo before saving. ") + MeasurementError;
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: reroutes were inserted but geometry could not be remeasured; inspect or undo before saving. ") + MeasurementError, ETurboMCPResultRollback::NotSupported);
     }
 	// 4. RE-MEASURE, WITH THE SAME CODE THAT MEASURED BEFORE.
 	//
@@ -1209,7 +1209,7 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		Graph->MarkPackageDirty();
 		Out += TEXT(" Unsaved changes are retained. Inspect the graph and its links before saving; compilation and behavior were not checked.");
 
-		return Out;
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::Failed);
 	}
 
 	FString Out = FString::Printf(
@@ -1233,6 +1233,10 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	{
 		Out += FString::Printf(TEXT("Skipped, because the graph changed since the preview: %s\n"),
 			*FString::Join(Skipped, TEXT("; ")));
+	}
+	if (Failed.Num() > 0 || Skipped.Num() > 0)
+	{
+		return TurboMCPPartial(Failed.Num() > 0 ? ETurboMCPRefusal::EngineError : ETurboMCPRefusal::StaleState, Out, /*bChanged=*/true);
 	}
 	return Out;
 }

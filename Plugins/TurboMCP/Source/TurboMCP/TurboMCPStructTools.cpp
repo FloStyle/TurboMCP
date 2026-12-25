@@ -88,8 +88,9 @@ FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
 		FTurboMCPSourceControlWrite::Plan(Targets), TEXT("EditTurboMCPStructFields"));
 
-	FString Out = FTurboMCPStruct::ApplyFields(Plan);
+	ETurboMCPRefusal Partial = ETurboMCPRefusal::None;
+	FString Out = FTurboMCPStruct::ApplyFields(Plan, Partial);
 	Out += TEXT("\n\n");
 	Out += CheckoutReport;
-	return Out;
+	return Partial == ETurboMCPRefusal::None ? Out : TurboMCPFail(Partial, Out, ETurboMCPResultRollback::NotSupported);
 }
