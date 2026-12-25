@@ -357,37 +357,25 @@ namespace TurboMCPNodeId
 			return StandardKeyDigits;
 		}
 
-		const FString Mine = InGuid.ToString(EGuidFormats::DigitsLower);
-		int32 Digits = StandardKeyDigits;
-
-		// Grow one digit at a time while some other node shares the prefix. The
-		// loop is bounded by the GUID's own length, so it always ends.
-		while (Digits < Mine.Len())
+		// The key is a prefix of the hexadecimal GUID, so it needs one digit more than the longest shared
+		// prefix. This runs for each printed ID, so it compares integers and builds no string.
+		int32 Shared = 0;
+		for (const UEdGraphNode* Node : InGraph->Nodes)
 		{
-			const FString Prefix = Mine.Left(Digits);
-			bool bClash = false;
-
-			for (const UEdGraphNode* Node : InGraph->Nodes)
+			if (Node == nullptr || Node->NodeGuid == InGuid)
 			{
-				if (Node == nullptr || Node->NodeGuid == InGuid)
+				continue;
+			}
+			for (int32 Word = 0; Word < 4; ++Word)
+			{
+				if (const uint32 Difference = Node->NodeGuid[Word] ^ InGuid[Word])
 				{
-					continue;
-				}
-				if (Node->NodeGuid.ToString(EGuidFormats::DigitsLower).StartsWith(Prefix))
-				{
-					bClash = true;
+					Shared = FMath::Max(Shared, Word * 8 + static_cast<int32>(FMath::CountLeadingZeros(Difference)) / 4);
 					break;
 				}
 			}
-
-			if (!bClash)
-			{
-				return Digits;
-			}
-			++Digits;
 		}
-
-		return Mine.Len();
+		return FMath::Max(StandardKeyDigits, Shared + 1);
 	}
 
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName, int32& OutMatchCount)
