@@ -8,6 +8,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPResult.h"
 
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -263,31 +264,17 @@ FString UTurboMCPReadToolset::ReadTurboMCPTypeFind(const FString& Words, const F
 	}
 	if (Registry != nullptr && (WantedKind == TEXT("any") || WantedKind == TEXT("struct") || WantedKind == TEXT("enum")))
 	{
+		const FTopLevelAssetPath StructClass(TEXT("/Script/CoreUObject"), TEXT("UserDefinedStruct"));
+		const FTopLevelAssetPath EnumClass(TEXT("/Script/Engine"), TEXT("UserDefinedEnum"));
+		FARFilter Filter;
+		if (WantedKind != TEXT("enum")) { Filter.ClassPaths.Add(StructClass); }
+		if (WantedKind != TEXT("struct")) { Filter.ClassPaths.Add(EnumClass); }
 		TArray<FAssetData> AllAssets;
-		Registry->GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/false);
+		Registry->GetAssets(Filter, AllAssets);
 
 		for (const FAssetData& Asset : AllAssets)
 		{
-			const FString ClassName = Asset.AssetClassPath.ToString();
-			FString AssetKind;
-			if (ClassName == TEXT("/Script/CoreUObject.UserDefinedStruct"))
-			{
-				AssetKind = TEXT("struct");
-			}
-			else if (ClassName == TEXT("/Script/Engine.UserDefinedEnum"))
-			{
-				AssetKind = TEXT("enum");
-			}
-			else
-			{
-				continue;
-			}
-
-			if (WantedKind != TEXT("any") && !AssetKind.Equals(WantedKind, ESearchCase::IgnoreCase))
-			{
-				continue;
-			}
-
+			const TCHAR* const AssetKind = Asset.AssetClassPath == StructClass ? TEXT("struct") : TEXT("enum");
 			const FString Path = Asset.GetObjectPathString();
 			bool bAlreadyListed = false;
 			for (const FTypeHit& Hit : Hits)

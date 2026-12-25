@@ -15,11 +15,13 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialInstance.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPToolError.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPNameLength.h"
 
 FString UTurboMCPReadToolset::ReadTurboMCPMaterialInstance(const FString& Asset)
 {
@@ -53,8 +55,8 @@ namespace
 		{
 			return false;
 		}
-		// Color samplers read sRGB textures; linear-color samplers read linear textures. Other sampler
-		// kinds have engine-specific constraints and are left to the expression's own validation.
+		// Only the color samplers are checked. The engine does not validate an instance override, so a wrong
+		// texture for another sampler, for example Normal or Masks, is accepted. The tool text states this limit.
 		if (SamplerType == SAMPLERTYPE_Color)
 		{
 			return Texture->SRGB;
@@ -80,11 +82,12 @@ namespace
 			{
 				continue;
 			}
-			for (UMaterialExpression* Expression : Material->GetExpressionCollection().Expressions)
+			// The declared parameters include those of each material function that the material calls.
+			TArray<UMaterialExpressionTextureSampleParameter*> TextureParameters;
+			Material->GetAllExpressionsInMaterialAndFunctionsOfType(TextureParameters);
+			for (UMaterialExpressionTextureSampleParameter* TextureParameter : TextureParameters)
 			{
-				UMaterialExpressionTextureSampleParameter* TextureParameter =
-					Cast<UMaterialExpressionTextureSampleParameter>(Expression);
-				if (TextureParameter != nullptr && TextureParameter->ParameterName == ParameterName)
+				if (TextureParameter->ParameterName == ParameterName)
 				{
 					return TextureParameter;
 				}
@@ -145,6 +148,7 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
 		}
 		Name = Name.TrimStartAndEnd();
 		TextureAsset = TextureAsset.TrimStartAndEnd();
+        if (!TurboMCPNameLength::Fits(Name)) return TEXT("error: a texture parameter name is too long: ") + TurboMCPNameLength::Limit() + TEXT("; nothing was written.");
         if (RequestedNames.Contains(FName(*Name)))
             return FString::Printf(TEXT("error: texture parameter '%s' is requested more than once; send one value per parameter; nothing was written."), *Name);
         RequestedNames.Add(FName(*Name));
@@ -208,6 +212,8 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
     }
     if (Pending.IsEmpty())
         return FString::Printf(TEXT("unchanged: %s already stores all %d requested texture override(s); no compile or save was requested."), *Resolved.ObjectPath, Planned.Num());
+    if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(Instance); !Open.IsEmpty())
+        return TEXT("error: ") + Open + TEXT(" Nothing was written.");
     const int32 ChangedCount = Pending.Num();
     // The copy is the rollback reference: an undo return value does not prove restoration.
     const TArray<FTextureParameterValue> Original = Instance->TextureParameterValues;
@@ -222,14 +228,14 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
     {
         UTexture* Actual = nullptr;
         if (Instance->GetTextureParameterValue(Override.Parameter, Actual) && Actual == Override.Texture) continue;
-        const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        if (bUndone && Instance->TextureParameterValues == Original)
+        const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
+        if ((Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo) && Instance->TextureParameterValues == Original)
         {
             Instance->GetOutermost()->SetDirtyFlag(bWasDirty);
-            return FString::Printf(TEXT("error: texture override '%s' did not read back as requested; the owned undo restored the previous overrides; rollback=complete; nothing was saved."), *Override.Name);
+            return FString::Printf(TEXT("error: texture override '%s' did not read back as requested; %s; the previous overrides are in place; rollback=complete; nothing was saved."), *Override.Name, FTurboMCPRollback::Describe(Undo));
         }
-        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: texture override '%s' did not read back as requested and the rollback %s; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
-            *Override.Name, bUndone ? TEXT("did not restore the previous overrides") : TEXT("could not run")), ETurboMCPResultRollback::Failed);
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: texture override '%s' did not read back as requested; %s; the previous overrides are not confirmed; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
+            *Override.Name, FTurboMCPRollback::Describe(Undo)), ETurboMCPResultRollback::Failed);
     }
 
 	FTurboMCPMaterialInstance::FResult Result;

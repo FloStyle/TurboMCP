@@ -7,7 +7,6 @@
 
 #include "TurboMCPMaterialTidy.h"
 
-#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
@@ -20,53 +19,12 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "MaterialEditingLibrary.h"
 #include "Misc/Guid.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
 namespace
 {
-    FString ConnectionKey(const FExpressionInput& Input)
-    {
-        return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"),
-            *FTurboMCPMaterial::KeyOf(Input.Expression), Input.OutputIndex,
-            Input.Mask, Input.MaskR, Input.MaskG, Input.MaskB, Input.MaskA);
-    }
-
-    FString ConnectionSnapshot(FTurboMCPMaterial::FPlan& Read, bool bIncludeLayout = true)
-    {
-        TArray<FString> Entries;
-        for (UMaterialExpression* Expression : Read.Expressions)
-        {
-            if (!Expression) continue;
-            const FString Key = FTurboMCPMaterial::KeyOf(Expression);
-            Entries.Add(FString::Printf(TEXT("%s:%s"), *Key, *Expression->GetClass()->GetName()));
-            if (bIncludeLayout) Entries.Add(FString::Printf(TEXT("%s:%s:%d:%d"), *Key,
-                *Expression->GetClass()->GetName(), Expression->MaterialExpressionEditorX,
-                Expression->MaterialExpressionEditorY));
-            for (FExpressionInputIterator It{ Expression }; It; ++It)
-                if (It.Input) Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
-            if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
-                Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
-            if (const auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
-                Entries.Add(Key + TEXT("name=") + Declaration->GetEditableName());
-        }
-        if (Read.Material)
-        {
-            for (int32 Index = 0; Index < MP_MAX; ++Index)
-                if (FExpressionInput* Input = Read.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
-                    Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
-            if (bIncludeLayout) for (const UMaterialExpressionComment* Box : Read.Material->GetExpressionCollection().EditorComments)
-                if (Box) Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"),
-                    Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
-        }
-        if (bIncludeLayout && Read.Material) Entries.Add(FString::Printf(TEXT("root:%d:%d"), Read.Material->EditorX, Read.Material->EditorY));
-        Entries.Sort();
-        return FString::Join(Entries, TEXT("\n"));
-    }
-
-
 	/**
 	 * The size this pass uses for an expression, and whether it is a substitution.
 	 *
@@ -101,6 +59,29 @@ namespace
 	{
 		return !InText.TrimStartAndEnd().IsEmpty();
 	}
+
+	/** True for a title that Tidy itself writes: `2: Multiply` or `2: Add and others`. All other boxes are the author's. */
+	bool IsGeneratedTitle(const FString& InText)
+	{
+		FString Number, Name;
+		if (!InText.Split(TEXT(": "), &Number, &Name) || !Number.IsNumeric())
+		{
+			return false;
+		}
+		Name.RemoveFromEnd(TEXT(" and others"));
+		return FindFirstObject<UClass>(*(TEXT("MaterialExpression") + Name), EFindFirstObjectOptions::NativeFirst) != nullptr;
+	}
+
+	/** The boxes that stay in place while their expressions move, for the preview and the answer. */
+	FString RenderBoxesLosingMembers(const FTurboMCPMaterialTidy::FPlan& InPlan)
+	{
+		if (InPlan.BoxesLosingMembers.IsEmpty())
+		{
+			return FString();
+		}
+		return FString::Printf(TEXT("\n%d existing box(es) stay in place and lose expressions. Move or delete them by hand:\n  "),
+			InPlan.BoxesLosingMembers.Num()) + FString::Join(InPlan.BoxesLosingMembers, TEXT("\n  "));
+	}
 }
 
 bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
@@ -117,7 +98,7 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
 		return false;
 	}
 
-	OutPlan.ConnectionSnapshot = ConnectionSnapshot(Read);
+	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 	OutPlan.Asset = Read.Asset;
 	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
@@ -144,7 +125,10 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
         OutError = TEXT("Material functions are not supported by Material Tidy. Pass a Material asset.");
         return false;
     }
-    OutPlan.StateIdBefore = OutPlan.Material->StateId;
+	if (OutError = FTurboMCPMaterial::CollapsedGraphRefusal(Read); !OutError.IsEmpty())
+	{
+		return false;
+	}
 
 	// EVERY EXPRESSION BECOMES A NODE, in the reader's stable order.
 	TMap<const UMaterialExpression*, int32> IndexByExpression;
@@ -361,20 +345,62 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
 				break;
 			}
 		}
-        for (const FBlock& Block : OutPlan.Blocks)
-        {
-            bool bMatchingBox = false;
-            for (const UMaterialExpressionComment* Comment : Read.Material->GetExpressionCollection().EditorComments)
-            {
-                if (Comment && Comment->MaterialExpressionEditorX == FMath::RoundToInt(Block.Left) &&
-                    Comment->MaterialExpressionEditorY == FMath::RoundToInt(Block.Top) &&
-                    Comment->SizeX == FMath::RoundToInt(Block.Right - Block.Left) &&
-                    Comment->SizeY == FMath::RoundToInt(Block.Bottom - Block.Top) && HasText(Comment->Text))
-                { bMatchingBox = true; break; }
-            }
-            bAllInPlace = bAllInPlace && bMatchingBox;
-        }
+		TSet<const UMaterialExpressionComment*> UsedBoxes;
+		for (FBlock& Block : OutPlan.Blocks)
+		{
+			for (UMaterialExpressionComment* Comment : OutPlan.Comments)
+			{
+				if (Comment->MaterialExpressionEditorX != FMath::RoundToInt(Block.Left))
+				{
+					continue;
+				}
+				if (Comment->MaterialExpressionEditorY == FMath::RoundToInt(Block.Top) &&
+					Comment->SizeX == FMath::RoundToInt(Block.Right - Block.Left) &&
+					Comment->SizeY == FMath::RoundToInt(Block.Bottom - Block.Top) && HasText(Comment->Text))
+				{
+					Block.bBoxInPlace = true;
+					Block.ReusedBox = Comment;
+					break;
+				}
+				if (Block.ReusedBox == nullptr && IsGeneratedTitle(Comment->Text))
+				{
+					Block.ReusedBox = Comment;
+				}
+			}
+			UsedBoxes.Add(Block.ReusedBox);
+			bAllInPlace = bAllInPlace && Block.bBoxInPlace;
+		}
 		OutPlan.bAlreadyTidy = bAllInPlace;
+
+		TArray<int32> Members, Lost;
+		Members.SetNumZeroed(OutPlan.Comments.Num());
+		Lost.SetNumZeroed(OutPlan.Comments.Num());
+		for (const FNode& Node : OutPlan.Nodes)
+		{
+			const int32 Index = FTurboMCPMaterial::BlockIndexOf(Read, Node.Expression);
+			if (Index == INDEX_NONE)
+			{
+				continue;
+			}
+			const UMaterialExpressionComment* Box = OutPlan.Comments[Index];
+			const int32 Left = Box->MaterialExpressionEditorX;
+			const int32 Top = Box->MaterialExpressionEditorY;
+			++Members[Index];
+			if (Node.PlannedX < Left || Node.PlannedX > Left + Box->SizeX || Node.PlannedY < Top || Node.PlannedY > Top + Box->SizeY)
+			{
+				++Lost[Index];
+			}
+		}
+		for (int32 Index = 0; Index < Lost.Num(); ++Index)
+		{
+			const UMaterialExpressionComment* Box = OutPlan.Comments[Index];
+			if (Lost[Index] > 0 && !UsedBoxes.Contains(Box))
+			{
+				OutPlan.BoxesLosingMembers.Add(FString::Printf(TEXT("\"%s\" at (%d,%d): %d of its %d expression(s) move out"),
+					*Box->Text.Left(80).Replace(TEXT("\n"), TEXT(" ")), Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY,
+					Lost[Index], Members[Index]));
+			}
+		}
 	}
 
 	if (OutPlan.bAlreadyTidy && !bInForce)
@@ -418,8 +444,9 @@ FString FTurboMCPMaterialTidy::RenderPreview(const FPlan& InPlan)
             Substituted, InPlan.Nodes.Num());
 	}
 
-	Out += FString::Printf(TEXT("\n%d existing box(es); boxes at planned left edges are reused, other boxes are preserved"),
+	Out += FString::Printf(TEXT("\n%d existing box(es); a box of an earlier Tidy at a planned left edge is updated, no other box changes"),
 		InPlan.ExistingBoxes);
+	Out += RenderBoxesLosingMembers(InPlan);
 
 	for (const FBlock& Block : InPlan.Blocks)
 	{
@@ -451,6 +478,10 @@ FString FTurboMCPMaterialTidy::RenderPreview(const FPlan& InPlan)
 
 	Out += TEXT("\n; Preview loads the material but does not compile, apply layout or save. ")
 		TEXT("It does not prove identical rendered output.");
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		Out += TEXT("\n; The edit is refused at this time: ") + Open;
+	}
 	return Out;
 }
 
@@ -471,14 +502,22 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 	FString CurrentError;
 	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks,
 		FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
-		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+		FTurboMCPMaterial::ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing changed.");
 
-	const FString WiringBefore = ConnectionSnapshot(Current, false);
-	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
+	}
 
-	// Group geometry edits in a transaction; failure paths request undo without certifying restoration.
+	const FString WiringBefore = FTurboMCPMaterial::ConnectionSnapshot(Current, false);
+
+	// Group geometry edits in a transaction; a failed edit is undone and compared.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialTidy", "TurboMCP: tidy a material"), nullptr);
+	auto Failed = [&InPlan](const FString& InReason)
+	{
+		return InReason + FTurboMCPMaterial::UndoFailedEdit(InPlan.Asset, InPlan.ConnectionSnapshot);
+	};
 
 	int32 Moved = 0;
 	int32 BoxesWritten = 0;
@@ -514,40 +553,28 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		++Moved;
 	}
 
-	// ONE BOX PER BLOCK. An existing box at a block's column is REUSED rather than duplicated, because
-	// adding a second box around the same expressions is the failure mode `R-MAT-BLOCKS` would report as
-	// two blocks where the author meant one.
+	// ONE BOX PER BLOCK. The plan chose the box of an earlier Tidy where one exists, because a second box around
+	// the same expressions would read as two blocks.
 	{
-		// Index the existing boxes by their own left edge, so a second run finds the box it made.
-		TMap<int32, UMaterialExpressionComment*> ExistingByColumn;
-		for (UMaterialExpressionComment* Comment : Collection.EditorComments)
+		for (const FBlock& Block : InPlan.Blocks)
 		{
-			if (Comment == nullptr)
+			if (Block.bBoxInPlace)
 			{
 				continue;
 			}
-			ExistingByColumn.Add(FMath::RoundToInt(static_cast<double>(Comment->MaterialExpressionEditorX)), Comment);
-		}
-
-		for (const FBlock& Block : InPlan.Blocks)
-		{
 			const int32 BoxX = FMath::RoundToInt(Block.Left);
 			const int32 BoxY = FMath::RoundToInt(Block.Top);
 			const int32 BoxW = FMath::RoundToInt(Block.Right - Block.Left);
 			const int32 BoxH = FMath::RoundToInt(Block.Bottom - Block.Top);
 
-			if (UMaterialExpressionComment* const* Found = ExistingByColumn.Find(BoxX))
+			if (UMaterialExpressionComment* const Comment = Block.ReusedBox)
 			{
-				UMaterialExpressionComment* Comment = *Found;
 				Comment->Modify();
 				Comment->MaterialExpressionEditorX = BoxX;
 				Comment->MaterialExpressionEditorY = BoxY;
 				Comment->SizeX = BoxW;
 				Comment->SizeY = BoxH;
-				if (!HasText(Comment->Text))
-				{
-					Comment->Text = Block.Text;
-				}
+				Comment->Text = Block.Text;
 				++BoxesWritten;
 				continue;
 			}
@@ -576,13 +603,8 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		}
 	}
 
-    // Recompile and compare identities and new errors. These checks cannot establish
-    // semantic equivalence; the workflow also compares rendered fixture pixels.
-	Material->PostEditChange();
-
-
-
-	TArray<FString> CompileErrorsAfter = UMaterialEditingLibrary::RecompileMaterial(Material);
+	// No compile: positions and comment boxes are not compiler input, and the wiring comparison below proves that
+	// nothing else changed.
 
 	// GATHER THE SET AGAIN, through the SAME reader the baseline used, so the two cannot disagree about
 	// what "the expressions" means.
@@ -629,68 +651,41 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		bSameSet = Lost.Num() == 0 && Gained.Num() == 0;
 	}
 
-	// A NEW ERROR IS THE FAILURE SIGNAL, not any error. A material that ALREADY had a compiler error
-	// before this pass must not make this pass fail - that would be blaming the layout for something it
-	// found.
-	TSet<FString> Before(CompileErrorsBefore);
-
-	TArray<FString> NewErrors;
-	for (const FString& Error : CompileErrorsAfter)
-	{
-		if (!Before.Contains(Error))
-		{
-			NewErrors.Add(Error);
-		}
-	}
-
 	FString Out = FString::Printf(TEXT("%d expression(s) in %d block(s)"),
 		InPlan.Nodes.Num(), InPlan.Blocks.Num());
 
-	if (NewErrors.Num() > 0)
-	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the layout introduced %d compile error(s) that were not there before, so undo was requested; restoration was not verified. ")
-			TEXT("Inspect the material before retrying or saving. A layout cannot legitimately change what a material computes. First: %s"),
-			NewErrors.Num(), *NewErrors[0]);
-	}
-
 	if (!bReadBack)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the material could not be read back after the layout (%s), so the compiled result ")
-			TEXT("could NOT be verified and undo was requested; restoration was not verified. Inspect the material before retrying or saving."), *ReadError);
+		return Failed(FString::Printf(
+			TEXT("FAILED: the material could not be read back after the layout (%s), so its wiring ")
+			TEXT("could NOT be verified and the edit was submitted for undo; see the rollback check below."), *ReadError));
 	}
 
-    if (ConnectionSnapshot(ReadAfter, false) != WiringBefore)
+    if (FTurboMCPMaterial::ConnectionSnapshot(ReadAfter, false) != WiringBefore)
     {
-        FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return TEXT("FAILED: expression identities, labels or connections changed during layout. Undo was requested but restoration was not verified. Inspect the material before saving.");
+        return Failed(TEXT("FAILED: expression identities, labels or connections changed during layout. The edit was submitted for undo; see the rollback check below."));
     }
 
 	if (!bSameSet)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the layout changed the SET OF EXPRESSIONS, so undo was requested; restoration was not verified. Inspect the material before retrying or saving. ")
+		return Failed(FString::Printf(
+			TEXT("FAILED: the layout changed the SET OF EXPRESSIONS, so the edit was submitted for undo; see the rollback check below. ")
 			TEXT("%d lost (%s), %d gained (%s). A layout moves geometry; it does not add or remove ")
 			TEXT("expressions, and a difference here means the compiled result cannot be trusted."),
 			Lost.Num(), Lost.Num() > 0 ? *Lost[0] : TEXT("none"),
-			Gained.Num(), Gained.Num() > 0 ? *Gained[0] : TEXT("none"));
+			Gained.Num(), Gained.Num() > 0 ? *Gained[0] : TEXT("none")));
 	}
 
 	Out += FString::Printf(TEXT("\n%d expression(s) moved, %d comment box(es) written"),
 		Moved, BoxesWritten);
 	Out = FString::Printf(TEXT("changed: tidied %s : %s"), *InPlan.Asset, *Out);
+	Out += RenderBoxesLosingMembers(InPlan);
 
-	// THE COMPILED-RESULT EVIDENCE, STATED WITH ITS OWN LIMITS RATHER THAN AS A BARE CLAIM.
 	Out += FString::Printf(
-		TEXT("\nCHECK RESULTS (not proof of identical rendered output): the expression set is IDENTICAL (%d of %d, none added, none removed) and the ")
-		TEXT("engine reports %d error(s), none of them new. StateId %s -> %s (reported rather than asserted: ")
-		TEXT("it can change for reasons a layout does not control)."),
-		KeysAfter.Num(), InPlan.KeysBefore.Num(), CompileErrorsAfter.Num(),
-		*InPlan.StateIdBefore.ToString(), *Material->StateId.ToString());
+		TEXT("\nCHECK RESULTS (not proof of identical rendered output): the expression set is IDENTICAL (%d of %d, none added, none removed), ")
+		TEXT("and each connection, label and material output is the same. The material was not compiled, because a layout changes ")
+		TEXT("no compiler input."),
+		KeysAfter.Num(), InPlan.KeysBefore.Num());
 
 	if (InPlan.Refusals.Num() > 0)
 	{

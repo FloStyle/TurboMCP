@@ -49,6 +49,8 @@ bool FTurboMCPVariableFlagsEditTest::RunTest(const FString&)
     TestFalse(TEXT("Preview leaves package clean"),Package->IsDirty());
     TestTrue(TEXT("Preview preserves flags"),Before.PropertyFlags==BP->NewVariables[0].PropertyFlags);
     TestTrue(TEXT("Edit changes flags"),Edit(TEXT("Quantity"),TEXT("true"),TEXT("true"),TEXT("true")).StartsWith(TEXT("changed")));
+    auto SpawnMeta=[&]() {FString Value; return FBlueprintEditorUtils::GetBlueprintVariableMetaData(BP,TEXT("Quantity"),nullptr,FBlueprintMetadata::MD_ExposeOnSpawn,Value) && Value==TEXT("true");};
+    TestTrue(TEXT("Expose on Spawn uses the metadata of the details panel"),SpawnMeta());
     TestTrue(TEXT("GUID preserved"),Before.VarGuid==BP->NewVariables[0].VarGuid);
     TestTrue(TEXT("Type preserved"),Before.VarType==BP->NewVariables[0].VarType);
     TestEqual(TEXT("Default preserved"),BP->NewVariables[0].DefaultValue,Before.DefaultValue);
@@ -74,7 +76,7 @@ bool FTurboMCPVariableFlagsEditTest::RunTest(const FString&)
     TestTrue(TEXT("Empty request refused"),Edit(TEXT("Quantity"),TEXT(""),TEXT(""),TEXT("")).Contains(TEXT("refused:")));
     TestFalse(TEXT("Refusals leave package clean"),Package->IsDirty());
     TestTrue(TEXT("Single flag changes"),Edit(TEXT("Quantity"),TEXT("false"),TEXT(""),TEXT("")).StartsWith(TEXT("changed")));
-    TestTrue(TEXT("Blank spawn preserved"),(BP->NewVariables[0].PropertyFlags&CPF_ExposeOnSpawn)!=0);
+    TestTrue(TEXT("Blank spawn preserved"),SpawnMeta());
     TestTrue(TEXT("Disable remaining flags"),Edit(TEXT("Quantity"),TEXT(""),TEXT("false"),TEXT("false")).StartsWith(TEXT("changed")));
     FKismetEditorUtilities::CompileBlueprint(BP);
     Property=FindFProperty<FProperty>(BP->GeneratedClass,TEXT("Quantity"));
@@ -82,6 +84,24 @@ bool FTurboMCPVariableFlagsEditTest::RunTest(const FString&)
     TestTrue(TEXT("Instance editing disabled"),Property->HasAnyPropertyFlags(CPF_DisableEditOnInstance));
     TestFalse(TEXT("Spawn disabled"),Property->HasAnyPropertyFlags(CPF_ExposeOnSpawn));
     TestFalse(TEXT("Private removed"),Property->HasMetaData(FBlueprintMetadata::MD_Private));
+    TestFalse(TEXT("Spawn metadata removed"),SpawnMeta());
+    // A person exposed the variable in the details panel.
+    FBlueprintEditorUtils::SetBlueprintVariableMetaData(BP,TEXT("Quantity"),nullptr,FBlueprintMetadata::MD_ExposeOnSpawn,TEXT("true"));
+    TestTrue(TEXT("Editor state is read"),Edit(TEXT("Quantity"),TEXT(""),TEXT("true"),TEXT("")).StartsWith(TEXT("unchanged")));
+    TestTrue(TEXT("Editor state is cleared"),Edit(TEXT("Quantity"),TEXT(""),TEXT("false"),TEXT("")).StartsWith(TEXT("changed")) && !SpawnMeta());
+    // An older TurboMCP version stored only the flag. The compiler exposes this variable.
+    BP->NewVariables[0].PropertyFlags|=CPF_ExposeOnSpawn;
+    TestTrue(TEXT("Stray flag is read as exposed"),Edit(TEXT("Quantity"),TEXT(""),TEXT("true"),TEXT("")).StartsWith(TEXT("changed")));
+    TestTrue(TEXT("Stray flag moves to the metadata"),SpawnMeta() && !(BP->NewVariables[0].PropertyFlags&CPF_ExposeOnSpawn));
+    BP->NewVariables[0].PropertyFlags|=CPF_ExposeOnSpawn;
+    BP->NewVariables[0].RemoveMetaData(FBlueprintMetadata::MD_ExposeOnSpawn);
+    TestTrue(TEXT("Stray flag is cleared"),Edit(TEXT("Quantity"),TEXT(""),TEXT("false"),TEXT("")).StartsWith(TEXT("changed")));
+    FKismetEditorUtilities::CompileBlueprint(BP);
+    Property=FindFProperty<FProperty>(BP->GeneratedClass,TEXT("Quantity"));
+    TestTrue(TEXT("Cleared stray flag compiles as not exposed"),Property && !UEdGraphSchema_K2::IsPropertyExposedOnSpawn(Property));
+    TestTrue(TEXT("Variable added as exposed"),UTurboMCPEditToolset::EditTurboMCPVarsAdd(Asset,TEXT("Spawned: int instanceEditable=true exposeOnSpawn=true")).StartsWith(TEXT("changed")));
+    FString Added;
+    TestTrue(TEXT("Added variable uses the metadata"),FBlueprintEditorUtils::GetBlueprintVariableMetaData(BP,TEXT("Spawned"),nullptr,FBlueprintMetadata::MD_ExposeOnSpawn,Added) && Added==TEXT("true"));
     for (const TCHAR* Name:{TEXT("PreviewTurboMCPVariableFlags"),TEXT("EditTurboMCPVariableFlags")})
     {
         const FString Help=UTurboMCPReadToolset::ReadTurboMCPToolHelp(FString(Name).StartsWith(TEXT("Preview"))?TEXT("TurboMCP.TurboMCPPreviewToolset"):TEXT("TurboMCP.TurboMCPEditToolset"),Name);

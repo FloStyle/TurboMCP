@@ -19,6 +19,7 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "Engine/Blueprint.h"
 #include "K2Node.h"
+#include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
@@ -28,18 +29,31 @@
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraphSchema_K2.h"
+#include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_Timeline.h"
+#include "K2Node_DoOnceMultiInput.h"
+#include "K2Node_ExecutionSequence.h"
+#include "K2Node_ForEachElementInEnum.h"
+#include "K2Node_MathExpression.h"
+#include "K2Node_MultiGate.h"
+#include "K2Node_Self.h"
+#include "K2Node_Switch.h"
+#include "K2Node_SwitchEnum.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "EdGraphNode_Comment.h"
+#include "TurboMCPGraphReachability.h"
+#include "TurboMCPGraphText.h"
 #include "TurboMCPGraphTidy.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -201,9 +215,15 @@ namespace
 			OutWhat = TEXT("the function's result node");
 			return true;
 		}
-		if (ClassName.Contains(TEXT("K2Node_Event")) || ClassName.Contains(TEXT("K2Node_CustomEvent")))
+		if (InNode->IsA<UK2Node_Event>())
 		{
 			OutWhat = TEXT("an event node");
+			return true;
+		}
+		// The graph of a math expression has only pure nodes. Another collapsed graph can hold any node.
+		if (InNode->IsA<UK2Node_Composite>() && !InNode->IsA<UK2Node_MathExpression>())
+		{
+			OutWhat = TEXT("a collapsed graph");
 			return true;
 		}
 		if (ClassName.Contains(TEXT("Tunnel")))
@@ -237,12 +257,21 @@ namespace
 			// target has to declare, rather than the pin's display text.
 			if (const UK2Node_Variable* VariableNode = Cast<UK2Node_Variable>(InNode))
 			{
-				if (VariableNode->VariableReference.IsLocalScope()) return false;
+				// A variable of another object belongs to the class of that object, so the target needs no such member.
+				if (VariableNode->VariableReference.IsLocalScope() || !VariableNode->VariableReference.IsSelfContext()) return false;
 				OutKind = TEXT("variable");
 				OutName = VariableNode->GetVarName().ToString();
 				return !OutName.IsEmpty();
 			}
 			return false;
+		}
+
+		if (const UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(InNode))
+		{
+			if (!DelegateNode->DelegateReference.IsSelfContext()) return false;
+			OutKind = TEXT("event dispatcher");
+			OutName = DelegateNode->GetPropertyName().ToString();
+			return !OutName.IsEmpty();
 		}
 
 		if (const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(InNode))
@@ -266,27 +295,13 @@ namespace
 		return false;
 	}
 
-	/**
-	 * Whether the Blueprint declares a variable of this name.
-	 *
-	 * THE VARIABLE LIST IS READ FROM `NewVariables`, WHICH IS THE AUTHORITATIVE SELF-CONTAINED LIST, rather
-	 * than from generated class members: a Blueprint that has just been edited may not have regenerated its
-	 * class yet, and this check runs in `Plan`, which must not depend on a compile having happened.
-	 */
-	bool BlueprintHasVariable(const UBlueprint* InBlueprint, const FString& InName)
+	/** Whether the Blueprint has a property of this type and name: a variable, a component, a dispatcher or an inherited member. */
+	template <typename PropertyType>
+	bool BlueprintHasProperty(const UBlueprint* InBlueprint, const FString& InName)
 	{
-		if (InBlueprint == nullptr)
-		{
-			return false;
-		}
-		for (const FBPVariableDescription& Variable : InBlueprint->NewVariables)
-		{
-			if (Variable.VarName.ToString().Equals(InName, ESearchCase::CaseSensitive))
-			{
-				return true;
-			}
-		}
-		return false;
+		// Each structural edit rebuilds the skeleton class, so it is current without a compile.
+		return InBlueprint != nullptr && InBlueprint->SkeletonGeneratedClass != nullptr
+			&& FindFProperty<PropertyType>(InBlueprint->SkeletonGeneratedClass, *InName) != nullptr;
 	}
 
 	/** Whether the Blueprint declares or inherits a callable function of this name. */
@@ -466,14 +481,14 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 	UEdGraph* SourceGraphObject = FindGraph(SourceBlueprint, InSourceGraph);
 	if (SourceGraphObject == nullptr)
 	{
-		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
+		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
 			*InSourceGraph, *SourceResolved.PackagePath);
 		return false;
 	}
 	UEdGraph* TargetGraphObject = FindGraph(TargetBlueprint, InTargetGraph);
 	if (TargetGraphObject == nullptr)
 	{
-		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
+		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
 			*InTargetGraph, *TargetResolved.PackagePath);
 		return false;
 	}
@@ -543,7 +558,11 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 		bool bPresent = false;
 		if (Kind == TEXT("variable"))
 		{
-			bPresent = BlueprintHasVariable(TargetBlueprint, Name);
+			bPresent = BlueprintHasProperty<FProperty>(TargetBlueprint, Name);
+		}
+		else if (Kind == TEXT("event dispatcher"))
+		{
+			bPresent = BlueprintHasProperty<FMulticastDelegateProperty>(TargetBlueprint, Name);
 		}
 		else if (Kind == TEXT("function"))
 		{
@@ -662,6 +681,246 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 	return true;
 }
 
+namespace
+{
+	bool IsExecPin(const UEdGraphPin* InPin)
+	{
+		return InPin != nullptr && InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+	}
+
+	/**
+	 * The unselected node that gives the selection its own result, or null.
+	 *
+	 * The walk stops at a node with an execution pin, because its outputs are stored values. This is why
+	 * `FBlueprintEditorUtils::CheckIfSelectionIsCycling` does not fit: it follows these nodes too, and it never
+	 * returns when two of them feed each other.
+	 */
+	const UEdGraphNode* FindCycleNode(const TSet<UEdGraphNode*>& InSelected)
+	{
+		TArray<const UEdGraphNode*> Pending(InSelected.Array());
+		TSet<const UEdGraphNode*> Visited;
+		while (!Pending.IsEmpty())
+		{
+			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+			const bool bOutside = !InSelected.Contains(Node);
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin == nullptr || Pin->Direction != EGPD_Input) continue;
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					const UEdGraphNode* Source = Linked ? Linked->GetOwningNode() : nullptr;
+					if (Source == nullptr) continue;
+					if (InSelected.Contains(Source))
+					{
+						if (bOutside) return Node;
+						continue;
+					}
+					bool bVisited = TurboMCPGraphReachability::HasExecPin(Source);
+					if (!bVisited) Visited.Add(Source, &bVisited);
+					if (!bVisited) Pending.Add(Source);
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	/** An empty function graph in a transient Blueprint, so that a node can answer `CanPasteHere` and no asset changes. */
+	struct FFunctionProbe
+	{
+		explicit FFunctionProbe(const UBlueprint& InBlueprint)
+			: Owner(NewObject<UBlueprint>(GetTransientPackage(), InBlueprint.GetClass(), NAME_None, RF_Transient))
+		{
+			Owner->ParentClass = InBlueprint.ParentClass;
+			Owner->GeneratedClass = InBlueprint.GeneratedClass;
+			Owner->SkeletonGeneratedClass = InBlueprint.SkeletonGeneratedClass;
+			Graph = NewObject<UEdGraph>(Owner.Get(), NAME_None, RF_Transient);
+			Graph->Schema = UEdGraphSchema_K2::StaticClass();
+			Owner->FunctionGraphs.Add(Graph);
+		}
+		~FFunctionProbe() { Owner->MarkAsGarbage(); }
+
+		TStrongObjectPtr<UBlueprint> Owner;
+		UEdGraph* Graph = nullptr;
+	};
+
+	/** Names a pin in a refusal or a warning. */
+	FString DescribePin(const UEdGraphPin* InPin)
+	{
+		return FString::Printf(TEXT("'%s' of node '%s'"), *InPin->PinName.ToString(), *KeyOf(InPin->GetOwningNode()));
+	}
+
+	/**
+	 * Lists the values that a collapse reads at another time.
+	 *
+	 * A pure node executes immediately before each node that uses it. After the collapse, an outside value is a
+	 * parameter, which the call reads before the first selected node, and an inside value is an output, which
+	 * the function gives when it returns.
+	 */
+	void FindMovedReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphNode* InFirst, TArray<FString>& OutWarnings)
+	{
+		// Null for a stored value: the output of an execution node, `self`, or a reroute without a source.
+		const auto FindPureSource = [](const UEdGraphPin* Output) -> const UEdGraphNode*
+		{
+			TSet<const UEdGraphNode*> Reroutes;
+			while (Output)
+			{
+				const UEdGraphNode* Node = Output->GetOwningNodeUnchecked();
+				const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node);
+				if (!Knot) return Node && !TurboMCPGraphReachability::HasExecPin(Node) && !Node->IsA<UK2Node_Self>() ? Node : nullptr;
+				bool bRing = false;
+				Reroutes.Add(Knot, &bRing);
+				const UEdGraphPin* Input = Knot->GetInputPin();
+				Output = !bRing && Input && Input->LinkedTo.Num() == 1 ? Input->LinkedTo[0] : nullptr;
+			}
+			return nullptr;
+		};
+		for (const UEdGraphNode* Consumer : InSelected)
+		{
+			if (!TurboMCPGraphReachability::HasExecPin(Consumer))
+			{
+				for (const UEdGraphPin* Pin : Consumer->Pins)
+				{
+					if (!Pin || Pin->Direction != EGPD_Output || !FindPureSource(Pin)) continue;
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						if (!Linked || InSelected.Contains(Linked->GetOwningNode())) continue;
+						OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the call."), *DescribePin(Linked), *DescribePin(Pin)));
+					}
+				}
+				continue;
+			}
+			if (Consumer == InFirst) continue;
+			TArray<const UEdGraphNode*> Pending{Consumer};
+			TSet<const UEdGraphNode*> Visited{Consumer};
+			while (!Pending.IsEmpty())
+			{
+				for (const UEdGraphPin* Pin : Pending.Pop(EAllowShrinking::No)->Pins)
+				{
+					if (!Pin || Pin->Direction != EGPD_Input) continue;
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						const UEdGraphNode* Source = FindPureSource(Linked);
+						bool bVisited = !Source;
+						if (!bVisited) Visited.Add(Source, &bVisited);
+						if (bVisited) continue;
+						if (InSelected.Contains(Source))
+						{
+							Pending.Add(Source);
+							continue;
+						}
+						OutWarnings.Add(FString::Printf(TEXT("%s gives a value to node '%s', which is not the first node of the selection. After the collapse, the call reads the value before the first node executes. Select that source node too if the selection can change the value."), *DescribePin(Linked), *KeyOf(Consumer)));
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Refuses a collapse that changes which nodes execute.
+	 *
+	 * The new function returns to its call when a path ends inside it, and the call then always runs the node that
+	 * follows. So each path from the entry must end at the continuation, and only there. A Sequence runs its next
+	 * output when a path ends, so only its last linked output may reach the continuation.
+	 */
+	void CheckCollapseFlow(const TSet<UEdGraphNode*>& Selected, UEdGraphNode* InEntry, const UEdGraphPin* InContinuation, TArray<FString>& Refusals)
+	{
+		const FString Next = DescribePin(InContinuation);
+		// Walk back from the continuation, so that one pass finds each node that can reach it.
+		TSet<UEdGraphNode*> Reaching;
+		TArray<const UEdGraphPin*> Backward{InContinuation};
+		while (!Backward.IsEmpty())
+		{
+			for (const UEdGraphPin* Linked : Backward.Pop(EAllowShrinking::No)->LinkedTo)
+			{
+				UEdGraphNode* Source = Linked ? Linked->GetOwningNode() : nullptr;
+				bool bKnown = !Source || !Selected.Contains(Source);
+				if (!bKnown) Reaching.Add(Source, &bKnown);
+				if (bKnown) continue;
+				for (const UEdGraphPin* Pin : Source->Pins)
+				{
+					if (IsExecPin(Pin) && Pin->Direction == EGPD_Input) Backward.Add(Pin);
+				}
+			}
+		}
+		const auto Leaves = [&](const UEdGraphPin* InOutput)
+		{
+			return InOutput->LinkedTo.ContainsByPredicate([&](const UEdGraphPin* Linked)
+			{
+				return Linked && (!Selected.Contains(Linked->GetOwningNode()) || Reaching.Contains(Linked->GetOwningNode()));
+			});
+		};
+		const auto RefuseEnd = [&](const FString& InEnd)
+		{
+			Refusals.Add(FString::Printf(TEXT("%s, so the flow stops there. The collapse would change this: the flow would continue to %s, which follows the selection. Link the pin to the node that must follow, or change the selection so that no node follows it."), *InEnd, *Next));
+		};
+
+		TArray<UEdGraphNode*> Pending{InEntry};
+		TSet<UEdGraphNode*> Visited{InEntry};
+		TArray<const UEdGraphPin*> Outputs;
+		while (!Pending.IsEmpty())
+		{
+			UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+			const bool bInOrder = Node->IsA<UK2Node_ExecutionSequence>() || Node->IsA<UK2Node_ForEachElementInEnum>();
+			Outputs.Reset();
+			bool bHasOutput = false;
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
+				bHasOutput = true;
+				if (!Pin->LinkedTo.IsEmpty()) Outputs.Add(Pin);
+				else if (!bInOrder) RefuseEnd(FString::Printf(TEXT("Execution output %s has no link"), *DescribePin(Pin)));
+			}
+			if (bInOrder)
+			{
+				if (Outputs.IsEmpty())
+				{
+					RefuseEnd(FString::Printf(TEXT("No execution output of node '%s' has a link"), *KeyOf(Node)));
+					continue;
+				}
+				// The loop body of a ForEach node runs again, so it never may leave the function either.
+				const bool bLoopBodyIsLast = Node->IsA<UK2Node_ForEachElementInEnum>()
+					&& Outputs.Last()->PinName == UK2Node_ForEachElementInEnum::InsideLoopPinName;
+				if (bLoopBodyIsLast)
+				{
+					RefuseEnd(FString::Printf(TEXT("Execution output '%s' of node '%s' has no link"),
+						*UEdGraphSchema_K2::PN_Then.ToString(), *KeyOf(Node)));
+					continue;
+				}
+				for (int32 Index = 0; Index + 1 < Outputs.Num(); ++Index)
+				{
+					if (Leaves(Outputs[Index]))
+					{
+						Refusals.Add(FString::Printf(TEXT("Execution output %s reaches %s, which follows the selection. The collapse would change which nodes execute: the new function returns there, and output %s does not execute. Select the nodes of one output only."),
+							*DescribePin(Outputs[Index]), *Next, *DescribePin(Outputs[Index + 1])));
+					}
+				}
+				Outputs.RemoveAt(0, Outputs.Num() - 1);
+			}
+			else if (!bHasOutput)
+			{
+				RefuseEnd(FString::Printf(TEXT("Node '%s' has no execution output"), *KeyOf(Node)));
+			}
+			else if (const UK2Node_Switch* Switch = Cast<UK2Node_Switch>(Node))
+			{
+				// An enum switch has one output for each value. Another switch stops for a value that has no output.
+				if (!Switch->bHasDefaultPin && !Node->IsA<UK2Node_SwitchEnum>())
+					RefuseEnd(FString::Printf(TEXT("Switch node '%s' has no Default output"), *KeyOf(Node)));
+			}
+			for (const UEdGraphPin* Pin : Outputs)
+			{
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					UEdGraphNode* Target = Linked ? Linked->GetOwningNode() : nullptr;
+					if (!Target || !Selected.Contains(Target)) continue;
+					bool bVisited = false;
+					Visited.Add(Target, &bVisited);
+					if (!bVisited) Pending.Add(Target);
+				}
+			}
+		}
+	}
+}
+
 bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString& InGraphName,
 	const TArray<FString>& InNodeKeys, const FString& InMemberName, const FString& InMemberKind,
 	FPlan& OutPlan, FString& OutError)
@@ -712,8 +971,17 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	UEdGraph* Graph = FindGraph(Blueprint, InGraphName);
 	if (Graph == nullptr)
 	{
-		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"), *InGraphName, *Resolved.PackagePath);
+		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"), *InGraphName, *Resolved.PackagePath);
 		return false;
+	}
+
+	// Pose pins are not execution pins, so the nodes of an animation graph would look like pure nodes.
+	const UEdGraphSchema* SourceSchema = Graph->GetSchema();
+	const EGraphType SourceType = SourceSchema && SourceSchema->IsA<UEdGraphSchema_K2>() ? SourceSchema->GetGraphType(Graph) : GT_MAX;
+	if (SourceType != GT_Function && SourceType != GT_Ubergraph && SourceType != GT_Macro)
+	{
+		OutPlan.Refusals.Add(FString::Printf(TEXT("Graph '%s' is not an event graph, a function or a macro, so its nodes cannot move into a function."), *InGraphName));
+		return true;
 	}
 
     if (InMemberKind == TEXT("macro"))
@@ -790,6 +1058,9 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		OutPlan.Nodes.Add(Copied);
 	}
 
+	if (const UEdGraphNode* Between = FindCycleNode(SelectedSet))
+		OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection and gives a value back to it. The replacement call would need its own result. Select that node too, or select only the nodes on one side of it."), *KeyOf(Between)));
+
 	// ---- THE BOUNDARY, WHICH FOR A COLLAPSE IS WHAT BECOMES THE MEMBER'S SIGNATURE ----------------------
 	for (UEdGraphNode* Node : Selected)
 	{
@@ -816,6 +1087,8 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 
 				if (PinIsInside(SelectedSet, Linked))
 				{
+					// The output end of the wire records it.
+					if (Pin->Direction == EGPD_Input && Linked->Direction == EGPD_Output && Linked->LinkedTo.Contains(Pin)) continue;
 					Crossing.bHasTarget = true;
 					OutPlan.InternalLinks.Add(Crossing);
 				}
@@ -836,13 +1109,17 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	TSet<UEdGraphPin*> ExecutionInputs;
 	TSet<UEdGraphPin*> ExecutionContinuations;
 	bool HasExecution = false;
+	const FFunctionProbe Probe(*Blueprint);
 	for (UEdGraphNode* Node : Selected)
 	{
+		const int32 RefusalsBefore = OutPlan.Refusals.Num();
 		if (UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node))
 			if (Variable->VariableReference.IsLocalScope())
 				OutPlan.Refusals.Add(TEXT("Local-variable captures require explicit parameters; select the value-producing nodes without local variable nodes."));
 		if (Cast<UK2Node_BaseAsyncTask>(Node) || Cast<UK2Node_Timeline>(Node))
 			OutPlan.Refusals.Add(TEXT("Async-task and timeline nodes require an event graph and cannot be extracted into a function."));
+		if (Node->IsA<UK2Node_MultiGate>() || Node->IsA<UK2Node_DoOnceMultiInput>())
+			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' keeps its state between two executions. A function resets that state at each call, so the collapse would change the behavior. Leave the node out of the selection."), *KeyOf(Node)));
 		if (Cast<UK2Node_MacroInstance>(Node))
 			OutPlan.Refusals.Add(TEXT("Macro instances require expanded-body analysis and cannot be collapsed by this tool yet."));
 		if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
@@ -851,6 +1128,11 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 			if (!Function || Function->HasMetaData(TEXT("Latent")))
 				OutPlan.Refusals.Add(TEXT("The selection contains an unresolved or latent function call."));
 		}
+		FString Known;
+		// The paste test of a plain call also refuses a deprecated function, which works in each graph.
+		const bool bCanMove = Node->GetClass() == UK2Node_CallFunction::StaticClass() ? Node->IsCompatibleWithGraph(Probe.Graph) : Node->CanPasteHere(Probe.Graph);
+		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !bCanMove)
+			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' (%s) is not supported in a function graph. Leave it out of the selection."), *KeyOf(Node), *Node->GetClass()->GetName()));
 		for (UEdGraphPin* Pin : Node->Pins)
 		{
 			if (!Pin) continue;
@@ -866,6 +1148,10 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	}
 	if (HasExecution && (ExecutionInputs.Num() != 1 || ExecutionContinuations.Num() > 1))
 		OutPlan.Refusals.Add(TEXT("Execution collapse requires exactly one incoming execution pin and at most one external continuation. Select a single connected flow."));
+	else if (ExecutionContinuations.Num() == 1)
+		CheckCollapseFlow(SelectedSet, (*ExecutionInputs.CreateConstIterator())->GetOwningNode(), *ExecutionContinuations.CreateConstIterator(), OutPlan.Refusals);
+	if (ExecutionInputs.Num() == 1)
+		FindMovedReads(SelectedSet, (*ExecutionInputs.CreateConstIterator())->GetOwningNode(), OutPlan.Warnings);
 	TMap<UEdGraphPin*, FName> SignatureNames;
 	int32 SignatureIndex = 0;
 	for (UEdGraphNode* Node : Selected) for (UEdGraphPin* Pin : Node->Pins) if (Pin)
@@ -887,6 +1173,10 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 			}
 		}
 	}
+	if (HasExecution && ExecutionContinuations.IsEmpty())
+		for (const TPair<UEdGraphPin*, FName>& Output : SignatureNames)
+			if (Output.Key->Direction == EGPD_Output)
+				OutPlan.Refusals.Add(FString::Printf(TEXT("Output %s feeds a node outside the selection, but no execution output leaves the selection. The new function would never return that value. Leave the node out, or select its consumer too."), *DescribePin(Output.Key)));
 	OutPlan.Signature.Insert(HasExecution?TEXT("execution: one input and at most one continuation"):TEXT("pure: data evaluation remains consumer-driven"),0);
 	if (OutPlan.ReLinkable.IsEmpty())
 		OutPlan.Refusals.Add(TEXT("The selection has no external input or output connections. There is no connected behavior to replace."));
@@ -963,6 +1253,10 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         for (UEdGraphPin* Other:Pin->LinkedTo) if (Other && Set.Contains(Other->GetOwningNode())) State.Internal.Add(Other);
         OriginalPins.Add(MoveTemp(State));
     }
+    FString Body;
+    TArray<FString> Issues;
+    const FString Before=FTurboMCPGraphText::EditSnapshot(*Blueprint,*Source,Body,Issues);
+    const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","CollapseFunction","Collapse nodes to function"), nullptr);
     Blueprint->Modify();Source->Modify();
     for (UEdGraphNode* Node:Source->Nodes) if(Node) Node->Modify();
@@ -970,10 +1264,26 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint,Destination,true,nullptr);
     UK2Node_FunctionEntry* Entry=nullptr;
     for (UEdGraphNode* Node:Destination->Nodes) if(auto* Found=Cast<UK2Node_FunctionEntry>(Node)) Entry=Found;
-    auto Fail=[&]() { Error=TEXT("partial: Function extraction failed after mutation. Nothing saved. Undo and inspect the source and new function before continuing."); return false; };
+    auto Fail=[&]()
+    {
+        const bool Undone=FTurboMCPRollback::EndAndUndoActiveTransaction();
+        if (!Undone || Before.IsEmpty() || Blueprint->FunctionGraphs.Contains(Destination)
+            || FTurboMCPGraphText::EditSnapshot(*Blueprint,*Source,Body,Issues)!=Before)
+        {
+            Error=TurboMCPFail(ETurboMCPRefusal::VerifyFailed,TEXT("partial: Function extraction failed, and the rollback is not verified. Nothing saved. Inspect the source graph and the new function before you continue."),ETurboMCPResultRollback::Failed);
+            return false;
+        }
+        // The skeleton class still has the new function, and its name would refuse a second try.
+        FKismetEditorUtilities::GenerateBlueprintSkeleton(Blueprint,true);
+        Blueprint->GetOutermost()->SetDirtyFlag(WasDirty);
+        Error=TurboMCPRefuse(ETurboMCPRefusal::VerifyFailed,TEXT("unchanged: Function extraction failed. The rollback restored the source graph and removed the new function. Nothing saved."));
+        return false;
+    };
     if (!Entry) return Fail();
+    // A thread-safe graph can call only thread-safe functions.
+    Entry->MetaData.bThreadSafe=GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(Source);
     if (Pure) Entry->SetExtraFlags(Entry->GetExtraFlags()|FUNC_BlueprintPure);
-    UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination);
+    UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination,NAME_None,RF_Transactional);
     Destination->AddNode(Result,false,false);Result->CreateNewGuid();Result->AllocateDefaultPins();
     for (const auto& Pair:ParameterNames)
     {
@@ -981,7 +1291,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         if (!Endpoint->CreateUserDefinedPin(Pair.Value,Pair.Key->PinType,Pair.Key->Direction==EGPD_Input?EGPD_Output:EGPD_Input)) return Fail();
     }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-    UK2Node_CallFunction* Call=NewObject<UK2Node_CallFunction>(Source);
+    UK2Node_CallFunction* Call=NewObject<UK2Node_CallFunction>(Source,NAME_None,RF_Transactional);
     Call->FunctionReference.SetSelfMember(FName(*Plan.MemberName));Source->AddNode(Call,false,false);Call->CreateNewGuid();Call->AllocateDefaultPins();
     Call->NodePosX=Left;Call->NodePosY=Top;
     const UEdGraphSchema_K2* Schema=GetDefault<UEdGraphSchema_K2>();
@@ -990,6 +1300,11 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         Source->Nodes.Remove(Node);
         if (!Node->Rename(nullptr,Destination,REN_DontCreateRedirectors)) return Fail();
         Destination->AddNode(Node,false,false);
+        if (const UK2Node_MathExpression* Expression=Cast<UK2Node_MathExpression>(Node))
+        {
+            Source->SubGraphs.Remove(Expression->BoundGraph);
+            Destination->SubGraphs.AddUnique(Expression->BoundGraph);
+        }
         Node->NodePosX=Node->NodePosX-Left+320;Node->NodePosY=Node->NodePosY-Top;
     }
     Entry->NodePosX=0;Entry->NodePosY=Pure?-160:0;
@@ -1042,12 +1357,14 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
             ++PlacementAttempts;
             if (Fits(X,Y)) {Call->NodePosX=X;Call->NodePosY=Y;Placed=true;}
         }
-    if (!Placed)
-    {
-        Error=TurboMCPFail(ETurboMCPRefusal::VerifyFailed,TEXT("partial: Function extracted, but the bounded placement search found no clear position for the replacement call in the original selection region. Nothing saved. Undo or arrange the call before continuing."),ETurboMCPResultRollback::NotSupported);
-        return false;
-    }
     Source->NotifyGraphChanged();
+#if WITH_DEV_AUTOMATION_TESTS
+    if (FTurboMCPGraphStructure::bFailNextCollapseForTest)
+    {
+        FTurboMCPGraphStructure::bFailNextCollapseForTest=false;
+        return Fail();
+    }
+#endif
     for (const FOriginalPin& State:OriginalPins)
     {
         if (State.Pin->DefaultValue!=State.Value || State.Pin->DefaultObject!=State.Object || !State.Pin->DefaultTextValue.EqualTo(State.Text)) return Fail();
@@ -1067,9 +1384,16 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         if (Boundary.Inside->LinkedTo.Contains(Boundary.Outside) || Boundary.Outside->LinkedTo.Contains(Boundary.Inside)) return Fail();
     }
     Report=FString::Printf(TEXT("changed: Extracted %d nodes into function '%s'; replacement call: %s. Nothing saved. Compile and inspect both graphs before saving."),Selected.Num(),*Plan.MemberName,*KeyOf(Call));
+    for (const FString& Warning:Plan.Warnings) Report+=TEXT("\nwarning: ")+Warning;
+    // The position does not change the behavior, so it is no reason to refuse the collapse.
+    if (!Placed) Report+=TEXT("\nwarning: the area of the selection has no clear position for the replacement call, so the call overlaps another node. Move it, or tidy the graph.");
     return true;
 }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+bool FTurboMCPGraphStructure::bFailNextCollapseForTest = false;
+#endif
 
 bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FString& OutError)
 {
@@ -1480,6 +1804,8 @@ FString FTurboMCPGraphStructure::RenderPreview(const FPlan& InPlan)
 			Lines.Add(FString::Printf(TEXT("  %s"), *Refusal));
 		}
 	}
+
+	for (const FString& Warning : InPlan.Warnings) Lines.Add(TEXT("warning: ") + Warning);
 
 	if (InPlan.bNothingToDo)
 	{
