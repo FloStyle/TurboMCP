@@ -31,6 +31,7 @@
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraphSchema_K2.h"
+#include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_Timeline.h"
@@ -761,18 +762,32 @@ namespace
 	 */
 	void FindMovedReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphNode* InFirst, TArray<FString>& OutWarnings)
 	{
-		const auto IsPureNode = [](const UEdGraphNode* Node) { return !HasExecPin(Node) && !Node->IsA<UK2Node_Self>(); };
+		// Null for a stored value: the output of an execution node, `self`, or a reroute without a source.
+		const auto FindPureSource = [](const UEdGraphPin* Output) -> const UEdGraphNode*
+		{
+			TSet<const UEdGraphNode*> Reroutes;
+			while (Output)
+			{
+				const UEdGraphNode* Node = Output->GetOwningNodeUnchecked();
+				const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node);
+				if (!Knot) return Node && !HasExecPin(Node) && !Node->IsA<UK2Node_Self>() ? Node : nullptr;
+				bool bRing = false;
+				Reroutes.Add(Knot, &bRing);
+				const UEdGraphPin* Input = Knot->GetInputPin();
+				Output = !bRing && Input && Input->LinkedTo.Num() == 1 ? Input->LinkedTo[0] : nullptr;
+			}
+			return nullptr;
+		};
 		for (const UEdGraphNode* Consumer : InSelected)
 		{
 			if (!HasExecPin(Consumer))
 			{
-				if (!IsPureNode(Consumer)) continue;
 				for (const UEdGraphPin* Pin : Consumer->Pins)
 				{
-					if (Pin->Direction != EGPD_Output) continue;
+					if (!Pin || Pin->Direction != EGPD_Output || !FindPureSource(Pin)) continue;
 					for (const UEdGraphPin* Linked : Pin->LinkedTo)
 					{
-						if (InSelected.Contains(Linked->GetOwningNode())) continue;
+						if (!Linked || InSelected.Contains(Linked->GetOwningNode())) continue;
 						OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the call."), *DescribePin(Linked), *DescribePin(Pin)));
 					}
 				}
@@ -785,11 +800,11 @@ namespace
 			{
 				for (const UEdGraphPin* Pin : Pending.Pop(EAllowShrinking::No)->Pins)
 				{
-					if (Pin->Direction != EGPD_Input) continue;
+					if (!Pin || Pin->Direction != EGPD_Input) continue;
 					for (const UEdGraphPin* Linked : Pin->LinkedTo)
 					{
-						const UEdGraphNode* Source = Linked->GetOwningNode();
-						bool bVisited = !IsPureNode(Source);
+						const UEdGraphNode* Source = FindPureSource(Linked);
+						bool bVisited = !Source;
 						if (!bVisited) Visited.Add(Source, &bVisited);
 						if (bVisited) continue;
 						if (InSelected.Contains(Source))
@@ -1146,7 +1161,9 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 				OutPlan.Refusals.Add(TEXT("The selection contains an unresolved or latent function call."));
 		}
 		FString Known;
-		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !Node->CanPasteHere(Probe.Graph))
+		// The paste test of a plain call also refuses a deprecated function, which works in each graph.
+		const bool bCanMove = Node->GetClass() == UK2Node_CallFunction::StaticClass() ? Node->IsCompatibleWithGraph(Probe.Graph) : Node->CanPasteHere(Probe.Graph);
+		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !bCanMove)
 			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' (%s) is not supported in a function graph. Leave it out of the selection."), *KeyOf(Node), *Node->GetClass()->GetName()));
 		for (UEdGraphPin* Pin : Node->Pins)
 		{
