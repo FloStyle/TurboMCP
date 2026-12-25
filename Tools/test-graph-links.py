@@ -6,6 +6,26 @@ from tmcp import Session
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NAMES = (
     "TurboMCP.GraphLinks.Relink",
+    "TurboMCP.GraphLinks.SwapNextToMacro",
+    "TurboMCP.GraphLinks.SwapNextToSplitMacro",
+    "TurboMCP.GraphLinks.RepointMacroReader",
+    "TurboMCP.GraphLinks.RepointSplitMacroReader",
+    "TurboMCP.GraphLiterals.MissingReference",
+    "TurboMCP.GraphLiterals.Case",
+    "TurboMCP.GraphLiterals.NamedNode",
+    "TurboMCP.GraphLiterals.AppendOnExistingNode",
+    "TurboMCP.GraphLiterals.SplitPin",
+    "TurboMCP.GraphLiterals.ClassRemovesLink",
+    "TurboMCP.GraphLiterals.TextRoundtrip",
+    "TurboMCP.GraphLiterals.TextLimit",
+    "TurboMCP.GraphLiterals.FailedEdit",
+    "TurboMCP.GraphLinks.AppendOnSplitMacro",
+    "TurboMCP.GraphLinks.SelectIndex",
+    "TurboMCP.GraphLinks.AppendReplacesDataLink",
+    "TurboMCP.GraphLinks.AppendAmbiguousType",
+    "TurboMCP.GraphLinks.AppendInCommentBox",
+    "TurboMCP.GraphLinks.SwapDropsWorldContext",
+    "TurboMCP.GraphLinks.RepointNewTargetPosition",
 )
 session = Session()
 session.connect()
