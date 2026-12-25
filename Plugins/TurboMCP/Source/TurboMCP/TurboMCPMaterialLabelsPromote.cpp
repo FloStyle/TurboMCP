@@ -95,6 +95,10 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 		OutError = TEXT("Material functions are not supported by Label Promote. Pass a Material asset.");
 		return false;
 	}
+	if (OutError = FTurboMCPMaterial::CollapsedGraphRefusal(Read); !OutError.IsEmpty())
+	{
+		return false;
+	}
 	OutPlan.StateIdBefore = OutPlan.Material->StateId;
 
 	for (UMaterialExpression* Expression : Read.Expressions)

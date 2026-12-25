@@ -13,6 +13,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComment.h"
+#include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -713,6 +714,37 @@ FString FTurboMCPMaterial::OpenEditorRefusal(const UObject* InAsset)
 		*InAsset->GetPathName(), *Open->GetEditorName().ToString());
 }
 
+namespace
+{
+	/** The nodes that hold a collapsed graph. */
+	int32 CollapsedGraphCount(const FTurboMCPMaterial::FPlan& InPlan)
+	{
+		int32 Count = 0;
+		for (const UMaterialExpression* Expression : InPlan.Expressions)
+		{
+			Count += Expression && Expression->IsA<UMaterialExpressionComposite>() ? 1 : 0;
+		}
+		return Count;
+	}
+
+	/** One line for the readers, which print the nodes of all graphs as one graph. */
+	FString CollapsedGraphNote(const FTurboMCPMaterial::FPlan& InPlan)
+	{
+		const int32 Count = CollapsedGraphCount(InPlan);
+		return Count == 0 ? FString() : FString::Printf(
+			TEXT("\n; %d collapsed graph(s): their expressions are listed with the main graph, although they have ")
+			TEXT("their own positions. The material edit tools do not support collapsed graphs."), Count);
+	}
+}
+
+FString FTurboMCPMaterial::CollapsedGraphRefusal(const FPlan& InPlan)
+{
+	const int32 Count = CollapsedGraphCount(InPlan);
+	return Count == 0 ? FString() : FString::Printf(
+		TEXT("%s has %d collapsed graph(s), and this tool does not support collapsed graphs. Use Expand Node on each ")
+		TEXT("collapsed node in the material editor and apply, or edit by hand. Nothing was changed."), *InPlan.Asset, Count);
+}
+
 FString FTurboMCPMaterial::ConnectionKey(const FExpressionInput& InInput)
 {
 	return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"), *KeyOf(InInput.Expression), InInput.OutputIndex,
@@ -1215,6 +1247,7 @@ FString FTurboMCPMaterial::RenderLabels(const FPlan& InPlan)
 		*InPlan.Asset);
 	Out += FString::Printf(TEXT("\nlabels: %d declared, %d distinct name(s) read"),
 		Declarations, Readers);
+	Out += CollapsedGraphNote(InPlan);
 
 	// THE INSTANCE CASE IS THE SAME TABLE THE OTHER READERS PRINT, so a caller who asked for
 	// overrides gets one shape rather than four.
@@ -1329,6 +1362,8 @@ FString FTurboMCPMaterial::RenderTree(FPlan& InPlan, bool bTraceOnly, int32 InTo
         Out += BudgetNote(Out, InTokenBudget, TEXT("ReadTurboMCPMaterialLoad"));
         return Out;
     }
+
+	Out += CollapsedGraphNote(InPlan);
 
 	// PARAMETERS COME FIRST, which `03_TOOLS.md` requires: "parameters with defaults and groups, then
 	// every connected output property as an expression tree."
@@ -1575,6 +1610,7 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 
 	Out += FString::Printf(TEXT("\nblocks: %d comment box(es), %d expression(s)"),
 		InPlan.Comments.Num(), InPlan.Expressions.Num());
+	Out += CollapsedGraphNote(InPlan);
 
 	if (InPlan.Comments.Num() == 0)
 	{
