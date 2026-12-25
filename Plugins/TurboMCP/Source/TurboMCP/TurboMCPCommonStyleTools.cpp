@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPInheritedValues.h"
+#include "TurboMCPNameLength.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -107,6 +108,7 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     if (!Input) return TEXT("read: Common button style value.\n")+Detail+TEXT("\nwritable: ")+(StyleValue(Property)?TEXT("yes"):TEXT("no; objects, containers, delegates and localized text are read-only"))+TEXT("\nvalue: ")+Before+Limits;
     if (!StyleValue(Property)) return TEXT("error: This field contains references or unsupported values. Select a scalar/value-struct child path; nothing changed.");
     if (Input->Len()>65536) return TEXT("error: Value exceeds 65536 characters. Nothing changed.");
+    if (!TurboMCPNameLength::FitsImport(*Property,*Input)) return TEXT("error: Value is too long: ")+TurboMCPNameLength::Limit()+TEXT(". Nothing changed.");
     void* Temporary=FMemory::Malloc(Property->GetSize(),Property->GetMinAlignment());Property->InitializeValue(Temporary);
     ON_SCOPE_EXIT {Property->DestroyValue(Temporary);FMemory::Free(Temporary);};
     Property->CopyCompleteValue(Temporary,Live);

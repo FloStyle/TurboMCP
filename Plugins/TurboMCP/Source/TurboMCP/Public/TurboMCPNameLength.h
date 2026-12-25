@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 
+class FProperty;
 struct FEdGraphPinType;
 
 /**
@@ -26,6 +27,12 @@ namespace TurboMCPNameLength
 
 	/** True when a literal of a pin type fits. Only names and object references have a limit. */
 	bool FitsPin(const FEdGraphPinType& InType, const FString& InLiteral);
+
+	/**
+	 * True when `FProperty::ImportText_Direct` can read the text without a name that is too long.
+	 * A string or a text has no limit. In a struct or a map, each part of the text has the limit.
+	 */
+	bool FitsImport(const FProperty& InProperty, const FString& InText);
 
 	/**
 	 * Checks the string arguments of a tool call. An argument of free text, such as `Text` or `Value`, has no
