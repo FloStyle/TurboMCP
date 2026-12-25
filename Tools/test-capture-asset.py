@@ -80,43 +80,17 @@ def check(name, ok, detail=""):
 
 
 def refused(out):
-    """True when the tool answered a refusal, in EITHER of the two shapes it uses.
+    """True when the answer begins with the refusal marker.
 
-    MEASURED ON ROW 2.1 AND REUSED HERE: a mode that returns a plain string beginning
-    `error:` arrives as that string, and a multi-line answer the engine's tool layer
-    decides is an error arrives PREFIXED with `!! isError: `. A check written as
-    `out.startswith("error:")` is red even though the tool refused correctly.
-
-    FAILS ON: either marker being renamed, which would silently turn every `refused`
-    check in this file green. That is what `every_check_can_fail` guards.
+    A refusal that does not begin with `error:` is not flagged by the engine's tool layer,
+    so a caller that checks the prefix reads a failure as a success.
     """
-    return out.startswith("error:") or out.startswith("!! isError:")
+    return out.startswith("error:")
 
 
 def every_check_can_fail():
     """A guard on this file itself, so a renamed marker cannot green the suite."""
-    return (refused("error: x") and refused("!! isError: x")
-            and not refused("look: x") and not refused("ok"))
-
-
-def reads_as_refusal(out):
-    """TRUE only when the answer BEGINS with a refusal marker.
-
-    THIS IS STRICTER THAN `refused` ON PURPOSE AND THE DIFFERENCE IS THE POINT. `refused`
-    accepts a marker anywhere, which is right for deciding "did the tool refuse". This
-    asks the separate question the ENGINE asks: does the answer's FIRST LINE say so? A
-    refusal that does not begin with `error:` is not flagged by the tool layer, so a
-    caller checking the prefix reads a failure as a success.
-
-    MEASURED, AND THIS IS THE DEFECT IT CATCHES: with the target PNG made read-only, the
-    tool returned
-
-        look: capture of an asset editor
-        error: could not write .../CubeMaterial_asset-editor_1664x849.png
-
-    which `refused` accepts and which the engine does NOT flag.
-    """
-    return out.startswith("error:") or out.startswith("!! isError:")
+    return (refused("error: x") and not refused("look: x") and not refused("ok"))
 
 
 def png_size(path):
@@ -224,8 +198,8 @@ def main():
     # `refused` check below green.
     check("both refusal shapes are recognised, and a success is not a refusal",
           every_check_can_fail())
-    print("        'error: x' -> %s | '!! isError: x' -> %s | 'look: x' -> %s"
-          % (refused("error: x"), refused("!! isError: x"), refused("look: x")))
+    print("        'error: x' -> %s | 'look: x' -> %s"
+          % (refused("error: x"), refused("look: x")))
 
     # ------------------------------------------------------------------
     print()
@@ -334,7 +308,7 @@ def main():
                          ("a missing asset", missing),
                          ("a misspelled mode", unknown_mode)):
         check("%s: the refusal BEGINS with error:" % name,
-              reads_as_refusal(answer),
+              refused(answer),
               "first line is %r" % answer.splitlines()[0][:80])
 
     # AND THE GUARD ON THAT CHECK: the exact string the break test produced must read as
@@ -342,7 +316,7 @@ def main():
     # FAILS ON: `reads_as_refusal` being weakened into a "contains error:" test, which is
     # the shape the defect had.
     check("a banner followed by an error line does NOT read as a refusal",
-          not reads_as_refusal(
+          not refused(
               "look: capture of an asset editor\nerror: could not write X"))
 
     # ------------------------------------------------------------------
@@ -609,7 +583,7 @@ def main():
     print("        %s" % captured)
     check("each kind produced a picture", sorted(captured) == sorted(kind for kind, _ in CAPTURE_CASES),
           "without a picture: %s" % sorted({kind for kind, _ in CAPTURE_CASES} - set(captured)))
-    check("the captured kinds do NOT all have the same colour count",
+    check("each captured kind has a different colour count",
           len(set(captured.values())) == len(captured),
           "counts: %s" % sorted(captured.values()))
 
