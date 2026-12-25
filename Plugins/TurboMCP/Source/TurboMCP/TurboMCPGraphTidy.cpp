@@ -1187,7 +1187,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	if (bInMergeGetters)
 	{
 		OutError = TEXT("merging variable getters is not implemented in this build. The spec makes it ")
-			TEXT("an option that is off by default, and it is refused rather than ignored so the answer is not mistaken for a merge that happened. Call again with merging off: getters that feed several consumers are still SPLIT, one per consumer.");
+			TEXT("an option that is off by default, and it is refused rather than ignored so the answer is not mistaken for a merge that happened. Call again with merging off: a value reader that feeds several consumers is still COPIED, one per consumer. A value reader is a local variable getter, a Self node or a function input; a member variable getter is never copied.");
 		return false;
 	}
 
@@ -1469,11 +1469,8 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	OutPlan.WireCount = OutPlan.Wires.Num();
 
     TMap<int32,int32> MainPredecessor;
-    TArray<FString> WrapIds;
-    WrapAfter.ParseIntoArray(WrapIds,TEXT(","),true);
-    for(FString Id:WrapIds)
+    for(const FString& Id:TurboMCPNodeId::SplitList(WrapAfter))
     {
-        Id=Id.TrimStartAndEnd();
         const int32 Found=FindPlannedNodeIndex(Graph,IndexByNode,TEXT("WrapAfter"),Id,OutError);
         if(Found==INDEX_NONE) return false;
         if(OutPlan.Nodes[Found].bIsPure || OutPlan.Nodes[Found].bIsComment
@@ -1551,7 +1548,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
         { OutError = TEXT("WrapAfter optional-action region contains a cycle. Unchanged."); return false; }
         for (int32 Parent : Incoming) OutPlan.WrapBoundaryEdges.Add(FPlan::WrapEdgeKey(Parent, Join));
     }
-    TArray<FString> MainIds; MainPath.ParseIntoArray(MainIds,TEXT(","),true);
+    TArray<FString> MainIds=TurboMCPNodeId::SplitList(MainPath);
     const bool bAutoMainPath = MainPath.TrimStartAndEnd().Equals(TEXT("auto"),ESearchCase::IgnoreCase);
     if(bAutoMainPath)
     {
@@ -1578,7 +1575,6 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
         }
         for(int32 I:Longest) MainIds.Add(TurboMCPNodeId::MakeForNode(OutPlan.Nodes[I].Node));
     }
-    for(FString& Id:MainIds) Id=Id.TrimStartAndEnd();
     int32 Previous=INDEX_NONE; TSet<int32> MainSeen;
     for(const FString& Id:MainIds)
     {
@@ -3035,8 +3031,10 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                     AnchorPreferences.Add(0.0);
                 }
             }
-            const auto IsClear = [&](const FVector2D& Shift)
+            // OutLowerY gets the smallest vertical shift that is below each node in the way.
+            const auto IsClear = [&](const FVector2D& Shift, double* OutLowerY = nullptr)
             {
+                bool bClear = true;
                 for (int32 I : Component)
                 {
                     const FNode& Node = OutPlan.Nodes[I];
@@ -3046,15 +3044,20 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         if (Members.Contains(J)) continue;
                         const FNode& Other = OutPlan.Nodes[J];
                         if (X < Other.PlannedX + Other.Width + 16.0 && X + Node.Width + 16.0 > Other.PlannedX
-                            && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY) return false;
+                            && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY)
+                        {
+                            if (!OutLowerY) return false;
+                            bClear = false;
+                            *OutLowerY = FMath::Max(*OutLowerY, FMath::CeilToDouble(Other.PlannedY + Other.Height + FMath::Max(SpacingY, 16.0) - Node.PlannedY));
+                        }
                     }
                 }
-                return true;
+                return bClear;
             };
             if (Boundary.IsEmpty())
             {
-                // No wire asks for another place, so the component keeps its corner. When the corner is not
-                // clear, the position to the right of the graph stays.
+                // No wire asks for another place, so the component keeps its corner. When the new shape does not fit
+                // there, the component goes down at the same X, because a position to the right of the graph is far away.
                 FVector2D Corner(TNumericLimits<double>::Max()), PlannedCorner(TNumericLimits<double>::Max());
                 for (int32 I : Component)
                 {
@@ -3062,10 +3065,11 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                     Corner = FVector2D::Min(Corner, FVector2D(Node.X, Node.Y));
                     PlannedCorner = FVector2D::Min(PlannedCorner, FVector2D(Node.PlannedX, Node.PlannedY));
                 }
-                const FVector2D Shift(FMath::RoundToDouble(Corner.X - PlannedCorner.X), FMath::RoundToDouble(Corner.Y - PlannedCorner.Y));
-                if (IsClear(Shift))
-                    for (int32 I : Component)
-                    { OutPlan.Nodes[I].PlannedX += Shift.X; OutPlan.Nodes[I].PlannedY += Shift.Y; }
+                FVector2D Shift(FMath::RoundToDouble(Corner.X - PlannedCorner.X), FMath::RoundToDouble(Corner.Y - PlannedCorner.Y));
+                // Each step goes below at least one node, so the search ends.
+                for (double LowerY = Shift.Y; !IsClear(Shift, &LowerY); Shift.Y = LowerY) {}
+                for (int32 I : Component)
+                { OutPlan.Nodes[I].PlannedX += Shift.X; OutPlan.Nodes[I].PlannedY += Shift.Y; }
                 continue;
             }
             // A selected component may already have a valid boundary position.
@@ -3283,8 +3287,9 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     }
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 6: split variable getters that feed several consumers, BEFORE the measure, because a copy
-	// changes the graph's node set and therefore its wire set.
+	// STEP 6: copy the value readers that feed several consumers. This comes BEFORE the measure, because
+	// a copy changes the nodes and the wires of the graph. A value reader is a local variable getter, a Self
+	// node or a function input. A member variable getter has a hidden target pin, so `SplitValuePin` refuses it.
 	//
 	// This is one of the two irreversible steps and it is why the rollback exists as CODE rather than
 	// as a design property. What is created is recorded so `Apply` can destroy exactly it.
@@ -4228,7 +4233,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	{
 		OutPlan.bWouldApply = false;
 		OutPlan.RollbackReason = TEXT("the graph is already tidy: no node would move, no box would ")
-			TEXT("change size, and no getter would be split.");
+			TEXT("change size, and no value reader would be copied.");
 		return true;
 	}
 
@@ -4686,7 +4691,7 @@ static void AddLongDataHandoffLines(const FTurboMCPGraphTidy::FPlan& InPlan, TAr
             || !InPlan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !InPlan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
         const FTurboMCPGraphTidy::FNode& Source = InPlan.Nodes[Wire.SourceNodeIndex];
         const FTurboMCPGraphTidy::FNode& Target = InPlan.Nodes[Wire.TargetNodeIndex];
-        // Tidy already copies a getter beside each consumer, and a reroute is part of a route.
+        // A getter already reads a variable, so a local variable gives no gain. A reroute is part of a route.
         if (Source.bIsGetter || Source.bIsKnot || Target.bIsKnot || Source.BlockIndex == INDEX_NONE
             || Target.BlockIndex == INDEX_NONE || Source.BlockIndex == Target.BlockIndex) continue;
         if (InPlan.WireRoutes.ContainsByPredicate([WireIndex](const FTurboMCPGraphTidy::FWireRoute& Route)
@@ -4755,9 +4760,9 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 {
 	TArray<FString> Lines;
 	if (InPlan.bAlreadyTidy)
-		Lines.Add(TEXT("ALREADY TIDY: no node would move, no box would change size, and no getter would be split."));
+		Lines.Add(TEXT("ALREADY TIDY: no node would move, no box would change size, and no value reader would be copied."));
 	else if (InPlan.bWouldApply)
-		Lines.Add(FString::Printf(TEXT("WOULD APPLY: %d node(s) would move, %d box(es) would be fitted, %d getter(s) would be split."), InPlan.NodesToMove, InPlan.BoxesToFit, InPlan.GetterCopies.Num()));
+		Lines.Add(FString::Printf(TEXT("WOULD APPLY: %d node(s) would move, %d box(es) would be fitted, %d value reader copy(ies) would be created."), InPlan.NodesToMove, InPlan.BoxesToFit, InPlan.GetterCopies.Num()));
 	else
 	{
 		Lines.Add(FString::Printf(TEXT("WOULD ROLL BACK: %s"), *InPlan.RollbackReason));
@@ -4918,7 +4923,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 
 	if (InPlan.GetterCopies.Num() > 0)
 	{
-		Lines.Add(FString::Printf(TEXT("value readers: %d would be created beside consumers (shared getter copies or function-input getters)."), InPlan.GetterCopies.Num()));
+		Lines.Add(FString::Printf(TEXT("value readers: %d would be created beside consumers (copies of shared local variable getters and Self nodes, or getters of function inputs)."), InPlan.GetterCopies.Num()));
 	}
 
 
@@ -4984,7 +4989,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
     const auto CrossBoxBefore = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
 	if (InPlan.bAlreadyTidy)
 	{
-		return FString::Printf(TEXT("unchanged: %s in %s is already tidy (total wire length %.1f across %d wire(s)). No node moved, no box changed size and no getter was split."), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireCount) + FString::Printf(TEXT(" Cross-box estimated length %.1f -> %.1f across %d connections."), CrossBoxBefore.Length, CrossBoxBefore.Length, CrossBoxBefore.Count);
+		return FString::Printf(TEXT("unchanged: %s in %s is already tidy (total wire length %.1f across %d wire(s)). No node moved, no box changed size and no value reader was copied."), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireCount) + FString::Printf(TEXT(" Cross-box estimated length %.1f -> %.1f across %d connections."), CrossBoxBefore.Length, CrossBoxBefore.Length, CrossBoxBefore.Count);
 	}
 
 	// THE PLAN IS READ-ONLY, so the copies this function makes are recorded in a LOCAL array. `Plan`
@@ -5237,7 +5242,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		if (bRollbackComplete && !bWasDirtyBefore) Graph->GetOutermost()->SetDirtyFlag(false);
         // Rebuild widgets from the restored graph, including removed reader copies.
         Graph->NotifyGraphChanged();
-		FString Out = FString::Printf(TEXT("%s: %s in %s did not complete an acceptable layout (total wire length %.1f -> %.1f), so rollback was attempted. Preview predicted %.1f; the post-write measurement was %.1f. %d node position(s) and %d getter copy(ies) were undone, and the rollback %s the original length (%.1f)."), bRollbackComplete ? TEXT("unchanged") : TEXT("partial"), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, MeasuredAfter, InPlan.WireLengthAfter, MeasuredAfter, OriginalPositions.Num(), Undone, bRestored ? TEXT("RESTORED") : TEXT("DID NOT RESTORE"), Restored);
+		FString Out = FString::Printf(TEXT("%s: %s in %s did not complete an acceptable layout (total wire length %.1f -> %.1f), so rollback was attempted. Preview predicted %.1f; the post-write measurement was %.1f. %d node position(s) and %d value reader copy(ies) were undone, and the rollback %s the original length (%.1f)."), bRollbackComplete ? TEXT("unchanged") : TEXT("partial"), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, MeasuredAfter, InPlan.WireLengthAfter, MeasuredAfter, OriginalPositions.Num(), Undone, bRestored ? TEXT("RESTORED") : TEXT("DID NOT RESTORE"), Restored);
 		if (InPlan.SelectedNodeKeys.Num() > 0)
 		{
 			Out += FString::Printf(TEXT(" Scope was %d selected node(s); %d surrounding node(s) were fixed anchors. The plan allowed %d comment box(es) to be fitted; restoration status is reported above."), InPlan.SelectedNodeKeys.Num(), InPlan.AnchorCount, InPlan.BoxesToFit);
@@ -5341,7 +5346,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	if (GettersSplit > 0)
 	{
-		Lines.Add(FString::Printf(TEXT("split %d variable getter(s) or function input(s), one copy per extra consumer, placed beside the node that reads it."), GettersSplit));
+		Lines.Add(FString::Printf(TEXT("created %d value reader(s) of local variables, Self nodes or function inputs, one for each extra consumer, placed beside the node that reads it. Member variable getters are not copied."), GettersSplit));
 	}
 	Lines.Add(TEXT("geometry: every node had a Slate-measured size; no estimate was used."));
 	if (RoutingKnots.IsEmpty()) Lines.Add(TEXT("No reroute nodes were added."));

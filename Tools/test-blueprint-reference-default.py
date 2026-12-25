@@ -9,6 +9,7 @@ names = [
     "TurboMCP.Read.BlueprintReferenceDefault",
     "TurboMCP.Read.Answers.Lint",
     "TurboMCP.Read.Answers.CastOwner",
+    "TurboMCP.Read.Answers.LocalVariableScope",
     "TurboMCP.Read.Answers.Blueprint",
     "TurboMCP.Read.Answers.Identity",
     "TurboMCP.Read.Answers.Scope",
