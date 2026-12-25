@@ -791,9 +791,10 @@ bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString
 		}
 		// The capture keeps a transaction open, so the editor refuses the owned undo. The host can undo the call.
 		if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-		OutError = TEXT("partial: ") + Failure
+		OutError = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: ") + Failure
 			+ (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo failed or unavailable; restoration is unverified"))
-			+ TEXT("; inspect the graph before retrying; compile=not_run; save=not_requested");
+			+ TEXT("; inspect the graph before retrying; compile=not_run; save=not_requested"),
+			ETurboMCPResultRollback::Failed);
 		return false;
 	}
 	OutReport = FString::Printf(TEXT("changed: replaced %s in %s; %d node(s) added, %d input(s) updated, %d node(s) removed"),

@@ -280,6 +280,13 @@ bool FTurboMCPRefusalAnswerTest::RunTest(const FString& Parameters)
 		TurboMCPRefusal::FromToolAnswer(Envelope(ReadLine), false) == ETurboMCPRefusal::None);
 	TestTrue(TEXT("an error prefix keeps the code"),
 		TurboMCPRefusal::FromToolAnswer(TEXT("error: ") + Refused, false) == ETurboMCPRefusal::NotFound);
+	const FString Partial = TurboMCPPartial(ETurboMCPRefusal::Budget, TEXT("partial: half of it."), /*bChanged=*/true);
+	TestTrue(TEXT("a partial answer gives its code and is not complete"),
+		Partial.StartsWith(TEXT("partial: half of it.\n; tmcp-result-v1: "))
+		&& Partial.Contains(TEXT("\"outcome\": \"partial\", \"code\": \"budget\", \"changed\": true"))
+		&& Partial.Contains(TEXT("\"complete\": false")));
+	TestTrue(TEXT("the recorder counts no refusal for a partial answer"),
+		TurboMCPRefusal::FromToolAnswer(Partial, false) == ETurboMCPRefusal::None);
 	const FString Restored = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Body, ETurboMCPResultRollback::Complete);
 	TestTrue(TEXT("a verified rollback changed nothing"),
 		Restored.Contains(TEXT("\"outcome\": \"failed\"")) && Restored.Contains(TEXT("\"changed\": false"))

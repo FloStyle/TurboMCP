@@ -158,3 +158,10 @@ FString TurboMCPRefuse(ETurboMCPRefusal Code, const FString& Body);
  * `Code`. `changed` is false only when `Rollback` is `Complete`. Otherwise the live state is not known.
  */
 FString TurboMCPFail(ETurboMCPRefusal Code, const FString& Body, ETurboMCPResultRollback Rollback);
+
+/**
+ * The answer of a call that did a part of its request and lost nothing: `Body` unchanged, then a `partial` line.
+ * `Code` tells why the rest is absent. The line has no `refusal` key, so the call log does not count a refusal.
+ * Use `TurboMCPFail` when a write stopped or its state is not verified.
+ */
+FString TurboMCPPartial(ETurboMCPRefusal Code, const FString& Body, bool bChanged);

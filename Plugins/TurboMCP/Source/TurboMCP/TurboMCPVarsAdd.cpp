@@ -757,7 +757,7 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 		if (Description == nullptr)
 		{
-			return FString::Printf(TEXT("partial: added %d variable(s), but metadata for %s could not be applied because its description is missing. Inspect the Blueprint before retrying; changes are not saved."), Added, *Variable.Name);
+			return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: added %d variable(s), but metadata for %s could not be applied because its description is missing. Inspect the Blueprint before retrying; changes are not saved."), Added, *Variable.Name), ETurboMCPResultRollback::NotSupported);
 		}
 
 		if (!Variable.Category.IsEmpty())
@@ -855,5 +855,5 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 	Out += TEXT("\n; Changes are in memory and are not saved. Read-back checks names only, not defaults, flags or full compilation.");
 	Out += TEXT("\n; Review the variables, then use EditTurboMCPCompile and EditTurboMCPSave as needed. No automatic rollback or dedicated undo transaction is provided.");
-	return Out;
+	return Missing.IsEmpty() ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }

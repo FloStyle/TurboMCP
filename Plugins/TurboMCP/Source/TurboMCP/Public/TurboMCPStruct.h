@@ -12,6 +12,8 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
+#include "TurboMCPRefusal.h"
+#include "TurboMCPResult.h"
 
 class UUserDefinedStruct;
 
@@ -95,6 +97,9 @@ public:
 
 		/** The display category, or empty. It is the `Category` metadata of the field, not its pin type. */
 		FString Category;
+
+		/** From `ReadFields`: the stored pin category when it is not a type, otherwise empty. The field is then damaged. */
+		FString UnknownType;
 	};
 
 	/** One loaded asset that would be damaged by removing a field. */
@@ -210,8 +215,11 @@ public:
 	/** The preview text for `P-STRUCT-FIELDS`. */
 	static FString RenderPreviewFields(const FPlanFields& InPlan);
 
-	/** Apply the plan. One transaction; re-resolves every field by key. */
-	static FString ApplyFields(const FPlanFields& InPlan);
+	/**
+	 * Apply the plan. One transaction; re-resolves every field by key. A failed operation rolls the whole
+	 * edit back. `OutFailure` is then the reason, otherwise `None`. The caller adds its own text, so the caller writes the result line.
+	 */
+	static FString ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal& OutFailure, ETurboMCPResultRollback& OutRollback);
 
 	/**
 	 * The loaded readers of a struct, listed by path and class.
