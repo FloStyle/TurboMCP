@@ -17,6 +17,7 @@
 #include "TurboMCPWidgetOps.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPNodeId.h"
 #include "K2Node_Variable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -122,12 +123,12 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 			}
 		});
 
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(
 			TEXT("unchanged: %d widget name(s) do not exist in %s, so no widget flags were ")
 			TEXT("changed: %s. The widgets are: %s"),
 			Missing.Num(), *Resolved.ObjectPath,
 			*FString::Join(Missing, TEXT(", ")),
-			Real.Num() > 0 ? *FString::Join(Real, TEXT(", ")) : TEXT("(none)"));
+			Real.Num() > 0 ? *FString::Join(Real, TEXT(", ")) : TEXT("(none)")));
 	}
 
     // Refuse the entire batch before changing any flags. Existing self-variable
@@ -145,7 +146,7 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
         if(!References.IsEmpty())
         {
             References.Sort();
-            return FString::Printf(TEXT("unchanged: no widget flags changed. Existing graph references use the requested widget variables: %s. Repair or remove those references before disabling Is Variable. This check covers self-variable nodes in this Blueprint, not external or dynamic references."),*FString::Join(References,TEXT("; ")));
+            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: no widget flags changed. Existing graph references use the requested widget variables: %s. Repair or remove those references before disabling Is Variable. This check covers self-variable nodes in this Blueprint, not external or dynamic references."),*FString::Join(References,TEXT("; "))));
         }
     }
 

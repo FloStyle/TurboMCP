@@ -54,8 +54,8 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphPatch(
 
 	if (!Plan.bAcceptable())
 	{
-		// A REFUSED PLAN IS RENDERED RATHER THAN RESTATED. The refusals name their lines, the first line is
-		// `unchanged`, and the render says explicitly that NOTHING WOULD BE WRITTEN.
+		// A refused plan gives the same answer as the preview. The first line is `preview: patch`, so the
+		// `unchanged:` line after it and the final result line tell the caller that nothing was written.
 		return FTurboMCPGraphPatch::RenderPreview(Plan);
 	}
 

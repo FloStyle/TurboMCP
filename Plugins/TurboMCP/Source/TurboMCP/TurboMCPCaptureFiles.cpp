@@ -46,7 +46,7 @@ bool IsCaptureName(const FString& FileName)
     return true;
 }
 
-int32 Prune(const FString& Directory, int32 Keep)
+int32 Prune(const FString& Directory, int32 Keep, const TSet<FString>& Exempt)
 {
     if (Keep <= 0)
     {
@@ -73,8 +73,14 @@ int32 Prune(const FString& Directory, int32 Keep)
     });
     int32 Deleted = 0;
     const int32 Excess = Entries.Num() - Keep;
-    for (int32 Index = 0; Index < Excess; ++Index)
+    // An exempt file takes no place in the excess, so the next oldest file goes instead.
+    for (int32 Index = 0, Selected = 0; Index < Entries.Num() && Selected < Excess; ++Index)
     {
+        if (Exempt.Contains(Entries[Index].Path))
+        {
+            continue;
+        }
+        ++Selected;
         if (Files.Delete(*Entries[Index].Path, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true))
         {
             ++Deleted;
@@ -83,7 +89,8 @@ int32 Prune(const FString& Directory, int32 Keep)
     return Deleted;
 }
 
-bool Write(TArrayView64<const uint8> Png, const FString& Stem, FString& OutPath, FString& OutError)
+bool Write(TArrayView64<const uint8> Png, const FString& Stem, FString& OutPath, FString& OutError,
+    TSet<FString>* InOutCallFiles)
 {
     OutPath.Reset();
     OutError.Reset();
@@ -102,9 +109,12 @@ bool Write(TArrayView64<const uint8> Png, const FString& Stem, FString& OutPath,
         return false;
     }
     OutPath = Path;
+    TSet<FString> OwnFile;
+    TSet<FString>& CallFiles = InOutCallFiles ? *InOutCallFiles : OwnFile;
+    CallFiles.Add(Path);
     if (const UTurboMCPSettings* Settings = UTurboMCPSettings::Get())
     {
-        Prune(Directory, Settings->MaxCaptureFiles);
+        Prune(Directory, Settings->MaxCaptureFiles, CallFiles);
     }
     return true;
 }

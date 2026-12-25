@@ -1,9 +1,8 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
-#include "TurboMCPEngineCompat.h"
 
-// S1 of docs/audit/ue59-safety-and-overlap-review.md. Only Unreal 5.9 has the host undo capture.
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && TURBOMCP_UE59_OR_LATER
+// S1 of docs/audit/ue59-safety-and-overlap-review.md.
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "AssetRegistry/AssetRegistryModule.h"
