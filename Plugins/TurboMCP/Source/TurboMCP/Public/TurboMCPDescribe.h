@@ -33,6 +33,9 @@ namespace TurboMCPDescribe
 	/** A variable's flags, as short words an agent can act on. */
 	FString VariableFlags(const FBPVariableDescription& InVariable);
 
+	/** True when the compiler exposes the variable on spawn: by the metadata of the details panel or by the raw flag. */
+	bool IsExposedOnSpawn(const FBPVariableDescription& InVariable);
+
 	/** A function's parameters, with direction marked. */
 	FString FunctionParameters(const UFunction* InFunction);
 }
