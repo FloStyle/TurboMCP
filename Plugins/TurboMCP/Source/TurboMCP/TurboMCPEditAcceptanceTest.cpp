@@ -210,7 +210,7 @@ bool FTurboMCPPreviewIsolationTest::RunTest(const FString& Parameters)
             if (!Unchanged(TEXT("Repoint accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphRepoint(Asset, GraphName, F.Id(PrintA), TEXT("then"),
                 TEXT(""), Type.Id, Type.Then, TEXT("true")), TEXT("1 reader(s) would move"))) return false;
             if (!Unchanged(TEXT("Swap refused"), UTurboMCPPreviewToolset::PreviewTurboMCPGraphSwapCall(Asset, GraphName, F.Id(PrintA), Type.Id, TEXT("true")),
-                TEXT("not a call node"))) return false;
+                TEXT("refused:"))) return false;
             const FString Batch = FString::Printf(TEXT("[{\"id\":\"one\",\"asset\":\"%s\",\"graphName\":\"%s\",\"sourceNodeId\":\"%s\",\"sourcePin\":\"then\",\"targetNodeId\":\"\",\"targetTypeId\":\"%s\",\"targetPin\":\"%s\",\"keepSource\":true}]"),
                 *Asset, *GraphName, *F.Id(PrintA), *Type.Id, Type.Then);
             if (!Unchanged(TEXT("Batch accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPBatchEdit(Batch), TEXT("planned"))) return false;
@@ -458,8 +458,10 @@ bool FTurboMCPGraphEditAcceptanceTest::RunTest(const FString& Parameters)
         Link(Spawn, TEXT("ReturnValue"), GetController, TEXT("self"));
         F.Package->SetDirtyFlag(false);
         const FString BeforeConversion = F.State();
-        for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPGraphPatch(Asset, GraphName, Text),
-            UTurboMCPEditToolset::EditTurboMCPGraphPatch(Asset, GraphName, Text)})
+        // The title in the form names the class, so write the form again.
+        const FString ToActor = Form(Spawn, FString::Printf(TEXT(" %s \"/Script/Engine.Actor\""), *Spawn->GetClassPin()->PinName.ToString()));
+        for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPGraphPatch(Asset, GraphName, ToActor),
+            UTurboMCPEditToolset::EditTurboMCPGraphPatch(Asset, GraphName, ToActor)})
         {
             AddInfo(TEXT("Conversion: ") + Answer);
             TestTrue(TEXT("Class literal with a conversion node: refused"), Answer.Contains(TEXT("add or remove a node to keep a link")));

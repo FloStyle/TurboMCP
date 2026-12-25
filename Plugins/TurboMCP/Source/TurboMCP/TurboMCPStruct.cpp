@@ -43,6 +43,13 @@ namespace
         if (!Observed || Observed->DefaultValue != Field.Default)
             Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
     }
+    // The `Category` member of a field description is its pin type. The display category is metadata, as in C++.
+    FString FieldCategory(const UUserDefinedStruct* Struct, const FGuid& Guid)
+    {
+        const FString* Value = FStructureEditorUtils::GetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory);
+        return Value ? *Value : FString();
+    }
+
     // Read requested options back because engine setters can reject a value or return
     // false for an already-matching value. Their return code alone is not the result.
     void VerifyFieldOptions(UUserDefinedStruct* Struct, const FGuid& Guid,
@@ -56,7 +63,7 @@ namespace
         }
         if (!Field.Tooltip.IsEmpty() && Observed->ToolTip != Field.Tooltip)
             Failures.Add(Field.Name + TEXT(" (requested tooltip was not applied)"));
-        if (!Field.Category.IsEmpty() && Observed->Category != FName(*Field.Category))
+        if (!Field.Category.IsEmpty() && !FieldCategory(Struct, Guid).Equals(Field.Category, ESearchCase::CaseSensitive))
             Failures.Add(Field.Name + TEXT(" (requested category was not applied)"));
     }
 
@@ -612,7 +619,7 @@ void FTurboMCPStruct::ReadFields(const UUserDefinedStruct* InStruct, TArray<FFie
 		Field.Name = Description.FriendlyName;
 		Field.Default = Description.DefaultValue;
 		Field.Tooltip = Description.ToolTip;
-		Field.Category = Description.Category.ToString();
+		Field.Category = Description.MetaData.FindRef(FBlueprintMetadata::MD_FunctionCategory);
 
 		// THE TYPE IS TAKEN FROM THE COMPILED PROPERTY, NOT FROM THE DESCRIPTION'S PIN TYPE, because the property is
 		// what every reader and the engine itself will see. A description that has not been compiled yet has no
@@ -1102,12 +1109,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 		}
 		if (!Field.Category.IsEmpty())
 		{
-			// `Category` is a plain `FName` on the description with no setter, so it is written directly. It is the
-			// member the details panel reads, so writing it is the same edit a person makes.
-			if (FStructVariableDescription* Mutable = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
-			{
-				Mutable->Category = FName(*Field.Category);
-			}
+			FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Field.Category);
 		}
 	}
 
@@ -1692,16 +1694,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 				}
 				if (!Change.Field.Category.IsEmpty())
 				{
-					if (FStructVariableDescription* Mutable =
-							FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
-					{
-						// The engine has no category setter that records undo.
-						if (Mutable->Category != FName(*Change.Field.Category))
-						{
-							FStructureEditorUtils::ModifyStructData(Struct);
-							Mutable->Category = FName(*Change.Field.Category);
-						}
-					}
+					FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Change.Field.Category);
 				}
 			}
 			continue;
@@ -1768,17 +1761,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			}
 			if (!Change.Field.Category.IsEmpty())
 			{
-				if (FStructVariableDescription* Mutable =
-						FStructureEditorUtils::GetVarDescByGuid(Struct, Guid))
-				{
-					// The engine has no category setter that records undo, and ChangeVariableType
-					// returns early for an unchanged type, so record the description here.
-					if (Mutable->Category != FName(*Change.Field.Category))
-					{
-						FStructureEditorUtils::ModifyStructData(Struct);
-						Mutable->Category = FName(*Change.Field.Category);
-					}
-				}
+				FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Change.Field.Category);
 			}
 			break;
 		}

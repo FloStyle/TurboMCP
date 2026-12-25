@@ -65,23 +65,37 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     {
         TestEqual(TEXT("Default observed"),D.DefaultValue,FString(TEXT("5")));
         TestEqual(TEXT("Tooltip observed"),D.ToolTip,FString(TEXT("Item count")));
-        TestEqual(TEXT("Category observed"),D.Category,FName(TEXT("Item")));
+        TestEqual(TEXT("Category observed"),D.MetaData.FindRef(TEXT("Category")),FString(TEXT("Item")));
+        TestEqual(TEXT("A category does not change the field type"),D.Category,UEdGraphSchema_K2::PC_Int);
     }
     // SF-08: a category-only change is one editor undo step.
-    auto CountCategory=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.Category; return FName();};
+    auto CountCategory=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.MetaData.FindRef(TEXT("Category")); return FString();};
+    auto CountType=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.Category; return FName();};
     // The setters recompile the struct, so each step must keep the stored default.
     auto CountDefault=[&](){for(const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Count")) return D.DefaultValue; return FString();};
     TestTrue(TEXT("Category-only change"),Edit(TEXT("Count: int, category=Stats")).StartsWith(TEXT("changed:")));
-    TestEqual(TEXT("Category-only change observed"),CountCategory(),FName(TEXT("Stats")));
+    TestEqual(TEXT("Category-only change observed"),CountCategory(),FString(TEXT("Stats")));
+    TestEqual(TEXT("Category-only change keeps the field type"),CountType(),UEdGraphSchema_K2::PC_Int);
     TestEqual(TEXT("Category-only change keeps the default"),CountDefault(),FString(TEXT("5")));
     TestTrue(TEXT("Category-only change is one editor undo step"),GEditor && GEditor->UndoTransaction());
-    TestEqual(TEXT("Undo restores the category"),CountCategory(),FName(TEXT("Item")));
+    TestEqual(TEXT("Undo restores the category"),CountCategory(),FString(TEXT("Item")));
     TestEqual(TEXT("Undo keeps the default"),CountDefault(),FString(TEXT("5")));
     TestTrue(TEXT("Default set before the rejected edit"),Edit(TEXT("Count: int, default=7")).StartsWith(TEXT("changed:")));
     const FString RejectedDefault=Edit(TEXT("Count: int, default=not_an_integer"));
     TestTrue(TEXT("Rejected default reports partial"),RejectedDefault.StartsWith(TEXT("partial:")));
     // F04: the refused text must not replace the stored default.
     TestEqual(TEXT("Rejected default keeps the stored default"),CountDefault(),FString(TEXT("7")));
+    // A new struct takes the category the same way.
+    const FString WithCategory=Path+TEXT("_Category");
+    TestTrue(TEXT("New struct with a category"),UTurboMCPEditToolset::EditTurboMCPStructNew(WithCategory,TEXT("Amount: int, default=3, category=Item")).StartsWith(TEXT("changed:")));
+    const UUserDefinedStruct* Categorized=FindObject<UUserDefinedStruct>(nullptr,*(WithCategory+TEXT(".")+Name+TEXT("_Category")));
+    if (TestNotNull(TEXT("New struct with a category exists"),Categorized) && TestEqual(TEXT("New struct has one field"),FStructureEditorUtils::GetVarDesc(Categorized).Num(),1))
+    {
+        const FStructVariableDescription& Amount=FStructureEditorUtils::GetVarDesc(Categorized)[0];
+        TestEqual(TEXT("New field category"),Amount.MetaData.FindRef(TEXT("Category")),FString(TEXT("Item")));
+        TestEqual(TEXT("New field type"),Amount.Category,UEdGraphSchema_K2::PC_Int);
+        TestEqual(TEXT("New field default"),Amount.DefaultValue,FString(TEXT("3")));
+    }
     const FString InvalidNew=UTurboMCPEditToolset::EditTurboMCPStructNew(Path+TEXT("_InvalidDefault"),TEXT("Count: int, default=not_an_integer")); AddInfo(InvalidNew);
     TestTrue(TEXT("Rejected new default reports partial"),InvalidNew.StartsWith(TEXT("partial:")));
     UPackage* DependentPackage = CreatePackage(*(Path + TEXT("_Dependent")));
