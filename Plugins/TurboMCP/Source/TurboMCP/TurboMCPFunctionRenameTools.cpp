@@ -52,7 +52,9 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     if(Owner->ParentClass && Owner->ParentClass->FindFunctionByName(Graph->GetFName()))
         return TEXT("error: Inherited overrides cannot be renamed independently. Rename the defining Blueprint function instead.");
     if(NewName.IsEmpty() || NewName.Len()>100 || FName(*NewName).IsNone()) return TEXT("error: NewName must be a valid function identifier of 1 to 100 characters.");
-    if(Graph->GetFName()==FName(*NewName)) return TEXT("unchanged: The function already has that name. No callers changed.");
+    if(Graph->GetName().Equals(NewName,ESearchCase::CaseSensitive)) return TEXT("unchanged: The function already has that name. No callers changed.");
+    // The checks and the undo compare names without letter case, so they cannot verify this rename.
+    if(Graph->GetFName()==FName(*NewName)) return TEXT("error: Case-only renames are not supported. Nothing renamed.");
     FKismetNameValidator Validator(Owner,Graph->GetFName());
     if(Validator.IsValid(NewName)!=EValidatorResult::Ok) return TEXT("error: NewName is invalid or conflicts with an existing member. Nothing renamed.");
     if(!Graph->Rename(*NewName,Graph->GetOuter(),REN_Test)) return TEXT("error: NewName collides with an existing object. Nothing renamed.");

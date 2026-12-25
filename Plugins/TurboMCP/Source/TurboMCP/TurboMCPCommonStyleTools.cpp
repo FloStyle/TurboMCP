@@ -118,7 +118,8 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     TArray<UObject*> Inheriting;
     TurboMCPInheritedValues::Collect(Defaults,Fields,Inheriting);
     if (!Apply) return TEXT("preview: Shared style value only; nothing changed.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+After+InheritingLine(Inheriting)+Limits;
-    if (Property->Identical(Live,Temporary)) return TEXT("unchanged: Style already has this value.\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
+    // The engine compares names and strings without letter case, so the exported texts must match too.
+    if (Property->Identical(Live,Temporary) && Before.Equals(After,ESearchCase::CaseSensitive)) return TEXT("unchanged: Style already has this value.\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"), nullptr);
     BP->Modify();
     TurboMCPInheritedValues::Write(Defaults,Fields,Temporary);
