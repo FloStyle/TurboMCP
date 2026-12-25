@@ -501,10 +501,14 @@ bool FTurboMCPPinFailureTest::RunTest(const FString& Parameters)
 	auto GrowWithFailure = [&](bool bLoseChange)
 	{
 		// The tool calls `Modify` first, and the node calls it again for its new pin.
+		// The engine sends one event for each object and frame, so the test removes the node from the sent set.
 		int32 Calls = 0;
+		FCoreUObjectDelegates::ObjectsModifiedThisFrame.Remove(Array);
 		const FDelegateHandle Handle = FCoreUObjectDelegates::OnObjectModified.AddLambda([&](UObject* Object)
 		{
-			if (Object != Array || ++Calls != 2) return;
+			if (Object != Array) return;
+			FCoreUObjectDelegates::ObjectsModifiedThisFrame.Remove(Array);
+			if (++Calls != 2) return;
 			Array->FindPinChecked(TEXT("[0]"))->DefaultValue = TEXT("unexpected");
 			if (bLoseChange) Other->NodePosX = OtherX + 100;
 		});
