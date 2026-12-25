@@ -90,7 +90,7 @@ $exit = $LASTEXITCODE
 
 # THE EXIT CODE IS NOT THE EVIDENCE. The commandlet reports what it placed, and that line is read back rather
 # than trusted, because this project has seen a commandlet report success while writing nothing.
-$placed = Select-String -Path $log -Pattern 'TurboMCP: testMap placedActor=' -EA SilentlyContinue | Select-Object -Last 1
+$placed = Select-String -Path $log -Pattern 'TurboMCP: testMap nativeActor=' -EA SilentlyContinue | Select-Object -Last 1
 $wrote  = Select-String -Path $log -Pattern 'TurboMCP: wrote ' -EA SilentlyContinue | Select-Object -Last 1
 $module = Select-String -Path $log -Pattern 'TurboMCP: test module ' -EA SilentlyContinue | Select-Object -Last 1
 
@@ -99,9 +99,9 @@ if ($wrote)  { Write-Output ("  wrote " + ($wrote.Line -replace '.*TurboMCP: wro
 if ($placed) { Write-Output ("  " + ($placed.Line -replace '.*LogTurboMCP: Display:\s+', '')) }
 
 switch ($exit) {
-    0 { Write-Output "PASS  the PIE test map was built with a log actor placed in it"; exit 0 }
+    0 { Write-Output "PASS  the PIE test map was built with the native and the Blueprint log actors"; exit 0 }
     4 {
-        Write-Output "FAIL  the map was written but NO LOG ACTOR WAS PLACED, so PIE would raise nothing"
+        Write-Output "FAIL  the map was written, but the native or the Blueprint log actor is missing"
         Select-String -Path $log -Pattern 'TurboMCP: Error' -EA SilentlyContinue |
             Select-Object -Last 6 | ForEach-Object { "  " + ($_.Line -replace '.*LogTurboMCP: Error:\s+', '') }
         exit 1
