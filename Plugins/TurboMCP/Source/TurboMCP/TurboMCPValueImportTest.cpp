@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPValueFixture.h"
 #include "UObject/UnrealType.h"
 
@@ -143,6 +144,68 @@ bool FTurboMCPValueImportTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("ParseValue refuses an unknown member"), TurboMCPDataAssetValues::ParseValue(Stats, TEXT("(Cuont=5,Weight=3)"), &Row.Stats, Error));
     TestTrue(TEXT("ParseValue names the unknown member"), Error.Contains(TEXT("Cuont")));
     TestFalse(TEXT("ParseValue refuses a bad member"), TurboMCPDataAssetValues::ParseValue(Stats, TEXT("(Count=abc)"), &Row.Stats, Error));
+    return !HasAnyErrors();
+}
+
+// A text that is too long for an engine name stops the editor. Each place where an importer makes a name must refuse it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLongNamesTest,
+    "TurboMCP.DataAsset.LongNames", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPLongNamesTest::RunTest(const FString& Parameters)
+{
+    FTurboMCPNameValues Values;
+    FString Error;
+    auto Import = [&](const TCHAR* Field, const FString& Text)
+    {
+        Values = FTurboMCPNameValues();
+        const FProperty* Property = FindFProperty<FProperty>(FTurboMCPNameValues::StaticStruct(), Field);
+        return Property && TurboMCPDataAssetValues::ImportValue(Property, Text, Property->ContainerPtrToValuePtr<void>(&Values), nullptr, Error);
+    };
+    const FString Long = FString::ChrN(TurboMCPNameLength::MaxLength + 1, TEXT('a'));
+    // The commas are part of the quoted name, so they do not make the name shorter.
+    const FString Commas = FString(TEXT("\"a,")) + FString::ChrN(TurboMCPNameLength::MaxLength / 2, TEXT('b')) + TEXT(",")
+        + FString::ChrN(TurboMCPNameLength::MaxLength / 2, TEXT('c')) + TEXT("\"");
+    const FString Instance = FTurboMCPNameValues::StaticStruct()->GetPathName();
+    const TPair<const TCHAR*, FString> Refused[] = {
+        {TEXT("Tag"), Long},
+        {TEXT("List"), TEXT("(b,") + Long + TEXT(")")},
+        {TEXT("Set"), TEXT("(") + Long + TEXT(")")},
+        {TEXT("Map"), TEXT("((") + Long + TEXT(",b))")},
+        {TEXT("Map"), TEXT("((b,") + Long + TEXT("))")},
+        {TEXT("Maybe"), TEXT("(") + Long + TEXT(")")},
+        {TEXT("Title"), TEXT("LOCTABLE(\"") + Long + TEXT("\", \"Key\")")},
+        {TEXT("Path"), TEXT("/Game/") + Long},
+        {TEXT("Path"), Commas},
+        {TEXT("Any"), Instance + TEXT("(Tag=") + Long + TEXT(")")},
+        {TEXT("Any"), Long + TEXT("(Tag=b)")},
+    };
+    for (const TPair<const TCHAR*, FString>& Case : Refused)
+    {
+        const FString Name = FString(Case.Key) + TEXT("=") + Case.Value.Left(60);
+        TestFalse(Name + TEXT(" is refused"), Import(Case.Key, Case.Value));
+        if (!TestTrue(Name + TEXT(": the refusal gives the limit"), Error.Contains(TurboMCPNameLength::Limit()))) AddInfo(Error);
+    }
+    TestTrue(TEXT("The longest name is accepted"), Import(TEXT("Tag"), Long.LeftChop(1)) && Values.Tag.ToString() == Long.LeftChop(1));
+    TestTrue(TEXT("A short optional name is accepted"), Import(TEXT("Maybe"), TEXT("(b)")) && Values.Maybe == FName(TEXT("b")));
+    TestTrue(TEXT("Long string text is accepted"), Import(TEXT("Label"), Long) && Values.Label == Long);
+    TestTrue(TEXT("Long display text is accepted"), Import(TEXT("Title"), TEXT("\"") + Long + TEXT("\"")) && Values.Title.ToString() == Long);
+    if (!TestTrue(TEXT("A long string in an instanced struct is accepted"), Import(TEXT("Any"), Instance + TEXT("(Label=\"") + Long + TEXT("\")")))) AddInfo(Error);
+    const FTurboMCPNameValues* Inner = Values.Any.GetPtr<FTurboMCPNameValues>();
+    TestTrue(TEXT("The instanced struct holds the string"), Inner && Inner->Label == Long);
+
+    // The tool arguments Key and Value are free text, so the gate before the tool does not check their length.
+    UTurboMCPValueAsset* Asset = NewObject<UTurboMCPValueAsset>(CreatePackage(*(TEXT("/Game/Tests/TurboMCPLongNames_")
+        + FGuid::NewGuid().ToString(EGuidFormats::Digits))), TEXT("LongNames"), RF_Public | RF_Standalone | RF_Transactional);
+    FAssetRegistryModule::AssetCreated(Asset);
+    const FString Revision = TurboMCPDataAssetValues::Revision(Asset);
+    for (const FString& Answer : {
+        UTurboMCPEditToolset::EditTurboMCPDataAssetProperty(Asset->GetPathName(), TEXT("Entries"), TEXT("map_upsert"), Long, TEXT("(Weight=3)"), Revision),
+        UTurboMCPEditToolset::EditTurboMCPDataAssetProperty(Asset->GetPathName(), TEXT("Tag"), TEXT("set"), TEXT(""), Long, Revision)})
+        if (!TestTrue(TEXT("The data asset edit refuses a long name"), Answer.StartsWith(TEXT("refused:")) && Answer.Contains(TurboMCPNameLength::Limit()))) AddInfo(Answer.Left(500));
+    TestTrue(TEXT("The data asset keeps its values"), Asset->Entries.IsEmpty() && Asset->Tag.IsNone());
+    FAssetRegistryModule::AssetDeleted(Asset);
+    Asset->GetPackage()->SetDirtyFlag(false);
+    Asset->ClearFlags(RF_Public | RF_Standalone);
+    Asset->MarkAsGarbage();
     return !HasAnyErrors();
 }
 

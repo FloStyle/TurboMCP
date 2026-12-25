@@ -7,6 +7,7 @@
 #include "TurboMCPInheritedValues.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPNameLength.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Editor.h"
@@ -118,9 +119,10 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	{
 		int32 Equals = INDEX_NONE;
 		const FString Name = Line.FindChar(TCHAR('='), Equals) ? Line.Left(Equals).TrimStartAndEnd() : FString();
-		if (Name.IsEmpty() || Name.Len() >= NAME_SIZE)
+		if (Name.IsEmpty() || !TurboMCPNameLength::Fits(Name))
 		{
-			Problems.Add(FString::Printf(TEXT("'%s' is not of the form Property=Value."), *Line.Left(80)));
+			Problems.Add(Name.IsEmpty() ? FString::Printf(TEXT("'%s' is not of the form Property=Value."), *Line.Left(80))
+				: FString::Printf(TEXT("'%s' is not a property name: %s."), *Name.Left(80), *TurboMCPNameLength::Limit()));
 			continue;
 		}
 		if (Requests.ContainsByPredicate([&Name](const TPair<FString, FString>& Request) { return Request.Key.Equals(Name, ESearchCase::IgnoreCase); }))
@@ -156,7 +158,7 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		const UWidgetBlueprint* WidgetBlueprint = Cast<UWidgetBlueprint>(Blueprint);
 		if (WidgetBlueprint == nullptr || WidgetBlueprint->WidgetTree == nullptr)
 			return Refuse(TEXT("invalid_target"), TEXT("Widget names a designer widget, so Asset must be a Widget Blueprint. Leave Widget empty for class defaults."));
-		Target = Widget.Len() < NAME_SIZE ? WidgetBlueprint->WidgetTree->FindWidget(FName(*Widget)) : nullptr;
+		Target = TurboMCPNameLength::Fits(Widget) ? WidgetBlueprint->WidgetTree->FindWidget(FName(*Widget)) : nullptr;
 		if (Target == nullptr)
 			return Refuse(TEXT("widget_not_found"), TEXT("Widget not found. Use ReadTurboMCPWidgetTree for its exact designer object name."));
 	}

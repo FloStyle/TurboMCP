@@ -7,6 +7,7 @@
 #include "Misc/PackageName.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TurboMCPHash.h"
+#include "TurboMCPNameLength.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
@@ -277,14 +278,21 @@ FString ImporterText(const FProperty* Property, const FString& Text, int32 PortF
     return Text;
 }
 
-/** True when the longest part of Text between delimiters can go into an FName. A longer part stops the editor. */
+/** True when each token of Text is short enough for an FName. A quoted token can contain delimiters. */
 bool TokensFitNames(const FString& Text)
 {
     int32 Length = 0;
-    for (const TCHAR Character : Text)
+    TCHAR Quote = 0;
+    for (int32 Index = 0; Index < Text.Len(); ++Index)
     {
-        Length = FCString::Strchr(TEXT("\"'(),="), Character) ? 0 : Length + 1;
-        if (Length >= NAME_SIZE) return false;
+        const TCHAR Character = Text[Index];
+        const bool bQuote = Quote ? Character == Quote : Character == TCHAR('"') || Character == TCHAR('\'');
+        if (bQuote) Quote = Quote ? 0 : Character;
+        // An escaped quote does not end the token.
+        else if (Quote == TCHAR('"') && Character == TCHAR('\\')) ++Index;
+        const bool bDelimiter = !Quote && FCString::Strchr(TEXT("(),="), Character);
+        Length = bQuote || bDelimiter ? 0 : Length + 1;
+        if (Length > TurboMCPNameLength::MaxLength) return false;
     }
     return true;
 }
@@ -314,7 +322,11 @@ struct FImportCheck
             return;
         }
         // An unbound delegate exports text that its own importer does not read, so the text of a delegate proves nothing.
-        if (CastField<FDelegateProperty>(Property) || CastField<FMulticastDelegateProperty>(Property)) return;
+        if (CastField<FDelegateProperty>(Property) || CastField<FMulticastDelegateProperty>(Property))
+        {
+            NamesFit(InText, Path);
+            return;
+        }
         const FString Text = ImporterText(Property, InText, PortFlags);
         if (const auto* StructProperty = CastField<FStructProperty>(Property))
         {
@@ -330,7 +342,8 @@ struct FImportCheck
             return;
         }
         if (ContainerElements(Property, Text, Path, PortFlags | PPF_Delimited, Imported, Depth)) return;
-        if (!Leaf(Property, Text, Path, PortFlags, Imported)) return;
+        // The inner value comes first, because the import of the optional value also makes the names of the inner value.
+        const int32 ProblemsBefore = Problems.Num();
         if (const auto* Optional = CastField<FOptionalProperty>(Property))
         {
             const FString List = Text.TrimStartAndEnd();
@@ -338,19 +351,40 @@ struct FImportCheck
                 Value(Optional->GetValueProperty(), List.Mid(1, List.Len() - 2).TrimStartAndEnd(), Path, PortFlags,
                     Imported ? Optional->GetValuePointerForReplaceIfSet(Imported) : nullptr, Depth + 1);
         }
+        if (Problems.Num() == ProblemsBefore) Leaf(Property, Text, Path, PortFlags, Imported);
     }
 
 private:
+    /** Check text whose importer makes names from its tokens. A name that is too long stops the editor. */
+    bool NamesFit(const FString& Text, const FString& Path)
+    {
+        if (TokensFitNames(Text)) return true;
+        Problems.Add(Path + TEXT(": the text is invalid: ") + TurboMCPNameLength::Limit() + TEXT("."));
+        return false;
+    }
+
     /** Check a value whose struct reads its own syntax. */
     void NativeStruct(const FStructProperty* Property, const FString& Text, const FString& Path, int32 PortFlags, void* Imported, int32 Depth)
     {
         const UScriptStruct* Struct = Property->Struct;
-        // JSON text can have a long string, and its importer creates no name from that string.
-        if (Struct->GetFName() != TEXT("JsonObjectWrapper") && !TokensFitNames(Text))
+        const int32 List = Text.Find(TEXT("("), ESearchCase::CaseSensitive);
+        if (Struct == TBaseStructure<FInstancedStruct>::Get() && List > 0 && NamesFit(Text.Left(List), Path))
         {
-            Problems.Add(FString::Printf(TEXT("%s: a part of the text has %d characters or more."), *Path, NAME_SIZE));
-            return;
+            // An instanced struct has the text <struct path>(Field=Value). Its fields can hold long strings, so check each field.
+            FValue Scratch(Property);
+            FImportMessages Ignored;
+            Property->ImportText_Direct(*(Text.Left(List) + TEXT("()")), Scratch.Get(), Owner, PortFlags, &Ignored);
+            const UScriptStruct* Inner = static_cast<const FInstancedStruct*>(Scratch.Get())->GetScriptStruct();
+            if (Inner && !(Inner->StructFlags & STRUCT_ImportTextItemNative))
+            {
+                const int32 ProblemsBefore = Problems.Num();
+                Fields(Inner, Text.Mid(List), Path, PortFlags, Imported ? static_cast<FInstancedStruct*>(Imported)->GetMutableMemory() : nullptr, Depth);
+                if (Problems.Num() == ProblemsBefore) Leaf(Property, Text, Path, PortFlags, Imported);
+                return;
+            }
         }
+        // JSON text can have a long string, and its importer creates no name from that string.
+        if (Struct->GetFName() != TEXT("JsonObjectWrapper") && !NamesFit(Text, Path)) return;
         if (Text.TrimStart().StartsWith(TEXT("(")))
         {
             // The engine reads the text as a field list when the native importer refuses it.
@@ -365,15 +399,7 @@ private:
                 return;
             }
         }
-        if (!Leaf(Property, Text, Path, PortFlags, Imported) || Struct != TBaseStructure<FInstancedStruct>::Get()) return;
-        // An instanced struct has the text <struct path>(Field=Value).
-        FValue Scratch(Property);
-        FImportMessages Ignored;
-        Property->ImportText_Direct(*Text, Scratch.Get(), Owner, PortFlags, &Ignored);
-        const UScriptStruct* Inner = static_cast<const FInstancedStruct*>(Scratch.Get())->GetScriptStruct();
-        const int32 List = Text.Find(TEXT("("), ESearchCase::CaseSensitive);
-        if (Inner && List != INDEX_NONE && !(Inner->StructFlags & STRUCT_ImportTextItemNative))
-            Fields(Inner, Text.Mid(List), Path, PortFlags, Imported ? static_cast<FInstancedStruct*>(Imported)->GetMutableMemory() : nullptr, Depth);
+        Leaf(Property, Text, Path, PortFlags, Imported);
     }
 
     /** Check "(Field=Value,...)". */
@@ -430,7 +456,7 @@ private:
                 continue;
             }
             if (Name.IsEmpty()) Name = Part.Left(Delimiter).TrimStartAndEnd();
-            const FProperty* Field = !Name.IsEmpty() && Name.Len() < NAME_SIZE ? FindImportField(Struct, FName(*Name)) : nullptr;
+            const FProperty* Field = !Name.IsEmpty() && TurboMCPNameLength::Fits(Name) ? FindImportField(Struct, FName(*Name)) : nullptr;
             if (Field == nullptr)
             {
                 Unknown.AddUnique(Name.IsEmpty() ? FString(TEXT("(empty name)")) : Name.Left(80));
@@ -530,8 +556,10 @@ private:
             Bits = bTrue ? 1 : 0;
         }
         if (!Numeric && !CastField<FStrProperty>(Property) && !CastField<FTextProperty>(Property) && !CastField<FStructProperty>(Property)
-            && !CastField<FOptionalProperty>(Property) && Text.Len() >= NAME_SIZE)
-            return Refuse(FString::Printf(TEXT("is invalid: a name has fewer than %d characters."), NAME_SIZE));
+            && !CastField<FOptionalProperty>(Property) && !TurboMCPNameLength::Fits(Text))
+            return Refuse(TEXT("is invalid: ") + TurboMCPNameLength::Limit() + TEXT("."));
+        // The importer makes a name from the table identifier of a string table text. Other text has no limit.
+        if (CastField<FTextProperty>(Property) && Text.Contains(TEXT("LOCTABLE")) && !NamesFit(Text, Path)) return false;
 
         FValue Scratch(Property);
         FImportMessages Messages;
@@ -648,7 +676,7 @@ bool ResolveReference(const FProperty* Property, const FString& Path, UObject* O
         Error = TEXT("This operation requires a hard object reference and an exact object path.");
         return false;
     }
-    UObject* Object = Path.Len() < NAME_SIZE ? FindObject<UObject>(nullptr, *Path) : nullptr;
+    UObject* Object = TurboMCPNameLength::Fits(Path) ? FindObject<UObject>(nullptr, *Path) : nullptr;
     if (!IsValid(Object) || Object->GetPathName() != Path || !Object->IsA(ObjectProperty->PropertyClass))
     {
         Error = TEXT("The object path is not loaded, is not exact, or has an incompatible class. Nothing was loaded or created.");

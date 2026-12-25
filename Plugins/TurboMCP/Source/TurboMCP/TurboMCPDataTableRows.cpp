@@ -23,6 +23,7 @@
 #include "UObject/UnrealType.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPNameLength.h"
 
 namespace FTurboMCPDataTableRows
 {
@@ -35,10 +36,10 @@ namespace
 	{
 		for (const FRowOp& Op : Ops)
 		{
-			if (Op.RowName.Len() >= NAME_SIZE) return false;
+			if (!TurboMCPNameLength::Fits(Op.RowName)) return false;
 			for (const FFieldEdit& Edit : Op.Fields)
 			{
-				if (Edit.Name.Len() >= NAME_SIZE) return false;
+				if (!TurboMCPNameLength::Fits(Edit.Name)) return false;
 			}
 		}
 		return true;
@@ -508,7 +509,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 	// FName conversion can terminate the editor for oversized caller input.
 	if (!NamesFit(RequestedOps))
 	{
-		const FString Error = FString::Printf(TEXT("error: row and field names must be shorter than %d characters; nothing was written."), NAME_SIZE);
+		const FString Error = TEXT("error: a row or field name is too long: ") + TurboMCPNameLength::Limit() + TEXT("; nothing was written.");
 		Out.Refusals.Add(Error);
 		return Error;
 	}
