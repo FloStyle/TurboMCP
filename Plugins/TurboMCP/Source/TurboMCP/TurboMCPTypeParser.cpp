@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "TurboMCPTypeParser.h"
+#include "TurboMCPNameLength.h"
 
 #include "BlueprintEditorLibrary.h"
 #include "EdGraphSchema_K2.h"
@@ -198,6 +199,7 @@ bool FTurboMCPTypeParser::Resolve(const FString& InType, FEdGraphPinType& OutPin
 	OutWhy.Empty();
 	const FString Text = Trim(InType);
 	if (Text.IsEmpty()) { OutWhy = TEXT("no type given"); return false; }
+	if (!TurboMCPNameLength::Fits(Text)) { OutWhy = TEXT("the type text is too long: ") + TurboMCPNameLength::Limit(); return false; }
 	if (!BracketsBalance(Text, OutWhy)) { OutWhy = FString::Printf(TEXT("the type '%s' is not balanced: %s"), *Text, *OutWhy); return false; }
 
 	const FString Lower = Text.ToLower();
@@ -253,8 +255,9 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	if (InOutDefault.IsEmpty()) return FString();
 	if (!Type.IsContainer() && Type.PinCategory == UEdGraphSchema_K2::PC_String) return FString();
 	if (!Type.IsContainer() && Type.PinCategory == UEdGraphSchema_K2::PC_Name)
-		return InOutDefault.Len() < NAME_SIZE ? FString()
-			: FString::Printf(TEXT("a name has at most %d characters."), NAME_SIZE - 1);
+		return TurboMCPNameLength::Fits(InOutDefault) ? FString() : TurboMCPNameLength::Limit() + TEXT(".");
+
+	if (!Type.IsContainer() && !TurboMCPNameLength::FitsPin(Type, InOutDefault)) return TurboMCPNameLength::Limit() + TEXT(".");
 
 	// An unlinked property in transient storage. The check changes no Blueprint, struct or generated class.
 	UScriptStruct* Scope = NewObject<UScriptStruct>(GetTransientPackage());

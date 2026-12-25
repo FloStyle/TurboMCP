@@ -16,6 +16,7 @@
 #include "TurboMCPGraphTextLex.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPNameLength.h"
 
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
@@ -135,6 +136,7 @@ namespace
 			Error = TEXT("the input does not support a default assignment");
 			return false;
 		}
+		if (!TurboMCPNameLength::FitsPin(Pin.PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
 		Schema.GetPinDefaultValuesFromString(Pin.PinType, Pin.GetOwningNode(), Value, Out.Literal, Out.Object, Out.Text, true);
 		if ((Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Object || Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Class
 			|| Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Interface)

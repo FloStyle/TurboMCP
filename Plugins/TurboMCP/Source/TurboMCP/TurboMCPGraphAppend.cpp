@@ -18,6 +18,7 @@
 #include "TurboMCPGraphReachability.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPNameLength.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -93,6 +94,7 @@ namespace
             || Pin->bDefaultValueIsReadOnly || Pin->bDefaultValueIsIgnored || Pin->LinkedTo.Num()
             || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
         { Error = TEXT("pin cannot accept a literal default"); return false; }
+        if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
         FString Literal = Value;
         if (const UEnum* Enum = Cast<UEnum>(Pin->PinType.PinSubCategoryObject.Get()))
         {

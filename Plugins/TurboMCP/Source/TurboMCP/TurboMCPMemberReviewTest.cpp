@@ -3,6 +3,11 @@
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
+#include "TurboMCPAssetResolver.h"
+#include "TurboMCPNameLength.h"
+#include "TurboMCPToolsetsInternal.h"
+#include "TurboMCPTypeParser.h"
+#include "JsonObjectConverter.h"
 #include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -143,6 +148,58 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
     }
     for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)")})
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberNameLengthTest, "TurboMCP.Members.NameLength",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
+{
+    const FString Long = FString::ChrN(1100, TEXT('a'));
+    FString Error;
+    int32 Names = 0;
+    TSet<FString> Text;
+    for (const TSubclassOf<UToolsetDefinition>& Toolset : TurboMCPToolsets::GetToolsetClasses())
+        for (TFieldIterator<UFunction> Function(Toolset.Get(), EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
+        {
+            if (!Function->HasMetaData(TEXT("AICallable"))) continue;
+            for (TFieldIterator<FProperty> It(*Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+            {
+                if (It->HasAnyPropertyFlags(CPF_ReturnParm)) continue;
+                const bool bArray = CastField<FArrayProperty>(*It) != nullptr;
+                if (!bArray && !CastField<FStrProperty>(*It)) continue;
+                auto Check = [&](const FString& Value)
+                {
+                    return TurboMCPNameLength::CheckArguments(**Function, FString::Printf(TEXT("{\"%s\":%s\"%s\"%s}"),
+                        *FJsonObjectConverter::StandardizeCase(It->GetName()), bArray ? TEXT("[") : TEXT(""), *Value, bArray ? TEXT("]") : TEXT("")), Error);
+                };
+                if (Check(Long)) Text.Add(It->GetName()); else ++Names;
+            }
+        }
+    AddInfo(FString::Printf(TEXT("name arguments checked: %d; free text: %s"), Names, *FString::Join(Text.Array(), TEXT(", "))));
+    TestTrue(TEXT("Most arguments are names"), Names > 300);
+    for (const TCHAR* Name : {TEXT("Asset"), TEXT("Function"), TEXT("NewName"), TEXT("Name"), TEXT("PackagePath"), TEXT("ClassPath"), TEXT("Widget"), TEXT("GraphName"), TEXT("Type"), TEXT("NodeIds"), TEXT("Property")})
+        TestFalse(FString::Printf(TEXT("%s has a limit"), Name), Text.Contains(Name));
+
+    // A list can be longer than one name, and free text has no limit.
+    const UFunction* Rename = UTurboMCPPreviewToolset::StaticClass()->FindFunctionByName(TEXT("PreviewTurboMCPLocalVars"));
+    const UFunction* Append = UTurboMCPPreviewToolset::StaticClass()->FindFunctionByName(TEXT("PreviewTurboMCPGraphAppend"));
+    if (!TestNotNull(TEXT("List tool"), Rename) || !TestNotNull(TEXT("Text tool"), Append)) return false;
+    FString List;
+    for (int32 Index = 0; Index < 300; ++Index) List += FString::Printf(TEXT("Name%d,"), Index);
+    TestTrue(TEXT("A long list is accepted"), TurboMCPNameLength::CheckArguments(*Rename, FString::Printf(TEXT("{\"names\":\"%s\"}"), *List), Error));
+    TestFalse(TEXT("A long name in a list is refused"), TurboMCPNameLength::CheckArguments(*Rename, FString::Printf(TEXT("{\"names\":\"A,%s\"}"), *Long), Error));
+    TestTrue(TEXT("Long text is accepted"), TurboMCPNameLength::CheckArguments(*Append, FString::Printf(TEXT("{\"text\":\"%s\"}"), *Long), Error));
+
+    // The shared readers of names inside free text.
+    FTurboMCPAssetResolver::FResolved Resolved;
+    TestTrue(TEXT("Resolver refuses a long path"), FTurboMCPAssetResolver::Resolve(TEXT("/Game/") + Long, Resolved).Contains(TEXT("too long")));
+    FEdGraphPinType PinType;
+    TestFalse(TEXT("Type parser refuses a long type"), FTurboMCPTypeParser::Resolve(TEXT("/Script/") + Long, PinType, Error));
+    FString Default = Long;
+    TestFalse(TEXT("A long name default is refused"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Name), Default).IsEmpty());
+    TestTrue(TEXT("A long string default is accepted"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_String), Default).IsEmpty());
+    TestTrue(TEXT("A long enumerator is refused"), UTurboMCPPreviewToolset::PreviewTurboMCPEnumAdd(TEXT("/Game/Tests/E_Long"), Long).StartsWith(TEXT("error:")));
     return true;
 }
 #endif
