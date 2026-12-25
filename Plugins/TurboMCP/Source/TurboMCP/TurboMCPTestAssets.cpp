@@ -1,0 +1,142 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPTestAssets.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor.h"
+#include "Engine/Blueprint.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Linker.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
+
+namespace
+{
+	bool IsTestPackage(const FString& Name)
+	{
+		return Name.StartsWith(TEXT("/Game/Tests/")) || Name.StartsWith(TEXT("/Temp/TurboMCP/"));
+	}
+
+	TArray<UObject*> LiveAssets(const UPackage* Package)
+	{
+		TArray<UObject*> Result;
+		ForEachObjectWithPackage(Package, [&Result](UObject* Object)
+		{
+			// The play start also compiles a Blueprint without the asset flags.
+			if (IsValid(Object) && (Object->IsAsset() || Object->IsA<UBlueprint>()))
+			{
+				Result.Add(Object);
+			}
+			return true;
+		}, EGetObjectsFlags::None);
+		return Result;
+	}
+
+	/** Reports the assets that a TurboMCP test leaves, then releases them for the next test. */
+	struct FLeakCheck
+	{
+		TUniquePtr<FTurboMCPTestAssets> Assets;
+
+		FLeakCheck()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			Framework.OnTestStartEvent.AddLambda([this](FAutomationTestBase* Test)
+			{
+				if (Test->GetTestFullName().StartsWith(TEXT("TurboMCP.")))
+				{
+					Assets = MakeUnique<FTurboMCPTestAssets>();
+				}
+			});
+			Framework.OnTestEndEvent.AddLambda([this](FAutomationTestBase* Test)
+			{
+				if (!Assets.IsValid())
+				{
+					return;
+				}
+				for (const UPackage* Package : Assets->NewPackages())
+				{
+					Test->AddError(TEXT("The test leaves an asset loaded. Release it with FTurboMCPTestAssets: ") + Package->GetName());
+				}
+				Assets.Reset();
+			});
+		}
+	};
+	const FLeakCheck GLeakCheck;
+}
+
+FTurboMCPTestAssets::FTurboMCPTestAssets()
+{
+	for (const UPackage* Package : TObjectRange<UPackage>())
+	{
+		if (IsTestPackage(Package->GetName()))
+		{
+			Before.Add(Package->GetFName());
+		}
+	}
+	const FString Root = FPaths::ProjectContentDir() / TEXT("Tests");
+	for (const TCHAR* Extension : { TEXT("*.uasset"), TEXT("*.umap") })
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFilesRecursive(Files, *Root, Extension, true, false);
+		for (const FString& File : Files)
+		{
+			FString Name;
+			if (FPackageName::TryConvertFilenameToLongPackageName(File, Name))
+			{
+				Before.Add(*Name);
+			}
+		}
+	}
+}
+
+TArray<UPackage*> FTurboMCPTestAssets::NewPackages() const
+{
+	TArray<UPackage*> Result;
+	for (UPackage* Package : TObjectRange<UPackage>())
+	{
+		// The end of the play session releases its own copy of a map.
+		if (IsTestPackage(Package->GetName()) && !Before.Contains(Package->GetFName())
+			&& !Package->HasAnyPackageFlags(PKG_PlayInEditor) && !LiveAssets(Package).IsEmpty())
+		{
+			Result.Add(Package);
+		}
+	}
+	return Result;
+}
+
+FTurboMCPTestAssets::~FTurboMCPTestAssets()
+{
+	UAssetEditorSubsystem* const Editors = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	for (UPackage* Package : NewPackages())
+	{
+		for (UObject* Asset : LiveAssets(Package))
+		{
+			if (Editors != nullptr)
+			{
+				Editors->CloseAllEditorsForAsset(Asset);
+			}
+			FAssetRegistryModule::AssetDeleted(Asset);
+			Asset->ClearFlags(RF_Public | RF_Standalone);
+			// The play start skips garbage. Every other asset goes with the next collection, because a property can
+			// still use a struct as its type, and a level needs its own teardown.
+			if (Asset->IsA<UBlueprint>())
+			{
+				Asset->MarkAsGarbage();
+				Package->MarkAsGarbage();
+			}
+		}
+		Package->SetDirtyFlag(false); // A disposable fixture.
+		FString Filename;
+		if (FPackageName::DoesPackageExist(Package->GetName(), &Filename))
+		{
+			ResetLoaders(Package);
+			IFileManager::Get().Delete(*Filename, false, true, true);
+		}
+	}
+}
+#endif

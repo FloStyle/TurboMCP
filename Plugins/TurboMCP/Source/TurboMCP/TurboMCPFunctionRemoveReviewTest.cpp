@@ -13,11 +13,13 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFunctionRemoveReviewTest,
     "TurboMCP.Function.RemoveReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPFunctionRemoveReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString PackageName=TEXT("/Game/Tests/FunctionRemoveReview_")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*PackageName);
     UBlueprint* BP=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("FunctionRemoveReview"),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass());

@@ -21,6 +21,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 namespace
@@ -205,6 +206,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGraphCopyReviewTest,
     "TurboMCP.Graph.CopyReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPGraphCopyReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     auto MakeBP=[&](const TCHAR* Name)
     {
         UPackage* Package=CreatePackage(*(FString(TEXT("/Game/Tests/"))+Name+TEXT("_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));

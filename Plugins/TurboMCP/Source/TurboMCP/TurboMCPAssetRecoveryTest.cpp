@@ -23,12 +23,14 @@
 #include "UObject/SavePackage.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/StrongObjectPtr.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAssetRecoveryTest,
     "TurboMCP.DataAsset.SavedRecovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTurboMCPAssetRecoveryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Use the same live-ancestor/token validation as the Python supervisor tools.
     // An environment flag alone is not sufficient admission for disk recovery.
     const FString Repo = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".."));

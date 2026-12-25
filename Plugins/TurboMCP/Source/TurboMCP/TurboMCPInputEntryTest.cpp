@@ -18,6 +18,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "BlueprintActionDatabase.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
@@ -25,6 +26,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPInputEntryTest,
     "TurboMCP.Graph.InputEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPInputEntryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/InputEntry_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("InputEntry"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());

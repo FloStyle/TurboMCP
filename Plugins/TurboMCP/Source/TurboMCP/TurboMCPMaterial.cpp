@@ -40,6 +40,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTokenEstimate.h"
+#include "TurboMCPTestAssets.h"
 
 namespace
 {
@@ -2048,6 +2049,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialDuplicateLabelTest,
     "TurboMCP.Material.DuplicateLabel", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialDuplicateLabelTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialDuplicate_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_Duplicate"), RF_Public | RF_Standalone);
     for (int32 Index = 0; Index < 2; ++Index)

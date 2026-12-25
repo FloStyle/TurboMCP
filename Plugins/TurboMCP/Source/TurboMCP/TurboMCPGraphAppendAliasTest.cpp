@@ -18,6 +18,7 @@
 #include "BlueprintActionDatabase.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "K2Node_Self.h"
 #include "K2Node_PromotableOperator.h"
 
@@ -480,6 +481,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
     // NOV04-40: create a real library without copying another Blueprint.
     const FString LibraryPackage = TEXT("/Game/Tests/LibraryCreate_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString LibraryName = LibraryPackage.Mid(LibraryPackage.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromEnd) + 1);

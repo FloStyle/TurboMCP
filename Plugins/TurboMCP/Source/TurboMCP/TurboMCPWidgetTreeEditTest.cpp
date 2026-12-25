@@ -30,6 +30,7 @@
 #include "PlayInEditorDataTypes.h"
 #include "ScopedTransaction.h"
 #include "TurboMCPWidgetTreeEditFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "WidgetBlueprint.h"
@@ -159,6 +160,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditLoadTest,
 	"TurboMCP.WidgetTreeEdit.ScanLoadsCompiled", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditLoadTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	// A scan tool loads the asset for the whole session. The next play session uses that object.
 	// So the load must compile the asset: a scan must never pass LOAD_DisableCompileOnLoad.
 	for (const bool bInventory : {true, false})
@@ -220,6 +222,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditStyleTest,
 	"TurboMCP.WidgetTreeEdit.StyleChildren", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	// CommonUI is enabled in TestProject. It is not a dependency of the plugin.
 	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
 	UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));

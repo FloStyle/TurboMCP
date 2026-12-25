@@ -7,6 +7,7 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "TurboMCPEnumAdd.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
@@ -19,6 +20,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPEnumCreationTest,
 
 bool FTurboMCPEnumCreationTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Leaf = TEXT("E_Quality_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Leaf;
     const FString ObjectPath = Path + TEXT(".") + Leaf;

@@ -17,12 +17,14 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSaveTargetRefusalTest, "TurboMCP.Save.TargetRefusals",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTurboMCPSaveTargetRefusalTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	IFileManager& Files = IFileManager::Get();
 	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 
@@ -94,6 +96,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSaveExternalPackagesTest, "TurboMCP.Sa
 
 bool FTurboMCPSaveExternalPackagesTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	IFileManager& Files = IFileManager::Get();
 	const FString MapName = TEXT("SaveExternalMap_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FString MapPackageName = TEXT("/Game/Tests/") + MapName;
