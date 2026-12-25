@@ -42,7 +42,8 @@ inline FString SplitPinIssue(const UEdGraphPin& Pin)
 }
 
 /**
- * Reads the literal by the type of the pin. Changes nothing, but can load the object that the literal names.
+ * Reads the literal by the type of the pin. Does not change the pin. It can load the named object. For a text pin it
+ * can add the localization namespace of the package.
  *
  * @return False with a reason when the pin is split, when the schema refuses the value, or when a hard reference
  *         names an object that does not load. The engine alone turns that path into an empty reference.

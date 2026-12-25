@@ -34,7 +34,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
-#include "Editor/TransBuffer.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "Framework/Application/SlateApplication.h"
@@ -473,6 +472,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	//
 	// Resolve reader-emitted short keys through the shared identity rules and
 	// retain only full keys in the mutation plan. Ambiguity must never pick a node.
+	TSharedPtr<FTurboMCPNodeType::FActions> Actions;
 	for (FNewNode& Form : OutPlan.Nodes)
 	{
 		if (!Form.ExistingNodeId.IsEmpty())
@@ -501,7 +501,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 		// `MarkPackageDirty` a no-op while preserving the same action filtering, class and pin resolution.
 		FString SpawnNote;
 		UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, Form.TypeId,
-			SpawnNote);
+			SpawnNote, &Actions);
 		if (Probe == nullptr)
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d, column %d: %s"),
@@ -771,7 +771,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 				// Only an existing node can have a split pin. A created end has no node here.
 				auto SplitIssueOf = [](const UEdGraphNode* Node, const FString& Name, EEdGraphPinDirection Direction)
 				{
-					const UEdGraphPin* End = Node != nullptr ? Node->FindPin(FName(*Name), Direction) : nullptr;
+					const UEdGraphPin* End = Node != nullptr ? Node->FindPin(Name, Direction) : nullptr;
 					return End != nullptr ? TurboMCPPinLiteral::SplitPinIssue(*End) : FString();
 				};
 				FString SplitIssue = SplitIssueOf(ToNode, NewLink.ToPin, EGPD_Input);
@@ -799,7 +799,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 			for (const TurboMCPGraphTextLex::FPinForm& Pin : Form.Pins)
 			{
 				if (TurboMCPGraphTextLex::ValueIsALink(Pin.Value) || Pin.Value.IsEmpty() || Pin.Value == TEXT("self")) continue;
-				const UEdGraphPin* Current = Existing->FindPin(FName(*Pin.Name), EGPD_Input);
+				const UEdGraphPin* Current = Existing->FindPin(Pin.Name, EGPD_Input);
 				TurboMCPPinLiteral::FValue Value;
 				FString Unused;
 				if (Current != nullptr && TurboMCPPinLiteral::Parse(*K2Schema, *Current, Unquote(Pin.Value), Value, Unused) && Value.Matches(*Current)) continue;
@@ -947,16 +947,11 @@ FString FTurboMCPGraphAppend::RenderPreview(const FPlan& InPlan)
 	return Out;
 }
 
-bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FString& OutError, bool bJoinCallerTransaction)
+bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FString& OutError)
 {
 	OutReport.Empty();
 	OutError.Empty();
-    UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
-    // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
-    const bool TransactionAllowed = bJoinCallerTransaction
-        ? Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
-        : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
-    if (!IsInGameThread() || !GEditor || !TransactionAllowed || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     {
         OutError = TEXT("unchanged: graph write requires an idle editor outside an active transaction");
         return false;
@@ -1014,7 +1009,7 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
     }
     FString PreflightReport;
     if (InPlan.ScratchReport.IsEmpty() && !Preflight(InPlan, PreflightReport, OutError)) return false;
-    return ExecuteGraph(InPlan, Blueprint, Graph, OutReport, OutError, false, bJoinCallerTransaction);
+    return ExecuteGraph(InPlan, Blueprint, Graph, OutReport, OutError, false);
 }
 
 bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FString& OutError, FPlan* OutMeasuredPlan)
@@ -1064,7 +1059,7 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
     // Resolve type IDs in the real Blueprint context; all created nodes and schema
     // mutations belong to the scratch graph, whose owner is transient.
     TArray<UEdGraphNode*> ScratchCreated;
-    bool Accepted = ExecuteGraph(ScratchPlan, Blueprint, Scratch.Graph, OutReport, OutError, true, false,
+    bool Accepted = ExecuteGraph(ScratchPlan, Blueprint, Scratch.Graph, OutReport, OutError, true,
         OutMeasuredPlan ? &ScratchCreated : nullptr);
     if (Accepted && OutMeasuredPlan)
     {
@@ -1154,7 +1149,6 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
         OutReport.ReplaceInline(*Pair.Value, *Pair.Key, ESearchCase::CaseSensitive);
         OutError.ReplaceInline(*Pair.Value, *Pair.Key, ESearchCase::CaseSensitive);
     }
-    OutError.ReplaceInline(TEXT("rollback=complete"), TEXT("scratch_discarded"));
     if (OutReport.StartsWith(TEXT("changed:"))) OutReport = TEXT("would change:") + OutReport.Mid(8);
     if (!Accepted) OutError = TEXT("append preflight refused; live graph unchanged: ") + OutError;
     else OutReport = TEXT("scratch execution accepted; new node IDs below are provisional, not live IDs\n") + OutReport;
@@ -1162,7 +1156,7 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
 }
 
 bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Blueprint, UEdGraph* Graph,
-    FString& OutReport, FString& OutError, bool bScratch, bool bJoinCallerTransaction, TArray<UEdGraphNode*>* OutCreatedByForm)
+    FString& OutReport, FString& OutError, bool bScratch, TArray<UEdGraphNode*>* OutCreatedByForm)
 {
     OutReport.Empty(); OutError.Empty();
     // Recompute permitted geometry before opening a transaction or changing any
@@ -1175,14 +1169,11 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     FString RollbackText = TEXT("scratch execution failed; live graph unchanged");
     auto Rollback = [&]()
     {
-        if (bScratch) return true;
-        const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
-        RollbackText = TEXT("\n") + Snapshot->FailureStatus(Undo);
-        return Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
+        if (!bScratch) RollbackText = TEXT("\n") + Snapshot->FailureStatus(FTurboMCPRollback::EndAndUndo());
     };
 	// Use one transaction for live edits. A failure undoes it and compares the graph with the snapshot.
 	TUniquePtr<FScopedTransaction> Transaction;
-	if (!bScratch && !bJoinCallerTransaction)
+	if (!bScratch)
 		Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
 	if (!bScratch) Blueprint->Modify();
 	Graph->Modify();
@@ -1267,11 +1258,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		{
 			// THE PLAN SAID THIS WOULD WORK AND IT DID NOT. Rolling back and saying so is the spec's rule:
 			// a failed compare, or a failed creation, is a FAILURE rather than a success with a note.
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted '%s' but the graph refused it at apply time: %s. ")
 				TEXT("%s"),
@@ -1297,11 +1284,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				? PositionByForm[FormIndex] : nullptr;
 			if (Position == nullptr)
 			{
-				if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+				Rollback();
 				OutError = FString::Printf(
 					TEXT("placement: form %d has no planned position at apply time. %s"),
 					FormIndex, *RollbackText);
@@ -1337,11 +1320,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 
 			if (Target == nullptr)
 			{
-				if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+				Rollback();
 				OutError = FString::Printf(
 					TEXT("line %d: '%s' has no pin named '%s' at apply time. %s"),
 					Pin.Line, *Form.TypeId, *Pin.Name, *RollbackText);
@@ -1381,11 +1360,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 
 		if (FromNode == nullptr || ToNode == nullptr)
 		{
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link from '%s' to '%s', but one end was not in the graph ")
 				TEXT("at apply time. %s"),
@@ -1425,11 +1400,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				if (Pin != nullptr && Pin->Direction == (FromPin == nullptr ? EGPD_Output : EGPD_Input)) PinNames.Add(Pin->PinName.ToString());
 			}
 			const FString NowPins = FString::Printf(TEXT("The node has now: %s. "), *FString::Join(PinNames, TEXT(", ")));
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link '%s' -> '%s', but a pin was missing at apply time ")
 				TEXT("(%s). %s%s"),
@@ -1459,11 +1430,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				// Do not let a plain link request silently introduce a cast/conversion node.
 				const FString Reason = FString::Printf(TEXT("line %d: link '%s' -> '%s' requires an automatic conversion (%s). Add an explicit conversion node or use compatible typed pins; no implicit conversion was requested."),
 					Link.Line, *Link.FromPin, *Link.ToPin, *Response.Message.ToString());
-				if (!Rollback())
-				{
-					OutError = TEXT("partial: conversion link refused and rollback failed; inspect graph before retrying; save=not_requested. ") + Reason;
-					return false;
-				}
+				Rollback();
 				OutError = Reason + TEXT(" ") + RollbackText;
 				return false;
 			}
@@ -1481,11 +1448,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		{
 			// The undo restores the chain. A restore by hand here breaks a link, which can rebuild the node of
 			// `FromPin` and leave that pointer stale.
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. %s"),
 				Link.Line, *Link.FromPin, *Link.ToPin, *RollbackText);
@@ -1551,11 +1514,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			}
 			if (!bContinued)
 			{
-				if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+				Rollback();
 				OutError = FString::Printf(
 					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. %s"),
 					Link.Line, *RollbackText);
@@ -1779,8 +1738,9 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		Out += TEXT("\nthe read back matches: every node the plan created is in the graph.");
 	}
 
-	// Placement evidence is appended only when the caller asked for it, so the legacy report is unchanged.
-	if (InPlan.bPlacementRequested)
+	// Placement evidence is appended only when the caller asked for it, so the legacy report is unchanged. A scratch
+	// run comes before the measurement, so its positions are not the positions of the edit. The preview prints those.
+	if (InPlan.bPlacementRequested && !bScratch)
 	{
 		Out += InPlan.bPlaceOutside ? TEXT("\nplacement: outside; existing nodes stay fixed. Boundary wires may be long; inspect the layout before compiling or saving.") : InPlan.bPerAnchor ? TEXT("\nplacement: per-anchor; independent components use their own connections; existing nodes stay fixed.") : TEXT("\nplacement:");
 		for (int32 FormIndex = 0; FormIndex < InPlan.Nodes.Num(); ++FormIndex)
@@ -1802,8 +1762,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		Out += TEXT("\n; existing bounds keep each stored positive dimension and estimate only a missing ");
 		Out += TEXT("one; placement retains the plan footprint evidence; missing existing bounds remain estimated. ");
 		Out += TEXT("Live Slate geometry has not been verified.");
-		// The scratch run inside Plan happens before the count exists; only the live report carries it.
-		if (!bScratch) Out += DescribePlacementOverlap(InPlan.Overlap);
+		Out += DescribePlacementOverlap(InPlan.Overlap);
 	}
 
     // Report only performed operations; compilation and persistence remain explicit.
@@ -1891,6 +1850,11 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
             return false;
         }
     }
+    // The editor menu does the same after it creates a node. The next call then sees a new event in the skeleton class.
+    // It is the last step, so a failure above leaves the skeleton class as it was.
+    if (!bScratch && Created.ContainsByPredicate([](const UEdGraphNode* Node)
+        { const UK2Node* K2Node = Cast<UK2Node>(Node); return K2Node && K2Node->NodeCausesStructuralBlueprintChange(); }))
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
     Out += TEXT("\nnew_execution_nodes=structurally_reachable; runtime_behavior=not_verified");
     Out += RenderExistingGeometry(InPlan);
 	OutReport = Out;

@@ -493,12 +493,13 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 	// keeps a null entry and its note, because the search reads the complete action list.
 	struct FProbe { UEdGraphNode* Node = nullptr; FString Note; };
 	TMap<FString, FProbe> ProbeByTypeId;
+	TSharedPtr<FTurboMCPNodeType::FActions> Actions;
 	ON_SCOPE_EXIT { for (const TPair<FString, FProbe>& Probe : ProbeByTypeId) FTurboMCPNodeType::RetireProbe(Probe.Value.Node); };
 	auto ProbeFor = [&](const FString& TypeId) -> const FProbe&
 	{
 		if (const FProbe* Known = ProbeByTypeId.Find(TypeId)) return *Known;
 		FProbe Probe;
-		Probe.Node = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, TypeId, Probe.Note);
+		Probe.Node = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, TypeId, Probe.Note, &Actions);
 		return ProbeByTypeId.Add(TypeId, MoveTemp(Probe));
 	};
 	for (const UEdGraphNode* Node : ReadOnlyGraph->Nodes)
@@ -585,7 +586,9 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 					const FString NamedType = TurboMCPNodeId::GetNodeTypeId(Named);
 					// The writers accept a creation ID that differs from the ID that the reader prints, so compare
 					// what the type creates before the refusal.
-					const bool bSameType = TypeId == NamedType || TypeId == FTurboMCPGraphText::EditType(*Named)
+					// A cast type without its owner is ambiguous for a new node only. Here the node ID selects the node.
+					const bool bSameType = TypeId == NamedType || NamedType.StartsWith(TypeId + TEXT("@/"), ESearchCase::CaseSensitive)
+						|| TypeId == FTurboMCPGraphText::EditType(*Named)
 						|| (ProbeFor(TypeId).Node != nullptr && TurboMCPNodeId::GetNodeTypeId(ProbeFor(TypeId).Node) == NamedType);
 					if (!bSameType)
 					{

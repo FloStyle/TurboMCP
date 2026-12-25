@@ -15,6 +15,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "WidgetBlueprint.h"
@@ -521,7 +522,7 @@ bool ResolveWidgetFieldPath(UObject* Object, const FString& Requested, FWidgetFi
     void* Container = Object;
     for (int32 Index = 0; Index < Parts.Num(); ++Index)
     {
-        FProperty* Field = FindFProperty<FProperty>(Type, FName(*Parts[Index]));
+        FProperty* Field = FindFProperty<FProperty>(Type, *Parts[Index]);
         if (!IsSafeWidgetField(Field) || Field->GetName() != Parts[Index]) return false;
         if (!Result.Root) Result.Root = Field;
         Result.Leaf = Field;
@@ -586,6 +587,7 @@ FString ValidateWidgetReference(const FObjectProperty* Property, const FString& 
     if (Path == TEXT("None"))
         // The NoClear specifier sets the flag. Some engine properties have the metadata only.
         return Property->HasAnyPropertyFlags(CPF_NoClear) || Property->HasMetaData(TEXT("NoClear")) ? TEXT("This reference cannot be cleared.") : FString();
+    if (!TurboMCPNameLength::Fits(Path)) return TEXT("The reference path is too long: ") + TurboMCPNameLength::Limit() + TEXT(".");
     if (!FPackageName::IsValidObjectPath(Path) || Path.Contains(TEXT(":")) ||
         !Path.StartsWith(TEXT("/"))) return TEXT("Use an exact Unreal object or generated-class path, or None.");
     if (!Path.StartsWith(TEXT("/Script/")))
@@ -717,7 +719,10 @@ FString WidgetPropertyOperation(const FString& Asset, const FString& Widget, con
     const FString Proposed = ExportWidgetField(Property, ProposedValue, Object);
     const FString LoadNote = bReference ? TEXT(" Exact reference validation can load the named asset and run native load hooks; no asset was saved.\n") : TEXT("");
     if (!bApply) return TEXT("preview: Widget property only; nothing changed.\n") + Header + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Proposed + TEXT("\n") + LoadNote + TEXT("Edit revalidates against current state. Compile/save are separate.");
-    if (TurboMCPDataAssetValues::SameValue(Property, Live, ProposedValue)) return TEXT("unchanged: Property already has the requested value.\n") + Header + TEXT("\nvalue: ") + Before;
+    // `Identical` ignores letter case in strings and names. A new case is a change when the undo can revert it.
+    const bool bCaseDiffers = !Before.Equals(Proposed, ESearchCase::CaseSensitive);
+    if (Property->Identical(Live, ProposedValue) && !(bCaseDiffers && FTurboMCPRollback::CanRevert(*Property, Live, ProposedValue)))
+        return FString(TEXT("unchanged: Property already has the requested value.")) + (bCaseDiffers ? TEXT(" Only the letter case differs. The engine compares names without letter case, so its undo cannot revert such a change.") : TEXT("")) + TEXT("\n") + Header + TEXT("\nvalue: ") + Before;
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetProperty", "Set widget property"), nullptr);
     Blueprint->Modify();
     Object->SetFlags(RF_Transactional);

@@ -10,7 +10,10 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Logging.h"
+#include "Misc/TransactionCommon.h"
+#include "Serialization/StructuredArchive.h"
 #include "TurboMCPTransactionGuard.h"
+#include "UObject/UnrealType.h"
 
 ETurboMCPUndo FTurboMCPRollback::UndoEndedTransaction(const FGuid& OwnedId)
 {
@@ -65,6 +68,22 @@ bool FTurboMCPRollback::EndAndUndoActiveTransaction()
 {
 	const ETurboMCPUndo Result = EndAndUndo();
 	return Result == ETurboMCPUndo::Undone || Result == ETurboMCPUndo::NothingToUndo;
+}
+
+bool FTurboMCPRollback::CanRevert(const FProperty& Property, const void* A, const void* B)
+{
+	auto Record = [&Property](const void* Value, UE::Transaction::FSerializedObject& Out)
+	{
+		UE::Transaction::FSerializedObjectDataWriter Writer(Out);
+		Writer.SetIsTransacting(true);
+		// A writer only reads the value, but the engine declares the argument without const.
+		Property.SerializeItem(FStructuredArchiveFromArchive(Writer).GetSlot(), const_cast<void*>(Value));
+	};
+	UE::Transaction::FSerializedObject RecordA, RecordB;
+	Record(A, RecordA);
+	Record(B, RecordB);
+	return RecordA.SerializedData != RecordB.SerializedData || RecordA.ReferencedNames != RecordB.ReferencedNames
+		|| RecordA.ReferencedObjects != RecordB.ReferencedObjects;
 }
 
 const TCHAR* FTurboMCPRollback::Describe(ETurboMCPUndo Result)

@@ -22,6 +22,7 @@
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "BlueprintActionDatabase.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/StrongObjectPtr.h"
@@ -166,7 +167,20 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         const UClass* GeneratedClass = BP->GeneratedClass.Get();
         TestTrue(TEXT("Blueprint package holds its generated class as an asset"),
             GeneratedClass && GeneratedClass->GetOutermost() == BPPackage && GeneratedClass->IsAsset());
+        // An open graph editor or a node search creates the node menu database, which then holds the Blueprint.
+        // Create it here, so this test does not depend on the tests before it.
+        FBlueprintActionDatabase& Actions = FBlueprintActionDatabase::Get();
+        Actions.RefreshAssetActions(BP);
+        const FObjectKey ActionKey(BP);
+        auto CountActions = [&]()
+        {
+            const FBlueprintActionDatabase::FActionList* const List = Actions.GetAllActions().Find(ActionKey);
+            return List ? List->Num() : 0;
+        };
+        const int32 ActionsBefore = CountActions();
+        TestTrue(TEXT("The node menu database holds the Blueprint"), ActionsBefore > 0);
         const FString BPPreview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetDelete(BPPath);
+        TestEqual(TEXT("the preview keeps the node menu entries"), CountActions(), ActionsBefore);
         AddInfo(BPPreview);
         TestFalse(TEXT("generated classes do not count as another asset"), BPPreview.Contains(TEXT("Another loaded asset")));
         FString BPBefore, BPTail, BPToken;
@@ -178,6 +192,7 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
             AddInfo(BPResult);
             TestTrue(TEXT("Blueprint deletion verified"), BPResult.Contains(TEXT("Verified: registry entry and package file are absent")));
             TestFalse(TEXT("Blueprint file independently absent"), FPaths::FileExists(BPFile));
+            TestFalse(TEXT("The delete leaves no node menu entry"), Actions.GetAllActions().Contains(ActionKey));
         }
         else AddError(TEXT("No Blueprint delete confirmation: ") + BPPreview);
     }
