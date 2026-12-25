@@ -575,7 +575,7 @@ FString UTurboMCPEditToolset::EditTurboMCPMenuActivate(const FString& Target,con
         if(Match)return TEXT("error: More than one runtime button matches. Use its full path from ReadTurboMCPPlayInputState. No input was sent.");
         Match=*It;
     }
-    if(!Match)return TEXT("error: No runtime button matches this name/path in the PIE world. Read PlayInputState again. No input was sent.");
+    if(!Match)return TEXT("error: No runtime button matches this name/path in the PIE world. Use ReadTurboMCPPlayInputState again. No input was sent.");
     if(!IsReachableMenuButton(Match))return TEXT("error: Button or an ancestor is disabled, hidden or not mounted in the live UI. No input was sent.");
     if(CommonButton && Match->IsA(CommonButton) && NativeGetter(Match,CommonButton,TEXT("IsInteractionEnabled"))!=TEXT("True"))return TEXT("error: CommonUI button interaction is disabled. No input was sent.");
     // Follow the widget's normal focus forwarding, including CommonButton's

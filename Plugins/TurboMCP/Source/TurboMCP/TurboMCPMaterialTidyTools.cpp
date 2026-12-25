@@ -8,6 +8,7 @@
 #include "Tools/TurboMCPToolsets.h"
 
 #include "TurboMCPToolError.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/UnrealString.h"
 
@@ -40,7 +41,7 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPMaterialTidy(const FString& Asse
 		{
 			Out += FString::Printf(TEXT("\n  %s"), *Refusal);
 		}
-		return Out;
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(Plan.Refusals, TEXT("\n"))), Out);
 	}
 
 	return FTurboMCPMaterialTidy::RenderPreview(Plan);
@@ -71,7 +72,7 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialTidy(const FString& Asset, con
 		{
 			Out += FString::Printf(TEXT("\n  %s"), *Refusal);
 		}
-		return Out;
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(Plan.Refusals, TEXT("\n"))), Out);
 	}
 
 	return FTurboMCPMaterialTidy::Apply(Plan);
