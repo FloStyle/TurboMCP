@@ -268,7 +268,7 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
         Node.SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, PrintString)));
     });
     const FString LongPin = UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(Blueprint->GetPathName(), Graph->GetName(),
-        FString::Printf(TEXT("(%s\n %s \"1\"\n)\n"), *TurboMCPNodeId::MakeForNode(Call, true), *Long));
+        FString::Printf(TEXT("(%s ; %s\n %s \"1\"\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Call), *TurboMCPNodeId::MakeForNode(Call, true), *Long));
     TestTrue(TEXT("Append refuses a long pin name: ") + LongPin.Left(300), LongPin.Contains(TEXT("does not support a new value")));
     return true;
 }
