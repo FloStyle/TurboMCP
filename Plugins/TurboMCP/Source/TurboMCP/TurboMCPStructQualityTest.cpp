@@ -271,4 +271,80 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestEqual(TEXT("The earlier change is taken back"), Number(TEXT("Weight")), 5.0);
     return true;
 }
+
+// The compiled properties, the stored fields and the default instance must agree after each undo, redo and rollback.
+// Each list starts with a default, because the engine then records a change reason that keeps the compiled properties.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructUndoLayoutTest,
+    "TurboMCP.Struct.UndoLayout", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructUndoLayoutTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_UndoLayout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
+        TEXT("Weight: float, default=5, Count: int, default=3, Label: string, default=Ready")).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* Struct = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT(".") + Name));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
+    // The compiled side has the names and the types of the properties and the values of the default instance.
+    auto Compiled = [Struct]()
+    {
+        FString Out;
+        for (TFieldIterator<FProperty> It(Struct); It; ++It)
+        {
+            FString Value;
+            FBlueprintEditorUtils::PropertyValueToString(*It, Struct->GetDefaultInstance(), Value, nullptr);
+            Out += FString::Printf(TEXT("%s %s = %s\n"), *It->GetCPPType(), *It->GetName(), *Value);
+        }
+        return Out;
+    };
+    auto Stored = [Struct]()
+    {
+        FString Out;
+        for (const FStructVariableDescription& D : FStructureEditorUtils::GetVarDesc(Struct))
+            Out += FString::Printf(TEXT("%s %s %s %s = %s\n"), *D.Category.ToString(), *D.VarName.ToString(), *D.FriendlyName, *D.ToolTip, *D.DefaultValue);
+        return Out;
+    };
+    auto CheckLayout = [&](const FString& When)
+    {
+        TArray<FName> Fields, Properties;
+        for (const FStructVariableDescription& D : FStructureEditorUtils::GetVarDesc(Struct)) Fields.Add(D.VarName);
+        for (TFieldIterator<FProperty> It(Struct); It; ++It) Properties.Add(It->GetFName());
+        TestTrue(When + TEXT(": each stored field has one compiled property, in the same order"), Fields == Properties);
+    };
+    for (const TCHAR* Changes : {TEXT("Weight: default=7, New: int, default=4"), TEXT("Weight: default=7, Count: string, default=Three"),
+        TEXT("Weight: default=7, remove:Count"), TEXT("Weight: default=7, move:Label, above=Weight"), TEXT("Weight: default=7, tooltip=Kg")})
+    {
+        const FString CompiledBefore = Compiled(), StoredBefore = Stored();
+        const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Edited);
+        TestTrue(FString::Printf(TEXT("Edited: %s"), Changes), Edited.StartsWith(TEXT("changed:")));
+        CheckLayout(FString(TEXT("Edit of ")) + Changes);
+        const FString CompiledAfter = Compiled(), StoredAfter = Stored();
+        TestTrue(TEXT("Undo runs"), GEditor->UndoTransaction());
+        CheckLayout(FString(TEXT("Undo of ")) + Changes);
+        TestEqual(FString(TEXT("Undo restores the compiled fields and defaults: ")) + Changes, Compiled(), CompiledBefore);
+        TestEqual(FString(TEXT("Undo restores the stored fields: ")) + Changes, Stored(), StoredBefore);
+        TestTrue(TEXT("Redo runs"), GEditor->RedoTransaction());
+        CheckLayout(FString(TEXT("Redo of ")) + Changes);
+        TestEqual(FString(TEXT("Redo gives the compiled fields and defaults: ")) + Changes, Compiled(), CompiledAfter);
+        TestEqual(FString(TEXT("Redo gives the stored fields: ")) + Changes, Stored(), StoredAfter);
+        TestTrue(TEXT("Second undo runs"), GEditor->UndoTransaction());
+
+        // The same list with a last change that fails: its field goes away after the plan.
+        TestTrue(TEXT("Field for the failure"), UTurboMCPEditToolset::EditTurboMCPStructFields(Path, TEXT("Gone: int")).StartsWith(TEXT("changed:")));
+        FTurboMCPStruct::FPlanFields Plan;
+        FString Error;
+        if (!TestTrue(TEXT("Plan"), FTurboMCPStruct::PlanFieldEdits(Path, FString(Changes) + TEXT(", Gone: tooltip=x"), Plan, Error))) { AddError(Error); return false; }
+        const FStructVariableDescription* Gone = FStructureEditorUtils::GetVarDesc(Struct).FindByPredicate([](const FStructVariableDescription& D) { return D.FriendlyName == TEXT("Gone"); });
+        TestTrue(TEXT("The field goes away"), Gone && FStructureEditorUtils::RemoveVariable(Struct, FGuid(Gone->VarGuid)));
+        const FString CompiledStale = Compiled(), StoredStale = Stored();
+        ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+        ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+        const FString Failed = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Failed);
+        TestTrue(TEXT("The failure reports a complete rollback"), Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
+        CheckLayout(FString(TEXT("Rollback of ")) + Changes);
+        TestEqual(FString(TEXT("Rollback restores the compiled fields and defaults: ")) + Changes, Compiled(), CompiledStale);
+        TestEqual(FString(TEXT("Rollback restores the stored fields: ")) + Changes, Stored(), StoredStale);
+    }
+    return true;
+}
 #endif
