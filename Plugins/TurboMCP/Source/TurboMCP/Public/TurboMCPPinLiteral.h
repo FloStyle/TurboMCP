@@ -27,14 +27,30 @@ struct FValue
 	}
 };
 
+/** Empty, or the refusal for a split pin. The compiler reads only the sub pins, so an edit of the parent has no effect. */
+inline FString SplitPinIssue(const UEdGraphPin& Pin)
+{
+	if (Pin.SubPins.IsEmpty()) return FString();
+	TArray<FString> Names;
+	Names.Reserve(Pin.SubPins.Num());
+	for (const UEdGraphPin* Sub : Pin.SubPins)
+	{
+		if (Sub != nullptr) Names.Add(Sub->PinName.ToString());
+	}
+	return FString::Printf(TEXT("pin '%s' is split, so its own value and links have no effect; use its sub pins: %s"),
+		*Pin.PinName.ToString(), *FString::Join(Names, TEXT(", ")));
+}
+
 /**
  * Reads the literal by the type of the pin. Changes nothing, but can load the object that the literal names.
  *
- * @return False with a reason when the schema refuses the value, or when a hard reference
+ * @return False with a reason when the pin is split, when the schema refuses the value, or when a hard reference
  *         names an object that does not load. The engine alone turns that path into an empty reference.
  */
 inline bool Parse(const UEdGraphSchema_K2& Schema, const UEdGraphPin& Pin, const FString& Literal, FValue& Out, FString& OutError)
 {
+	OutError = SplitPinIssue(Pin);
+	if (!OutError.IsEmpty()) return false;
 	Schema.GetPinDefaultValuesFromString(Pin.PinType, Pin.GetOwningNode(), Literal, Out.String, Out.Object, Out.Text, false);
 	const FName Category = Pin.PinType.PinCategory;
 	const bool bHardReference = Category == UEdGraphSchema_K2::PC_Object || Category == UEdGraphSchema_K2::PC_Class

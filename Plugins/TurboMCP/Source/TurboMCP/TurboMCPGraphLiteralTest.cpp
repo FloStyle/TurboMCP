@@ -201,4 +201,35 @@ bool FTurboMCPAppendExistingValueTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The value that the node has is accepted"), Same.StartsWith(TEXT("changed:")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSplitPinTest, "TurboMCP.GraphLiterals.SplitPin",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPSplitPinTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("SplitPin"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CallFunction* Move = F.AddCall(AActor::StaticClass(), TEXT("K2_SetActorLocation"));
+	UK2Node_CallFunction* Where = F.AddCall(AActor::StaticClass(), TEXT("K2_GetActorLocation"));
+	UK2Node_CallFunction* Other = F.AddCall(AActor::StaticClass(), TEXT("K2_SetActorLocation"));
+	const TCHAR* const PinName = TEXT("NewLocation");
+	TestTrue(TEXT("Pin split"), F.Split(Move, PinName) && F.Split(Where, TEXT("ReturnValue")));
+	const FString Before = F.State();
+	const FString Expected = TEXT("NewLocation_X, NewLocation_Y, NewLocation_Z");
+	const FString Refused = SetPin(F, Move, PinName, TEXT("1,2,3"));
+	AddInfo(Refused);
+	TestTrue(TEXT("Pin default names the sub pins"), Refused.StartsWith(TEXT("unchanged:")) && Refused.Contains(Expected));
+	TestTrue(TEXT("Patch refuses a value"), PatchPreview(F, Form(F, Move, TEXT(" NewLocation \"1,2,3\""))).Contains(Expected));
+	const FString Link = Form(F, Move, FString::Printf(TEXT(" NewLocation (-> %s:ReturnValue)"), *F.Id(Where)));
+	TestTrue(TEXT("Patch refuses a link to a split input"), Patch(F, Link).Contains(Expected));
+	const FString FromSplit = Form(F, Other, FString::Printf(TEXT(" NewLocation (-> %s:ReturnValue)"), *F.Id(Where)));
+	TestTrue(TEXT("Patch refuses a link from a split output"), Patch(F, FromSplit).Contains(TEXT("ReturnValue_X")));
+	const FString NewSource = FString::Printf(TEXT("(\"%s\" ; label Source\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Where));
+	const FString ToSplit = NewSource + Form(F, Move, TEXT(" NewLocation (-> Source:ReturnValue)"));
+	TestTrue(TEXT("Append preview refuses a link to a split input"), AppendPreview(F, ToSplit).Contains(Expected));
+	TestTrue(TEXT("Append edit refuses a link to a split input"), Append(F, ToSplit).Contains(Expected));
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	TestTrue(TEXT("A sub pin is accepted"), SetPin(F, Move, TEXT("NewLocation_X"), TEXT("5")).StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
 #endif
