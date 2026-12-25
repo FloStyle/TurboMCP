@@ -5,6 +5,7 @@
 #include "Misc/ScopeExit.h"
 #include "TurboMCPGraphRepoint.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPResult.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -69,9 +70,9 @@ bool FTurboMCPRepointFailureTest::RunTest(const FString& Parameters)
     FTurboMCPGraphRepoint::FApplyOutcome Outcome;
     TestFalse(TEXT("Post-mutation mismatch fails"), FTurboMCPGraphRepoint::ApplyTransacted(Plan, Context, Outcome, Report, Error));
     TestEqual(TEXT("Failure reached final read-back"), Outcome.Code, FString(TEXT("graph_nodecount_mismatch")));
-    TestEqual(TEXT("Restoration remains unknown in result"), Outcome.Changed, 2);
-    TestFalse(TEXT("No complete rollback claim"), Error.Contains(TEXT("rollback=complete")));
-    TestTrue(TEXT("Unverified restoration explained"), Error.Contains(TEXT("restoration was not verified")));
+    TestEqual(TEXT("The result says that nothing changed"), Outcome.Changed, 0);
+    TestTrue(TEXT("The result has the complete rollback"), Outcome.Rollback == ETurboMCPResultRollback::Complete);
+    TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
     TestEqual(TEXT("Node count restored"), Graph->Nodes.Num(), 3);
     auto Find = [&](const FGuid& Id)->UEdGraphNode*
     { for (UEdGraphNode* Node : Graph->Nodes) if (Node && Node->NodeGuid == Id) return Node; return nullptr; };

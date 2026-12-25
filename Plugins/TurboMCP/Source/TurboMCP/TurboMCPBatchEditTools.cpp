@@ -10,7 +10,7 @@
 #include "TurboMCPNodeType.h"
 #include "TurboMCPNodeId.h"
 #include "EdGraph/EdGraphPin.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPToolPolicy.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
@@ -19,9 +19,7 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Editor/TransBuffer.h"
-#include "Serialization/ObjectWriter.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UObject/UObjectHash.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -135,70 +133,6 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPBatchEdit(const FString& Operati
 }
 namespace
 {
-// Capture source objects only. Batch operations do not compile or save, so this
-// verification does not claim to restore generated instances or persisted data.
-// Strong references keep deleted source nodes available for the owned undo.
-// Unreal invalidates the transient Blueprint compile-status cache during undo.
-// Keep that invalidation: verifying source restoration must not certify compiled code.
-class FBatchSourceWriter : public FObjectWriter
-{
- bool bBlueprint = false;
-public:
- FBatchSourceWriter(UObject* Object, TArray<uint8>& Bytes) : FObjectWriter(Bytes)
- {
-  bBlueprint = Object->IsA<UBlueprint>();
-  ArNoDelta = true;
-  ArPortFlags |= PPF_DuplicateVerbatim;
-  Object->Serialize(*this);
- }
- virtual bool ShouldSkipProperty(const FProperty* Property) const override
- {
-  if (bBlueprint && Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBlueprint, Status)
-      && Property->GetOwnerClass() == UBlueprint::StaticClass()) return true;
-  return FObjectWriter::ShouldSkipProperty(Property);
- }
-};
-
-struct FBatchSnapshot
-{
- struct FEntry
- {
-  TStrongObjectPtr<UObject> Object;
-  TArray<uint8> Bytes;
-  explicit FEntry(UObject* Value) : Object(Value)
-  {
-   // Verbatim duplication avoids creating a localization namespace while reading.
-   FBatchSourceWriter Writer(Value, Bytes);
-  }
- };
- TArray<TUniquePtr<FEntry>> Entries;
- bool bDirtyBefore = false;
- explicit FBatchSnapshot(UBlueprint* Blueprint)
- {
-  bDirtyBefore = Blueprint->GetOutermost()->IsDirty();
-  TArray<UObject*> Objects;
-  GetObjectsWithOuter(Blueprint, Objects, EGetObjectsFlags::IncludeNestedObjects);
-  Objects.Add(Blueprint);
-  for (UObject* Object : Objects)
-   if (IsValid(Object)) Entries.Add(MakeUnique<FEntry>(Object));
- }
- bool Matches(FString& Difference) const
- {
-  for (const TUniquePtr<FEntry>& Entry : Entries)
-  {
-   if (!IsValid(Entry->Object.Get())) { Difference = TEXT("A captured source object is no longer valid."); return false; }
-   TArray<uint8> Current;
-   FBatchSourceWriter Writer(Entry->Object.Get(), Current);
-   if (Current != Entry->Bytes)
-   {
-    Difference = TEXT("Serialized source state differs: ") + Entry->Object->GetPathName();
-    return false;
-   }
-  }
-  return true;
- }
-};
-
 // The public entry point validates all operations before entering this shared executor.
 static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
 {
@@ -211,7 +145,7 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
  if (!Error.IsEmpty()) return Refusal(Error);
  UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
  if (!Blueprint) return Refusal(TEXT("The batch Blueprint could not be loaded."));
- const FBatchSnapshot Snapshot(Blueprint);
+ const FTurboMCPSourceSnapshot Snapshot(Blueprint);
  UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
  if (!Buffer) return Refusal(TEXT("requires an editor transaction buffer"));
  TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "BatchEdit", "TurboMCP batch edit"), nullptr);
@@ -235,8 +169,8 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
    // restoring the dirty flag; never hide a mismatch by clearing that flag.
    FString RestorationDifference;
    const bool bSourceRestored = (Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo) && Snapshot.Matches(RestorationDifference);
-   if (bSourceRestored) Blueprint->GetOutermost()->SetDirtyFlag(Snapshot.bDirtyBefore);
-   const bool bVerified = bSourceRestored && Blueprint->GetOutermost()->IsDirty() == Snapshot.bDirtyBefore;
+   if (bSourceRestored) Blueprint->GetOutermost()->SetDirtyFlag(Snapshot.IsDirtyBefore());
+   const bool bVerified = bSourceRestored && Blueprint->GetOutermost()->IsDirty() == Snapshot.IsDirtyBefore();
    const bool bRecoveryRequired = !bVerified && !bHostUndo;
    if (bRecoveryRequired) TurboMCPToolPolicy::RequireRecovery(Resolved.ObjectPath);
    TArray<FString> Attempted = Applied;
@@ -341,7 +275,7 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
 
     const FString Payload = TEXT("[") + Operation(TEXT("first"), Source, Target, TEXT("then")) + TEXT(",")
         + Operation(TEXT("second"), Target, FinalTarget, TEXT("then")) + TEXT("]");
-    const FBatchSnapshot ControlSnapshot(Blueprint);
+    const FTurboMCPSourceSnapshot ControlSnapshot(Blueprint);
     FString Difference;
     TestTrue(TEXT("Snapshot matches unchanged source objects"), ControlSnapshot.Matches(Difference));
     Consumer->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("detect-this-change");
