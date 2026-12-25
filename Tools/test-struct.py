@@ -420,9 +420,10 @@ def main():
     check("the preview reports a loaded-reader count as a NUMBER",
           measured is not None, preview[:300])
 
-    if measured is not None and measured >= 1:
-        print()
-        print("    a reader EXISTS, so the guard is exercised at full strength")
+    # Without a reader, no check below runs, so the suite would pass with the guard untested.
+    check("a loaded reader exists, so the guard is exercised", bool(measured),
+          "%s on %s: %s" % (OBJECT_READ, READER_HOST, measured))
+    if measured:
         check("the preview names the reader by path, not only by count",
               "TA01_HandLaid" in preview, preview[:400])
         check("the preview REFUSES the removal without force",
@@ -469,28 +470,6 @@ def main():
         remaining = field_names(forced)
         check("Drop is gone and Keep stays",
               "Drop" not in remaining and "Keep" in remaining, str(remaining))
-    elif measured == 0:
-        # THE READER DID NOT TAKE, AND THAT IS REPORTED AS A LIMIT ON THIS RUN
-        # RATHER THAN PASSED OFF AS COVERAGE. With no reader the correct `force`
-        # is `0` and the refusal branch never runs, so the force ARITHMETIC is not
-        # exercised - only the zero-reader path is.
-        print()
-        print("    NO READER EXISTS, so the force arithmetic is NOT exercised this run.")
-        print("    E-VARS-ADD did not attach a variable of %s to %s."
-              % (OBJECT_READ, READER_HOST))
-        zero = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPStructFields",
-                            {"struct": OBJECT_READ, "changes": "remove:Drop, force=0"})
-        print(zero)
-        print()
-        check("with 0 readers, force=0 is the count that is accepted",
-              zero.startswith("preview:"), zero[:200])
-        bogus = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPStructFields",
-                             {"struct": OBJECT_READ, "changes": "remove:Drop, force=7"})
-        print(bogus)
-        print()
-        check("with 0 readers, force=7 is refused",
-              bogus.startswith("error:"), bogus[:200])
-
     print()
     print("=== every refusal is decided in the PLAN, so the Preview and Edit agree ===")
     # EACH ENTRY NAMES THE INPUT THAT MAKES IT FAIL. A refused call must open with

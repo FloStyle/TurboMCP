@@ -27,16 +27,16 @@ OUT = TOOLS / "INVENTORY.md"
 # What each script needs before it can run. Anything not named here is a suite or a maker, decided by name.
 NEEDS = {
     "nothing, static": [
-        "audit-tool-coverage.py", "audit-suite-quality.py", "check-includes.py", "check-plugin.py",
+        "audit-tool-coverage.py", "audit-suite-quality.py", "check-plugin.py",
         "check-refs.py", "count-plan.py", "check-suite-shapes.py", "make-questions-index.py",
-        "make-tools-doc.py", "apply-license-header.ps1", "common.ps1", "tmcp_paths.py",
+        "apply-license-header.ps1", "common.ps1", "tmcp_paths.py",
         "license-header.txt",
     ],
     "a running editor": [
         "check-mcp-server.py", "tmcp.py", "tmcp_editor.py", "test-agent-help.py", "test-asset-tools.py",
     ],
     "nothing else running": [
-        "run-suites.ps1", "start-editor.ps1", "build.ps1", "setup-engine.ps1", "test-suite-timeout.ps1",
+        "run-suites.ps1", "start-editor.ps1", "build.ps1", "setup-engine.ps1",
     ],
     "part of the plugin": ["license-header.txt"],
 }

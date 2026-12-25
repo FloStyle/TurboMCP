@@ -7,13 +7,17 @@ FIELDS = ('Report ID', 'Date', 'Review state', 'Plugin version', 'Engine version
           'Client', 'Test case', 'Context', 'Tools used', 'Outcome', 'Session limits', 'Correction of')
 SECTIONS = ('1. Cross-cutting issues', '2. Tool observations', '3. Recurrence',
             '4. Features that would have helped', '5. Suggested priority', '6. Completeness and privacy review')
+# Values of engine enumerations and flags have the shape of an asset name.
+ENGINE_PREFIXES = 'BS|CPF|EGPD|PKG|RF'
 RULES = {
     'code-markup': r'`|~~~',
     'url-or-email': r'https?://|www\.|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}',
-    'filesystem-path': r'[A-Za-z]:[\/]|\\|(?:^|[\s(])/(?:[A-Za-z0-9_.-]+/)+|/Game\b|~/|%USERPROFILE%',
+    'filesystem-path': r'[A-Za-z]:[\/]|\\|(?:^|[\s(])/(?:[A-Za-z0-9_.-]+/)+|/Game\b|\bContent/\w|~/|%USERPROFILE%',
     'guid-or-node-id': r'\b[0-9a-fA-F]{32}\b|\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b|NodeGuid\s*=',
     'raw-structured-input': r'\{\s*["\x27]|Begin Object|Traceback \(most recent call last\)',
-    'asset-identifier': r'\b(?:BP|WBP|DT|DA|SK|SM|MI|MPC)_[A-Za-z0-9_]+\b',
+    # A name in capitals only, such as UE_LOG, is a macro unless it has a usual asset prefix.
+    'asset-identifier': (r'\b(?:BP|WBP|DT|DA|SK|SM|MI|MPC)_\w+'
+                         r'|\b(?!(?:' + ENGINE_PREFIXES + r')_)[A-Z]{1,5}_(?=[A-Z0-9_]*[a-z])[A-Z0-9]\w+'),
     'unfinished-placeholder': r'<[^>]+>|\[(?:generic|public|product|version|earlier|exact|task|play|context|short|proposed)[^\]]*\]',
 }
 

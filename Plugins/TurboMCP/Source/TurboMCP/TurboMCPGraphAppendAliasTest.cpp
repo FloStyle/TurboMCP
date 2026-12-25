@@ -733,11 +733,15 @@ bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
 	FKismetEditorUtilities::CompileBlueprint(Fixture.Blueprint);
 	// Unreal excludes transient assets and packages from its action catalogue.
 	// Temporarily classify this unsaved fixture as an asset only for registration.
-	Fixture.Blueprint->ClearFlags(RF_Transient);
-	Fixture.Package->ClearFlags(RF_Transient);
-	FBlueprintActionDatabase::Get().RefreshAssetActions(Fixture.Blueprint);
-	Fixture.Package->SetFlags(RF_Transient);
-	Fixture.Blueprint->SetFlags(RF_Transient);
+	auto RegisterActions = [&Fixture]()
+	{
+		Fixture.Blueprint->ClearFlags(RF_Transient);
+		Fixture.Package->ClearFlags(RF_Transient);
+		FBlueprintActionDatabase::Get().RefreshAssetActions(Fixture.Blueprint);
+		Fixture.Package->SetFlags(RF_Transient);
+		Fixture.Blueprint->SetFlags(RF_Transient);
+	};
+	RegisterActions();
 	UK2Node_VariableGet* Getter = NewObject<UK2Node_VariableGet>(Fixture.Unique);
 	Getter->VariableReference.SetSelfMember(TEXT("Purchase Count"));
 	Getter->CreateNewGuid();
@@ -1163,6 +1167,8 @@ bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
 		OriginalExec->LinkedTo.Contains(BranchThen));
 	TestEqual(TEXT("original Return value remains unchanged"), OriginalValue->DefaultValue,
 		FString(TEXT("false")));
+	// The second Return makes a new skeleton class. The engine registers a real asset again, but not a transient one.
+	RegisterActions();
 	if (!Fixture.Blueprint->UbergraphPages.IsEmpty())
 		TestFalse(TEXT("event graph does not offer Return creation"),
 			FTurboMCPNodeType::AvailableTypeIds(Fixture.Blueprint,

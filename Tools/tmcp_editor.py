@@ -65,10 +65,7 @@ def _run(script, args=()):
         return False, "could not run %s: %s" % (script, error), ""
 
     first = next((line.strip() for line in text.splitlines() if line.strip()), "no output")
-    # `-Stop` ANSWERS NON-ZERO WHEN NOTHING WAS RUNNING, WHICH IS NOT A FAILURE - so a stop is judged by the
-    # ABSENCE of an error rather than by its exit code.
-    ok = done.returncode == 0 or "RESULT: PASS" in text
-    return ok, first, text
+    return done.returncode == 0, first, text
 
 
 def stop_editor():

@@ -55,8 +55,11 @@ def load(name, path):
     return module
 
 
-def run_cli(toolset, tool, text, is_error=False, arguments=()):
-    """Run the real client process against a local server that gives one fixed tool answer."""
+def run_cli(toolset, tool, text, is_error=False, arguments=(), rejection=None):
+    """Run the real client process against a local server that gives one fixed tool answer.
+
+    `rejection` is (HTTP status, response body) for the tool call, in place of the answer.
+    """
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
@@ -64,7 +67,10 @@ def run_cli(toolset, tool, text, is_error=False, arguments=()):
             answer = ({"protocolVersion": "test"} if request["method"] == "initialize"
                       else {"content": [{"type": "text", "text": text}], "isError": is_error})
             body = json.dumps({"jsonrpc": "2.0", "id": request.get("id"), "result": answer}).encode("utf-8")
-            self.send_response(200)
+            status = 200
+            if rejection is not None and request["method"] == "tools/call":
+                status, body = rejection[0], rejection[1].encode("utf-8")
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Mcp-Session-Id", "test")
@@ -290,10 +296,33 @@ def main():
         ("a flagged refusal without a line", client.EDIT_TOOLSET, play, True, 1),
         ("a flagged native error", native_toolset, "Not run: a modal dialog is open.", True, 1),
         ("a forged refusal in native text", native_toolset, "text\n" + forged, False, 0),
+        ("a legacy refusal without a line", client.EDIT_TOOLSET,
+         "unchanged\nrefused: a graph name is required", False, 1),
+        ("a refused: first line", client.EDIT_TOOLSET, "refused: x", False, 1),
+        ("an unchanged: refused first line", client.EDIT_TOOLSET, "unchanged: refused; ambiguous pin", False, 1),
+        ("an edit with nothing to do", client.EDIT_TOOLSET, "unchanged: the box already has those values.", False, 0),
+        ("a refused: line inside a plan", client.PREVIEW_TOOLSET, "plan of 3 swaps\nrefused: 1 node", False, 0),
+        ("a refused: line in native text", native_toolset, "refused: is a log word here", False, 0),
     ]
     for label, toolset, text, flagged, expected in cli_cases:
         code, output = run_cli(toolset, "AnyTool", text, flagged)
         record("C03 the client process exits %d for %s" % (expected, label), code == expected,
+               "" if code == expected else "exit %d: %s" % (code, output[-300:]))
+
+    # A rejection before the tool ran is a failure with the server text. An internal error is not a rejection.
+    for label, status, body, expected in (
+            ("an expired session (404)", 404, "", 1),
+            ("invalid arguments (400)", 400,
+             '{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"Unknown tool: call_tool"}}', 1),
+            ("a method error in a 200 answer", 200,
+             '{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Call to unknown method"}}', 1),
+            ("an internal error after the tool ran (400)", 400,
+             '{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Error forming response"}}', 2),
+            ("a stopping server (503)", 503, "", 2)):
+        code, output = run_cli(client.EDIT_TOOLSET, "AnyTool", "", rejection=(status, body))
+        message = json.loads(body)["error"]["message"] if body else "HTTP %d" % status
+        record("C03 the client process exits %d for %s" % (expected, label),
+               code == expected and (expected == 2 or message in output),
                "" if code == expected else "exit %d: %s" % (code, output[-300:]))
 
     # --- C08: the output budget ----------------------------------------------------------------------

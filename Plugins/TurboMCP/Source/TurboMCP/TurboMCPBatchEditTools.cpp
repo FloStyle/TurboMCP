@@ -219,11 +219,14 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 #include "TurboMCPNodeId.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_MacroInstance.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -353,6 +356,62 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     AddInfo(TEXT("Failure on a compiled asset: ") + CompiledResult);
     TestTrue(TEXT("Compiled baseline restoration verified"), CompiledResult.StartsWith(TEXT("unchanged"))
         && CompiledResult.Contains(TEXT("recoveryRequired=false")));
+
+    // The undo compiles the skeleton, which gives a new custom event its delegate signature. That is no source
+    // difference, so the failed batch must not lock the edit tools.
+    UK2Node_CustomEvent* const NewEvent = NewObject<UK2Node_CustomEvent>(Graph, NAME_None, RF_Transactional);
+    NewEvent->CustomFunctionName = TEXT("NeverCompiledEvent");
+    Graph->AddNode(NewEvent, false, false);
+    NewEvent->CreateNewGuid();
+    NewEvent->PostPlacedNewNode();
+    NewEvent->AllocateDefaultPins();
+    // The undo can replace the pins, so find the pin again for each read.
+    auto HasSignature = [NewEvent]()
+    { return !NewEvent->FindPinChecked(UK2Node_Event::DelegateOutputName)->PinType.PinSubCategoryMemberReference.MemberName.IsNone(); };
+    TestFalse(TEXT("The new event has no signature"), HasSignature());
+    Package->SetDirtyFlag(false);
+    Ops.Reset();
+    if (!TestTrue(TEXT("New event baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString NewEventResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure beside a new custom event: ") + NewEventResult);
+    TestTrue(TEXT("The undo gives the new event its signature"), HasSignature());
+    TestTrue(TEXT("The restoration beside a new event is verified"), NewEventResult.StartsWith(TEXT("unchanged"))
+        && NewEventResult.Contains(TEXT("recoveryRequired=false")));
+    TestFalse(TEXT("The failed batch beside a new event does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestFalse(TEXT("The failed batch beside a new event restores the clean flag"), Package->IsDirty());
+    Graph->RemoveNode(NewEvent);
+
+    // The paint of a macro instance stores a cache in the entry node of the macro, and the undo clears that cache.
+    // That is no source difference, so the failed batch must not lock the edit tools.
+    UEdGraph* const Macro = NewObject<UEdGraph>(Blueprint, TEXT("PaintedMacro"), RF_Transactional);
+    Macro->Schema = UEdGraphSchema_K2::StaticClass();
+    Blueprint->MacroGraphs.Add(Macro);
+    GetDefault<UEdGraphSchema_K2>()->CreateMacroGraphTerminators(*Macro, nullptr);
+    UK2Node_MacroInstance* const Instance = NewObject<UK2Node_MacroInstance>(Graph, NAME_None, RF_Transactional);
+    Instance->SetMacroGraph(Macro);
+    Graph->AddNode(Instance, false, false);
+    Instance->CreateNewGuid();
+    Instance->PostPlacedNewNode();
+    Instance->AllocateDefaultPins();
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+    Instance->GetCornerIcon(); // The graph editor calls this for each paint.
+    const FKismetUserDeclaredFunctionMetadata* const Metadata = UK2Node_MacroInstance::GetAssociatedGraphMetadata(Macro);
+    if (!TestNotNull(TEXT("The macro has entry metadata"), Metadata)) return false;
+    TestEqual(TEXT("The paint fills the cache of the macro"), int32(Metadata->HasLatentFunctions), 0);
+    Package->SetDirtyFlag(false);
+    Ops.Reset();
+    if (!TestTrue(TEXT("Painted macro baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString MacroResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure beside a painted macro instance: ") + MacroResult);
+    TestEqual(TEXT("The undo clears the cache of the macro"), int32(Metadata->HasLatentFunctions), int32(INDEX_NONE));
+    TestTrue(TEXT("The restoration beside a painted macro is verified"), MacroResult.StartsWith(TEXT("unchanged"))
+        && MacroResult.Contains(TEXT("recoveryRequired=false")));
+    TestFalse(TEXT("The failed batch beside a painted macro does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestFalse(TEXT("The failed batch beside a painted macro restores the clean flag"), Package->IsDirty());
+    Graph->RemoveNode(Instance);
+    Blueprint->MacroGraphs.Remove(Macro);
 
     // Repeat against an already dirty asset: restoration must not erase prior work.
     Package->SetDirtyFlag(true);
