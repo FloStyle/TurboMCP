@@ -604,6 +604,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-graph-links",
+      "path": "Tools/test-graph-links.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-graph-patch",
       "path": "Tools/test-graph-patch.py",
       "tier": "engine",
