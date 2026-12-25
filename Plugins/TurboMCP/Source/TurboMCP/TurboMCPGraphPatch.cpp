@@ -11,9 +11,11 @@
 #include "TurboMCPGraphTextLex.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPPinLiteral.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -57,11 +59,9 @@ namespace
             || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
         { Error = TEXT("pin cannot accept a literal default"); return false; }
         if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
-        FString Parsed; TObjectPtr<UObject> Object = nullptr; FText Text;
-        Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
-        Error = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-        if (!Error.IsEmpty()) return false;
-        if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text)) return true;
+        TurboMCPPinLiteral::FValue Parsed;
+        if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Value, Parsed, Error)) return false;
+        if (Parsed.Matches(*Pin)) return true;
         if (bValidateOnly) { Changed = true; return true; }
         const FGuid NodeGuid = Pin->GetOwningNode()->NodeGuid;
         const FName PinName = Pin->PinName;
@@ -70,9 +70,7 @@ namespace
         for (UEdGraphNode* Node : Graph->Nodes)
             if (Node && Node->NodeGuid == NodeGuid)
                 for (UEdGraphPin* Current : Node->Pins)
-                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text))
+                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName && Parsed.Matches(*Current))
                     { Changed = true; return true; }
         Error = TEXT("pin default read-back failed after schema callback");
         return false;
@@ -86,23 +84,6 @@ namespace
         if (!Graph) return nullptr;
         return Matches == 1 ? Graph : nullptr;
     }
-
-	/** The node in the graph whose long-form key is this, or null. */
-	UEdGraphNode* NodeByKey(UEdGraph* InGraph, const FString& InKey)
-	{
-		if (InGraph == nullptr || InKey.IsEmpty())
-		{
-			return nullptr;
-		}
-		for (UEdGraphNode* Node : InGraph->Nodes)
-		{
-			if (Node != nullptr && TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true) == InKey)
-			{
-				return Node;
-			}
-		}
-		return nullptr;
-	}
 
 	/** The one non-orphaned pin with this name and direction, matched case-sensitively as the format prints it. */
 	UEdGraphPin* PinOf(UEdGraphNode* InNode, const FString& InName, EEdGraphPinDirection InDirection)
@@ -444,7 +425,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 
 		// THE PLAN ALREADY REFUSED A FORM NAMING AN ID THE GRAPH DOES NOT HAVE, so reaching here means the id
 		// resolved. It is re-looked-up rather than trusted because the node pointer is needed below.
-		UEdGraphNode* Node = NodeByKey(Graph, Form.ExistingNodeId);
+		UEdGraphNode* Node = TurboMCPGraphScratch::Find(Graph, Form.ExistingNodeId);
 		if (Node == nullptr)
 		{
 			OutPlan.Refusals.Add(FString::Printf(
@@ -653,6 +634,10 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
                 continue;
             }
             Update.bWouldChange |= bDifferent;
+            // The literal can rebuild the node, so find the pin again.
+            const UEdGraphPin* Written = PinByName(Node, Pin.Name);
+            const FString Note = Written ? TurboMCPPinLiteral::MissingAssetNote(*Written, Unquote(Pin.Value)) : FString();
+            if (!Note.IsEmpty()) OutPlan.Notes.Add(FString::Printf(TEXT("line %d: %s"), Pin.Line, *Note));
 		}
 	}
 
@@ -673,7 +658,8 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		UEdGraphPin* To = nullptr;
 		if (!LinkPins(Target, Make.Link, From, To))
 		{
-			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: an end of the link %s is missing in the scratch copy."), Make.Line, *Make.Describe()));
+			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: an end of the link %s does not exist after the earlier edits of this text, because one of them changed the pins of its node. ")
+				TEXT("Apply those edits first, then read the graph again."), Make.Line, *Make.Describe()));
 			continue;
 		}
 		if (HasLink(From, To))
@@ -696,7 +682,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 				Make.Line, *Make.Describe(), *Response.Message.ToString()));
 			continue;
 		}
-		if (!Schema->TryCreateConnection(From, To) || !HasLink(From, To))
+		if (!TurboMCPGraphLinks::Connect(*Schema, From, To))
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: the schema did not make the link %s."), Make.Line, *Make.Describe()));
 		}
@@ -715,7 +701,8 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		if (!LinkPins(Target, Make.Link, From, To) || !HasLink(From, To))
 		{
 			OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: another link of this text replaces the link %s, because the ")
-				TEXT("pin holds one link. Write one link per single-link pin."), Make.Line, *Make.Describe()));
+				TEXT("pin holds one link or because the other link changes the pins of the node. Write one link per single-link pin, or apply the links in two calls."),
+				Make.Line, *Make.Describe()));
 		}
 	}
 	if (Target->Nodes.Num() != Graph->Nodes.Num())
@@ -818,6 +805,7 @@ FString FTurboMCPGraphPatch::RenderPreview(const FPlan& InPlan)
 		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(AllRefusals, TEXT("\n"))), Out);
 	}
 
+	for (const FString& Note : InPlan.Notes) Out += TEXT("\n") + Note;
 	Out += TEXT("\n; a preview changes NOTHING. Call the edit to write it.");
 	return Out;
 }
@@ -942,6 +930,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
         OutReport = FString::Printf(TEXT("unchanged: all requested defaults already match in %s on %s%s; no transaction created; compile=not_run; save=not_requested"),
             *InPlan.Append.GraphName, *InPlan.Append.Asset,
             InPlan.HasLinkEdits() ? TEXT("; all requested links already match") : TEXT(""));
+        for (const FString& Note : InPlan.Notes) OutReport += TEXT("\n") + Note;
         return true;
     }
 
@@ -973,7 +962,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		for (const FPinBefore& Before : PinsBefore)
 		{
 			const UEdGraphPin* Pin = PinByName(TurboMCPGraphScratch::ByGuid(Graph, Before.Node), Before.Pin);
-			if (Pin == nullptr || Pin->DefaultValue != Before.Value || Pin->DefaultObject != Before.Object
+			if (Pin == nullptr || !Pin->DefaultValue.Equals(Before.Value, ESearchCase::CaseSensitive) || Pin->DefaultObject != Before.Object
 				|| !Pin->DefaultTextValue.EqualTo(Before.Text))
 			{
 				return false;
@@ -1094,7 +1083,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		{
 			return Fail(FString::Printf(TEXT("line %d: an end of the link %s disappeared at apply time"), Make.Line, *Make.Describe()));
 		}
-		if (!HasLink(From, To) && (!Schema->TryCreateConnection(From, To) || !HasLink(From, To)))
+		if (!HasLink(From, To) && !TurboMCPGraphLinks::Connect(*Schema, From, To))
 		{
 			return Fail(FString::Printf(TEXT("line %d: the schema did not make the link %s"), Make.Line, *Make.Describe()));
 		}
@@ -1169,6 +1158,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 	Out += bLinksAsPlanned
 		? TEXT("\nthe links match the plan.")
 		: TEXT("\nwarning: the literal change rebuilt pins and changed links of the graph. Read the graph again and check the links.");
+	for (const FString& Note : InPlan.Notes) Out += TEXT("\n") + Note;
 	Out += TEXT("\nundo=one; compile=not_run; save=not_requested; run EditTurboMCPCompile explicitly after editing");
 	OutReport = Out;
 	return true;

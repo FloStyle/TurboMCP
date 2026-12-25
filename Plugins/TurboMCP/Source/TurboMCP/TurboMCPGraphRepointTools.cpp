@@ -102,10 +102,6 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphRepoint(const FString& Asset,cons
  Result.Save = Outcome.Save;
  Result.Effects = Outcome.Effects;
  Result.OperationId = FTurboMCPResult::NewOperationId();
- for (const FString& Diagnostic : Outcome.NewDiagnostics)
- {
-  Result.Diagnostics.Add(Diagnostic);
- }
  if (bApplied && Outcome.Outcome == ETurboMCPResultOutcome::Changed)
  {
   // Only a verified change sets this, so `changed=true` on the wire means the readback confirmed it.

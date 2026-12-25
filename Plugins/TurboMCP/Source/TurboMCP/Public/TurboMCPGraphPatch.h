@@ -55,7 +55,7 @@ public:
 		/** The pins the text wrote a value for, in order. Links are planned separately. */
 		TArray<TurboMCPGraphTextLex::FPinForm> Pins;
 
-		/** The type id the text wrote, so a mismatch against the graph can be refused rather than ignored. */
+		/** The type ID that the text wrote. `FTurboMCPGraphCheck` refuses a type that differs from the type of the named node. */
 		FString TypeId;
 
 		/** 1-based line of the form's head, so a refusal can point at it. */
@@ -107,6 +107,9 @@ public:
 
 		/** Every way the text cannot be applied, as a sentence naming its line. */
 		TArray<FString> Refusals;
+
+		/** Facts about an accepted value that the caller must know, for example a soft reference to a missing asset. */
+		TArray<FString> Notes;
 
 		/**
 		 * Every refusal, INCLUDING THE ONES INHERITED FROM `APPEND`'s PLAN.

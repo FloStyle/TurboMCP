@@ -4,10 +4,12 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPPinLiteral.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Editor.h"
-#include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -24,9 +26,10 @@ namespace
     {
         const FString DisplayValue = Pin.DefaultObject ? Pin.DefaultObject->GetPathName()
             : !Pin.DefaultTextValue.IsEmpty() ? Pin.DefaultTextValue.ToString() : Pin.DefaultValue;
+        const FString Note = TurboMCPPinLiteral::MissingAssetNote(Pin, Pin.DefaultValue);
         return FString::Printf(TEXT("\nnode: \"%s\"\npin: \"%s\"\nvalue: \"%s\""),
             *TurboMCPNodeId::MakeForNode(Pin.GetOwningNode(), true).ReplaceCharWithEscapedChar(),
-            *Pin.PinName.ToString().ReplaceCharWithEscapedChar(), *DisplayValue.ReplaceCharWithEscapedChar());
+            *Pin.PinName.ToString().ReplaceCharWithEscapedChar(), *DisplayValue.ReplaceCharWithEscapedChar()) + (Note.IsEmpty() ? Note : TEXT("\n") + Note);
     }
 }
 
@@ -76,18 +79,21 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
         return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection"));
     if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value))
         return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: refused; the literal is too long: ") + TurboMCPNameLength::Limit());
-    FString Parsed;
-    TObjectPtr<UObject> Object = nullptr;
-    FText Text;
-    Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
-    const FString Invalid = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-    if (!Invalid.IsEmpty())
+    TurboMCPPinLiteral::FValue Parsed;
+    FString Invalid;
+    if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Value, Parsed, Invalid))
         return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: refused; pin '%s' (category=%s, subcategory=%s) rejected the literal: %s"),
             *Pin->PinName.ToString(), *Pin->PinType.PinCategory.ToString(), *Pin->PinType.PinSubCategory.ToString(), *Invalid));
-    if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text))
+    if (Parsed.Matches(*Pin))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
+    // A new class can rebuild the pins of the node, and the engine then drops each link that no longer fits.
+    TArray<TurboMCPGraphLinks::FLink> LinksBefore;
+    for (const UEdGraphPin* NodePin : Pin->GetOwningNode()->Pins)
+        if (NodePin)
+            for (const UEdGraphPin* Other : NodePin->LinkedTo) LinksBefore.Emplace(NodePin, Other);
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
     Blueprint->Modify(); Graph->Modify(); Pin->GetOwningNode()->Modify();
     Schema->TrySetDefaultValue(*Pin, Value, true);
     FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
@@ -102,22 +108,18 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
                 {
                     ++Matches;
                     ValueMatches = !Current->bOrphanedPin && Current->LinkedTo.IsEmpty()
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text);
+                        && Parsed.Matches(*Current);
                     if (ValueMatches) VerifiedDescription = DescribePinDefault(*Current);
                 }
     if (Matches == 1 && ValueMatches)
+    {
+        for (const TurboMCPGraphLinks::FLink& Link : LinksBefore)
+            if (!Link.Exists())
+                VerifiedDescription += FString::Printf(TEXT("\nwarning: the new value removed the link between %s:%s and %s:%s"),
+                    *TurboMCPNodeId::MakeForNode(Link.A.Node, true), *Link.A.Name.ToString(),
+                    *TurboMCPNodeId::MakeForNode(Link.B.Node, true), *Link.B.Name.ToString());
         return FString(TEXT("changed: pin default verified; undo=one; compile=not_run; save=not_requested")) + VerifiedDescription;
+    }
 
-    UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
-        ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
-    Transaction.Reset(); // Finalize once, then undo only the record created by this edit.
-    const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
-    const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-    const bool UndoSucceeded = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-    if (!UndoSucceeded) TurboMCPTransactionGuard::NoteHostUndo();
-    return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, UndoSucceeded
-        ? TEXT("partial: pin default read-back failed; undo succeeded but restoration was not verified; inspect the Blueprint before saving or retrying; rollback=not_confirmed; save=not_requested")
-        : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested"), ETurboMCPResultRollback::Failed);
+    return TEXT("error: pin default read-back failed\n") + Snapshot.FailureStatus(FTurboMCPRollback::EndAndUndo());
 }
