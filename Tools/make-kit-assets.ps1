@@ -177,12 +177,7 @@ if ($ta5) {
 }
 Write-Output ""
 Write-Output "PASS  the acceptance kit was built and every asset that was built carries the structure its rows require"
-# THE NUMBERS ARE PRINTED ONE PER LINE, WHICH REMOVES THE PROBLEM ENTIRELY. Two attempts to put them
-# in one interpolated string left `$built` blank - the line read "14 of 14 entry(ies) measured,  built,
-# 0 short" - and `-f` did not settle it either. A report whose own numbers are missing is the same class
-# of defect as a check that cannot fail, so the format is the thing that changes.
 Write-Output ("  entries measured : " + $measured)
 Write-Output ("  entries attempted: " + $assets)
-Write-Output ("  built            : " + $built)
 Write-Output ("  short            : " + $short)
 Write-Output ("  declared unbuildable: " + $missing)

@@ -237,7 +237,7 @@ def main():
               nested_seen is not None and int(nested_seen.group(1)) >= 1,
               "the asset had 0 nested before this round")
     else:
-        print("    SKIPPED, and recorded as skipped rather than passed")
+        print("  SKIP the comment list of %s against the reader (no editor)" % LAYOUT)
 
     print()
     if failures:

@@ -273,6 +273,8 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
         if (DeclaredSourceKeys.Contains(ValueKey)) continue;
         const TArray<const FLink*>& SourceLinks = LinksBySource[ValueKey];
         const UMaterialExpression* Source = SourceLinks[0]->Source;
+        // This value already has a label. A second label would read the usage node, and a merge below can delete it.
+        if (IsDeclaration(Source) || IsUsage(Source)) continue;
         const FString SourceKey = FTurboMCPMaterial::KeyOf(Source);
 
 		TSet<int32> Blocks;
@@ -322,6 +324,8 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		OutPlan.Crossings.Add(MoveTemp(Crossing));
 	}
 
+	// A merge deletes a usage node before the reroute removals run, so a removal must read the kept node.
+	TMap<FString, UMaterialExpression*> KeptUsageByRemovedKey;
 	TMap<FString, TMap<FString, UMaterialExpressionNamedRerouteUsage*>> UsagesByLabel;
 	GatherUsagesByLabel(Read, UsagesByLabel);
 
@@ -369,6 +373,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			for (int32 Index = 1; Index < Keys.Num(); ++Index)
 			{
 				Merge.RemoveKeys.Add(Keys[Index]);
+				KeptUsageByRemovedKey.Add(Keys[Index], Usages[Keys[0]]);
 			}
 
 			// EVERY READER POINTING AT A REMOVED USAGE MOVES TO THE KEPT ONE, so the value is unchanged
@@ -483,9 +488,9 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		Removal.Reroute = Reroute;
 		Removal.RerouteKey = FTurboMCPMaterial::KeyOf(Reroute);
 		Removal.RerouteClass = Reroute->GetClass()->GetName();
-		Removal.Source = Source;
+		Removal.Source = KeptUsageByRemovedKey.FindRef(FTurboMCPMaterial::KeyOf(Source), Source);
 		Removal.SourceConnection = TracePlainInput(AsReroute->Input);
-		Removal.SourceKey = FTurboMCPMaterial::KeyOf(Source);
+		Removal.SourceKey = FTurboMCPMaterial::KeyOf(Removal.Source);
 		Removal.BlockIndex = RerouteBlock;
 		for (const FLink* Link : *Readers)
 		{

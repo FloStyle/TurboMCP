@@ -101,6 +101,33 @@ function Read-TurboMCPLease {
     return $lease
 }
 
+function Test-TurboMCPRecordedProcessAlive {
+    <#
+    .SYNOPSIS
+        Whether the process that a record file names is still the process that was recorded.
+
+    .DESCRIPTION
+        Windows reuses process ids, so a live id alone does not prove it. A process that started after the
+        record was written is another process. When the query fails or gives no start time, the answer is true:
+        the caller then refuses, which is the safe direction.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][int] $ProcessId,
+        [Parameter(Mandatory)][string] $RecordPath
+    )
+
+    # Get-Process gives no start time for a process of another user; the CIM record does.
+    try {
+        $process = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
+        $recorded = (Get-Item -LiteralPath $RecordPath -ErrorAction Stop).LastWriteTimeUtc
+    } catch { return $true }
+    if (-not $process) { return $false }
+    if (-not $process.CreationDate) { return $true }
+    # The minute absorbs a correction of the system clock between the two times.
+    return $process.CreationDate.ToUniversalTime() -le $recorded.AddMinutes(1)
+}
+
 function Get-TurboMCPLeaseConflict {
     <#
     .SYNOPSIS
@@ -139,9 +166,10 @@ function Get-TurboMCPLeaseConflict {
         }
     }
 
+    $leasePath = Get-TurboMCPLeasePath -RepoRoot $RepoRoot
     $ownerAlive = $false
     if ($lease.Pid) {
-        $ownerAlive = [bool](Get-Process -Id ([int]$lease.Pid) -ErrorAction SilentlyContinue)
+        $ownerAlive = Test-TurboMCPRecordedProcessAlive -ProcessId ([int]$lease.Pid) -RecordPath $leasePath
     }
     $projectMatches = (-not $Project) -or (-not $lease.Project) -or ($lease.Project -eq $Project)
 
@@ -168,7 +196,7 @@ function Get-TurboMCPLeaseConflict {
     # existed: it keeps the strict behaviour, because the conservative direction for an unreadable claim is to
     # refuse rather than to assume.
     if ($lease.PSObject.Properties.Name -contains 'EditorPid' -and $lease.EditorPid) {
-        $editorAlive = [bool](Get-Process -Id ([int]$lease.EditorPid) -ErrorAction SilentlyContinue)
+        $editorAlive = Test-TurboMCPRecordedProcessAlive -ProcessId ([int]$lease.EditorPid) -RecordPath $leasePath
         if (-not $editorAlive) {
             return [pscustomobject]@{
                 State = 'editor-gone'; Blocking = $false
@@ -212,7 +240,6 @@ function Get-TurboMCPLeaseConflict {
         }
     } catch { $age = '' }
     $liveness = if ($ownerAlive) { 'the owning process is still alive' } else { 'the owning process is gone' }
-    $leasePath = Get-TurboMCPLeasePath -RepoRoot $RepoRoot
     $reason = ("another owner holds it: '{0}' (pid {1}){2}; {3}. Release it with -Stop, or delete {4} if the " +
                "run is over.") -f $lease.OwnerId, $lease.Pid, $age, $liveness, $leasePath
     return [pscustomobject]@{
@@ -462,6 +489,62 @@ function Test-TurboMCPOwnsProcess {
         Owned = $false
         Reason = "ownership was not established: neither -Project nor -Engine was given, and a process name is not ownership"
     }
+}
+
+function Get-TurboMCPForeignEditorConflict {
+    <#
+    .SYNOPSIS
+        The shared resource that an editor of another project holds, or an empty string when it holds none.
+
+    .DESCRIPTION
+        Call it for an editor that `Test-TurboMCPOwnsProcess` does not claim. Such an editor is never stopped.
+        It blocks this repository only when a build or a suite run can collide with it: it runs from this
+        engine (a build can write the engine binaries that it loaded), it opened this project, or its command
+        line does not prove otherwise.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string] $CommandLine,
+        [Parameter(Mandatory)][AllowEmptyString()][string] $ExecutablePath,
+        [Parameter(Mandatory)][string] $Project,
+        [Parameter(Mandatory)][string] $Engine
+    )
+
+    if (-not $CommandLine -or -not $ExecutablePath) { return 'its command line could not be read' }
+    $named = Get-TurboMCPCommandLineProject -CommandLine $CommandLine
+    if (-not $named -or $named -notmatch '^([A-Za-z]:|\\)[\\/]') { return 'its command line names no absolute project path' }
+    try {
+        if ([IO.Path]::GetFullPath($named) -eq [IO.Path]::GetFullPath($Project)) { return 'it opened this project' }
+        $engineRoot = [IO.Path]::GetFullPath($Engine).TrimEnd('\') + '\'
+        $executable = [IO.Path]::GetFullPath($ExecutablePath)
+    } catch { return 'its command line could not be read' }
+    if ($executable.StartsWith($engineRoot, [StringComparison]::OrdinalIgnoreCase)) { return 'it runs from this engine' }
+    return ''
+}
+
+function Get-TurboMCPStopDecision {
+    <#
+    .SYNOPSIS
+        Whether a stop request can continue, from the owned and the foreign editors of the machine.
+
+    .DESCRIPTION
+        `Foreign` entries carry `Id` and `Conflict` (see `Get-TurboMCPForeignEditorConflict`). The answer never
+        permits a stop of a foreign editor, and no argument changes that. An owned editor can always be stopped.
+        Without one, a foreign editor that holds a shared resource is a refusal, because the caller must not
+        read "nothing to stop" as "the resource is free".
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]] $Owned,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]] $Foreign
+    )
+
+    $blocking = @($Foreign | Where-Object { $_.Conflict })
+    if ($Owned.Count -gt 0 -or $blocking.Count -eq 0) { return [pscustomobject]@{ Permitted = $true; Reason = '' } }
+    $reason = 'an editor is running that this repository does not own: pid ' +
+        ((@($blocking | ForEach-Object { "$($_.Id) ($($_.Conflict))" })) -join ', pid ') +
+        '. Nothing was stopped. Close it in the editor.'
+    return [pscustomobject]@{ Permitted = $false; Reason = $reason }
 }
 
 function Select-TurboMCPOwnedProcesses {

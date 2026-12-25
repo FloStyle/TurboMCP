@@ -46,7 +46,8 @@ function New-TurboMCPVerdict {
         [bool] $OutputCaptured = $true,
         [bool] $OutputTruncated = $false,
         [string] $LogPath = '',
-        [string] $Detail = ''
+        [string] $Detail = '',
+        [int] $Skipped = 0
     )
 
     [pscustomobject]@{
@@ -58,7 +59,23 @@ function New-TurboMCPVerdict {
         OutputTruncated = $OutputTruncated
         LogPath         = $LogPath
         Detail          = $Detail
+        Skipped         = $Skipped
     }
+}
+
+function Get-TurboMCPSkipCount {
+    <#
+    .SYNOPSIS
+        How many checks a suite printed as skipped.
+
+    .DESCRIPTION
+        A suite prints one `  SKIP <check>` line for each check that it could not run. A skip does not change the
+        verdict, but the summary and the manifest must show it, because a skipped check is not a pass. One space
+        after SKIP is part of the form: the knot preview prints `  SKIP  <wire>` for a wire that it leaves.
+    #>
+    [CmdletBinding()]
+    param([string[]] $Output)
+    return @($Output | Where-Object { $_ -cmatch '^\s+SKIP \S' }).Count
 }
 
 function Get-TurboMCPVerdict {
@@ -197,10 +214,6 @@ function Resolve-TurboMCPSuiteSelection {
         }
     }
 
-    if ($expanded.Count -eq 1 -and $expanded[0] -eq 'all') {
-        return [pscustomobject]@{ Ok = $true; Selected = @($Available); Reason = '' }
-    }
-
     $unknown = @($expanded | Where-Object { -not $availableSet.ContainsKey($_) })
     if ($unknown.Count -gt 0) {
         $known = (@($Available | Sort-Object) -join ', ')
@@ -209,8 +222,6 @@ function Resolve-TurboMCPSuiteSelection {
         return [pscustomobject]@{ Ok = $false; Selected = @(); Reason = $reason }
     }
 
-    # Declaration order: the caller's order is stable, and a caller that wants the canonical pass order
-    # asks for `all`.
     $ordered = @()
     foreach ($name in $expanded) {
         if ($availableSet.ContainsKey($name) -and ($ordered -notcontains $name)) { $ordered += $name }

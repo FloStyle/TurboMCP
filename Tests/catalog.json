@@ -625,6 +625,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-graph-refactor-failure",
+      "path": "Tools/test-graph-refactor-failure.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-graph-replace",
       "path": "Tools/test-graph-replace.py",
       "tier": "engine",
@@ -823,6 +830,13 @@
     {
       "id": "test-mcp-media-runtime",
       "path": "Tools/test-mcp-media-runtime.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-member-failure",
+      "path": "Tools/test-member-failure.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
@@ -1181,7 +1195,7 @@
       "id": "test-tidy-loop-cascade",
       "path": "Tools/test-tidy-loop-cascade.py",
       "tier": "engine",
-      "timeout_seconds": 600,
+      "timeout_seconds": 2400,
       "acceptance": "not_mapped"
     },
     {

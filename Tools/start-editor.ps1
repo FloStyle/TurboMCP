@@ -115,11 +115,6 @@ param(
     [switch] $Offscreen,
     [switch] $StopFirst,
     [switch] $Stop,
-    # *** OFF BY DEFAULT, AND THAT IS THE RELEASE DECISION. *** Stopping an editor that belongs to a DIFFERENT
-    # project is refused, because this repository has recorded test failures caused by exactly that kind of
-    # interference. The flag exists so an operator who genuinely owns the other editor can say so explicitly;
-    # it is never implied by -Stop or -StopFirst.
-    [switch] $StopForeignEditors,
     [switch] $KeepOpen
 )
 
@@ -232,7 +227,9 @@ function Get-TurboMCPRunningEditors {
         if ($verdict.Owned) {
             $owned += [pscustomobject]@{ Id = $id; CommandLine = [string]$record.CommandLine }
         } else {
-            $foreign += [pscustomobject]@{ Id = $id; Reason = $verdict.Reason }
+            $conflict = Get-TurboMCPForeignEditorConflict -CommandLine ([string]$record.CommandLine) `
+                -ExecutablePath ([string]$record.ExecutablePath) -Project $ProjectPath -Engine $EnginePath
+            $foreign += [pscustomobject]@{ Id = $id; Reason = $verdict.Reason; Conflict = $conflict }
         }
     }
     return [pscustomobject]@{ Owned = $owned; Foreign = $foreign; All = $records }
@@ -244,11 +241,11 @@ function Stop-TurboMCPOwnedEditor {
         Stop only this project's editor and its own LiveCodingConsole children.
 
     .DESCRIPTION
-        Returns `$true` when the stop is safe to report as done. It REFUSES when a foreign editor is running:
-        the caller is told which project owns it. That refusal is deliberately not overridable by a flag in
-        this release - an operator who really needs another project's editor gone can close it themselves.
+        Returns `$true` when the stop is safe to report as done. It never stops a foreign editor, and no flag
+        changes that: an operator who needs another project's editor gone can close it. `ownership.ps1` decides
+        whether a foreign editor is a refusal (`Get-TurboMCPStopDecision`).
     #>
-    param([string] $ProjectPath, [string] $EnginePath, [switch] $AllowForeign)
+    param([string] $ProjectPath, [string] $EnginePath)
 
     # A stop request must not erase another owner's bookkeeping or corrupt evidence.
     $remainingLease = Read-TurboMCPLease -RepoRoot $RepoRoot
@@ -258,15 +255,13 @@ function Stop-TurboMCPOwnedEditor {
     }
 
     $state = Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath
-    if ($state.Foreign.Count -gt 0 -and -not $AllowForeign) {
-        foreach ($entry in $state.Foreign) {
-            Warn ("editor pid {0} belongs to another project and was NOT stopped: {1}" -f $entry.Id, $entry.Reason)
-        }
-        if ($state.Owned.Count -eq 0) {
-            Fail ('an editor is running that this repository does not own. Refusing to stop anything. ' +
-                  'Close it in the editor, or run with -StopForeignEditors if you are certain it is yours.')
-            return $false
-        }
+    foreach ($entry in $state.Foreign) {
+        Warn ("editor pid {0} belongs to another project and was NOT stopped: {1}" -f $entry.Id, $entry.Reason)
+    }
+    $decision = Get-TurboMCPStopDecision -Owned $state.Owned -Foreign $state.Foreign
+    if (-not $decision.Permitted) {
+        Fail $decision.Reason
+        return $false
     }
 
     if ($state.Owned.Count -gt 0) {
@@ -306,8 +301,8 @@ if ($Stop) {
     Step 'Stopping the editor'
     # *** THIS USED TO STOP EVERY PROCESS NAMED `UnrealEditor`, WHICH IS RELEASE FINDING R10. ***
     # Now the decision is `Stop-TurboMCPOwnedEditor` above: this project's editor is stopped, a foreign one is
-    # reported and refused, and a process whose command line cannot be read is not claimed.
-    $stopped = Stop-TurboMCPOwnedEditor -ProjectPath $Project -EnginePath $Engine -AllowForeign:$StopForeignEditors
+    # reported and never stopped, and a process whose command line cannot be read is not claimed.
+    $stopped = Stop-TurboMCPOwnedEditor -ProjectPath $Project -EnginePath $Engine
     if (-not $stopped) {
         Write-Host "`nRESULT: REFUSED (ownership could not be established; nothing was stopped)" -ForegroundColor Red
         exit 7
@@ -407,9 +402,10 @@ if ($ForeignEditors.Count -gt 0) {
     foreach ($entry in $ForeignEditors) {
         Write-Host "  foreign editor pid $($entry.Id): $($entry.Reason)" -ForegroundColor Yellow
     }
-    if ($StopFirst -or $Stop) {
-        Fail 'an editor belonging to another project is running; this project will not stop it'
-        Write-Host "        Close it yourself, or re-run with -StopForeignEditors if you are certain it is yours." -ForegroundColor Yellow
+    $blocking = @($ForeignEditors | Where-Object { $_.Conflict })
+    if ($StopFirst -and $blocking.Count -gt 0) {
+        Fail "editor pid $($blocking[0].Id) belongs to another project and holds a shared resource: $($blocking[0].Conflict)"
+        Write-Host '        This project will not stop it. Close it in the editor.' -ForegroundColor Yellow
         exit 7
     }
     Warn 'a foreign editor is running; this project will start its own only if the MCP port is free'
@@ -417,7 +413,7 @@ if ($ForeignEditors.Count -gt 0) {
 
 if ($Running -or $PortBusy) {
     if ($StopFirst) {
-        $stopped = Stop-TurboMCPOwnedEditor -ProjectPath $Project -EnginePath $Engine -AllowForeign:$StopForeignEditors
+        $stopped = Stop-TurboMCPOwnedEditor -ProjectPath $Project -EnginePath $Engine
         if (-not $stopped) {
             Fail 'ownership could not be established, so nothing was stopped'
             exit 7
@@ -479,7 +475,8 @@ if ($Running -or $PortBusy) {
 # ---------------------------------------------------------------------------
 Step 'Starting the editor'
 # ---------------------------------------------------------------------------
-$Args = @($Project)
+# Start-Process joins the arguments without quotes, so a path with a space needs its own.
+$Args = @('"{0}"' -f $Project)
 # DSH confines writes to the workspace. Unreal's default DDC can live under the engine checkout,
 # so it becomes read-only in a tracked task session and the editor exits before the MCP server starts.
 # Give confined runs a persistent project-local cache; normal interactive launches keep their usual DDC.

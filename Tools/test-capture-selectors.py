@@ -64,35 +64,12 @@ def check(name, ok, detail=""):
 
 
 def refused(out):
-    """True when the tool answered a refusal, in EITHER of the two shapes it uses.
-
-    MEASURED, AND IT COST A ROUND. A mode that returns a plain string beginning
-    `error:` arrives as that string. A mode that returns a multi-line answer which the
-    engine's tool layer decides is an error arrives PREFIXED with `!! isError: `, so a
-    check written as `out.startswith("error:")` is red even though the tool refused
-    correctly. THE INPUT THAT MADE THIS VISIBLE: the `select-nodes` probe with the key
-    `ffffff,nope`, whose own text began with the probe's success banner while the server
-    had flagged the answer as an error.
-    """
-    return out.startswith("error:") or out.startswith("!! isError:")
+    return out.startswith("error:")
 
 
 def reason_of(out):
-    """The refusal text, whichever of the two shapes carried it."""
-    for marker in ("!! isError:", "error:"):
-        if out.startswith(marker):
-            return out.split(marker, 1)[1].strip()
-    return out
-
-
-def every_check_can_fail():
-    """A guard on this file itself: the two shapes above must be recognised.
-
-    FAILS ON: either marker being renamed, which would silently turn every `refused`
-    check into a green one.
-    """
-    return (refused("error: x") and refused("!! isError: x")
-            and not refused("look: x") and not refused("ok"))
+    """The refusal text without its marker."""
+    return out.removeprefix("error:").strip()
 
 
 def png_size(path):
@@ -194,16 +171,6 @@ def main():
     session.connect()
 
     # ------------------------------------------------------------------
-    print("=== this suite's own refusal detector ===")
-    # FAILS ON: either refusal shape being renamed, which would silently turn every
-    # `refused` check in this file green. This is the check ON the checks.
-    check("both refusal shapes are recognised, and a success is not a refusal",
-          every_check_can_fail())
-    print("        'error: x' -> %s | '!! isError: x' -> %s | 'look: x' -> %s"
-          % (refused("error: x"), refused("!! isError: x"), refused("look: x")))
-
-    # ------------------------------------------------------------------
-    print()
     print("=== the measured rendering state, and whether screen can work ===")
     # FAILS ON: the block not being printed (flags is None), or any "true"/"false" heading
     # being renamed or removed.

@@ -28,10 +28,10 @@ def write(path, data):
     path.write_bytes(data if isinstance(data, bytes) else data.encode('utf-8'))
 
 
-def make_repo(root):
+def make_repo(root, product_status='repository_notice'):
     plugin = root / 'Plugins/TurboMCP'
     notices = {'schema': 1, 'files': {n: NOTICE for n in ('LICENSE', 'NOTICES.json', 'TurboMCP.uplugin')},
-               'build_products': dict(NOTICE, patterns=[binary_package.DLL, binary_package.RECEIPT,
+               'build_products': dict(NOTICE, status=product_status, patterns=[binary_package.DLL, binary_package.RECEIPT,
                                                         'Intermediate/Inc/UHT/*'])}
     write(root / 'LICENSE', 'license\n')
     write(plugin / 'LICENSE', 'license\n')
@@ -116,9 +116,32 @@ def main():
         again = scratch / 'again'
         binary_package.stage_archive(package, again, report, False)
         assert binary_package.sha256(again / name) == first, 'archive bytes are not reproducible'
+        refused('an existing archive', lambda: binary_package.stage_archive(package, output, report, False))
+
+        # The command itself: a tested archive keeps its bytes, and no refusal writes or changes a file.
+        def command(archive, *source):
+            binary_package.main([*map(str, source), '--commit', 'HEAD', '--engine-version', '5.9.0', '--engine',
+                                 str(launcher_engine), '--repo', str(repo), '--archive', str(archive)])
+        copied = scratch / 'copied'
+        command(copied, '--tested-zip', output / name)
+        assert binary_package.sha256(copied / name) == first
+        (copied / name).write_bytes(b'published')
+        refused('an existing archive for a tested ZIP', lambda: command(copied, '--tested-zip', output / name))
+        assert (copied / name).read_bytes() == b'published'
+        pending_repo, pending_package = scratch / 'pending-repo', scratch / 'pending-package'
+        make_repo(pending_repo, 'unverified')
+        make_package(pending_repo, pending_package)
+        repo = pending_repo
+        refused('a pending notice for a Launcher archive', lambda: command(scratch / 'none', '--tree', pending_package))
+        assert not (scratch / 'none').exists()
+        rehearsal = binary_package.check_tree(pending_package, repo, 'HEAD', '5.9.0', source_engine)
+        binary_package.stage_archive(pending_package, scratch / 'rehearsal', rehearsal, False)
+        assert (scratch / 'rehearsal' / binary_package.release_name(rehearsal)).is_file()
+        repo = scratch / 'repo'
         unpacked = binary_package.unpack_tested(output / name, scratch / 'unpacked')
         assert check(root=unpacked)['dll'] == report['dll']
-    print('RESULT: PASS (clean package, %d refusals, release names, reproducible archive, tested-archive unpack)'
+    print('RESULT: PASS (clean package, %d refusals, release names, reproducible archive, tested-archive unpack, '
+          'no archive for a pending notice, no overwrite)'
           % len(controls))
 
 

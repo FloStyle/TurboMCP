@@ -23,20 +23,17 @@
     IT DOES NOT BUILD. A build takes a mutex and replaces the DLL; doing it here would reintroduce exactly
     the collision this script exists to remove. Run the build FIRST, then this.
 
-.PARAMETER Suites
-    Suite names without the `.py`, or `all` for every `test-*.py` in Tools/ that is not excluded.
+    `Tools/execute-tests.py` starts this script. A direct call is refused for a suite that needs an editor.
 
-.PARAMETER SkipSlow
-    Skip `test-capture`, which renders a frame and is slow on a cold shader cache.
+.PARAMETER Suites
+    Suite names without the `.py`.
 
 .EXAMPLE
-    pwsh -File Tools\run-suites.ps1
-    pwsh -File Tools\run-suites.ps1 -Suites test-graph-knots,test-graph-tidy
+    python Tools\execute-tests.py --profile engine --suites test-graph-knots,test-graph-tidy --execute
 #>
 [CmdletBinding()]
 param(
-    [string[]] $Suites = @('all'),
-    [switch] $SkipSlow,
+    [string[]] $Suites,
     # -Fast defers the editor-side fixture reload until the end. It is for focused timing only; the default path
     # restores disk bytes and loaded packages after every suite, and is the fixture-isolation proof.
     [switch] $Fast
@@ -46,9 +43,6 @@ $ErrorActionPreference = 'Stop'
 if (-not $env:TURBOMCP_OWNER_ID) { $env:TURBOMCP_OWNER_ID = "run-suites:$PID" }
 $Repo = Split-Path -Parent $PSScriptRoot
 $StartEditor = Join-Path $PSScriptRoot 'start-editor.ps1'
-
-# A suite that is slow and whose value does not change per run.
-$SlowSuites = @('test-capture')
 
 # ---------------------------------------------------------------------------------------------
 # A WALL-CLOCK DEADLINE PER SUITE, WHICH IS THE ONLY THING THAT CAN BOUND A RUN.
@@ -64,7 +58,7 @@ $SlowSuites = @('test-capture')
 #
 # *** THE OUTPUT IS SPLIT INTO LINES BEFORE IT IS RETURNED, AND THAT ONE LINE IS THE WHOLE POINT. ***
 # A previous version returned `Get-Content -Raw`, which is ONE `System.String` carrying the file's `\r\n` endings,
-# and the harness feeds it to a LINE-ORIENTED cmdlet. MEASURED on `check-includes`:
+# and the harness feeds it to a LINE-ORIENTED cmdlet. MEASURED on a static check:
 #
 #     type: System.String          length: 293
 #     newline style: CR=True LF=True
@@ -106,15 +100,19 @@ $SlowSuites = @('test-capture')
 . (Join-Path $PSScriptRoot 'common.ps1')
 $EnginePath = try { Resolve-TurboMCPEngine -Project (Get-TurboMCPProject -RepoRoot $Repo) } catch { '' }
 
-$script:SuiteTimeoutSeconds = 600
-# An explicit, bounded override so a test can force the deadline path without waiting ten minutes.
-# It is read once here and clamped; a child process cannot raise it above the default.
-$envTimeout = $env:TURBOMCP_RUNNER_SUITE_TIMEOUT
-if ($envTimeout -and $envTimeout -match '^\d+$') {
-    $parsedTimeout = [int] $envTimeout
-    if ($parsedTimeout -ge 1 -and $parsedTimeout -le $script:SuiteTimeoutSeconds) {
-        $script:SuiteTimeoutSeconds = $parsedTimeout
-    }
+# The deadline of each suite is `timeout_seconds` of Tests/catalog.json. This value applies to a suite without a row.
+$script:DefaultSuiteTimeoutSeconds = 600
+$script:SuiteTimeouts = @{ }
+# An explicit override so a test can force the deadline path without waiting ten minutes. It can only shorten.
+$script:SuiteTimeoutOverride = 0
+if ($env:TURBOMCP_RUNNER_SUITE_TIMEOUT -match '^\d{1,6}$') { $script:SuiteTimeoutOverride = [int] $env:TURBOMCP_RUNNER_SUITE_TIMEOUT }
+
+function Get-SuiteTimeout {
+    param([string] $SuiteName)
+    $seconds = $script:DefaultSuiteTimeoutSeconds
+    if ($script:SuiteTimeouts.ContainsKey($SuiteName)) { $seconds = $script:SuiteTimeouts[$SuiteName] }
+    if ($script:SuiteTimeoutOverride -ge 1 -and $script:SuiteTimeoutOverride -lt $seconds) { $seconds = $script:SuiteTimeoutOverride }
+    return $seconds
 }
 # Where a failing suite's complete log is kept. A verdict line is not a log, and the audit's required
 # correction for R01 is that each child's complete log is preserved rather than discarded.
@@ -124,13 +122,7 @@ if ($env:TURBOMCP_RUNNER_LOG_ROOT) { $script:SuiteLogRoot = $env:TURBOMCP_RUNNER
 $suiteRoot = $PSScriptRoot
 
 function Invoke-SuiteProcess {
-    param([string] $SuiteName, [int] $TimeoutSeconds = $script:SuiteTimeoutSeconds)
-    # This scenario builds 83 nodes and J1-J6 before checking compact layout and
-    # undo. The recorded 600-second run expired during J6 construction. Keep a
-    # bounded 20-minute allowance; explicit shorter timeout probes still apply.
-    if ($SuiteName -eq 'test-tidy-loop-cascade' -and -not $envTimeout) {
-        $TimeoutSeconds = 1200
-    }
+    param([string] $SuiteName, [int] $TimeoutSeconds = (Get-SuiteTimeout $SuiteName))
 
     # The suite's directory, so a fake suite root discovered through TURBOMCP_RUNNER_EXTRA_SUITES runs from
     # its own directory while every real suite keeps running from Tools/.
@@ -147,7 +139,7 @@ function Invoke-SuiteProcess {
     Remove-Item $outFile, $errFile -Force -ErrorAction SilentlyContinue
 
     $proc = Start-Process -FilePath $exe `
-        -ArgumentList (Join-Path $base "$SuiteName.py") `
+        -ArgumentList ('"{0}"' -f (Join-Path $base "$SuiteName.py")) `
         -WorkingDirectory $base -NoNewWindow -PassThru `
         -RedirectStandardOutput $outFile -RedirectStandardError $errFile
     # Windows PowerShell 5.1 reports no ExitCode unless the process handle was opened before the exit.
@@ -221,7 +213,7 @@ function Resolve-SuiteVerdict {
     $outputCaptured = ($output.Count -gt 0 -and ($output -join '').Trim().Length -gt 0)
     return New-TurboMCPVerdict -Suite $SuiteName -Verdict $verdict `
         -ExitCode $Run.ExitCode -TimedOut ([bool]$Run.TimedOut) `
-        -OutputCaptured $outputCaptured -LogPath $logPath
+        -OutputCaptured $outputCaptured -LogPath $logPath -Skipped (Get-TurboMCPSkipCount -Output $output)
 }
 
 function Start-EditorAndWait {
@@ -297,7 +289,7 @@ function Start-EditorAndWait {
     # Keep editor work at low priority. Render-dependent suites need a real RHI.
     $oldStartingEditor = $env:TURBOMCP_RUNNER_STARTING_EDITOR
     $env:TURBOMCP_RUNNER_STARTING_EDITOR = '1'
-    # Use resolved names so comma-separated batches and 'all' honor rendering requirements.
+    # Use resolved names so comma-separated batches honor rendering requirements.
     $renderSuites = @('test-tidy-loop-cascade', 'test-material-tidy', 'test-material-label-promote', 'test-material-blocks', 'test-material-instance-quality', 'test-material-texture-parameters', 'test-graph-copy-review', 'test-bind-function-review', 'test-split-value-review', 'test-sequence-review', 'test-knots-review', 'test-positions-review', 'test-backward-review', 'test-graph-fix-backward', 'test-graph-edit-workflow', 'test-tool-controls', 'test-collapse-function', 'test-function-flags', 'test-custom-event', 'test-scoped-tidy', 'test-graph-tidy', 'test-graph-tidy-scope', 'test-graph-knots', 'test-graph-append-chain', 'test-graph-links', 'test-monday-disk-loop', 'test-input-entry', 'test-graph-append', 'test-edit-acceptance', 'test-node-search-json', 'test-vision-workflow', 'test-play-targets', 'test-widget-binding-workflow', 'test-widget-variable-workflow', 'test-override-remove-workflow', 'test-override-workflow', 'test-bind-event-workflow', 'test-common-button-workflow', 'test-call-swap-workflow', 'test-event-connect-workflow', 'test-purchase-workflow', 'test-field-open-diagnostic', 'test-widget-preview', 'test-widget-roundtrip', 'test-layout-output', 'test-layout', 'test-capture', 'test-capture-selectors', 'test-capture-asset', 'test-capture-framing', 'test-host-capture', 'test-mcp-media-runtime')
     $diagnosticRender = @($Selected | Where-Object { $_ -in $renderSuites }).Count -gt 0
     try {
@@ -510,7 +502,7 @@ trap {
 # Select suites. Source-only, pure-Python and true commandlet suites run before any interactive editor.
 # ---------------------------------------------------------------------------------------------
 $NoEditorSuites = @(
-    'audit-tool-coverage', 'audit-suite-quality', 'check-includes', 'check-plugin',
+    'audit-tool-coverage', 'audit-suite-quality', 'check-plugin',
     'check-probe-graphs', 'test-fixture-commandlets', 'test-kit-ta17-ta19', 'test-lookup-guards', 'test-panel',
     'test-traps-plugin-identity', 'test-widget-tree-nested'
 )
@@ -518,6 +510,7 @@ $NoEditorSuites = @(
 $catalog = Get-Content (Join-Path $Repo 'Tests/catalog.json') -Raw | ConvertFrom-Json
 $NoEditorSuites += @($catalog.suites | Where-Object { $_.tier -eq 'offline' } | ForEach-Object { $_.id })
 $NoEditorSuites = @($NoEditorSuites | Select-Object -Unique)
+foreach ($row in $catalog.suites) { $script:SuiteTimeouts[$row.id] = [int]$row.timeout_seconds }
 
 $All = @(Get-ChildItem $PSScriptRoot -Filter '*.py' |
     Where-Object { $_.BaseName -match '^(test|check|audit)-' } |
@@ -551,6 +544,13 @@ if ($ExtraSuiteRoot) {
         $script:SuiteRoots[$entry.BaseName] = $ExtraSuiteRoot
         $script:ExtraStaticSuites += $entry.BaseName
     }
+    # The deadlines of the fake suites. A row for a suite of Tools/ is ignored, like every other change to one.
+    $extraCatalog = Join-Path $ExtraSuiteRoot 'catalog.json'
+    if (Test-Path $extraCatalog) {
+        foreach ($row in (Get-Content $extraCatalog -Raw | ConvertFrom-Json).suites) {
+            if (-not $script:SuiteTimeouts.ContainsKey($row.id)) { $script:SuiteTimeouts[$row.id] = [int]$row.timeout_seconds }
+        }
+    }
 }
 
 # *** A REQUESTED SELECTION IS HONOURED EXACTLY OR REFUSED, AND THAT IS NEW. ***
@@ -569,7 +569,6 @@ if (-not $selection.Ok) {
 $Selected = @($selection.Selected)
 # A fake suite is never asked for an editor: starting one would fail for a reason unrelated to what the fake
 # suite is testing, and the fake root exists only to exercise verdict and selection decisions.
-if ($SkipSlow) { $Selected = @($Selected | Where-Object { $SlowSuites -notcontains $_ }) }
 $Static = @($Selected | Where-Object {
     $NoEditorSuites -contains $_ -or $script:ExtraStaticSuites -contains $_
 })
@@ -577,14 +576,6 @@ $NeedsEditor = @($Selected | Where-Object { $Static -notcontains $_ })
 if ($NeedsEditor.Count -gt 0) {
 & python (Join-Path $PSScriptRoot 'execution_runtime.py') --authorize $Repo $EnginePath
 if ($LASTEXITCODE -ne 0) { throw 'Owned execution context required' }
-}
-
-
-# A selection that survives the name check but loses every entry to -SkipSlow is also an empty run.
-if ($Selected.Count -eq 0) {
-    Write-Output ("RESULT: REFUSED (the selection resolved to no suite after filters; requested: " +
-                  "$($Suites -join ', '))")
-    exit $script:SelectionExitCode
 }
 
 $fullClock = [Diagnostics.Stopwatch]::StartNew()
@@ -787,7 +778,7 @@ Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 $fullClock.Stop()
 
 Write-Output '=== SUMMARY ==='
-$passed = 0; $failed = 0; $blocked = 0; $timedOut = 0
+$passed = 0; $failed = 0; $blocked = 0; $timedOut = 0; $skippedChecks = 0
 foreach ($name in $Results.Keys) {
     $r = $Results[$name]
     $accept = Test-TurboMCPVerdictAcceptance $r
@@ -797,19 +788,19 @@ foreach ($name in $Results.Keys) {
     else { $failed++ }
     $mark = if ($accept.Accepted) { 'PASS' } elseif ($accept.Kind -eq 'blocked') { 'BLOCKED' } else { 'FAIL' }
     $detail = if ($accept.Accepted) { '' } else { ' <- ' + ($accept.Reasons -join '; ') }
+    if ($r.Skipped -gt 0) { $detail += "  [$($r.Skipped) check(s) skipped, not passed]"; $skippedChecks += $r.Skipped }
     $where = if ($r.LogPath) { "  [log: $($r.LogPath)]" } else { '' }
     Write-Output ("  {0,-7} {1,-28} {2}{3}{4}" -f $mark, $name, $r.Verdict, $detail, $where)
 }
-Write-Output ("  passed {0}, failed {1}, blocked {2}, timed out {3}, of {4}" -f `
-    $passed, $failed, $blocked, $timedOut, $Results.Count)
+Write-Output ("  passed {0}, failed {1}, blocked {2}, timed out {3}, of {4}; skipped checks {5}" -f `
+    $passed, $failed, $blocked, $timedOut, $Results.Count, $skippedChecks)
 
 # ---------------------------------------------------------------------------------------------
 # *** A MACHINE-READABLE ARTIFACT, BECAUSE A HUMAN-READ SUMMARY IS NOT A RELEASE MANIFEST. ***
 #
 # The release gate needs to be checked, and a checker that parses a formatted line is a checker that breaks
 # when the line is reworded. Each suite's verdict, exit code, timeout state, whether its output was captured,
-# and the path of its preserved log are written as JSON. `Tools/check-suite-manifest.py` reads it back and
-# refuses a manifest that contains a required suite which did not pass.
+# and the path of its preserved log are written as JSON.
 $manifestPath = Join-Path $script:SuiteLogRoot 'manifest.json'
 $manifestWritten = $false
 try {
@@ -829,6 +820,7 @@ try {
             reasons         = @($accept.Reasons)
             logPath         = $r.LogPath
             detail          = $r.Detail
+            skippedChecks   = $r.Skipped
         }
     }
     $manifest = [pscustomobject]@{
@@ -838,6 +830,7 @@ try {
         failed        = $failed
         blocked       = $blocked
         timedOut      = $timedOut
+        skippedChecks = $skippedChecks
         total         = $Results.Count
         suites        = $manifestSuites
     }

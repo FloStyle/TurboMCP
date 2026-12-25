@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 PWSH=shutil.which('pwsh')
 
 class CleanupTests(unittest.TestCase):
-    def probe(self, lease, owned=(), foreign=()):
+    def probe(self, lease, owned=(), foreign=(), conflict='it runs from this engine'):
         script=r"""
 $ErrorActionPreference='Stop'
 $tokens=$null;$errors=$null
@@ -18,10 +18,11 @@ $tree=[System.Management.Automation.Language.Parser]::ParseFile($env:TMCP_SCRIPT
 if($errors.Count){throw 'Invalid PowerShell syntax'}
 $fn=$tree.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Stop-TurboMCPOwnedEditor'},$true)
 Invoke-Expression $fn.Extent.Text
+. $env:TMCP_OWNERSHIP
 $script:lease=$env:TMCP_LEASE | ConvertFrom-Json
 $script:inventory=0;$script:stopped=@();$script:removed=0
 $script:owned=@($env:TMCP_OWNED -split ',' | Where-Object {$_} | ForEach-Object {[pscustomobject]@{Id=[int]$_}})
-$foreignEditors=@($env:TMCP_FOREIGN -split ',' | Where-Object {$_} | ForEach-Object {[pscustomobject]@{Id=[int]$_;Reason='another project'}})
+$foreignEditors=@($env:TMCP_FOREIGN -split ',' | Where-Object {$_} | ForEach-Object {[pscustomobject]@{Id=[int]$_;Reason='another project';Conflict=$env:TMCP_CONFLICT}})
 $OwnerId='test-owner';$RepoRoot='synthetic'
 function Read-TurboMCPLease { param($RepoRoot) return $script:lease }
 function Get-TurboMCPRunningEditors { param($ProjectPath,$EnginePath) $script:inventory++; return @{Owned=@($script:owned);Foreign=$foreignEditors} }
@@ -33,8 +34,9 @@ function Fail { param($message) }
 $result=Stop-TurboMCPOwnedEditor -ProjectPath synthetic -EnginePath synthetic
 @{result=$result;inventory=$script:inventory;stopped=$script:stopped;removed=$script:removed} | ConvertTo-Json -Compress
 """
-        env=dict(os.environ,TMCP_SCRIPT=str(ROOT/'Tools/start-editor.ps1'),TMCP_LEASE=json.dumps(lease),
-                 TMCP_OWNED=','.join(map(str,owned)),TMCP_FOREIGN=','.join(map(str,foreign)))
+        env=dict(os.environ,TMCP_SCRIPT=str(ROOT/'Tools/start-editor.ps1'),
+                 TMCP_OWNERSHIP=str(ROOT/'Tools/ownership.ps1'),TMCP_LEASE=json.dumps(lease),
+                 TMCP_OWNED=','.join(map(str,owned)),TMCP_FOREIGN=','.join(map(str,foreign)),TMCP_CONFLICT=conflict)
         result=subprocess.run([PWSH,'-NoProfile','-Command',script],env=env,capture_output=True,text=True,timeout=20)
         self.assertEqual(result.returncode,0,result.stderr)
         return json.loads(result.stdout.splitlines()[-1])
@@ -52,6 +54,9 @@ $result=Stop-TurboMCPOwnedEditor -ProjectPath synthetic -EnginePath synthetic
         self.assertFalse(result['result'])
         self.assertEqual(result['stopped'],[])
         self.assertEqual(result['removed'],0)
+        result=self.probe({'OwnerId':'test-owner'},foreign=[501],conflict='')
+        self.assertTrue(result['result'])
+        self.assertEqual(result['stopped'],[])
         result=self.probe({'OwnerId':'test-owner'},owned=[400],foreign=[501])
         self.assertTrue(result['result'])
         self.assertEqual(result['stopped'],[400])

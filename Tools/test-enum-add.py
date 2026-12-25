@@ -28,12 +28,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session  # noqa: E402
 
-# A path of its own, so a rerun starts clean rather than meeting the previous run's asset.
-PACKAGE = "/Game/Tests/TA18_ColourSuite"
-OBJECT = PACKAGE + ".TA18_ColourSuite"
-FILE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "TestProject", "Content", "Tests", "TA18_ColourSuite.uasset")
+TESTS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "TestProject", "Content", "Tests")
+
+# A new name for each run. The project has a committed TA18_ColourSuite, and on an existing path the
+# tool answers `unchanged:`, so a stable name never tests the creation.
+PREFIX = "TA18_EnumSuite_R"
+NAME = PREFIX + str(os.getpid() % 100000)
+PACKAGE = "/Game/Tests/" + NAME
+OBJECT = PACKAGE + "." + NAME
+FILE = os.path.join(TESTS, NAME + ".uasset")
 
 VALUES = "Red,Green=Dark Green,Blue"
 
@@ -46,7 +50,15 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def cleanup():
+    """Remove the assets of this suite, from this run and from earlier runs."""
+    for name in os.listdir(TESTS):
+        if name.startswith(PREFIX):
+            os.remove(os.path.join(TESTS, name))
+
+
 def main():
+    cleanup()
     session = Session()
     session.connect()
 
@@ -60,23 +72,15 @@ def main():
     check("the preview lists each value", all(v in preview for v in ("Red", "Green", "Blue")))
     check("the preview shows a display name that differs",
           'shown as "Dark Green"' in preview)
-    check("the preview says whether the asset exists",
-          "already exists" in preview or "does not exist yet" in preview)
+    check("the preview says that the asset does not exist yet", "does not exist yet" in preview)
 
     print()
     print("=== the edit creates it ===")
-    if os.path.isfile(FILE):
-        print("    (a previous run left %s; deleting it first)" % os.path.basename(FILE))
-        # The asset is on disk from an earlier run. Deleting the FILE does not remove the
-        # in-memory asset, so the refusal is exercised instead and the suite says so.
     edit = session.call(EDIT_TOOLSET, "EditTurboMCPEnumAdd",
                         {"path": PACKAGE, "values": VALUES})
     print(edit)
     print()
-    created = edit.startswith("changed:")
-    refused = edit.startswith("unchanged:")
-    check("the edit reports changed or unchanged, per P4", created or refused,
-          edit[:80])
+    check("the edit reports the creation as changed, per P4", edit.startswith("changed:"), edit[:80])
 
     print()
     print("=== a second call on the same path is refused, not overwritten ===")
@@ -132,7 +136,7 @@ def main():
             check("%s is in the saved asset" % value, value in text)
         check("the display name is in the saved asset", "Dark Green" in text)
         check("the asset name is in the saved asset",
-              "TA18_ColourSuite" in text)
+              NAME in text)
         # `_MAX` is the entry every user-defined enum carries, so its presence is evidence
         # the engine's own creator made this rather than a hand-built asset.
         check("the engine's own _MAX entry is present", "_MAX" in text)
@@ -173,6 +177,7 @@ def main():
           session.call(PREVIEW_TOOLSET, "PreviewTurboMCPEnumAdd",
                        {"path": "", "values": VALUES}).startswith("error:"))
     check("an existing asset opens with 'unchanged:'", again.startswith("unchanged:"))
+    cleanup()
 
     print()
     if failures:

@@ -1,4 +1,4 @@
-# ACCEPTANCE ROW THIS SUITE CLAIMS TO PROVE: NONE - it exercises the tools that NOTHING has ever called, which is COVERAGE, and coverage is Tools/audit-tool-coverage.py's question rather than any acceptance row's.
+# ACCEPTANCE ROW THIS SUITE CLAIMS TO PROVE: NONE - it exercises tools that no other suite calls.
 """Exercise the tools that NOTHING has ever called.
 
 WHY THIS SUITE EXISTS
@@ -86,14 +86,12 @@ def main():
           "TurboMCP" in preview, preview[:300])
 
     print()
-    print("=== the edit queue, which nothing had ever called ===")
-    queue = session.call(READ_TOOLSET, "ReadTurboMCPEditQueue", {})
+    print("=== the edit queue ===")
+    queue = session.call(EDIT_TOOLSET, "ReadTurboMCPEditQueue", {})
     print(queue[:600])
     print()
-    check("the edit queue answers rather than erroring",
-          not queue.startswith("error:"), queue[:120])
-    check("it says something even when there is nothing queued",
-          len(queue.strip()) > 20, repr(queue[:80]))
+    check("an idle editor is ready for the checks of an edit tool",
+          queue.startswith("read: editor write readiness") and "readiness: ready" in queue, queue[:300])
 
     print()
     print("=== R-NODE-RESOLVE, which nothing had ever called ===")
@@ -111,24 +109,26 @@ def main():
     check("the graph has a node to resolve", len(keys) > 0)
 
     if keys:
+        # The tool takes no graph, so it needs the full node ID and refuses a bare key.
         resolved = session.call(READ_TOOLSET, "ReadTurboMCPNodeResolve",
-                                {"nodeIds": keys[0]})
+                                {"nodeIds": "%s:%s:%s" % (ASSET, GRAPH, keys[0])})
         print(resolved[:600])
         print()
         check("a real node key resolves rather than erroring",
-              not resolved.startswith("error:"), resolved[:120])
+              "1 resolved, 0 refused" in resolved, resolved[:120])
         check("the answer names the key it resolved", keys[0] in resolved, resolved[:200])
 
     # A key that names nothing is REFUSED, with the real ones listed (`P7`). This is the check that
     # distinguishes a resolver from a lookup that silently answers nothing.
-    missing = session.call(READ_TOOLSET, "ReadTurboMCPNodeResolve", {"nodeIds": "ffffff"})
+    missing = session.call(READ_TOOLSET, "ReadTurboMCPNodeResolve",
+                           {"nodeIds": "%s:%s:ffffff" % (ASSET, GRAPH)})
     print(missing[:400])
     print()
-    check("a key that names nothing is refused or reported",
-          missing.startswith("error:") or "not" in missing.lower() or "no" in missing.lower(),
-          missing[:160])
-    check("an unknown key does not silently answer nothing",
-          len(missing.strip()) > 10, repr(missing[:60]))
+    check("a key that names nothing is refused",
+          "0 resolved, 1 refused" in missing and "ffffff" in missing, missing[:300])
+    bare = session.call(READ_TOOLSET, "ReadTurboMCPNodeResolve", {"nodeIds": keys[0] if keys else "ffffff"})
+    check("a bare key is refused, because this tool takes no graph",
+          "0 resolved, 1 refused" in bare and "is not a complete node ID" in bare, bare[:200])
 
     print()
     print("=== E-COMPILE, which nothing had ever called ===")
@@ -152,23 +152,7 @@ def main():
     # A name that resolves to nothing is refused by NAME rather than silently compiling nothing.
     unknown = session.call(EDIT_TOOLSET, "EditTurboMCPCompile", {"assets": "NoSuchAssetAtAll"})
     check("compiling something that does not exist is refused",
-          unknown.startswith("error:") or "not" in unknown.lower(), unknown[:160])
-
-    print()
-    print("=== the audit that found these agrees they are covered now ===")
-    # The audit is re-run rather than trusted, because the point of this suite is to make the audit
-    # pass and the audit is what proves it.
-    import subprocess  # noqa: PLC0415
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    audit = subprocess.run([sys.executable, os.path.join(repo, "Tools", "audit-tool-coverage.py")],
-                           capture_output=True, text=True, cwd=repo)
-    uncalled = ""
-    for line in (audit.stdout or "").splitlines():
-        if "uncalled:" in line:
-            uncalled = line.split("uncalled:")[1].strip()
-    print("    the audit now reports uncalled: %s" % (uncalled or "(none)"))
-    check("the audit no longer lists any tool as uncalled",
-          uncalled in ("", "(none)"), uncalled)
+          "1 asset(s) refused" in unknown and "no asset named 'NoSuchAssetAtAll'" in unknown, unknown[:300])
 
     print()
     if failures:

@@ -109,8 +109,8 @@ $ReplaceablePatterns = @(
 function Get-FilePlan {
     param([string] $Path)
 
-    $raw = Get-Content $Path -Raw
-    if ($null -eq $raw) { $raw = '' }
+    # Windows PowerShell 5.1 reads a file without a byte order mark as ANSI, which would corrupt its text here.
+    $raw = [System.IO.File]::ReadAllText($Path)
 
     # THE ENDING IS READ OFF THE FILE. A file with a CR anywhere is treated as CRLF; otherwise LF, which is
     # what every file in this tree uses.
@@ -119,7 +119,8 @@ function Get-FilePlan {
     $normalised = $raw.Replace($CRLF, $LF).Replace($CR, $LF)
     $lines = $normalised.Split([char]10)
 
-    if ($normalised.Contains($Marker)) {
+    # Only the top of the file counts: the same text in a string or in a later comment is no notice.
+    if (@($lines | Select-Object -First $NoticeLines.Count) -ccontains $Marker) {
         return [pscustomobject]@{ Path = $Path; State = 'already'; Text = $raw; Ending = $ending }
     }
 
