@@ -19,6 +19,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshUVChannelInfo.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPDataAssetSafetyFixture.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
@@ -107,6 +108,13 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
         {TEXT("Points=((Location=(X=9,Y=9,Z=9)),(Translation=(X=1,Y=1,Z=1)))")});
     TestTrue(TEXT("Unknown struct field refuses"), WrongShape.StartsWith(TEXT("refused:")));
     TestTrue(TEXT("Refusal names the unknown field"), WrongShape.Contains(TEXT("Location")));
+    // A name that is too long stops the editor when the engine imports it.
+    const FString LongName = FString::ChrN(TurboMCPNameLength::MaxLength + 1, TEXT('a'));
+    for (const FString& Line : {TEXT("Font=(TypefaceFontName=\"") + LongName + TEXT("\")"), TEXT("Text=LOCTABLE(\"") + LongName + TEXT("\", \"Key\")"), LongName + TEXT("=1")})
+    {
+        const FString Answer = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {Line});
+        if (!TestTrue(TEXT("A long name refuses: ") + Line.Left(24), Answer.StartsWith(TEXT("refused:")) && Answer.Contains(TurboMCPNameLength::Limit()))) AddInfo(Answer.Left(500));
+    }
     TestTrue(TEXT("Refusal lists the valid fields"), WrongShape.Contains(TEXT("Translation")) && WrongShape.Contains(TEXT("Scale3D")));
     TestEqual(TEXT("Refusal keeps the stored points"), Points(Defaults).Num(), 2);
     const FString UnknownProperty = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT(""), {TEXT("NoSuchVariable=1")});
