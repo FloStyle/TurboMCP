@@ -37,10 +37,7 @@ class UDataTable;
  * point - the data table editor's own paste path calls exactly it (`DataTableEditor.cpp:972`) - so a field spelling
  * this plugin accepts is a field spelling the engine accepts, with no second dialect to drift.
  *
- * `ImportText` REPLACES THE WHOLE STRUCT, so changing one field without destroying the others CANNOT be done by
- * importing the caller's fragment directly. The mechanism is a ROUND TRIP: EXPORT the row as the engine prints it,
- * overwrite the named fields in that text, and IMPORT the result. **FIELDS THE CALLER DID NOT MENTION ARE PRESERVED
- * BY CONSTRUCTION RATHER THAN BY A COPY THAT COULD BE FORGOTTEN.**
+ * Copies the current row, then imports only the named fields. So each other field keeps its exact value.
  */
 namespace FTurboMCPDataTableRows
 {
