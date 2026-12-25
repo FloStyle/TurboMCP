@@ -9,6 +9,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Class.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -48,6 +49,88 @@ namespace
 		}
 		return true;
 	}
+
+	/** Splits "(A,B)" at the commas of its own level. False when the text is not one closed list. */
+	bool SplitList(const FString& InText, TArray<FString>& OutParts)
+	{
+		if (InText.Len() < 2 || InText[0] != TEXT('(')) { return false; }
+		int32 Depth = 0;
+		int32 Start = 1;
+		bool bQuoted = false;
+		for (int32 Index = 0; Index < InText.Len(); ++Index)
+		{
+			const TCHAR Character = InText[Index];
+			if (bQuoted && Character == TEXT('\\')) { ++Index; continue; }
+			if (Character == TEXT('"')) { bQuoted = !bQuoted; }
+			if (bQuoted) { continue; }
+			if (Character == TEXT('(')) { ++Depth; }
+			const bool bEnd = Character == TEXT(')') && --Depth == 0;
+			if (bEnd || (Character == TEXT(',') && Depth == 1))
+			{
+				OutParts.Add(InText.Mid(Start, Index - Start).TrimStartAndEnd());
+				Start = Index + 1;
+			}
+			if (bEnd) { return Index == InText.Len() - 1; }
+		}
+		return false;
+	}
+
+	/** True when each part between unquoted delimiters fits. Used for a syntax that only its own importer knows. */
+	bool PartsFit(const FString& InText)
+	{
+		int32 Length = 0;
+		bool bQuoted = false;
+		for (int32 Index = 0; Index < InText.Len(); ++Index)
+		{
+			const TCHAR Character = InText[Index];
+			if (bQuoted && Character == TEXT('\\')) { ++Index; ++Length; }
+			else if (Character == TEXT('"')) { bQuoted = !bQuoted; }
+			const bool bDelimiter = !bQuoted && (Character == TEXT('(') || Character == TEXT(')') || Character == TEXT(',') || Character == TEXT('='));
+			Length = bDelimiter ? 0 : Length + 1;
+			if (Length > TurboMCPNameLength::MaxLength) { return false; }
+		}
+		return true;
+	}
+
+	bool ImportFits(const FProperty* InProperty, const FString& InText, int32 InDepth)
+	{
+		if (TurboMCPNameLength::Fits(InText) || CastField<FStrProperty>(InProperty)) { return true; }
+		// The text importer makes a name only for the table of a LOCTABLE reference.
+		if (CastField<FTextProperty>(InProperty)) { return !InText.Contains(TEXT("LOCTABLE")) || PartsFit(InText); }
+
+		const FStructProperty* Struct = CastField<FStructProperty>(InProperty);
+		const FArrayProperty* Array = CastField<FArrayProperty>(InProperty);
+		const FSetProperty* Set = CastField<FSetProperty>(InProperty);
+		const FMapProperty* Map = CastField<FMapProperty>(InProperty);
+		// The importer of any other type makes one name from the complete text.
+		if (!Struct && !Array && !Set && !Map) { return CastField<FOptionalProperty>(InProperty) && PartsFit(InText); }
+
+		constexpr int32 MaxDepth = 32;
+		if (InDepth >= MaxDepth) { return false; }
+		TArray<FString> Parts;
+		if ((Struct && (Struct->Struct->StructFlags & STRUCT_ImportTextItemNative)) || !SplitList(InText.TrimStartAndEnd(), Parts)) { return PartsFit(InText); }
+		for (const FString& Part : Parts)
+		{
+			if (TurboMCPNameLength::Fits(Part)) { continue; }
+			if (Struct)
+			{
+				FString Key, Value;
+				if (!Part.Split(TEXT("="), &Key, &Value) || !TurboMCPNameLength::Fits(Key)) { return false; }
+				const FName Name(*Key.TrimStartAndEnd());
+				const FProperty* Field = Struct->Struct->FindPropertyByName(Name);
+				if (!Field) { Field = Struct->Struct->CustomFindProperty(Name); }
+				if (Field ? !ImportFits(Field, Value.TrimStartAndEnd(), InDepth + 1) : !PartsFit(Value)) { return false; }
+			}
+			else if (Map)
+			{
+				TArray<FString> Pair;
+				if (!SplitList(Part, Pair) || Pair.Num() != 2) { return PartsFit(InText); }
+				if (!ImportFits(Map->KeyProp, Pair[0], InDepth + 1) || !ImportFits(Map->ValueProp, Pair[1], InDepth + 1)) { return false; }
+			}
+			else if (!ImportFits(Array ? Array->Inner : Set->ElementProp, Part, InDepth + 1)) { return false; }
+		}
+		return true;
+	}
 }
 
 FString TurboMCPNameLength::Limit()
@@ -66,26 +149,7 @@ bool TurboMCPNameLength::FitsPin(const FEdGraphPinType& InType, const FString& I
 
 bool TurboMCPNameLength::FitsImport(const FProperty& InProperty, const FString& InText)
 {
-	if (Fits(InText)) { return true; }
-	const FProperty* Property = &InProperty;
-	while (const FArrayProperty* Array = CastField<FArrayProperty>(Property)) { Property = Array->Inner; }
-	// A string importer makes no name. A text importer makes one only for the table of a LOCTABLE reference.
-	if (CastField<FStrProperty>(Property) || (CastField<FTextProperty>(Property) && !InText.Contains(TEXT("LOCTABLE")))) { return true; }
-
-	int32 Length = 0;
-	TCHAR Quote = 0;
-	for (int32 Index = 0; Index < InText.Len(); ++Index)
-	{
-		const TCHAR Character = InText[Index];
-		const bool bQuote = Quote ? Character == Quote : Character == TEXT('"') || Character == TEXT('\'');
-		if (bQuote) { Quote = Quote ? 0 : Character; }
-		// An escaped quote does not end the token.
-		else if (Quote && Character == TEXT('\\')) { ++Index; }
-		const bool bDelimiter = !Quote && (Character == TEXT('(') || Character == TEXT(')') || Character == TEXT(',') || Character == TEXT('='));
-		Length = bQuote || bDelimiter ? 0 : Length + 1;
-		if (Length > MaxLength) { return false; }
-	}
-	return true;
+	return ImportFits(&InProperty, InText, 0);
 }
 
 bool TurboMCPNameLength::CheckArguments(const UFunction& InFunction, const FString& InJson, FString& OutError)
