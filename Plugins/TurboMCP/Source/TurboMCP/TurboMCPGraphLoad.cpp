@@ -22,6 +22,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPBlueprintRead.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeId.h"
 
@@ -106,27 +107,18 @@ namespace
 	/** The graphs of a Blueprint, for a name that matched nothing. */
 	FString ListGraphNames(const UBlueprint* InBlueprint)
 	{
-		TArray<FString> Names;
-		auto Collect = [&Names](const TArray<TObjectPtr<UEdGraph>>& InGraphs)
-		{
-			for (const TObjectPtr<UEdGraph>& Graph : InGraphs)
-			{
-				if (Graph != nullptr)
-				{
-					Names.Add(Graph->GetName());
-				}
-			}
-		};
-		Collect(InBlueprint->UbergraphPages);
-		Collect(InBlueprint->FunctionGraphs);
-		Collect(InBlueprint->MacroGraphs);
-		Collect(InBlueprint->EventGraphs);
-
-		if (Names.Num() == 0)
+		TArray<UEdGraph*> Graphs;
+		FTurboMCPBlueprintRead::CollectGraphs(InBlueprint, Graphs);
+		if (Graphs.Num() == 0)
 		{
 			return TEXT("(none)");
 		}
-		Names.Sort();
+		TArray<FString> Names;
+		Names.Reserve(Graphs.Num());
+		for (const UEdGraph* Graph : Graphs)
+		{
+			Names.Add(Graph->GetName());
+		}
 		return FString::Join(Names, TEXT(", "));
 	}
 }

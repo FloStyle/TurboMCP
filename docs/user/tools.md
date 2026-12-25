@@ -130,7 +130,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `PreviewTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `PreviewTurboMCPBindFunction` | Preview connecting an existing function through a Create Event node on a transient graph; no live graph edits, compile or save |
-| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `PreviewTurboMCPVariableFlags` | Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `PreviewTurboMCPWidgetEvent` | Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
 | `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
@@ -220,7 +220,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `EditTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `EditTurboMCPBindFunction` | Connect an existing function through a Create Event node in one undo transaction; replaces the target input and marks the asset modified, with no compile or save |
-| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `EditTurboMCPVariableFlags` | Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `EditTurboMCPWidgetEvent` | Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
 | `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
@@ -249,6 +249,25 @@ Generated from plugin declarations. For validation and compatibility limits, see
 4. Call `PreviewTurboMCPGraphReplace` and inspect each listed addition, update and deletion. Submit the same text to `EditTurboMCPGraphReplace` if the preview is correct. If the graph changes, read a fresh edit export and review the changes again.
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
+
+### Append nodes to a graph
+
+`PreviewTurboMCPGraphAppend` and `EditTurboMCPGraphAppend` create nodes, and link them to each other and to existing nodes.
+
+| Rule | Behavior |
+| --- | --- |
+| Existing nodes | A form with a node ID accepts links only. A new value on an existing node is refused; use `EditTurboMCPGraphPatch` for it. |
+| Occupied inputs | An input holds one link. A new link replaces the old one, and the preview and the answer list each replaced link. |
+| Equal types | When a type ID matches more than one other new node, a link by that type ID is refused. Write `; label Name` after the form, then use the label. |
+| Comment boxes | `Placement=local` puts new nodes in the comment box that holds the attachment node. Other boxes stay obstacles. |
+| Pins that change | A link can rebuild the pins of a node, for example an enum on `Index` of a Select node. A link to a pin that no longer exists is refused, and the refusal lists the current pins. |
+
+Append and Patch also share these rules:
+
+- The text has at most 24000 characters.
+- A text default is written as the reader prints it: `InText (text "Hello")`. A quoted literal without the mark is also accepted.
+- A path that does not load is refused on an object or class pin. A soft reference keeps the path, and the answer says that the asset does not exist.
+- A value or a link on a split pin is refused. Use the sub pins.
 
 ### Patch defaults and links of existing nodes
 

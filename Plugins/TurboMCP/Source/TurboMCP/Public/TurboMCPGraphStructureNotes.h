@@ -16,8 +16,7 @@
 // creation. Undo completion alone does not prove full restoration, and node-class
 // paste hooks and cross-Blueprint references still require broader acceptance.
 //
-// Collapse currently analyzes selection boundaries but does not extract a function
-// or macro. Public engine APIs existing is not evidence that this feature works.
+// Collapse moves the selection into a new function. Macro extraction is refused.
 //
 // Evidence scope matters: copying between two graphs in one Blueprint does not
 // establish cross-Blueprint compatibility. Tests must state which case they cover.

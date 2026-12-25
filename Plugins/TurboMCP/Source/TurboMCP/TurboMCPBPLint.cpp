@@ -16,9 +16,13 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "EdGraphNode_Comment.h"
 #include "K2Node.h"
+#include "K2Node_Composite.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_Event.h"
+#include "K2Node_Knot.h"
+#include "K2Node_MacroInstance.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AssetRegistryInterface.h"
 
@@ -26,6 +30,7 @@
 #include "TurboMCPBlueprintRead.h"
 #include "TurboMCPGraphDead.h"
 #include "TurboMCPGraphFixBackward.h"
+#include "TurboMCPGraphReachability.h"
 #include "TurboMCPNodeId.h"
 
 namespace
@@ -137,10 +142,18 @@ TArray<FTurboMCPBPLint::FCheckName> FTurboMCPBPLint::KnownChecks()
 // AND THE COMMENT TRAP IS INHERITED WITH IT: `UEdGraphNode_Comment` HAS NO PINS, SO A WALK FROM THE ENTRY
 // NODES CAN NEVER REACH ONE, AND TREATING THAT AS DEAD ONCE QUEUED AN AUTHOR'S DOCUMENTATION FOR DELETION.
 //
-// `Plan` TAKES ONE GRAPH AT A TIME AND DEFAULTS TO THE EVENT GRAPH WHEN THE NAME IS EMPTY (measured:
-// `TurboMCPGraphDead.cpp:343-351` matches `EventGraph` by exact name). A LINT MUST COVER EVERY GRAPH - TA-3's
-// dead copy is in a FUNCTION graph - so this calls it once per graph with the name it read, rather than once
-// with an empty name that would silently look at one graph and report on the asset.
+// The plan takes the loaded graph, not its name: a short asset name can select another Blueprint.
+static void AddUnexaminedGraph(const UEdGraph& InGraph, const FString& InError, FTurboMCPBPLint::FCheckResult& Out)
+{
+	// A check that skips a graph without a note would report a clean asset that it never examined.
+	FTurboMCPBPLint::FFinding Finding;
+	Finding.Check = Out.Name;
+	Finding.GraphName = InGraph.GetName();
+	Finding.Severity = TEXT("info");
+	Finding.Why = FString::Printf(TEXT("this graph could not be examined: %s"), *InError);
+	Out.Findings.Add(MoveTemp(Finding));
+}
+
 static void RunDeadNodes(const UBlueprint* InBlueprint, const TArray<UEdGraph*>& InGraphs, FTurboMCPBPLint::FCheckResult& Out)
 {
 	Out.Name = TEXT("dead-nodes");
@@ -150,16 +163,9 @@ static void RunDeadNodes(const UBlueprint* InBlueprint, const TArray<UEdGraph*>&
 	{
 		FTurboMCPGraphDead::FPlan Plan;
 		FString Error;
-		if (!FTurboMCPGraphDead::Plan(InBlueprint->GetName(), Graph->GetName(), Plan, Error))
+		if (!FTurboMCPGraphDead::Plan(*InBlueprint, *Graph, Plan, Error))
 		{
-			// ONE GRAPH FAILING DOES NOT FAIL THE CHECK, but it is REPORTED rather than swallowed, because a
-			// check that quietly skipped a graph would report a clean asset it never examined (`P1`).
-			FTurboMCPBPLint::FFinding Finding;
-			Finding.Check = Out.Name;
-			Finding.GraphName = Graph->GetName();
-			Finding.Severity = TEXT("info");
-			Finding.Why = FString::Printf(TEXT("this graph could not be examined: %s"), *Error);
-			Out.Findings.Add(Finding);
+			AddUnexaminedGraph(*Graph, Error, Out);
 			continue;
 		}
 
@@ -302,9 +308,8 @@ static void RunExpensiveTick(const UBlueprint* InBlueprint, const TArray<UEdGrap
 // heavy-hard-references
 // ---------------------------------------------------------------------------------------------------
 //
-// READ FROM THE REGISTRY, THE SAME WAY `R-ASSET-COST` IS SPECIFIED TO: `GetDependencies` with the HARD
-// property REQUIRED and the soft and editor-only properties EXCLUDED, then `GetAssetPackageDataCopy` for each
-// dependency's `DiskSize` (`FAssetPackageData::DiskSize`, `AssetData.h:968`).
+// Reads the HARD package dependencies from the registry, then the `DiskSize` of each one from
+// `GetAssetPackageDataCopy`. Editor-only references are included, because the query does not exclude them.
 //
 // A SIZE THAT CANNOT BE READ IS REPORTED AS UNKNOWN WITH THE REASON AND NEVER AS ZERO - `P1` and `D-05` both
 // say so, and a zero here would read as "a big asset is small", which is the wrong direction to be wrong in.
@@ -436,20 +441,17 @@ static void RunUnconnectedPins(const UBlueprint* InBlueprint, const TArray<UEdGr
 
 	for (UEdGraph* Graph : InGraphs)
 	{
-		// THE GRAPH'S OWN ENTRY NODES, found by the schema rather than by class name guessing: a graph with
-		// no entry has no notion of "reachable", so nothing is reported as an orphan in it.
+		// A graph with no entry has no notion of "reachable", so nothing is reported as an orphan in it.
 		bool bHasEntry = false;
 		for (const UEdGraphNode* const Node : Graph->Nodes)
 		{
-			if (Node == nullptr) { continue; }
-			if (Node->GetClass()->GetName().Contains(TEXT("K2Node_FunctionEntry"))
-				|| Node->GetClass()->GetName().Contains(TEXT("K2Node_Event"))
-				|| Node->GetClass()->GetName().Contains(TEXT("K2Node_Tunnel")))
+			if (TurboMCPGraphReachability::IsEntryNode(Node))
 			{
 				bHasEntry = true;
 				break;
 			}
 		}
+		const bool bCanExamine = TurboMCPGraphReachability::CanExamine(Graph);
 
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
@@ -457,7 +459,7 @@ static void RunUnconnectedPins(const UBlueprint* InBlueprint, const TArray<UEdGr
 
 			// A COMMENT HAS NO PINS AND IS NEVER AN ORPHAN. Said here rather than left implicit, because
 			// this is the exact mistake `TurboMCPGraphDead` had to learn.
-			if (Node->GetClass()->GetName().Contains(TEXT("EdGraphNode_Comment"))) { continue; }
+			if (Node->IsA<UEdGraphNode_Comment>()) { continue; }
 
 			++Out.Scanned;
 
@@ -500,10 +502,10 @@ static void RunUnconnectedPins(const UBlueprint* InBlueprint, const TArray<UEdGr
 			}
 
 			// (2) A NODE NOTHING REACHES, only where reachability means something.
-			if (!bHasEntry) { continue; }
-			const FString ClassName = Node->GetClass()->GetName();
-			if (ClassName.Contains(TEXT("K2Node_FunctionEntry")) || ClassName.Contains(TEXT("K2Node_Event"))
-				|| ClassName.Contains(TEXT("K2Node_Tunnel")) || ClassName.Contains(TEXT("K2Node_Knot")))
+			if (!bHasEntry || !bCanExamine) { continue; }
+			// The walk starts from a macro or collapsed node, but an unlinked one still does nothing.
+			if (Node->IsA<UK2Node_Knot>() || (TurboMCPGraphReachability::IsEntryNode(Node)
+				&& !Node->IsA<UK2Node_MacroInstance>() && !Node->IsA<UK2Node_Composite>()))
 			{
 				continue;
 			}
@@ -542,8 +544,9 @@ static void RunUnconnectedPins(const UBlueprint* InBlueprint, const TArray<UEdGr
 
 		FTurboMCPGraphDead::FPlan DeadPlan;
 		FString DeadError;
-		if (!FTurboMCPGraphDead::Plan(InBlueprint->GetName(), Graph->GetName(), DeadPlan, DeadError))
+		if (!FTurboMCPGraphDead::Plan(*InBlueprint, *Graph, DeadPlan, DeadError))
 		{
+			AddUnexaminedGraph(*Graph, DeadError, Out);
 			continue;
 		}
 		for (int32 GroupIndex = 0; GroupIndex < DeadPlan.Groups.Num(); ++GroupIndex)
