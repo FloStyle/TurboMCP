@@ -134,7 +134,8 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
     if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target)) return false;
     // Property text, which the compiler does not read for these types without a conversion.
     const FString Added = UTurboMCPEditToolset::EditTurboMCPVarsAdd(Source->GetPathName(), TEXT("Place: transform default=(Translation=(X=100,Y=2,Z=3),Scale3D=(X=2,Y=2,Z=2)), ")
-        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain"));
+        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain, ")
+        TEXT("Spun: transform default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=1,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"));
     AddInfo(Added);
     if (!TestTrue(TEXT("Variables added"), Added.StartsWith(TEXT("changed")))) return false;
     TestTrue(TEXT("Source compiles"), Compiles(Source));
@@ -153,6 +154,10 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
         const FTransform Place = Value(TEXT("Place"), FTransform::Identity);
         TestEqual(Blueprint->GetName() + TEXT(" transform translation"), Place.GetTranslation(), FVector(100, 2, 3));
         TestEqual(Blueprint->GetName() + TEXT(" transform scale"), Place.GetScale3D(), FVector(2));
+        // The rotation is stored in degrees with six decimals, so it has a tolerance.
+        const FTransform Spun = Value(TEXT("Spun"), FTransform::Identity);
+        TestTrue(Blueprint->GetName() + TEXT(" transform with a rotation"), Spun.GetRotation().Equals(FQuat(0, 0, 0.7071068, 0.7071068))
+            && Spun.GetTranslation() == FVector(1, 2, 3) && Spun.GetScale3D() == FVector::OneVector);
         TestEqual(Blueprint->GetName() + TEXT(" vector"), Value(TEXT("Offset"), FVector::ZeroVector), FVector(100, 0, 0));
         TestEqual(Blueprint->GetName() + TEXT(" rotator"), Value(TEXT("Turn"), FRotator::ZeroRotator), FRotator(90, 0, 0));
         TestEqual(Blueprint->GetName() + TEXT(" color"), Value(TEXT("Tint"), FLinearColor::Transparent), FLinearColor(1, 0.5f, 0, 0.25f));
@@ -162,6 +167,7 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
     for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)"),
         // The compiler reads these complete texts and stores zero for the bad member.
         TEXT("Bad: vector default=(X=abc,Y=1,Z=2)"), TEXT("Bad: vector default=(X=,Y=1,Z=2)"), TEXT("Bad: rotator default=(Pitch=1,Yaw=abc,Roll=2)"),
+        TEXT("Bad: transform default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=0.0000001,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"),
         TEXT("Bad: linearcolor default=(R=abc,G=1,B=1,A=1)"), TEXT("Bad: linearcolor default=(R=1,G=1,B=1,A=x)")})
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
     for (const TCHAR* Good : {TEXT("Good: vector default=(X=1,Y=-2.5,Z=3e2)"), TEXT("Good: rotator default=(Pitch=1, Yaw=2, Roll=3)"), TEXT("Good: linearcolor default=(R=1.0f,G=1,B=1)")})

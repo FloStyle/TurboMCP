@@ -250,6 +250,11 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestTrue(TEXT("Nothing changed before the refusal"), Field(TEXT("Early")).FriendlyName.IsEmpty());
     TestFalse(TEXT("A new field needs a type"), Edit(TEXT("NoType: tooltip=x")).StartsWith(TEXT("changed:")));
 
+    const FString Spun = Edit(TEXT("Spun: transform, default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=1,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"));
+    TestTrue(TEXT("The answer gives the stored text of a rotated transform"), Spun.Contains(TEXT("stored default of Spun: ") + Field(TEXT("Spun")).DefaultValue)
+        && Field(TEXT("Spun")).DefaultValue.Contains(TEXT("90.0")));
+    TestTrue(TEXT("Spun removed"), Edit(TEXT("remove:Spun")).StartsWith(TEXT("changed:")));
+
     // Another struct that contains this struct is a reader, so a removal needs force.
     const FString OuterPath = Path + TEXT("_Outer");
     TestTrue(TEXT("Outer struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(OuterPath,

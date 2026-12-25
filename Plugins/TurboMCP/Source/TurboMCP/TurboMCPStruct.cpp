@@ -341,6 +341,20 @@ namespace
 			: FString::Printf(TEXT(" (WARNING: the type change clears the default %s)"), *Change.OldDefault);
 	}
 
+	/** The default as the struct will store it. The plan writes some texts in the form that the compiler reads. */
+	FString DescribeNewDefault(const FTurboMCPStruct::FField& Field)
+	{
+		return Field.Default.IsEmpty() ? FString() : TEXT("  default=") + Field.Default;
+	}
+
+	/** One line for each requested default, with the text that the struct stores now. */
+	FString DescribeStoredDefault(const UUserDefinedStruct* Struct, const FString& Name, const FTurboMCPStruct::FField& Requested)
+	{
+		const FStructVariableDescription* Stored = Requested.Default.IsEmpty() ? nullptr
+			: FStructureEditorUtils::GetVarDescByGuid(Struct, GuidOfField(Struct, Name));
+		return Stored ? FString::Printf(TEXT("\nstored default of %s: %s"), *Name, *Stored->DefaultValue) : FString();
+	}
+
 	/**
 	 * Split a comma-separated list, ATTACHING each `key=value` OPTION to the item before it.
 	 *
@@ -968,6 +982,8 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	{
 		Out += FString::Printf(TEXT("\n  %s: %s"), *Field.Name, *Field.TypeText);
 	}
+	for (int32 Index = 0; Index < InPlan.Fields.Num(); ++Index)
+		Out += DescribeStoredDefault(Struct, GivenNames.IsValidIndex(Index) ? GivenNames[Index] : InPlan.Fields[Index].Name, InPlan.Fields[Index]);
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes.");
 
@@ -1415,15 +1431,15 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 		switch (Change.Op)
 		{
 		case EFieldOp::Add:
-			Out += FString::Printf(TEXT("\n  add    %s: %s"), *Change.Field.Name, *Change.Field.TypeText);
+			Out += FString::Printf(TEXT("\n  add    %s: %s%s"), *Change.Field.Name, *Change.Field.TypeText, *DescribeNewDefault(Change.Field));
 			break;
 		case EFieldOp::Change:
 		{
 			const FField* Current = InPlan.CurrentFields.FindByPredicate(
 				[&Change](const FField& Existing) { return Existing.Name == Change.Field.Name; });
 			const FString OldType = Current ? Current->TypeText : FString();
-			Out += FString::Printf(TEXT("\n  change %s: %s -> %s%s"), *Change.Field.Name, *OldType,
-				Change.Field.TypeText.IsEmpty() ? *OldType : *Change.Field.TypeText, *DescribeTypeChange(Change));
+			Out += FString::Printf(TEXT("\n  change %s: %s -> %s%s%s"), *Change.Field.Name, *OldType,
+				Change.Field.TypeText.IsEmpty() ? *OldType : *Change.Field.TypeText, *DescribeTypeChange(Change), *DescribeNewDefault(Change.Field));
 			break;
 		}
 		case EFieldOp::Reorder:
@@ -1740,6 +1756,8 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	Out += FString::Printf(TEXT("\nremoved: %d"), Removed);
 	Out += FString::Printf(TEXT("\nfields now: %d"), ReadBack.Num());
 	Out += DescribeFields(ReadBack);
+	for (const FFieldChange& Change : InPlan.Changes)
+		Out += DescribeStoredDefault(Struct, Change.Field.Name, Change.Field);
 	for (const FFieldChange& Change : InPlan.Changes)
 		if (Change.Op == EFieldOp::Change && Change.bTypeChanges && !Change.OldDefault.IsEmpty())
 			Out += TEXT("\nnote: ") + Change.Field.Name + DescribeTypeChange(Change);
