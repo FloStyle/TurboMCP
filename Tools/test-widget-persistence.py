@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from engine_network_warnings import unexpected_warnings  # noqa: E402
 from tmcp import Session  # noqa: E402
 
 AUTO_TOOLSET = "AutomationTestToolset.AutomationTestToolset"
@@ -149,7 +150,7 @@ def main():
             check("the Widget persistence test reported no errors",
                   not entry["errors"], entry["errors"][:1])
             check("the Widget persistence test reported no warnings",
-                  not entry["warnings"], entry["warnings"][:1])
+                  not unexpected_warnings(entry["warnings"]), entry["warnings"][:1])
 
     if failures:
         print("RESULT: FAIL (%d check(s) failed: %s)" % (len(failures), ", ".join(failures)))

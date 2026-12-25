@@ -30,6 +30,7 @@
 #include "Logging.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPLogCapture.h"
+#include "TurboMCPResult.h"
 
 // Renders a transient instance with explicit execution consent. Construction,
 // callbacks and rendering can run project code; garbage collection is not rollback.
@@ -383,6 +384,8 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
     {
         Out = TEXT("partial: widget preview did not complete every requested operation.\n") + Out;
         Out += TEXT("\nnext: inspect the value, callback, script and render diagnostics before retrying. Earlier script effects were not rolled back. No explicit compile or asset save was requested.");
+        return TurboMCPPartial(ValuesRefused > 0 || bFunctionRefused ? ETurboMCPRefusal::InvalidArgument : ETurboMCPRefusal::EngineError,
+            Out, /*bChanged=*/false);
     }
     else
     {
