@@ -83,7 +83,8 @@ bool FTurboMCPDataAssetCreateTest::RunTest(const FString& Parameters)
             Blueprint->GeneratedClass->GetPathName(), DerivedPackage, TEXT("{}"), false, false);
         TestTrue(TEXT("loaded Blueprint-derived creation"), DerivedResult.Contains(TEXT("save: not requested")));
         const FString DerivedPath = DerivedPackage + TEXT(".") + FPackageName::GetLongPackageAssetName(DerivedPackage);
-        if (UDataAsset* Derived = FindObject<UDataAsset>(nullptr, *DerivedPath))
+        UDataAsset* Derived = FindObject<UDataAsset>(nullptr, *DerivedPath);
+        if (TestNotNull(TEXT("derived asset exists"), Derived))
         {
             TestEqual(TEXT("exact generated class retained"), Derived->GetClass(), Blueprint->GeneratedClass.Get());
             FAssetRegistryModule::AssetDeleted(Derived);
@@ -109,7 +110,7 @@ bool FTurboMCPDataAssetCreateTest::RunTest(const FString& Parameters)
     FString SavedFilename;
     FPackageName::TryConvertLongPackageNameToFilename(SavedPackage, SavedFilename, FPackageName::GetAssetPackageExtension());
     UInputAction* SavedAsset = FindObject<UInputAction>(nullptr, *SavedObject);
-    if (SavedAsset)
+    if (TestNotNull(TEXT("saved asset exists"), SavedAsset))
     {
         TWeakObjectPtr<UInputAction> OldAsset(SavedAsset);
         TArray<UPackage*> Packages{SavedAsset->GetPackage()};

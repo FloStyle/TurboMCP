@@ -84,19 +84,19 @@ bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
     UTurboMCPEditToolset* Edit = GetMutableDefault<UTurboMCPEditToolset>();
     const int32 UndoBeforePreview = GEditor->Trans->GetQueueLength();
     const bool DirtyBeforePreview = Package->IsDirty();
-    const TArray<FString> RefusedPayloads = {
-        TEXT("not JSON"), TEXT("[]"),
-        TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"kind\":\"unsupported\"")) + TEXT("]"),
-        TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"unknownField\":\"value\"")) + TEXT("]"),
-        TEXT("[") + First + TEXT(",") + First + TEXT("]"),
-        TEXT("[") + First.Replace(TEXT("\"graphName\":"), TEXT("\"graph\":\"FailureGraph\",\"graphName\":")) + TEXT("]")
+    const TPair<FString, const TCHAR*> RefusedPayloads[] = {
+        {TEXT("not JSON"), TEXT("malformed JSON")}, {TEXT("[]"), TEXT("operations array is empty")},
+        {TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"kind\":\"unsupported\"")) + TEXT("]"), TEXT("unknown or unsupported kind 'unsupported'")},
+        {TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"unknownField\":\"value\"")) + TEXT("]"), TEXT("unknown or case-duplicate field 'unknownField'")},
+        {TEXT("[") + First + TEXT(",") + First + TEXT("]"), TEXT("duplicate operation id 'first'")},
+        {TEXT("[") + First.Replace(TEXT("\"graphName\":"), TEXT("\"graph\":\"FailureGraph\",\"graphName\":")) + TEXT("]"), TEXT("use graph or graphName, not both")}
     };
-    for (const FString& Payload : RefusedPayloads)
+    for (const auto& [Payload, Reason] : RefusedPayloads)
     {
         const FString PreviewResult = Preview->PreviewTurboMCPBatchEdit(Payload);
         const FString EditResult = Edit->EditTurboMCPBatchEdit(Payload);
-        TestTrue(TEXT("Invalid shape refused by preview"), PreviewResult.StartsWith(TEXT("unchanged\nrefused:")));
-        TestTrue(TEXT("Invalid shape refused by edit"), EditResult.StartsWith(TEXT("unchanged\nrefused:")));
+        TestTrue(FString(TEXT("Preview refuses: ")) + Reason, PreviewResult.StartsWith(TEXT("unchanged\nrefused:")) && PreviewResult.Contains(Reason));
+        TestTrue(FString(TEXT("Edit refuses: ")) + Reason, EditResult.StartsWith(TEXT("unchanged\nrefused:")) && EditResult.Contains(Reason));
         TestTrue(TEXT("Invalid shape preserves original links"), OriginalEdge());
         TestEqual(TEXT("Invalid shape preserves dirty flag"), Package->IsDirty(), DirtyBeforePreview);
         TestEqual(TEXT("Invalid shape creates no undo"), GEditor->Trans->GetQueueLength(), UndoBeforePreview);

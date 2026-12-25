@@ -32,14 +32,15 @@ bool FTurboMCPEditNodeKeysTest::RunTest(const FString& Parameters)
     const FString Asset=BP->GetPathName(), Key=TEXT("aabbcc"), Full=TurboMCPNodeId::MakeForNode(A,true);
     auto Positions=[&](const FString& Id){return UTurboMCPEditToolset::EditTurboMCPGraphPositions(Asset,Graph->GetName(),FString::Printf(TEXT("[{\"node\":\"%s\",\"x\":64,\"y\":32}]"),*Id));};
     auto Copy=[&](const FString& Id){return UTurboMCPPreviewToolset::PreviewTurboMCPGraphCopy(Asset,Graph->GetName(),{Id},Asset,Target->GetName(),TEXT(""));};
+    auto RefusesCopy=[&](const FString& Id){const FString Answer=Copy(Id);return Answer.StartsWith(TEXT("unchanged\n")) && Answer.Contains(TEXT("\nREFUSED ("));};
     auto Remove=[&](const FString& Id){return UTurboMCPPreviewToolset::PreviewTurboMCPGraphRemove(Asset,Graph->GetName(),TEXT("[\"")+Id+TEXT("\"]"),TEXT("[]"));};
     auto Tidy=[&](const FString& Id){return UTurboMCPPreviewToolset::PreviewTurboMCPGraphTidy(Asset,Graph->GetName(),true,{Id});};
     TestTrue(TEXT("Unique key positions apply"),Positions(Key).StartsWith(TEXT("changed")));
     TestTrue(TEXT("Qualified positions control"),Positions(Full).StartsWith(TEXT("unchanged")));
     TestTrue(TEXT("Unique key copy preview"),Copy(Key).StartsWith(TEXT("would change")));
     TestTrue(TEXT("Qualified copy preview control"),Copy(Full).StartsWith(TEXT("would change")));
-    TestFalse(TEXT("Unique key tidy resolves"),Tidy(Key).StartsWith(TEXT("error:")));
-    TestFalse(TEXT("Qualified tidy control resolves"),Tidy(Full).StartsWith(TEXT("error:")));
+    TestTrue(TEXT("Unique key tidy resolves"),Tidy(Key).StartsWith(TEXT("preview:")));
+    TestTrue(TEXT("Qualified tidy control resolves"),Tidy(Full).StartsWith(TEXT("preview:")));
     TestTrue(TEXT("Unique key removal preview resolves"),Remove(Key).Contains(TEXT("preview (transient graph)")));
     TestTrue(TEXT("Qualified removal preview control"),Remove(Full).Contains(TEXT("preview (transient graph)")));
     B->NodeGuid=FGuid(0xAABBCC22,4,5,6);
@@ -48,7 +49,7 @@ bool FTurboMCPEditNodeKeysTest::RunTest(const FString& Parameters)
         const int32 X=A->NodePosX, Y=A->NodePosY, Count=Graph->Nodes.Num(), TargetCount=Target->Nodes.Num();
         const bool Dirty=Package->IsDirty();
         TestTrue(TEXT("Invalid or ambiguous position ID refuses"),Positions(Id).StartsWith(TEXT("error:")));
-        TestFalse(TEXT("Invalid or ambiguous copy ID refuses"),Copy(Id).StartsWith(TEXT("would change")));
+        TestTrue(TEXT("Invalid or ambiguous copy ID refuses"),RefusesCopy(Id));
         TestTrue(TEXT("Invalid or ambiguous tidy ID refuses"),Tidy(Id).StartsWith(TEXT("error:")));
         TestTrue(TEXT("Invalid or ambiguous removal ID refuses"),Remove(Id).StartsWith(TEXT("unchanged\nrefused:")));
         TestEqual(TEXT("Refusal preserves X"),A->NodePosX,X);
@@ -60,14 +61,15 @@ bool FTurboMCPEditNodeKeysTest::RunTest(const FString& Parameters)
     // Identical GUIDs must refuse even when the caller uses a qualified reader ID.
     B->NodeGuid=A->NodeGuid;
     TestTrue(TEXT("Duplicate identity positions refuse"),Positions(Full).StartsWith(TEXT("error:")));
-    TestFalse(TEXT("Duplicate identity copy refuses"),Copy(Full).StartsWith(TEXT("would change")));
+    TestTrue(TEXT("Duplicate identity copy refuses"),RefusesCopy(Full));
     TestTrue(TEXT("Duplicate identity tidy refuses"),Tidy(Full).StartsWith(TEXT("error:")));
     TestTrue(TEXT("Duplicate identity removal refuses"),Remove(Full).StartsWith(TEXT("unchanged\nrefused:")));
     TestEqual(TEXT("Duplicate refusal preserves source nodes"),Graph->Nodes.Num(),2);
     TestEqual(TEXT("Duplicate refusal preserves target nodes"),Target->Nodes.Num(),0);
     B->NodeGuid=FGuid(0xDDEEFF11,4,5,6);
     const FString Tidied=UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),true,{Key});
-    TestFalse(TEXT("Unique key tidy edit resolves"),Tidied.StartsWith(TEXT("error:")));
+    AddInfo(Tidied);
+    TestTrue(TEXT("Unique key tidy edit resolves"),Tidied.StartsWith(TEXT("changed:")) || (Tidied.StartsWith(TEXT("unchanged:")) && Tidied.Contains(TEXT(" is already tidy "))));
     TestEqual(TEXT("Tidy preserves source nodes"),Graph->Nodes.Num(),2);
     TestTrue(TEXT("Tidy preserves other node"),Graph->Nodes.Contains(B));
     const FString Copied=UTurboMCPEditToolset::EditTurboMCPGraphCopy(Asset,Graph->GetName(),{Key},Asset,Target->GetName(),TEXT(""));
@@ -78,6 +80,7 @@ bool FTurboMCPEditNodeKeysTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Only selected source removed"),Graph->Nodes.Num(),1);
     TestTrue(TEXT("Other source preserved"),Graph->Nodes.Contains(B));
     const FString ObjectPath=B->GetPathName();
+    const FGuid RemovedGuid=B->NodeGuid;
     Package->SetDirtyFlag(false);
     TestTrue(TEXT("Object path preview resolves"),Remove(ObjectPath).Contains(TEXT("preview (transient graph)")));
     TestFalse(TEXT("Object path preview stays clean"),Package->IsDirty());
@@ -88,7 +91,7 @@ bool FTurboMCPEditNodeKeysTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Exact path removes only remaining source"),Graph->Nodes.Num(),0);
     TestEqual(TEXT("Other graph preserved"),Target->Nodes.Num(),1);
     TestTrue(TEXT("Object path removal undo"),GEditor->UndoTransaction(false));
-    TestEqual(TEXT("Undo restores node"),Graph->Nodes.Num(),1);
+    if (TestEqual(TEXT("Undo restores node"),Graph->Nodes.Num(),1)) TestEqual(TEXT("Undo restores the node identity"),Graph->Nodes[0]->NodeGuid,RemovedGuid);
     return !HasAnyErrors();
 }
 #endif

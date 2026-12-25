@@ -81,7 +81,7 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     const bool bDirtyBeforePreview = Package->IsDirty();
     const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPPropertyValues(Asset, TEXT(""), Request);
     TestTrue(TEXT("Preview reports a plan"), Preview.StartsWith(TEXT("preview:")));
-    TestTrue(TEXT("Preview counts inheriting instances"), Preview.Contains(TEXT("loaded instances that would receive the new class defaults: ")));
+    TestTrue(TEXT("Preview counts inheriting instances"), Preview.Contains(TEXT("loaded instances that would receive the new class defaults: 2\n")));
     TestEqual(TEXT("Preview keeps the class default"), Points(Defaults).Num(), 0);
     TestEqual(TEXT("Preview keeps the dirty state"), Package->IsDirty(), bDirtyBeforePreview);
 
