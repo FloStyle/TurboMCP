@@ -76,6 +76,31 @@ namespace
             Failures.Add(Field.Name + TEXT(" (requested category was not applied)"));
     }
 
+	/**
+	 * The stored fields of a struct, with each default as the compiled default instance holds it.
+	 * Empty when the compiled properties do not agree with the stored fields.
+	 */
+	FString StateOf(const UUserDefinedStruct* Struct)
+	{
+		const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
+		FString Out;
+		int32 Index = 0;
+		for (TFieldIterator<FProperty> It(Struct, EFieldIteratorFlags::ExcludeSuper); It; ++It, ++Index)
+		{
+			if (!Fields.IsValidIndex(Index) || Fields[Index].VarName != It->GetFName()) return FString();
+			FStructVariableDescription Field = Fields[Index];
+			// A compile writes these three again, so their stored text can differ for an equal struct.
+			Field.bInvalidMember = false;
+			Field.CurrentDefaultValue.Reset();
+			Field.DefaultValue.Reset();
+			if (const uint8* Defaults = Struct->GetDefaultInstance())
+				FBlueprintEditorUtils::PropertyValueToString(*It, Defaults, Field.DefaultValue, nullptr);
+			FStructVariableDescription::StaticStruct()->ExportText(Out, &Field, nullptr, nullptr, PPF_None, nullptr);
+			Out += TEXT("\n");
+		}
+		return Index == Fields.Num() ? Out : FString();
+	}
+
 	/** Trims, so every comparison below is against a trimmed string. */
 	FString Trim(const FString& In)
 	{
@@ -1363,7 +1388,11 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	}
 
 	const bool bWasDirty = Struct->GetOutermost()->IsDirty();
+	const FString StateBefore = StateOf(Struct);
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
+	// The engine records the struct one time, with the change reason of that moment, and the undo compiles with this
+	// reason. When the first operation sets a default, the undo keeps the compiled fields of the edit.
+	FStructureEditorUtils::ModifyStructData(Struct);
 	// One failed operation takes back the whole list, so the caller never gets a half-edited struct.
 	auto RollBack = [&](ETurboMCPRefusal Code, const FString& Reason) -> FString
 	{
@@ -1371,6 +1400,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 		OutRollback = FTurboMCPRollback::EndAndUndoActiveTransaction() ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed;
 		if (OutRollback == ETurboMCPResultRollback::Failed)
 			return TEXT("partial: the rollback failed, so other changes may remain. Inspect the unsaved struct before retrying or saving. Cause: ") + Reason;
+		// An empty state means that the compiled fields were already wrong before the edit, so there is nothing to compare.
+		if (!StateBefore.IsEmpty() && StateOf(Struct) != StateBefore)
+		{
+			OutRollback = ETurboMCPResultRollback::Failed;
+			return TEXT("partial: the undo ran, but the fields of the struct are not the same as before. Do not save the struct. Reload it from disk. Cause: ") + Reason;
+		}
 		Struct->GetOutermost()->SetDirtyFlag(bWasDirty);
 		return TEXT("unchanged: the complete edit was rolled back; save=not_requested. Cause: ") + Reason;
 	};
