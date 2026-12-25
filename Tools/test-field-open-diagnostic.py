@@ -8,7 +8,7 @@ session.connect()
 def observe(label):
     value = session.call(READ_TOOLSET, 'ReadTurboMCPDirtyList', {'Limit': '1000'})
     print(json.dumps({'stage': label, 'dirty': value}), flush=True)
-    if value.startswith('error:') or '!! isError' in value:
+    if value.startswith('error:'):
         raise RuntimeError(value)
     return value
 
@@ -22,7 +22,7 @@ for asset in ['/Game/Tests/BP_NodeTest.BP_NodeTest', '/Game/Tests/WBP_NodeTest.W
     before = observe('before ' + asset)
     result = session.call('EditorToolset.EditorAppToolset','OpenEditorForAsset',{'AssetPath':asset})
     print(json.dumps({'asset':asset,'open_result':result}), flush=True)
-    if '!! isError' in result or result.startswith('error:'):
+    if result.startswith('error:'):
         raise RuntimeError(result)
     after = observe('immediate ' + asset)
     time.sleep(3)

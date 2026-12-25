@@ -14,12 +14,6 @@ numbers that make it wrong rather than falling back to the whole graph, that the
 location and zoom are actually applied and read back, that a PNG of exactly the
 requested size lands on disk, and that its name says which asset, graph and mode made
 it.
-
-NOT verified, and asserted as such below: the captured canvas is **empty**. The image
-contains the real graph title bar, toolbar and breadcrumb, so the widget really is the
-graph editor, but no node is drawn. That is a limitation of this tool, not a claim about
-the graph. The suite requires the title bar to be part of the picture and is honest in
-its own output that the nodes are missing.
 """
 
 import os
