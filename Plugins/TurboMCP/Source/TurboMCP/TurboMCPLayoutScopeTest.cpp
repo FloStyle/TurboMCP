@@ -26,4 +26,23 @@ bool FTurboMCPLayoutScopeTest::RunTest(const FString&)
 	TestTrue(TEXT("The whole graph gives the number that the limit left out: ") + Whole, Whole.Contains(TEXT("(5 more overlapping pair(s) not listed)")));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLayoutDisconnectedTest, "TurboMCP.Layout.ReportDisconnected", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPLayoutDisconnectedTest::RunTest(const FString&)
+{
+	FTurboMCPGraphTestFixture F(TEXT("BP_LayoutDisconnected"));
+	TArray<UEdGraphNode*> Nodes;
+	for (int32 Index = 0; Index < 250; ++Index)
+	{
+		Nodes.Add(F.AddPrint());
+		Nodes.Last()->NodePosX = Index * 1000 + 100;
+	}
+	const FString Scoped = UTurboMCPLookToolset::LookTurboMCPLayoutReport(F.Asset(), TEXT("Work"), 64.0, TEXT("node:") + F.Id(Nodes.Last()));
+	TestTrue(TEXT("The scope lists its node only: ") + Scoped, Scoped.Contains(TEXT("matched=1 graphTotal=250 "))
+		&& Scoped.Contains(TurboMCPNodeId::MakeForNode(Nodes.Last()) + TEXT("  ")) && Scoped.Contains(TEXT("cannot be reached from any node")));
+	const FString Whole = UTurboMCPLookToolset::LookTurboMCPLayoutReport(F.Asset(), TEXT("Work"));
+	TestTrue(TEXT("The whole graph has one finding for each node: ") + Whole.Right(1500), Whole.Contains(TEXT("matched=250 graphTotal=250 ")));
+	TestFalse(TEXT("No finding stops the pages"), Whole.Contains(TEXT("pageBlocked")) || Scoped.Contains(TEXT("pageBlocked")));
+	return true;
+}
 #endif
