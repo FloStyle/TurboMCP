@@ -329,6 +329,9 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 	UsagesByLabel.GetKeys(LabelNames);
 	LabelNames.Sort([](const FString& A, const FString& B) { return A < B; });
 
+	// The merges run before the reroute removals, so a removal must not name a usage that a merge deletes.
+	TMap<const UMaterialExpression*, UMaterialExpression*> KeptByMergedUsage;
+
 	for (const FString& Label : LabelNames)
 	{
 		const TMap<FString, UMaterialExpressionNamedRerouteUsage*>& Usages = UsagesByLabel[Label];
@@ -369,6 +372,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			for (int32 Index = 1; Index < Keys.Num(); ++Index)
 			{
 				Merge.RemoveKeys.Add(Keys[Index]);
+				KeptByMergedUsage.Add(Usages[Keys[Index]], Usages[Keys[0]]);
 			}
 
 			// EVERY READER POINTING AT A REMOVED USAGE MOVES TO THE KEPT ONE, so the value is unchanged
@@ -451,11 +455,15 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			continue;
 		}
 
-		UMaterialExpression* const Source =
+		UMaterialExpression* Source =
 			FTurboMCPMaterial::ResolveThroughReroutes(AsReroute->Input.Expression);
 		if (Source == nullptr || Source == Reroute)
 		{
 			continue;
+		}
+		if (UMaterialExpression* const Kept = KeptByMergedUsage.FindRef(Source))
+		{
+			Source = Kept;
 		}
 
 		if (BlockOf(Read, Source) != RerouteBlock)
@@ -485,6 +493,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		Removal.RerouteClass = Reroute->GetClass()->GetName();
 		Removal.Source = Source;
 		Removal.SourceConnection = TracePlainInput(AsReroute->Input);
+		Removal.SourceConnection.Expression = Source;
 		Removal.SourceKey = FTurboMCPMaterial::KeyOf(Source);
 		Removal.BlockIndex = RerouteBlock;
 		for (const FLink* Link : *Readers)
@@ -785,6 +794,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	// Capture compile diagnostics only for an edit that has work to apply.
 	// Compilation can invoke editor callbacks; preview and no-op edits must avoid it.
 	const FGuid StateIdBefore = InPlan.Material->StateId;
+	const TArray<FString> DetachedBefore = FTurboMCPMaterial::DetachedInputs(Current);
 	const TArray<FString> CompileErrorsBefore =
 		FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
@@ -1201,6 +1211,16 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
             return FString::Printf(TEXT("error: expression %s was not removed as planned. Undo requested; see rollback details."), *Key);
         }
     }
+
+	for (const FString& Ref : FTurboMCPMaterial::DetachedInputs(ReadAfter))
+	{
+		if (!DetachedBefore.Contains(Ref))
+		{
+			bOutRolledBack = true;
+			return FString::Printf(TEXT("FAILED: after the edit, %s points to an expression that is not in the material, ")
+				TEXT("so the edit was submitted for undo; see the rollback check below."), *Ref);
+		}
+	}
 
 	if (NewErrors.Num() > 0)
 	{
