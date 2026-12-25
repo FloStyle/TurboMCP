@@ -309,6 +309,34 @@ double FTurboMCPLayoutReport::WireLength(const UEdGraphPin* InPin)
 	return Total;
 }
 
+namespace
+{
+	bool Encloses(const FTurboMCPLayoutReport::FRect& InOuter, const FTurboMCPLayoutReport::FRect& InInner)
+	{
+		return InInner.MinX >= InOuter.MinX && InInner.MinY >= InOuter.MinY && InInner.MaxX <= InOuter.MaxX && InInner.MaxY <= InOuter.MaxY;
+	}
+
+	/** The smallest box around the rectangle, the first name for boxes of the same area, or null. Both arrays have the same order. */
+	const UEdGraphNode_Comment* FindOwnerBox(const FTurboMCPLayoutReport::FRect& InRect,
+		const TArray<const UEdGraphNode_Comment*>& InBoxes, const TArray<FTurboMCPLayoutReport::FRect>& InBoxRects)
+	{
+		const UEdGraphNode_Comment* Owner = nullptr;
+		double OwnerArea = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < InBoxes.Num(); ++Index)
+		{
+			const FTurboMCPLayoutReport::FRect& Box = InBoxRects[Index];
+			const double Area = Box.Width() * Box.Height();
+			if (Encloses(Box, InRect)
+				&& (Area < OwnerArea || (Area == OwnerArea && Owner && InBoxes[Index]->GetName() < Owner->GetName())))
+			{
+				Owner = InBoxes[Index];
+				OwnerArea = Area;
+			}
+		}
+		return Owner;
+	}
+}
+
 FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance, const TSet<const UEdGraphNode*>* InScope)
 {
@@ -336,7 +364,12 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	// Every node, connected or not, and never twice: the graph's own array is walked
 	// once and each node is added to this list once.
 	TArray<UEdGraphNode*> FlowNodes;
-	TArray<UEdGraphNode_Comment*> Boxes;
+	TArray<const UEdGraphNode_Comment*> Boxes;
+	// The rectangles in the order of the two arrays. The pair loops must not find a size again for each pair.
+	TArray<FRect> FlowRects;
+	TArray<FRect> BoxRects;
+	FlowNodes.Reserve(InGraph->Nodes.Num());
+	FlowRects.Reserve(InGraph->Nodes.Num());
 
 	bool bExtentSet = false;
 
@@ -350,6 +383,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
 		{
 			Boxes.Add(Comment);
+			BoxRects.Add(RectOf(Comment));
 			continue;
 		}
 
@@ -357,7 +391,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		FlowNodes.Add(Node);
 		++Report.NodeCount;
 
-		const FRect Rect = RectOf(Node);
+		const FRect Rect = FlowRects.Add_GetRef(RectOf(Node));
 		if (!bExtentSet)
 		{
 			Report.Extent = Rect;
@@ -375,19 +409,11 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	Report.CommentBoxCount = Boxes.Num();
 
 	// Nesting, computed from the rectangles, exactly as R-COMMENT-LIST does.
-	for (const UEdGraphNode_Comment* Box : Boxes)
+	for (const FRect& BoxRect : BoxRects)
 	{
-		const FRect BoxRect = RectOf(Box);
-		for (const UEdGraphNode_Comment* Other : Boxes)
+		for (const FRect& OtherRect : BoxRects)
 		{
-			if (Other == Box)
-			{
-				continue;
-			}
-			const FRect OtherRect = RectOf(Other);
-			const bool bContains =
-				OtherRect.MinX <= BoxRect.MinX && OtherRect.MinY <= BoxRect.MinY
-				&& OtherRect.MaxX >= BoxRect.MaxX && OtherRect.MaxY >= BoxRect.MaxY;
+			const bool bContains = Encloses(OtherRect, BoxRect);
 			const bool bIdentical =
 				OtherRect.MinX == BoxRect.MinX && OtherRect.MinY == BoxRect.MinY
 				&& OtherRect.Width() == BoxRect.Width()
@@ -483,9 +509,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	{
 		for (int32 B = A + 1; B < FlowNodes.Num(); ++B)
 		{
-			const FRect RectA = RectOf(FlowNodes[A]);
-			const FRect RectB = RectOf(FlowNodes[B]);
-			if (!RectsOverlap(RectA, RectB) || !CountFinding(FlowNodes[A], FlowNodes[B]))
+			if (!RectsOverlap(FlowRects[A], FlowRects[B]) || !CountFinding(FlowNodes[A], FlowNodes[B]))
 			{
 				continue;
 			}
@@ -712,47 +736,33 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
             Finding.NodeIds.Add(TurboMCPNodeId::MakeForNode(Node));
             Finding.Detail=TEXT("Event has no execution body; review candidate, not automatically safe to delete (an empty override can suppress parent behavior).");
             const FRect EventRect=RectOf(Node);
-            for(const UEdGraphNode* Candidate:InGraph->Nodes) if(Candidate && Candidate->IsA<UEdGraphNode_Comment>())
-            {
-                const FRect BoxRect=RectOf(Candidate);
-                if(EventRect.MinX>=BoxRect.MinX && EventRect.MinY>=BoxRect.MinY && EventRect.MaxX<=BoxRect.MaxX && EventRect.MaxY<=BoxRect.MaxY)
-                    Finding.Detail+=TEXT(" Containing box: ")+TurboMCPNodeId::MakeForNode(Candidate)+TEXT(" (")+Candidate->NodeComment+TEXT(").");
-            }
+            for(int32 Index=0;Index<Boxes.Num();++Index)
+                if(Encloses(BoxRects[Index],EventRect))
+                    Finding.Detail+=TEXT(" Containing box: ")+TurboMCPNodeId::MakeForNode(Boxes[Index])+TEXT(" (")+Boxes[Index]->NodeComment+TEXT(").");
             Report.Findings.Add(MoveTemp(Finding));
         }
     }
-    for(const UEdGraphNode* BoxNode:InGraph->Nodes) if(BoxNode && BoxNode->IsA<UEdGraphNode_Comment>())
+    TArray<FRect> InnerBoxes;
+    TArray<FRect> ChildBoxes;
+    for(int32 BoxIndex=0;BoxIndex<Boxes.Num();++BoxIndex)
     {
-        const FRect Bounds=RectOf(BoxNode); double OccupiedArea=0; int32 Members=0;
-        TArray<FRect> ChildBoxes;
-        for (const UEdGraphNode* Child : InGraph->Nodes) if (Child && Child != BoxNode && Child->IsA<UEdGraphNode_Comment>())
-        {
-            const FRect R = RectOf(Child);
-            if (R.MinX < Bounds.MinX || R.MinY < Bounds.MinY || R.MaxX > Bounds.MaxX || R.MaxY > Bounds.MaxY
-                || (R.MinX == Bounds.MinX && R.MinY == Bounds.MinY && R.MaxX == Bounds.MaxX && R.MaxY == Bounds.MaxY)) continue;
-            bool bInsideAnotherChild = false;
-            for (const UEdGraphNode* Other : InGraph->Nodes) if (Other && Other != Child && Other != BoxNode && Other->IsA<UEdGraphNode_Comment>())
-            {
-                const FRect O = RectOf(Other);
-                if (O.MinX >= Bounds.MinX && O.MinY >= Bounds.MinY && O.MaxX <= Bounds.MaxX && O.MaxY <= Bounds.MaxY
-                    && O.MinX <= R.MinX && O.MinY <= R.MinY && O.MaxX >= R.MaxX && O.MaxY >= R.MaxY
-                    && (O.MinX < R.MinX || O.MinY < R.MinY || O.MaxX > R.MaxX || O.MaxY > R.MaxY))
-                { bInsideAnotherChild = true; break; }
-            }
-            if (!bInsideAnotherChild) ChildBoxes.Add(R);
-        }
+        const UEdGraphNode* BoxNode=Boxes[BoxIndex];
+        const FRect Bounds=BoxRects[BoxIndex]; double OccupiedArea=0; int32 Members=0;
+        const auto IsSame = [](const FRect& A, const FRect& B)
+        { return A.MinX == B.MinX && A.MinY == B.MinY && A.MaxX == B.MaxX && A.MaxY == B.MaxY; };
+        InnerBoxes.Reset();
+        for (int32 Index = 0; Index < BoxRects.Num(); ++Index)
+            if (Index != BoxIndex && Encloses(Bounds, BoxRects[Index])) InnerBoxes.Add(BoxRects[Index]);
+        ChildBoxes.Reset();
+        for (const FRect& R : InnerBoxes)
+            if (!IsSame(Bounds, R) && !InnerBoxes.ContainsByPredicate([&](const FRect& Other) { return Encloses(Other, R) && !IsSame(Other, R); }))
+                ChildBoxes.Add(R);
         for (const FRect& Child : ChildBoxes) OccupiedArea += Child.Width() * Child.Height();
-        for(const UEdGraphNode* Node:InGraph->Nodes) if(Node && !Node->IsA<UEdGraphNode_Comment>())
+        for(const FRect& R:FlowRects)
         {
-            const FRect R=RectOf(Node);
-            if(R.MinX>=Bounds.MinX && R.MinY>=Bounds.MinY && R.MaxX<=Bounds.MaxX && R.MaxY<=Bounds.MaxY)
-            {
-                ++Members;
-                const bool bInChild = ChildBoxes.ContainsByPredicate([&](const FRect& Child) {
-                    return R.MinX >= Child.MinX && R.MinY >= Child.MinY && R.MaxX <= Child.MaxX && R.MaxY <= Child.MaxY;
-                });
-                if (!bInChild) OccupiedArea += R.Width() * R.Height();
-            }
+            if(!Encloses(Bounds,R)) continue;
+            ++Members;
+            if(!ChildBoxes.ContainsByPredicate([&R](const FRect& Child) { return Encloses(Child,R); })) OccupiedArea += R.Width() * R.Height();
         }
         const double BoxArea=(Bounds.MaxX-Bounds.MinX)*(Bounds.MaxY-Bounds.MinY);
         if((Members>0 || !ChildBoxes.IsEmpty()) && BoxArea>0 && OccupiedArea/BoxArea<0.20 && CountFinding(BoxNode))
@@ -767,28 +777,13 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
     // Each endpoint belongs to its smallest enclosing comment (nested boxes
     // therefore have a single, deterministic owner). Unboxed endpoints are explicit.
     TMap<const UEdGraphNode*, const UEdGraphNode*> BoxOwners;
-    for (const UEdGraphNode* Node : InGraph->Nodes)
-    {
-        if (!Node || Node->IsA<UEdGraphNode_Comment>()) continue;
-        const FRect R = RectOf(Node);
-        const UEdGraphNode* Owner = nullptr;
-        double OwnerArea = TNumericLimits<double>::Max();
-        for (const UEdGraphNode* Box : InGraph->Nodes)
-        {
-            if (!Box || !Box->IsA<UEdGraphNode_Comment>()) continue;
-            const FRect B = RectOf(Box);
-            const double Area = (B.MaxX-B.MinX)*(B.MaxY-B.MinY);
-            if (R.MinX >= B.MinX && R.MinY >= B.MinY && R.MaxX <= B.MaxX && R.MaxY <= B.MaxY
-                && (Area < OwnerArea || (Area == OwnerArea && Owner && Box->GetName() < Owner->GetName())))
-            { Owner = Box; OwnerArea = Area; }
-        }
-        BoxOwners.Add(Node, Owner);
-    }
+    BoxOwners.Reserve(FlowNodes.Num());
+    for (int32 Index = 0; Index < FlowNodes.Num(); ++Index)
+        BoxOwners.Add(FlowNodes[Index], FindOwnerBox(FlowRects[Index], Boxes, BoxRects));
     struct FCrossBoxWire { double Length; FString Text; FString SourceId; FString TargetId; FString Rule; };
     TArray<FCrossBoxWire> CrossBoxWires;
-    for (const UEdGraphNode* Node : InGraph->Nodes)
+    for (const UEdGraphNode* Node : FlowNodes)
     {
-        if (!Node || Node->IsA<UEdGraphNode_Comment>()) continue;
         const UEdGraphNode* SourceBox = BoxOwners.FindRef(Node);
         for (const UEdGraphPin* Pin : Node->Pins)
         {
@@ -811,13 +806,9 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
                 if (!Rule.IsEmpty())
                 {
                     const FRect SourceRect = RectOf(Node), TargetRect = RectOf(Target);
-                    for (const UEdGraphNode* Box : InGraph->Nodes) if (Box && Box->IsA<UEdGraphNode_Comment>())
+                    for (const FRect& B : BoxRects)
                     {
-                        const FRect B = RectOf(Box);
-                        const bool bContainsEndpoint =
-                            (SourceRect.MinX >= B.MinX && SourceRect.MinY >= B.MinY && SourceRect.MaxX <= B.MaxX && SourceRect.MaxY <= B.MaxY)
-                            || (TargetRect.MinX >= B.MinX && TargetRect.MinY >= B.MinY && TargetRect.MaxX <= B.MaxX && TargetRect.MaxY <= B.MaxY);
-                        if (!bContainsEndpoint && SegmentIntersectsRect(PinPosition(Pin), PinPosition(Other), B))
+                        if (!Encloses(B, SourceRect) && !Encloses(B, TargetRect) && SegmentIntersectsRect(PinPosition(Pin), PinPosition(Other), B))
                         { Rule.Empty(); break; }
                     }
                 }
@@ -862,24 +853,20 @@ FTurboMCPLayoutReport::FCrossBoxMeasure FTurboMCPLayoutReport::MeasureCrossBox(
         const FRect* Override = RectOverrides.Find(Node);
         return Override ? *Override : RectOf(Node);
     };
-    TMap<const UEdGraphNode*, const UEdGraphNode*> Owners;
+    TArray<const UEdGraphNode_Comment*> Boxes;
+    TArray<FRect> BoxRects;
     for (const UEdGraphNode* Node : Graph->Nodes)
-    {
-        if (!Node || Node->IsA<UEdGraphNode_Comment>()) continue;
-        const FRect R = Bounds(Node);
-        const UEdGraphNode* Owner = nullptr;
-        double OwnerArea = TNumericLimits<double>::Max();
-        for (const UEdGraphNode* Box : Graph->Nodes)
+        if (const UEdGraphNode_Comment* Box = Cast<UEdGraphNode_Comment>(Node))
         {
-            if (!Box || !Box->IsA<UEdGraphNode_Comment>()) continue;
-            const FRect B = Bounds(Box);
-            const double Area = B.Width()*B.Height();
-            if (R.MinX >= B.MinX && R.MinY >= B.MinY && R.MaxX <= B.MaxX && R.MaxY <= B.MaxY
-                && (Area < OwnerArea || (Area == OwnerArea && Owner && Box->GetName() < Owner->GetName())))
-            { Owner = Box; OwnerArea = Area; }
+            Boxes.Add(Box);
+            BoxRects.Add(Bounds(Box));
         }
-        Owners.Add(Node, Owner);
-    }
+    // Without a box, no wire goes from one box to another.
+    if (Boxes.IsEmpty()) return Result;
+    TMap<const UEdGraphNode*, const UEdGraphNode*> Owners;
+    Owners.Reserve(Graph->Nodes.Num());
+    for (const UEdGraphNode* Node : Graph->Nodes)
+        if (Node && !Node->IsA<UEdGraphNode_Comment>()) Owners.Add(Node, FindOwnerBox(Bounds(Node), Boxes, BoxRects));
     auto Position = [&Bounds](const UEdGraphPin* Pin)
     {
         const UEdGraphNode* Node = Pin->GetOwningNode();
