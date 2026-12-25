@@ -3279,8 +3279,8 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     }
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 6: copy the value readers that feed several consumers, BEFORE the measure, because a copy
-	// changes the graph's node set and therefore its wire set. A value reader is a local variable getter, a Self
+	// STEP 6: copy the value readers that feed several consumers. This comes BEFORE the measure, because
+	// a copy changes the nodes and the wires of the graph. A value reader is a local variable getter, a Self
 	// node or a function input. A member variable getter has a hidden target pin, so `SplitValuePin` refuses it.
 	//
 	// This is one of the two irreversible steps and it is why the rollback exists as CODE rather than
