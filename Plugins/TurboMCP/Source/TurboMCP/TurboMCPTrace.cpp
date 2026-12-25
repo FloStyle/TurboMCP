@@ -9,6 +9,7 @@
 #include "TurboMCPNodeId.h"
 
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Containers/RingBuffer.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -34,13 +35,16 @@ namespace TurboMCPTrace
 		// executed node. FArmed::Node rejects a new node at the address of a deleted armed node.
 		TMap<const UEdGraphNode*, FArmed> GArmed;
 
-		TArray<FHit> GHits;
+		TRingBuffer<FHit> GHits;
 
 		// Valid only while GArmed is not empty. The engine calls the delegate for every executed Blueprint
 		// node, so a subscription with no armed point slows all Blueprint code for nothing.
 		FDelegateHandle GHandle;
 
 		constexpr int32 MaxHits = 1024;
+
+		/** The status prints only the newest hits, because all of them give an answer of about 250 kB. */
+		constexpr int32 MaxPrintedHits = 100;
 		int32 GDroppedHits = 0;
 
 		// Atomic, so that the count of an event never takes the registry lock.
@@ -115,7 +119,7 @@ namespace TurboMCPTrace
 
 			FScopeLock Lock(&GMutex);
 
-			// Most executed nodes are not armed: this lookup is the whole cost for them.
+			// Most executed nodes are not armed. For them the cost is the node search above and this lookup.
 			FArmed* Armed = GArmed.Find(Node);
 			if (Armed == nullptr || Armed->Node.Get() != Node)
 			{
@@ -132,11 +136,12 @@ namespace TurboMCPTrace
 
 			if (GHits.Num() >= MaxHits)
 			{
-				GHits.RemoveAt(0, 1, EAllowShrinking::No);
+				GHits.PopFront();
 				++GDroppedHits;
 			}
 
-			UE_LOG(LogTurboMCPTrace, Display,
+			// A node can run each frame, so a default log line for each hit would fill the log.
+			UE_LOG(LogTurboMCPTrace, Verbose,
 				TEXT("TRACE HIT node=%s title=%s context=%s thread=%u hits=%d"),
 				*Hit.NodeId, *Hit.NodeTitle, *Hit.ContextName, Hit.ThreadId, Armed->HitCount);
 			GHits.Add(MoveTemp(Hit));
@@ -324,7 +329,7 @@ namespace TurboMCPTrace
 	{
 		if (!InPlan.bAccepted)
 		{
-			return FString::Printf(TEXT("error: %s"), *InPlan.Reason);
+			return TEXT("error: the trace request was not accepted. Nothing was changed.");
 		}
 
 		// Status and clear never subscribe: only an armed point justifies the per-node cost.
@@ -512,9 +517,15 @@ namespace TurboMCPTrace
 
 		if (GHits.Num() > 0)
 		{
+			const int32 Omitted = FMath::Max(0, static_cast<int32>(GHits.Num()) - MaxPrintedHits);
 			Out += TEXT("\nRetained hits, oldest first (monotonic seconds, not UTC; pin values are not captured):");
-			for (const FHit& Hit : GHits)
+			if (Omitted > 0)
 			{
+				Out += FString::Printf(TEXT("\n  (%d older retained hit(s) are not printed; the counts above include them)"), Omitted);
+			}
+			for (int32 Index = Omitted; Index < GHits.Num(); ++Index)
+			{
+				const FHit& Hit = GHits[Index];
 				Out += FString::Printf(TEXT("\n  %.3f  %s  %s  thread %u  context=%s"),
 					Hit.TimeSeconds, *Hit.NodeId, *Hit.NodeTitle, Hit.ThreadId, *Hit.ContextName);
 			}
@@ -533,7 +544,13 @@ namespace TurboMCPTrace
 	TArray<FHit> Hits()
 	{
 		FScopeLock Lock(&GMutex);
-		return GHits;
+		TArray<FHit> Copy;
+		Copy.Reserve(GHits.Num());
+		for (const FHit& Hit : GHits)
+		{
+			Copy.Add(Hit);
+		}
+		return Copy;
 	}
 
 	int32 HitCount()
