@@ -16,6 +16,7 @@
 #include "TurboMCPGraphTextLex.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPSourceSnapshot.h"
 
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
@@ -760,6 +761,7 @@ bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString
 		}
 	}
 
+	const FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
 	UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
 	if (!Buffer) { OutError = TEXT("unchanged: editor undo is unavailable"); return false; }
 	// The guard above accepts no open transaction, or only the transaction of a host undo capture
@@ -779,20 +781,13 @@ bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString
 	FString Failure;
 	if (!Execute(Plan, *Blueprint, *Graph, nullptr, Failure, bFailAfterRemoval))
 	{
-		bool bUndone = false;
+		ETurboMCPUndo Undo = ETurboMCPUndo::Failed;
 		if (OwnsActiveTransaction())
 		{
 			GEditor->EndTransaction();
-			const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-			const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-			bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+			Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
 		}
-		// The capture keeps a transaction open, so the editor refuses the owned undo. The host can undo the call.
-		if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-		OutError = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: ") + Failure
-			+ (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo failed or unavailable; restoration is unverified"))
-			+ TEXT("; inspect the graph before retrying; compile=not_run; save=not_requested"),
-			ETurboMCPResultRollback::Failed);
+		OutError = Failure + TEXT("\n") + Snapshot.FailureStatus(Undo);
 		return false;
 	}
 	OutReport = FString::Printf(TEXT("changed: replaced %s in %s; %d node(s) added, %d input(s) updated, %d node(s) removed"),

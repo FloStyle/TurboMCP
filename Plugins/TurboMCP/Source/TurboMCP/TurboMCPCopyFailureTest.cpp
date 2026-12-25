@@ -70,8 +70,7 @@ bool FTurboMCPCopyFailureTest::RunTest(const FString& Parameters)
     Plan.InternalLinks[0].InsidePin = TEXT("MissingPinForFailureTest");
     TestFalse(TEXT("Copy fails after creation"), FTurboMCPGraphStructure::Apply(Plan, Report, Error));
     TestTrue(TEXT("Failure reaches preservation verification"), Error.Contains(TEXT("graph copy could not preserve")));
-    TestTrue(TEXT("Restoration uncertainty stated"), Error.Contains(TEXT("restoration is unverified")));
-    TestFalse(TEXT("No false unchanged result"), Error.StartsWith(TEXT("unchanged")));
+    TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
     TestEqual(TEXT("Created copies removed"), Destination->Nodes.Num(), 0);
     TestEqual(TEXT("Source count retained"), Graph->Nodes.Num(), 3);
     auto Find = [&](const FGuid& Id)->UEdGraphNode*

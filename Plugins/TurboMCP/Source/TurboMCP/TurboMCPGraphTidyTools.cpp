@@ -213,6 +213,10 @@ namespace
  TMap<FString, FRevertApproval> RevertApprovals;
  FString AssetRevert(const FString& Asset, const FString& Confirm, bool Edit)
  {
+  // The reload resets GEditor->Trans, which is the host buffer in a capture. The undo records of the editor
+  // would stay, and a later undo could write old data into the reloaded asset.
+  if (TurboMCPTransactionGuard::IsCallInHostCapture())
+   return TEXT("error: this call runs inside the undo capture of the host, and a reload would remove that capture; use the undo of the host; no reload was attempted");
   if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
    return TEXT("error: recovery requires an idle editor outside PIE and active transactions; no reload was attempted");
   FTurboMCPAssetResolver::FResolved R;

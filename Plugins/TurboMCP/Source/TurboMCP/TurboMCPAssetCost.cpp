@@ -239,15 +239,6 @@ FString FTurboMCPAssetCostReader::Read(const FString& AssetName, int32 Cap)
 	GatherDependencies(Registry, PackageName, UE::AssetRegistry::EDependencyQuery::EditorOnly,
 		TEXT("EDITOR-ONLY reference recorded by the asset registry"), Report);
 
-	if (Report.Examined == 0)
-	{
-		// NOT AN ERROR, BUT NOT SILENT EITHER: zero dependencies is a real answer and the caller is told which
-		// answer this is. The same rule `R-BP-LINT` applies to its own empty result.
-		Report.OwnReason = Report.OwnReason.IsEmpty()
-			? TEXT("")
-			: Report.OwnReason;
-	}
-
 	return Report.Render(EffectiveCap);
 }
 

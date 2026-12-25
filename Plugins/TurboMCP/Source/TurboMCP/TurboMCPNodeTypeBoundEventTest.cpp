@@ -5,8 +5,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "TurboMCPGraphAppend.h"
+#include "TurboMCPGraphRepoint.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPToolPolicy.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -22,7 +24,9 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_AssignDelegate.h"
+#include "K2Node_CallFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/Package.h"
@@ -82,6 +86,35 @@ bool FTurboMCPNodeTypeBoundEventTest::RunTest(const FString& Parameters)
     if (bSecondPlanned && Second.bAcceptable())
         TestFalse(TEXT("A second binding of the same delegate is refused"), FTurboMCPGraphAppend::Apply(Second, Report, Error));
     TestEqual(TEXT("The refusal keeps one bound event"), CountBound(Widget, TEXT("Purchase"), TEXT("OnClicked")), 1);
+
+    // A repoint that must create this bound event again is refused in its plan, not after the start of the edit.
+    auto MakePrint = [WidgetGraph]()
+    {
+        UK2Node_CallFunction* Node = NewObject<UK2Node_CallFunction>(WidgetGraph, NAME_None, RF_Transactional);
+        Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+        WidgetGraph->AddNode(Node, false, false);
+        Node->CreateNewGuid();
+        Node->PostPlacedNewNode();
+        Node->AllocateDefaultPins();
+        return Node;
+    };
+    UK2Node_CallFunction* Source = MakePrint();
+    Source->FindPinChecked(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(MakePrint()->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+    const FString SourceId = TurboMCPNodeId::MakeForNode(Source, true);
+    FTurboMCPGraphRepoint::FPlan Repoint;
+    if (TestTrue(TEXT("The repoint plan runs"), FTurboMCPGraphRepoint::Plan(Widget->GetPathName(), WidgetGraph->GetName(), SourceId,
+        TEXT("then"), FString(), WidgetId, TEXT("then"), TEXT("true"), Repoint, Error)))
+    {
+        TestTrue(TEXT("The plan refuses the second bound event"), !Repoint.bAcceptable()
+            && FString::Join(Repoint.Refusals, TEXT("; ")).Contains(TEXT("already has the bound event")));
+    }
+    const FString Batch = UTurboMCPEditToolset::EditTurboMCPBatchEdit(FString::Printf(
+        TEXT("[{\"asset\":\"%s\",\"graphName\":\"%s\",\"sourceNodeId\":\"%s\",\"sourcePin\":\"then\",\"targetNodeId\":\"\",\"targetTypeId\":\"%s\",\"targetPin\":\"then\"}]"),
+        *Widget->GetPathName(), *WidgetGraph->GetName(), *SourceId, *WidgetId));
+    AddInfo(Batch);
+    TestTrue(TEXT("The batch refuses the second bound event before the edit"), Batch.StartsWith(TEXT("unchanged\nrefused:"))
+        && Batch.Contains(TEXT("already has the bound event")));
+    TestFalse(TEXT("The refused batch does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
 
     // Component: an SCS component offers its bound events in the actor event graph.
     UPackage* ActorPackage = CreatePackage(*(TEXT("/Game/Tests/BoundEventActor_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));

@@ -11,6 +11,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Logging/LogVerbosity.h"
+#include "Logging/TokenizedMessage.h"
 #include "Misc/OutputDevice.h"
 
 /**
@@ -116,6 +117,15 @@ public:
 
 	/** The current error total, to pass back into the two methods above. */
 	int32 ErrorMark() const { return ErrorCountValue; }
+
+	/**
+	 * Removes the log copy of compiler messages from the lines since the two marks, and from the totals.
+	 *
+	 * The engine also writes each compiler message to `LogBlueprint` (`FCompilerResultsLog::InternalLogMessage`),
+	 * so a caller that reports the compiler log would count and print each message two times. One message
+	 * removes one line, so the messages of another compile in the same span stay.
+	 */
+	void RemoveCompilerMessages(int32 InWarningMark, int32 InErrorMark, const TArray<TSharedRef<FTokenizedMessage>>& InMessages);
 
 	/**
 	 * How many engine ensures fired while this capture was attached.

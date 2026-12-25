@@ -1351,11 +1351,6 @@
           "sha256": "c7f8a2c170f042646f794db28d3bd73d3684b213cdd7b29a9ff61635fcce0eff"
         },
         {
-          "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
-          "line": null,
-          "sha256": "7111210b9337d9160c5cbafadec1d75db2269e3c5429a1d289b276eeb0f4a701"
-        },
-        {
           "path": "docs/architecture.md",
           "line": null,
           "sha256": "02eda91a25df48102becb4446de13695a7d12e8bc7cfe996492ae6cd9b70003e"
@@ -2667,11 +2662,6 @@
       "id": "R05",
       "path": "todo/roadmap-r05.md",
       "source_refs": [
-        {
-          "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
-          "line": null,
-          "sha256": "7111210b9337d9160c5cbafadec1d75db2269e3c5429a1d289b276eeb0f4a701"
-        },
         {
           "path": "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRepoint.cpp",
           "line": 525,
