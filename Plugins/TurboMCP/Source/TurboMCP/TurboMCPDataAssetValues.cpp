@@ -260,7 +260,7 @@ const FSoftObjectPath* AsSoftPath(const FProperty* Property, const void* Value)
 
 /**
  * The importers need another spelling for some values that the engine itself accepts in a field list.
- * An empty container and an empty quoted string can have no text at all. A flags enum can have quotes.
+ * An empty container and an empty quoted string can have no text at all. An empty reference can be "()". A flags enum can have quotes.
  */
 FString ImporterText(const FProperty* Property, const FString& Text, int32 PortFlags)
 {
@@ -270,6 +270,8 @@ FString ImporterText(const FProperty* Property, const FString& Text, int32 PortF
         if (CastField<FSetProperty>(Property) || CastField<FMapProperty>(Property)) return TEXT("()");
         if ((PortFlags & PPF_Delimited) && (CastField<FStrProperty>(Property) || CastField<FTextProperty>(Property))) return TEXT("\"\"");
     }
+    // The importer of a hard reference stores null for "()" but does not read the text.
+    else if (CastField<FObjectPropertyBase>(Property) && Trimmed == TEXT("()")) return TEXT("None");
     else if (CastField<FEnumProperty>(Property) && Trimmed.Len() > 1 && Trimmed.StartsWith(TEXT("\"")) && Trimmed.EndsWith(TEXT("\"")))
         return Trimmed.Mid(1, Trimmed.Len() - 2);
     return Text;
