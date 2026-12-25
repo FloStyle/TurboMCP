@@ -19,8 +19,7 @@ WHAT IT CHECKS
     3. NO ENGINE-SOURCED RECORD CARRIES A ZERO SIZE. `null` is the honest value for a size the engine's event does not
        carry; `0` is the value this suite exists to catch. *** THE CHECK IS CONDITIONAL ON AN ENGINE RECORD EXISTING
        AND THE SUITE SAYS SO RATHER THAN PASSING QUIETLY WHEN THERE IS NONE. ***
-    4. THE START/END ORDERING HOLDS: every `start` has an `end` after it, UNLESS IT IS THE LAST RECORD IN THE FILE,
-       which is exactly the shape a crash leaves.
+    4. Each plugin `start` of this run has its own `end`, with the same session, toolset and tool.
 """
 
 import json
@@ -52,10 +51,39 @@ def find_log():
     return None
 
 
+def unpaired(records):
+    """The plugin records of `records` without a partner: (starts without an end, ends without a start).
+
+    The engine writes only ends, so its records take no part.
+    """
+    waiting, startless = {}, []
+    for record in records:
+        if record.get("source") != "plugin":
+            continue
+        key = (record.get("session"), record.get("toolset"), record.get("tool"))
+        if record.get("phase") == "start":
+            waiting.setdefault(key, []).append(record)
+        elif record.get("phase") == "end":
+            if waiting.get(key):
+                waiting[key].pop()
+            else:
+                startless.append(record)
+    return [record for left in waiting.values() for record in left], startless
+
+
 def main():
+    sample = [dict(source="plugin", phase=phase, tool=tool)
+              for phase, tool in (("start", "A"), ("start", "B"), ("end", "B"))]
+    check("the pair rule finds a lost end before the end of another call",
+          unpaired(sample) == ([sample[0]], []) and unpaired(sample[1:]) == ([], []))
+
     session = Session()
     # The 5.9.0 MCP server answers a tools/call without an initialized session with HTTP 400.
     session.connect()
+
+    # Records of earlier runs prove nothing about this run.
+    log = find_log()
+    offset = log.stat().st_size if log else 0
 
     # Make the calls this suite then reads. Five, as T02's verify step asks, and each one is a real tool call.
     for index in range(5):
@@ -71,8 +99,11 @@ def main():
         print("RESULT: FAIL (no log file, so nothing below could be checked)")
         return 1
 
-    lines = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
-    check("the file has records, and this suite made some of them", len(lines) > 0, "%d line(s)" % len(lines))
+    # A smaller file means that the log rotated during the calls, so this run started in the previous file.
+    data = log.read_bytes()
+    data = data[offset:] if len(data) >= offset else log.with_name(LOG_NAME + ".1").read_bytes()[offset:] + data
+    lines = [line for line in data.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    check("this run added records to the file", len(lines) > 0, "%d line(s)" % len(lines))
     if not lines:
         print("")
         print("RESULT: FAIL (the log is empty after five calls)")
@@ -101,35 +132,17 @@ def main():
         # Not a silent pass: the run says which half of the check it could not make.
         print("  --   no engine-sourced record in this file, so the null-instead-of-zero check was not exercised")
 
-    # 4. Every start has an end, unless it is the last record - which is what a crash leaves.
-    starts = [i for i, r in enumerate(records) if r.get("phase") == "start"]
-    ends = [i for i, r in enumerate(records) if r.get("phase") == "end"]
-    orphans = [i for i in starts if not any(e > i for e in ends) and i != len(records) - 1]
-    check("every start is followed by an end, or is the last record", not orphans,
-          "%d orphaned start(s) at %s" % (len(orphans), orphans[:4]))
-    check("the suite's own calls left records", len(records) >= 5, "%d record(s)" % len(records))
-    # *** THE DESIGN, MEASURED - AND IT CHANGED ON 2026-10-14, WHICH IS WHY THIS COMMENT NAMES BOTH
-    # STATES. *** Until `FTurboMCPRecordingToolset` landed, THE PLUGIN PATH WAS THE ONLY ONE THAT
-    # COULD WRITE A `start` AND NO PLUGIN TOOL CALLED IT, so every startless `end` was the engine's
-    # path and the check below asserted exactly that. The recorder now wraps each of the plugin's four
-    # toolset handlers, so an AGENT call writes a start too, and the plugin start records are no
-    # longer hypothetical: the check above counts them.
-    # *** AND THE RULE IS NOW NARROWER, BECAUSE A THIRD CASE EXISTS AND IT IS MEASURED RATHER THAN
-    # IMAGINED: A PLUGIN END WHOSE START WAS WRITTEN WHILE RECORDING WAS OFF. *** `EditTurboMCPCallLog`
-    # turns recording ON inside its own body, so its own start record is dropped - the switch was off
-    # when it was written - and its end record lands, because by then the switch is on. Measured: this
-    # check failed on exactly that one record after the recorder landed, and the record is CORRECT.
-    # Everything else with no start must be the engine's, and anything else is a genuinely lost start.
-    startless = [r for i, r in enumerate(records)
-                 if r.get("phase") == "end" and not any(s < i for s in starts)]
-    unexplained = [r for r in startless
-                   if r.get("source") != "engine"
-                   and r.get("tool") != "EditTurboMCPCallLog"]
-    check("every record with no start is the engine's path, or the call that switched recording on",
-          not unexplained,
-          "%d start(s), %d start-less end(s), %d unexplained: %s"
-          % (len(starts), len(startless), len(unexplained),
-             "; ".join("%s.%s" % (r.get("toolset"), r.get("tool")) for r in unexplained[:3])))
+    # 4. Each start has its own end, and each end its own start.
+    orphans, startless = unpaired(records)
+    names = lambda rows: "; ".join("%s.%s" % (row.get("toolset"), row.get("tool")) for row in rows[:3])
+    check("each plugin start has its own end", not orphans, names(orphans))
+    # The call that switches recording on writes only its end, because the log was off at its start.
+    startless = [row for row in startless if row.get("tool") != "EditTurboMCPCallLog"]
+    check("each plugin end has its own start", not startless, names(startless))
+    for phase in ("start", "end"):
+        own = [row for row in records if row.get("source") == "plugin" and row.get("phase") == phase
+               and row.get("tool", "").endswith("ReadTurboMCPBlueprintLoad")]
+        check("the five calls of this suite left five %s records" % phase, len(own) == 5, "%d" % len(own))
 
     # *** AND THE RECORD THE AGENT'S PATH COULD NOT PRODUCE BEFORE THIS ROUND. *** A start record with
     # the arguments is the whole of `T02`'s `done when` 1, and asserting its PRESENCE is what stops
