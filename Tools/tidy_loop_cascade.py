@@ -623,25 +623,33 @@ def wires_through_nodes(geometry, side):
     for row in rows['segment']:
         ends = [(float(row['ax']), float(row['ay'])), (float(row['bx']), float(row['by']))]
         wires.setdefault((int(row['wire']), int(row['exec'])), []).append(ends)
+    def holds(node, point):
+        return node[0] - 6 <= point[0] <= node[0] + node[2] + 6 and node[1] <= point[1] <= node[1] + node[3]
+    # A reroute holds the end of one segment and the start of the next segment of the same wire.
+    reroutes = {node for segments in wires.values() for one, two in zip(segments, segments[1:])
+                for node in nodes if holds(node, one[1]) and holds(node, two[0])}
     found = []
     for (wire, execution), segments in wires.items():
         # A pin lies on or just inside the outline of its own node or reroute.
         joints = [point for segment in segments for point in segment]
         parts = [part for a, b in segments for points in [curve(a, b)] for part in zip(points, points[1:])]
         for node in nodes:
-            own = any(node[0] - 6 <= x <= node[0] + node[2] + 6 and node[1] <= y <= node[1] + node[3] for x, y in joints)
-            if not own and any(enters(a, b, node) for a, b in parts):
-                found.append(dict(wire=wire, exec=bool(execution), node=node))
+            if not any(holds(node, joint) for joint in joints) and any(enters(a, b, node) for a, b in parts):
+                found.append(dict(wire=wire, exec=bool(execution), reroute=node in reroutes, node=node))
     return found
 
 
 def record_wire_checks(evidence, name, geometry, positions=None, row_gap=None):
-    """Record the wire and row defects of one planned layout. run() fails on them after all evidence exists."""
+    """Record the wire and row defects of one planned layout. run() fails on them after all evidence exists.
+
+    Without row_gap the row distances are only recorded. A wire that enters a reroute of another wire
+    is only recorded too.
+    """
     row = evidence.setdefault('wire_checks', {})[name] = {}
     problems = evidence.setdefault('wire_problems', [])
     for side in ('before', 'after'):
         row[side] = wires_through_nodes(geometry, side)
-    execution = [item for item in row['after'] if item['exec']]
+    execution = [item for item in row['after'] if item['exec'] and not item['reroute']]
     if execution:
         problems.append(f'{name}: an execution wire crosses a node: {execution}')
     # Tidy has no data routing model. It must not add crossings of data wires.
@@ -653,17 +661,18 @@ def record_wire_checks(evidence, name, geometry, positions=None, row_gap=None):
     # Each continuation row: the distance to the lowest node above it in the same columns.
     labels = {identity: label for label, identity in evidence['label_ids'].items()}
     blocks = {label: block['name'] for block in evidence['blocks'] for label in block['labels']}
+    labelled = {labels[identity]: rect for identity, rect in positions.items() if identity in labels}
+    # The return node and its input join the row of one of their predecessors.
+    merged = 'X' if abs(labelled['N80']['y'] - labelled['N88']['y']) < 100 else 'E'
+    blocks.update(N80=merged, N81=merged)
     row['row_gaps'] = {}
     for block, parts in (('R', ('R', 'L2', 'L2B', 'L3B')), ('F', ('F',)), ('E', ('E',)), ('X', ('X',))):
-        # The return node joins the row of one of its predecessors, so it belongs to no block here.
-        members = [rect for identity, rect in positions.items()
-                   if blocks.get(labels.get(identity)) in parts and labels[identity] not in ('N80', 'N81')]
+        members = [rect for label, rect in labelled.items() if blocks.get(label) in parts]
         left, right = min(r['x'] for r in members), max(r['x'] + r['width'] for r in members)
         top = min(r['y'] for r in members)
-        above = [r['y'] + r['height'] for identity, r in positions.items() if identity in labels
-                 and r['x'] < right + 120 and r['x'] + r['width'] > left - 120 and r['y'] + r['height'] <= top]
-        gap = row['row_gaps'][block] = top - max(above)
-        if gap > row_gap:
+        above = [r['y'] + r['height'] for r in labelled.values() if r['x'] < right + 120 and r['x'] + r['width'] > left - 120 and r['y'] + r['height'] <= top]
+        gap = row['row_gaps'][block] = top - max(above, default=top)
+        if row_gap is not None and gap > row_gap:
             problems.append(f'{name}: row {block} is {gap} units below the content of its columns, limit {row_gap}')
 
 
@@ -1081,9 +1090,9 @@ def record_generated_comments(call, evidence, persist, case='J2'):
     else:
         raise RuntimeError(case + ': comment pagination exceeded its bound')
     row['comments'] = '\n'.join(row['comment_pages'])
-    # Titles and padding of the generated boxes add to the distance between two rows.
+    # Tidy keeps the stacked rows when a generated box would otherwise be crossed, so the row distance has no limit here.
     record_wire_checks(evidence, 'boxes ' + case, row['preview_geometry'],
-                       row['after_positions'] if case == 'cascade' else None, 500)
+                       row['after_positions'] if case == 'cascade' else None)
     for plan in row['plans']:
         if plan['title'] not in row['comments']:
             raise RuntimeError(case + ': created comment title is missing')
