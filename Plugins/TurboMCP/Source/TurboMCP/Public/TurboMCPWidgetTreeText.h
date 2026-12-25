@@ -21,7 +21,9 @@
  *         (widget PriceText :class TextBlock :path Root/Card/PriceText :variable))))
  *
  * Children have the slot order of their panel. The slot clause has the values of the parent slot, and the
- * property clause has the values of the widget itself.
+ * property clause has the values of the widget itself. An inner widget of a placed user widget has
+ * ":owned-by <package>": only that Widget Blueprint can change it. Content that the asset puts in a named
+ * slot of its parent class follows the tree, one (named-slot <name> ...) form for each slot.
  */
 namespace TurboMCPWidgetTreeText
 {
@@ -39,6 +41,9 @@ namespace TurboMCPWidgetTreeText
 		FString ClassName;
 		bool bIsVariable = false;
 
+		/** The package of the Widget Blueprint that owns the widget. Empty when the read asset owns it. */
+		FString Owner;
+
 		/** The names from the root to this widget, with "/" between them. */
 		FString Path;
 
@@ -47,11 +52,21 @@ namespace TurboMCPWidgetTreeText
 		TArray<FNode> Children;
 	};
 
+	/** Content for a named slot that the parent class declares. */
+	struct FNamedSlot
+	{
+		FString Name;
+		FNode Content;
+	};
+
 	struct FTree
 	{
 		/** False when the Widget Blueprint has no root widget. */
 		bool bHasTree = false;
 		FNode Root;
+
+		/** The filled named slots of the parent class. A Widget Blueprint without a root can have them. */
+		TArray<FNamedSlot> NamedSlots;
 	};
 
 	/** Writes the tree. InIndent is the column of the first line. */
