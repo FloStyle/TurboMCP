@@ -40,6 +40,7 @@
 #include "K2Node_Knot.h"
 #include "K2Node_Self.h"
 #include "K2Node_SwitchEnum.h"
+#include "K2Node_Tunnel.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -670,7 +671,7 @@ FString FTurboMCPGraphText::RenderPinValue(const UEdGraphPin* InPin, EDetail InD
 	if (!InPin->DefaultTextValue.IsEmpty())
 	{
 		// `2.3`: text values are marked as text, not string.
-		return FString::Printf(TEXT("(text \"%s\")"), *InPin->DefaultTextValue.ToString());
+		return TEXT("(text ") + TurboMCPGraphTextLex::QuoteLiteral(InPin->DefaultTextValue.ToString()) + TEXT(")");
 	}
 
 	return FString();
@@ -1269,7 +1270,27 @@ FString FTurboMCPGraphText::Render(const UEdGraph* InGraph, EDetail InDetail,
 		Out += TEXT("\n") + Comment;
 	}
 
-	if (Entries.Num() == 0)
+	// The other roots, for example an Enhanced Input event or a Timeline. The reachability walk marks
+	// them live, so without this list the text would omit them and their chains.
+	TArray<const UEdGraphNode*> OtherRoots;
+	bool bHasOtherEntry = false;
+	if (Filter.IsEmpty() && InEntry == nullptr)
+	{
+		for (const UEdGraphNode* Node : InGraph->Nodes)
+		{
+			if (!TurboMCPGraphReachability::IsEntryNode(Node)
+				|| Entries.ContainsByPredicate([Node](const FEntryPoint& Entry) { return Entry.Node == Node; })
+				|| !Node->Pins.ContainsByPredicate([](const UEdGraphPin* Pin)
+					{ return Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec; }))
+			{
+				continue;
+			}
+			OtherRoots.Add(Node);
+			bHasOtherEntry |= !Node->IsA<UK2Node_Tunnel>();
+		}
+	}
+
+	if (Entries.Num() == 0 && !bHasOtherEntry)
 	{
 		// A graph with no entry point is not an error: a macro or a state graph
 		// may have none. It still has an ID, so it says so.
@@ -1308,6 +1329,19 @@ FString FTurboMCPGraphText::Render(const UEdGraph* InGraph, EDetail InDetail,
 	}
 
     if (!Filter.IsEmpty() || InEntry != nullptr) return Out;
+
+	bool bOtherHeader = false;
+	for (const UEdGraphNode* Node : OtherRoots)
+	{
+		// An event or function chain above can already contain the node.
+		if (Printed.Contains(Node)) { continue; }
+		if (!bOtherHeader)
+		{
+			Out += TEXT("\n\n; other execution roots:");
+			bOtherHeader = true;
+		}
+		Out += RenderChain(Node, InDetail, 0, InAssetPath, Printed, SharedValues, OutNotes);
+	}
 
 	// Use the same all-wire reachability walk as the dead-node preview. Exec
 	// traversal alone would call a getter feeding a live target pin disconnected.

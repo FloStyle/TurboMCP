@@ -126,13 +126,15 @@ namespace TurboMCPNodeId
 			}
 		}
 
-		// `3.1` says to quote the graph name if it has spaces. A colon needs the
-		// same treatment so it cannot be mistaken for an ID separator. The quotes
-		// are printed so the ID can be read back unambiguously.
-		const FString GraphPart = InGraphName.Contains(TEXT(" "))
-			|| InGraphName.Contains(TEXT(":"))
-			? FString::Printf(TEXT("\"%s\""), *InGraphName)
-			: InGraphName;
+		// `3.1` says to quote the graph name if it has spaces. The separators of an ID and
+		// of an ID list need the same treatment, so the ID can be read back unambiguously.
+		int32 Special = INDEX_NONE;
+		const bool bQuote = InGraphName.FindChar(TEXT(' '), Special) || InGraphName.FindChar(TEXT(':'), Special)
+			|| InGraphName.FindChar(TEXT(','), Special) || InGraphName.FindChar(TEXT('|'), Special)
+			|| InGraphName.FindChar(TEXT('"'), Special);
+		// A doubled quote keeps the quotes balanced, so a scan for separators needs no escape rule.
+		const FString GraphPart = bQuote
+			? TEXT("\"") + InGraphName.Replace(TEXT("\""), TEXT("\"\"")) + TEXT("\"") : InGraphName;
 
 		return FString::Printf(TEXT("%s:%s:%s"), *AssetPart, *GraphPart,
 			*MakeKey(InNodeGuid, InDigits));
@@ -236,14 +238,51 @@ namespace TurboMCPNodeId
 
 		// `3.1` allows the graph name to be quoted when it holds spaces, and this
 		// format also quotes colons. Strip the quotes so the name matches the graph.
-		if (Result.GraphName.Len() >= 2
-			&& Result.GraphName.StartsWith(TEXT("\""))
-			&& Result.GraphName.EndsWith(TEXT("\"")))
-		{
-			Result.GraphName = Result.GraphName.Mid(1, Result.GraphName.Len() - 2);
-		}
+		Result.GraphName = UnquoteName(Result.GraphName);
 
 		return Result;
+	}
+
+	FString UnquoteName(const FString& InName)
+	{
+		if (InName.Len() < 2 || !InName.StartsWith(TEXT("\"")) || !InName.EndsWith(TEXT("\"")))
+		{
+			return InName;
+		}
+		return InName.Mid(1, InName.Len() - 2).Replace(TEXT("\"\""), TEXT("\""));
+	}
+
+	TArray<FString> SplitList(const FString& InRaw)
+	{
+		int32 QuoteCount = 0;
+		for (const TCHAR Character : InRaw)
+		{
+			QuoteCount += Character == TEXT('"') ? 1 : 0;
+		}
+		// An unbalanced quote protects nothing, or it would join all the entries after it.
+		const bool bUseQuotes = QuoteCount % 2 == 0;
+
+		TArray<FString> Parts;
+		bool bInsideQuotes = false;
+		int32 Start = 0;
+		for (int32 Index = 0; Index <= InRaw.Len(); ++Index)
+		{
+			const bool bEnd = Index == InRaw.Len();
+			if (!bEnd && InRaw[Index] == TEXT('"'))
+			{
+				bInsideQuotes = bUseQuotes && !bInsideQuotes;
+			}
+			if (bEnd || (!bInsideQuotes && (InRaw[Index] == TEXT(',') || InRaw[Index] == TEXT('|'))))
+			{
+				FString Part = InRaw.Mid(Start, Index - Start).TrimStartAndEnd();
+				if (!Part.IsEmpty())
+				{
+					Parts.Add(MoveTemp(Part));
+				}
+				Start = Index + 1;
+			}
+		}
+		return Parts;
 	}
 
 	FString NormaliseKey(const FString& InKey)
@@ -318,37 +357,25 @@ namespace TurboMCPNodeId
 			return StandardKeyDigits;
 		}
 
-		const FString Mine = InGuid.ToString(EGuidFormats::DigitsLower);
-		int32 Digits = StandardKeyDigits;
-
-		// Grow one digit at a time while some other node shares the prefix. The
-		// loop is bounded by the GUID's own length, so it always ends.
-		while (Digits < Mine.Len())
+		// The key is a prefix of the hexadecimal GUID, so it needs one digit more than the longest shared
+		// prefix. This runs for each printed ID, so it compares integers and builds no string.
+		int32 Shared = 0;
+		for (const UEdGraphNode* Node : InGraph->Nodes)
 		{
-			const FString Prefix = Mine.Left(Digits);
-			bool bClash = false;
-
-			for (const UEdGraphNode* Node : InGraph->Nodes)
+			if (Node == nullptr || Node->NodeGuid == InGuid)
 			{
-				if (Node == nullptr || Node->NodeGuid == InGuid)
+				continue;
+			}
+			for (int32 Word = 0; Word < 4; ++Word)
+			{
+				if (const uint32 Difference = Node->NodeGuid[Word] ^ InGuid[Word])
 				{
-					continue;
-				}
-				if (Node->NodeGuid.ToString(EGuidFormats::DigitsLower).StartsWith(Prefix))
-				{
-					bClash = true;
+					Shared = FMath::Max(Shared, Word * 8 + static_cast<int32>(FMath::CountLeadingZeros(Difference)) / 4);
 					break;
 				}
 			}
-
-			if (!bClash)
-			{
-				return Digits;
-			}
-			++Digits;
 		}
-
-		return Mine.Len();
+		return FMath::Max(StandardKeyDigits, Shared + 1);
 	}
 
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName, int32& OutMatchCount)

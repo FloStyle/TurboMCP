@@ -66,8 +66,8 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(
 	}
 
 
-    FString ExecutionReport;
-    if (Plan.bAcceptable() && !FTurboMCPGraphAppend::Preflight(Plan, ExecutionReport, Error))
+    FString ExecutionReport = Plan.ScratchReport;
+    if (ExecutionReport.IsEmpty() && Plan.bAcceptable() && !FTurboMCPGraphAppend::Preflight(Plan, ExecutionReport, Error))
         return FTurboMCPToolError::AsError(Error);
     FString TokenReport;
     if (Plan.bInsertion && Plan.bAcceptable())
@@ -96,8 +96,10 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphAppend(
         const int32 Index = InsertionPreviews.IndexOfByPredicate([&](const FInsertionPreview& Entry) { return Entry.Token == PreviewToken; });
         if (Index == INDEX_NONE) return FTurboMCPToolError::AsError(TEXT("Insertion requires a current PreviewToken from PreviewTurboMCPGraphAppend. Preview again; nothing was written."));
         const FInsertionPreview Entry = InsertionPreviews[Index];
-        if (Entry.Asset != Asset || Entry.Graph != GraphName || Entry.Text != Text || Entry.Continuation != Continuation
-            || Entry.Scope != MovableNodeIdsJson || Entry.Comment != ContainingCommentId)
+        // `!=` of FString ignores case, and a literal in the text can differ only by case.
+        auto Differs = [](const FString& Previewed, const FString& Given) { return !Previewed.Equals(Given, ESearchCase::CaseSensitive); };
+        if (Differs(Entry.Asset, Asset) || Differs(Entry.Graph, GraphName) || Differs(Entry.Text, Text) || Differs(Entry.Continuation, Continuation)
+            || Differs(Entry.Scope, MovableNodeIdsJson) || Differs(Entry.Comment, ContainingCommentId))
             return FTurboMCPToolError::AsError(TEXT("Insertion arguments differ from the preview. Preview again; nothing was written."));
         InsertionPreviews.RemoveAt(Index);
         FString Report, Error;

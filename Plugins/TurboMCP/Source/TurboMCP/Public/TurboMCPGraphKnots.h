@@ -56,16 +56,6 @@ public:
 		/** True when this wire shares its knot with another wire from the same source pin. */
 		bool bShared = false;
 
-		/**
-		 * Which of the two allowed positions the knot takes (`C3`).
-		 *
-		 * RECORDED RATHER THAN DERIVED IN THE REPORT. The position is one of exactly two, and the
-		 * recogniser computes both, so it knows which one it chose. Working it out again from the
-		 * coordinates would be a second implementation of the same rule, and this project has been
-		 * bitten by two places that agree until one is changed.
-		 */
-		bool bLevelWithTarget = false;
-
 		/** True when the wire already carried a knot, so it is left alone (`C7`). */
 		bool bAlreadyKnotted = false;
 	};
@@ -92,9 +82,6 @@ public:
 
 		/** The count of wires that cross something. The number T-LAY-10 asks the Preview to list. */
 		int32 CrossingWiresBefore = 0;
-
-		/** True when the knot footprint could not be measured, so nothing may be placed. */
-		bool bFootprintUnknown = false;
 	};
 
 	/** Reads the graph, finds the crossing wires, and decides where a knot would go for each. */
