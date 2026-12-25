@@ -13,6 +13,7 @@
 #include "Misc/AssetRegistryInterface.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 namespace
 {
@@ -110,7 +111,7 @@ FString FTurboMCPAssetCost::Render(int32 Cap) const
 		for (const FString& Query : QueryErrors)
 			Lines.Add(TEXT("unavailable query: ") + Query);
 		Lines.Add(TEXT("Wait for the asset registry scan to finish, then retry. Unsaved packages may have no recorded dependencies."));
-		return FString::Join(Lines, TEXT("\n"));
+		return TurboMCPPartial(ETurboMCPRefusal::EngineError, FString::Join(Lines, TEXT("\n")), /*bChanged=*/false);
 	}
 	Lines.Add(FString::Printf(TEXT("DIRECT DEPENDENCIES BY KIND (%d dependency entr(ies) examined)"), Examined));
 	Lines.Add(FString::Printf(TEXT("  hard references        : %d package(s)"), Hard.Num()));
@@ -196,7 +197,7 @@ FString FTurboMCPAssetCostReader::Read(const FString& AssetName, int32 Cap)
 
 	Registry->WaitForCompletion();
 	if (Registry->IsGathering())
-		return TEXT("partial: Asset registry scanning is still active. Package sizes and dependencies are unknown; wait for scanning to finish and retry.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("partial: Asset registry scanning is still active. Package sizes and dependencies are unknown; wait for scanning to finish and retry."));
 
 	FTurboMCPAssetCost Report;
 

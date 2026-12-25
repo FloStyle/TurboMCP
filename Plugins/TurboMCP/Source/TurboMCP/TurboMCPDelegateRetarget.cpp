@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
+#include "TurboMCPResult.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "EdGraphSchema_K2.h"
@@ -96,7 +97,7 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
         const FTransaction* Record=Index>=0?Buffer->GetTransaction(Index):nullptr;
         const bool Undone=Record && Record->GetId()==Owned && GEditor->UndoTransaction(false);
         if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
-        return FString(TEXT("partial\nretarget verification failed; rollback="))+(Undone?TEXT("applied; restoration unverified"):TEXT("failed"))+TEXT("\n")+Error+TEXT("\nInspect the asset before retrying. No compile or save.");
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString(TEXT("partial\nretarget verification failed; rollback="))+(Undone?TEXT("applied; restoration unverified"):TEXT("failed"))+TEXT("\n")+Error+TEXT("\nInspect the asset before retrying. No compile or save."), ETurboMCPResultRollback::Failed);
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);Graph->NotifyGraphChanged();
     return TEXT("changed\n")+Report+TEXT("\nExisting node and connections preserved; undo is one transaction. This changes a delegate value, not runtime registration. Compile and save explicitly after review.");

@@ -20,6 +20,7 @@
 
 #include "Logging.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 /**
  * Tools that find and describe assets.
@@ -314,7 +315,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPAssetSearch(const FString& Query, cons
 
 	if (Registry->IsGathering())
 	{
-		return TEXT("partial: asset registry scanning is active. Wait for scanning to finish, then retry the same search. No assets were loaded or edited.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("partial: asset registry scanning is active. Wait for scanning to finish, then retry the same search. No assets were loaded or edited."));
 	}
 
 	// The registry folder filter matches package path segments and includes registered unsaved assets.
