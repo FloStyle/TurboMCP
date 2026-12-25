@@ -131,6 +131,9 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
     Graph->GetSchema()->TryCreateConnection(ReceiverSource->Pins[0], ReceiverPin);
     // A pin that disappears after the plan fails after the new node exists. The undo gives the exact graph back.
     {
+        // An undo compiles the skeleton, which gives a new custom event its delegate signature. A compiled asset already has it.
+        FKismetEditorUtilities::CompileBlueprint(BP);
+        TestEqual(TEXT("The compile preserves the graph"), Snapshot(), ReceiverBefore);
         FTurboMCPGraphSwapCall::FPlan FailurePlan;
         FString FailureReport, FailureError;
         const bool bPlanned = FTurboMCPGraphSwapCall::Plan(Asset, GraphName, ReceiverId, ReceiverType, TEXT("false"), FailurePlan, FailureError);
