@@ -4,6 +4,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Animation/MovieSceneMarginTrack.h"
+#include "Animation/WidgetAnimation.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
@@ -33,6 +35,10 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
+#include "MovieScene.h"
+#include "Tracks/MovieSceneColorTrack.h"
+#include "Tracks/MovieSceneEventTrack.h"
+#include "Tracks/MovieSceneFloatTrack.h"
 #include "TurboMCPEngineCompat.h"
 #include "TurboMCPWidgetClassReplace.h"
 #include "TurboMCPWidgetOps.h"
@@ -113,6 +119,13 @@ namespace TurboMCPWidgetClassReplaceTest
 	}
 #endif
 
+	/** The movie scene of a new animation, and the guid of its one animated object. */
+	struct FAnimated
+	{
+		UMovieScene* MovieScene = nullptr;
+		FGuid Guid;
+	};
+
 	/** A disposable, unsaved Widget Blueprint with a vertical box root. The destructor discards it. */
 	struct FFixture
 	{
@@ -181,6 +194,21 @@ namespace TurboMCPWidgetClassReplaceTest
 		UEdGraphPin* AddGetter(const TCHAR* Widget)
 		{
 			return AddNode<UK2Node_VariableGet>([Widget](UK2Node_VariableGet* Node) { Node->VariableReference.SetSelfMember(Widget); })->GetValuePin();
+		}
+
+		/** Adds an animation of a widget, or of its slot. */
+		FAnimated Animate(const TCHAR* Name, UWidget* Widget, UPanelSlot* Slot = nullptr)
+		{
+			UWidgetAnimation* Animation = NewObject<UWidgetAnimation>(BP, Name, RF_Transactional);
+			Animation->MovieScene = NewObject<UMovieScene>(Animation, Name, RF_Transactional);
+			FWidgetAnimationBinding& Binding = Animation->AnimationBindings.AddDefaulted_GetRef();
+			Binding.WidgetName = Widget->GetFName();
+			Binding.SlotWidgetName = Slot ? Slot->GetFName() : NAME_None;
+			Binding.AnimationGuid = Animation->MovieScene->AddPossessable(Widget->GetName(), Slot ? Slot->GetClass() : Widget->GetClass());
+			Binding.bIsRootWidget = false;
+			BP->Animations.Add(Animation);
+			BP->WidgetVariableNameToGuidMap.Add(Animation->GetFName(), FGuid::NewGuid());
+			return {Animation->MovieScene, Binding.AnimationGuid};
 		}
 
 		UWidget* Find(const TCHAR* Name) const { return BP->WidgetTree->FindWidget(FName(Name)); }
@@ -680,6 +708,63 @@ bool FTurboMCPWidgetClassReplaceNamedSlotTest::RunTest(const FString& Parameters
 	TestTrue(TEXT("The inner widgets do not block a user widget"), LiveEdit.StartsWith(TEXT("edited:")) && Fixture.Find(TEXT("Live"))->GetClass() == OtherHost.BP->GeneratedClass);
 	Fixture.Compile();
 	TestTrue(TEXT("The replaced user widget compiles"), Fixture.IsCompiled());
+	return !HasAnyErrors();
+}
+
+// Widget animations: the tracks of the replaced widget and of the slots of its children.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceAnimationTest,
+	"TurboMCP.Widget.ClassReplaceAnimations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceAnimationTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.Root)) return false;
+	UTextBlock* Title = Fixture.Place<UTextBlock>(TEXT("Title"), true);
+	Fixture.Place<UTextBlock>(TEXT("Tinted"), true);
+	Fixture.Place<UTextBlock>(TEXT("Marked"), true);
+	const FAnimated Fade = Fixture.Animate(TEXT("Fade"), Title);
+	UMovieSceneFloatTrack* Opacity = Fade.MovieScene->AddTrack<UMovieSceneFloatTrack>(Fade.Guid);
+	Opacity->SetPropertyNameAndPath(TEXT("RenderOpacity"), TEXT("RenderOpacity"));
+	const FAnimated Tint = Fixture.Animate(TEXT("Tint"), Fixture.Find(TEXT("Tinted")));
+	Tint.MovieScene->AddTrack<UMovieSceneColorTrack>(Tint.Guid)->SetPropertyNameAndPath(TEXT("ColorAndOpacity"), TEXT("ColorAndOpacity"));
+	const FAnimated Mark = Fixture.Animate(TEXT("Mark"), Fixture.Find(TEXT("Marked")));
+	Mark.MovieScene->AddTrack<UMovieSceneEventTrack>(Mark.Guid);
+	Fixture.Compile();
+	const FString EditableText = TEXT("/Script/UMG.EditableText");
+
+	const FString NoProperty = Fixture.Preview(TEXT("Tinted"), EditableText);
+	AddInfo(NoProperty);
+	TestTrue(TEXT("A track without a matching property refuses with its animation"), NoProperty.StartsWith(TEXT("refused:")) && NoProperty.Contains(TEXT("animation Tint of the widget, track ColorAndOpacity"))
+		&& HasCode(NoProperty, TEXT("widget_class_incompatible")));
+	const FString UnknownTrack = Fixture.Preview(TEXT("Marked"), EditableText);
+	TestTrue(TEXT("A track of an unchecked class refuses"), UnknownTrack.StartsWith(TEXT("refused:")) && UnknownTrack.Contains(TEXT("(MovieSceneEventTrack): this tool cannot check")));
+
+	const FString Token = TokenOf(Fixture.Preview(TEXT("Title"), EditableText));
+	Opacity->SetPropertyNameAndPath(TEXT("ToolTipText"), TEXT("ToolTipText"));
+	TestTrue(TEXT("A changed track makes the token stale"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Fixture.Asset, TEXT("Title"), EditableText, Token), TEXT("stale_preview")));
+	Opacity->SetPropertyNameAndPath(TEXT("RenderOpacity"), TEXT("RenderOpacity"));
+	const FString Kept = Fixture.Edit(TEXT("Title"), EditableText);
+	AddInfo(Kept);
+	const FMovieScenePossessable* Animated = Fade.MovieScene->FindPossessable(Fade.Guid);
+	TestTrue(TEXT("The edit keeps the track and updates the recorded class"), Kept.StartsWith(TEXT("edited:")) && Fade.MovieScene->FindBinding(Fade.Guid)->GetTracks().Contains(Opacity)
+		&& Animated->GetLoadedPossessedObjectClass() == UEditableText::StaticClass());
+	TestTrue(TEXT("One undo runs"), GEditor->UndoTransaction());
+	Animated = Fade.MovieScene->FindPossessable(Fade.Guid);
+	TestTrue(TEXT("The undo restores the recorded class"), Fixture.Find(TEXT("Title")) == Title && Animated->GetLoadedPossessedObjectClass() == UTextBlock::StaticClass());
+
+	// An animation of a child slot depends on the slot class of the new panel.
+	const FAnimated Slide = Fixture.Animate(TEXT("Slide"), Title, Title->Slot);
+	Slide.MovieScene->AddTrack<UMovieSceneMarginTrack>(Slide.Guid)->SetPropertyNameAndPath(TEXT("Padding"), TEXT("Padding"));
+	const FString LostSlot = Fixture.Preview(*Fixture.Root->GetName(), TEXT("/Script/UMG.CanvasPanel"));
+	AddInfo(LostSlot);
+	TestTrue(TEXT("An animated slot value without a match refuses"), LostSlot.StartsWith(TEXT("refused:")) && LostSlot.Contains(TEXT("animation Slide of the slot of child Title, track Padding")));
+	const FString KeptSlot = Fixture.Edit(*Fixture.Root->GetName(), TEXT("/Script/UMG.HorizontalBox"));
+	AddInfo(KeptSlot);
+	TestTrue(TEXT("An animated slot value with a match is kept"), KeptSlot.StartsWith(TEXT("edited:")) && KeptSlot.Contains(TEXT("\"outcome\": \"changed\""))
+		&& Slide.MovieScene->FindPossessable(Slide.Guid)->GetLoadedPossessedObjectClass() == UHorizontalBoxSlot::StaticClass());
+	Fixture.Compile();
+	TestTrue(TEXT("The animated widgets compile"), Fixture.IsCompiled());
 	return !HasAnyErrors();
 }
 #endif

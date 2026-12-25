@@ -17,7 +17,9 @@
 #include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 
+#include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationBinding.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
@@ -43,7 +45,11 @@
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/SecureHash.h"
+#include "MovieScene.h"
+#include "MovieSceneBinding.h"
+#include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
+#include "Tracks/MovieScenePropertyTrack.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
@@ -111,6 +117,16 @@ struct FSlotContent
 	UWidget* Content = nullptr;
 };
 
+/** One animated object whose class changes. The animation records the class, so the edit updates the record. */
+struct FAnimatedObject
+{
+	UMovieScene* MovieScene = nullptr;
+	FGuid Binding;
+	/** The recorded class before the edit. The rollback check compares it. */
+	const UClass* OldRecord = nullptr;
+	UClass* NewClass = nullptr;
+};
+
 struct FPlan
 {
 	UWidgetBlueprint* Blueprint = nullptr;
@@ -124,6 +140,7 @@ struct FPlan
 	TArray<FChild> Children;
 	TArray<FRetarget> Retargets;
 	TArray<FSlotContent> SlotContents;
+	TArray<FAnimatedObject> AnimatedObjects;
 	/** Graph nodes whose links and pin identities the edit must keep: getters, their readers and bound events. */
 	TArray<UEdGraphNode*> Nodes;
 	TArray<FString> Lines;
@@ -600,6 +617,114 @@ void PlanGraphs(FPlan& Plan)
 	for (const UEdGraphNode* Node : Plan.Nodes) Plan.State += LinkState(Node) + TEXT("\n");
 }
 
+/** Empty when the new class has a setter that an animation can call instead of the setter of the old class. */
+FString WhySetterDiffers(const FProperty* Old, const UClass* OldClass, const UClass* NewClass, FName PropertyName)
+{
+	const FProperty* New = NewClass->FindPropertyByName(Old->GetFName());
+	// The sequencer calls the setter of the property, or a function named Set<Property> without the b of a bool.
+	if (New->HasSetter()) return FString();
+	FString Name = PropertyName.ToString();
+	if (Old->IsA<FBoolProperty>()) Name.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);
+	const FName Setter(*(TEXT("Set") + Name));
+	const UFunction* OldSetter = OldClass->FindFunctionByName(Setter);
+	const UFunction* NewSetter = NewClass->FindFunctionByName(Setter);
+	if (NewSetter == nullptr && (OldSetter != nullptr || Old->HasSetter()))
+		return FString::Printf(TEXT("%s has no setter for %s, so the animation would not update the widget"), *NewClass->GetName(), *PropertyName.ToString());
+	if (NewSetter != nullptr && OldSetter != nullptr && !NewSetter->IsSignatureCompatibleWith(OldSetter))
+		return FString::Printf(TEXT("%s.%s has another signature"), *NewClass->GetName(), *Setter.ToString());
+	return FString();
+}
+
+/** The class that the animation records for an animated object. Does not load it. */
+const UClass* RecordedClass(UMovieScene* MovieScene, const FGuid& Binding)
+{
+	const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Binding);
+	return Possessable ? Possessable->GetLoadedPossessedObjectClass() : nullptr;
+}
+
+/**
+ * Plans one animation binding of an object whose class changes: the replaced widget, or the slot of one of its children.
+ * The binding finds the object by the widget name, so only the tracks depend on the class.
+ */
+void PlanAnimation(FPlan& Plan, const UWidgetAnimation& Animation, const FWidgetAnimationBinding& Binding, const FString& Owner,
+	const UObject* Old, UClass* NewClass, const TArray<FCopy>& Copies, const TCHAR* Code)
+{
+	const FString Prefix = FString::Printf(TEXT("animation %s of %s"), *Animation.GetName(), *Owner);
+	if (Binding.DynamicBinding.Function != nullptr)
+	{
+		Plan.Block(Code, FString::Printf(TEXT("%s: the function %s resolves the animated object at run time, and this tool cannot check it"), *Prefix, *Binding.DynamicBinding.Function->GetName()));
+		return;
+	}
+	UMovieScene* MovieScene = Animation.GetMovieScene();
+	const FMovieSceneBinding* SceneBinding = MovieScene ? MovieScene->FindBinding(Binding.AnimationGuid) : nullptr;
+	Plan.Add(FString::Printf(TEXT("%s: binding %s kept by name, %d tracks"), *Prefix, *Binding.AnimationGuid.ToString(EGuidFormats::Digits), SceneBinding ? SceneBinding->GetTracks().Num() : 0));
+	if (SceneBinding == nullptr) return;
+	const UClass* OldClass = Old->GetClass();
+	for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
+	{
+		if (Track == nullptr) continue;
+		FString Path;
+		FName PropertyName;
+		const UMovieSceneWidgetMaterialTrack* MaterialTrack = Cast<UMovieSceneWidgetMaterialTrack>(Track);
+		if (const UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(Track))
+		{
+			Path = PropertyTrack->GetPropertyPath().ToString();
+			PropertyName = PropertyTrack->GetPropertyName();
+		}
+		else if (MaterialTrack != nullptr)
+			Path = FString::JoinBy(MaterialTrack->GetBrushPropertyNamePath(), TEXT("."), [](FName Name) { return Name.ToString(); });
+		else
+		{
+			Plan.Block(Code, FString::Printf(TEXT("%s, track %s (%s): this tool cannot check what the track uses"), *Prefix, *Track->GetTrackName().ToString(), *Track->GetClass()->GetName()));
+			continue;
+		}
+		const FString Label = FString::Printf(TEXT("%s, track %s (%s)"), *Prefix, *Path, *Track->GetClass()->GetName());
+		// The same type of the first member gives the same type to each nested member of the path.
+		int32 HeadLength = 0;
+		while (HeadLength < Path.Len() && Path[HeadLength] != TEXT('.') && Path[HeadLength] != TEXT('[')) ++HeadLength;
+		const FProperty* Property = OldClass->FindPropertyByName(FName(*Path.Left(HeadLength)));
+		FString Why = WhyTypeDiffers(Property, NewClass);
+		if (Why.IsEmpty() && MaterialTrack == nullptr) Why = WhySetterDiffers(Property, OldClass, NewClass, PropertyName);
+		// A material track changes the material that the value holds, so the new widget must get the same value.
+		if (Why.IsEmpty() && MaterialTrack != nullptr && !Copies.ContainsByPredicate([Property](const FCopy& Copy) { return Copy.From == Property; })
+			&& !SameValue(Property, Old, NewClass->FindPropertyByName(Property->GetFName()), NewClass->GetDefaultObject()))
+			Why = FString::Printf(TEXT("the default material value of %s differs"), *NewClass->GetName());
+		if (Why.IsEmpty()) Plan.Add(Label + TEXT(": kept, the new class has the same animated property"));
+		else Plan.Block(Code, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+	}
+	if (MovieScene->FindPossessable(Binding.AnimationGuid) != nullptr)
+		Plan.AnimatedObjects.Add({MovieScene, Binding.AnimationGuid, RecordedClass(MovieScene, Binding.AnimationGuid), NewClass});
+}
+
+void PlanAnimations(FPlan& Plan)
+{
+	const FName Name = Plan.Old->GetFName();
+	for (const UWidgetAnimation* Animation : Plan.Blueprint->Animations)
+	{
+		if (Animation == nullptr) continue;
+		for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
+		{
+			if (Binding.bIsRootWidget) continue;
+			// WidgetName names the widget. SlotWidgetName is set when the animated object is the slot that holds this widget.
+			const bool bSlot = !Binding.SlotWidgetName.IsNone();
+			if (Binding.WidgetName == Name)
+			{
+				if (bSlot) Plan.Add(FString::Printf(TEXT("animation %s of the parent slot: kept, the slot object stays"), *Animation->GetName()));
+				else PlanAnimation(Plan, *Animation, Binding, TEXT("the widget"), Plan.Old, Plan.NewClass, Plan.Copies, IncompatibleCode);
+				continue;
+			}
+			if (!bSlot) continue;
+			const FChild* Child = Plan.Children.FindByPredicate([&Binding](const FChild& Item) { return Item.Widget->GetFName() == Binding.WidgetName; });
+			if (Child == nullptr) continue;
+			const FString Owner = FString::Printf(TEXT("the slot of child %s"), *Child->Widget->GetName());
+			if (Child->bSameSlotClass)
+				Plan.Add(FString::Printf(TEXT("animation %s of %s: kept, the slot class stays"), *Animation->GetName(), *Owner));
+			else
+				PlanAnimation(Plan, *Animation, Binding, Owner, Child->OldSlot, CastChecked<UPanelWidget>(Plan.NewClass->GetDefaultObject())->GetSlotClass(), Child->SlotCopies, UnsafeCode);
+		}
+	}
+}
+
 /** Plans designer bindings, animations, navigation, desired focus and extension references. */
 void PlanDesignerReferences(FPlan& Plan)
 {
@@ -620,32 +745,7 @@ void PlanDesignerReferences(FPlan& Plan)
 		else
 			Plan.Block(IncompatibleCode, Label + FString::Printf(TEXT(": %s has no bindable delegate for %s with the same signature"), *Plan.NewClass->GetName(), *Binding.PropertyName.ToString()));
 	}
-	for (const UWidgetAnimation* Animation : Plan.Blueprint->Animations)
-	{
-		if (Animation == nullptr) continue;
-		for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
-		{
-			if (Binding.WidgetName == Name && Binding.SlotWidgetName.IsNone())
-			{
-				// Property tracks name members of the bound class. This tool does not check or move them.
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("animation %s binds the widget, and this tool does not convert animation tracks"), *Animation->GetName()));
-				continue;
-			}
-			if (Binding.SlotWidgetName == Name)
-			{
-				Plan.Add(FString::Printf(TEXT("animation %s binds the parent slot: kept, the slot object stays"), *Animation->GetName()));
-				continue;
-			}
-			for (const FChild& Child : Plan.Children)
-			{
-				if (Binding.SlotWidgetName != Child.Widget->GetFName()) continue;
-				if (Child.bSameSlotClass)
-					Plan.Add(FString::Printf(TEXT("animation %s binds the slot of child %s: kept, the slot class stays"), *Animation->GetName(), *Child.Widget->GetName()));
-				else
-					Plan.Block(UnsafeCode, FString::Printf(TEXT("animation %s binds the slot of child %s, and the slot class changes"), *Animation->GetName(), *Child.Widget->GetName()));
-			}
-		}
-	}
+	PlanAnimations(Plan);
 	int32 Navigation = 0;
 	Plan.Blueprint->WidgetTree->ForEachWidget([&Navigation, Name](UWidget* Item)
 	{
@@ -1056,6 +1156,8 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 	const INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(New);
 	for (const FSlotContent& Item : Plan.SlotContents)
 		if (NewHost == nullptr || NewHost->GetContentForSlot(Item.SlotName) != Item.Content) Failed.Add(FString::Printf(TEXT("named slot %s does not hold %s"), *Item.SlotName.ToString(), *Item.Content->GetName()));
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+		if (RecordedClass(Item.MovieScene, Item.Binding) != Item.NewClass) Failed.Add(FString::Printf(TEXT("%s does not record the new class"), *Item.MovieScene->GetPathName()));
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 	{
 		const UEdGraphNode* Node = Plan.Nodes[Index];
@@ -1085,6 +1187,8 @@ bool VerifyRestored(const FPlan& Plan, const FSnapshot& Before, const UWidget* N
 	const INamedSlotInterface* OldHost = Cast<INamedSlotInterface>(Plan.Old);
 	for (const FSlotContent& Item : Plan.SlotContents)
 		if (OldHost->GetContentForSlot(Item.SlotName) != Item.Content) return false;
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+		if (RecordedClass(Item.MovieScene, Item.Binding) != Item.OldRecord) return false;
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 		if (LinkState(Plan.Nodes[Index]) != Before.Links[Index]) return false;
 	for (const FRetarget& Retarget : Plan.Retargets)
@@ -1126,6 +1230,8 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 		// The slot guid lets the engine follow a later rename of the slot.
 		if (UUserWidget* NewUserWidget = Cast<UUserWidget>(New)) NewUserWidget->AssignGUIDToBindings();
 	}
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+		Item.MovieScene->FindPossessable(Item.Binding)->SetPossessedObjectClass(Item.NewClass);
 
 	for (const FRetarget& Retarget : Plan.Retargets)
 	{
@@ -1217,6 +1323,11 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 		Child.Widget->Modify();
 		Child.OldSlot->SetFlags(RF_Transactional);
 		Child.OldSlot->Modify();
+	}
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+	{
+		Item.MovieScene->SetFlags(RF_Transactional);
+		Item.MovieScene->Modify();
 	}
 	for (const FRetarget& Retarget : Plan.Retargets)
 	{
