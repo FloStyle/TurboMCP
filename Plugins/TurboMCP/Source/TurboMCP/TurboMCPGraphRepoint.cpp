@@ -375,6 +375,10 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 			Out.Code = TEXT("target_not_created");
 			return false;
 		}
+		// The spawn uses the graph origin. Below its source, the new node is near the readers that it takes over.
+		constexpr int32 NewNodeOffsetY = 240;
+		Target->NodePosX = Source->NodePosX;
+		Target->NodePosY = Source->NodePosY + NewNodeOffsetY;
 		Out.Effects.Add(TEXT("graph_node_created"));
 	}
 	else
@@ -524,6 +528,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 				                   Out.BaselineDiagnosticCount, Out.AfterDiagnosticCount)
 				: TEXT(""));
 	}
+	if (P.bCreateTarget) Report += FString::Printf(TEXT("\nnew node position: (%d, %d)"), Target->NodePosX, Target->NodePosY);
     // Commit only after the complete result has been checked.
     Tx.Reset();
     DirtyGuard.bKeepChange = true;
