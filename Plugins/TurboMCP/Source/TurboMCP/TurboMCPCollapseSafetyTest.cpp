@@ -496,4 +496,20 @@ bool FTurboMCPCollapseReadsTest::RunTest(const FString&)
 	TestTrue(TEXT("The edit has the warning: ") + Edit, Edit.StartsWith(TEXT("changed:")) && Warnings(Edit) == 1);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseThreadSafeTest, "TurboMCP.Workflow.CollapseThreadSafe", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseThreadSafeTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	F.Entry->MetaData.bThreadSafe = true;
+	UK2Node_CallFunction* Add = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+	F.Link(F.Entry, ThenPin, F.Result, ExecPin);
+	F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, F.Result, TEXT("Out"));
+	const FString Edit = F.Edit({Add});
+	TestTrue(TEXT("Collapse: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+	TestTrue(TEXT("The new function is thread-safe"), GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(F.Blueprint->FunctionGraphs.Last()));
+	FKismetEditorUtilities::CompileBlueprint(F.Blueprint);
+	TestTrue(TEXT("The Blueprint compiles"), F.Blueprint->Status == BS_UpToDate);
+	return true;
+}
 #endif
