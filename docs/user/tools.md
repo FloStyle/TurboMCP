@@ -180,8 +180,8 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPCompile` | Compile up to 25 named assets and report compiler and engine diagnostics; does not save |
 | `EditTurboMCPSave` | Write named asset packages to disk, including packages whose dirty flag is clear; does not explicitly compile |
 | `EditTurboMCPSaveWithoutThumbnail` | Write named asset packages directly to disk without refreshing thumbnails; does not explicitly compile |
-| `EditTurboMCPEnumAdd` | Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no tool-owned undo transaction, explicit Blueprint compile or save |
-| `EditTurboMCPVarsAdd` | Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, can leave partial changes without rollback, and does not perform a full compile or save or create a dedicated undo transaction |
+| `EditTurboMCPEnumAdd` | Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no undo step, explicit Blueprint compile or save |
+| `EditTurboMCPVarsAdd` | Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, and does not perform a full compile or save. One undo removes all variables of the call; an editor failure undoes the whole list |
 | `EditTurboMCPVariableRemove` | Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally |
 | `EditTurboMCPVariableRename` | Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving |
 | `EditTurboMCPLocalVariableRemove` | Remove one unused local declaration from an exact owned function |
@@ -193,9 +193,9 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPWidgetClassReplace` | Replace the class of one placed designer widget and keep its identity, in one undo transaction |
 | `EditTurboMCPWidgetRename` | Rename an existing designer widget using Unreal's undoable editor operation |
 | `EditTurboMCPWidgetsAsVars` | Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save. One undo restores the flags |
-| `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
+| `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save. An event override and a function override are one undo step each |
 | `EditTurboMCPOverrideRemove` | Delete an override event node or an entire override function graph and its contents; uses an undo transaction, may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save |
-| `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save or provide a dedicated undo transaction |
+| `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function |
 | `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
 | `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings |
 | `EditTurboMCPWidgetBindAdd` | Add or replace a single-cast designer binding after checking the reflected function signature and property purity |
@@ -237,7 +237,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPDataTableRows` | Set or remove DataTable rows in an undo transaction; removals discard row data and edits may run editor callbacks and mark the package dirty; does not explicitly compile or save |
 | `EditTurboMCPGraphCopy` | Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save |
 | `EditTurboMCPGraphCollapse` | Extract a supported selection into a new function |
-| `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory within an undo transaction in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save |
+| `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save. The new asset has no undo step |
 | `EditTurboMCPStructFields` | Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data; does not save |
 | `EditTurboMCPVcsCheckout` | Request provider checkout per asset; may contact the server and change source-control or file state, with no automatic rollback of partial success and no asset compile/save request |
 
