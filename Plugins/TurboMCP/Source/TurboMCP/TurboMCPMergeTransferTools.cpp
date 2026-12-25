@@ -248,7 +248,8 @@ static FString Members(const FString& Source,const FString& Target,const FString
         auto& Copy=Copies.Add_GetRef(*V);
         if(V->VarType.PinCategory!=UEdGraphSchema_K2::PC_MCDelegate && S->GeneratedClass){
             const FProperty* P=FindFProperty<FProperty>(S->GeneratedClass,V->VarName);UObject* CDO=S->GeneratedClass->GetDefaultObject();
-            if(P && CDO){Copy.DefaultValue.Reset();P->ExportTextItem_Direct(Copy.DefaultValue,P->ContainerPtrToValuePtr<void>(CDO),nullptr,CDO,PPF_None);}
+            // The compiler reads this text with the matching PropertyValueFromString. ExportText gives a form that it drops.
+            if(P && CDO)FBlueprintEditorUtils::PropertyValueToString(P,reinterpret_cast<const uint8*>(CDO),Copy.DefaultValue,CDO);
         }
     } // Source descriptors survive target structural refreshes.
     for(const auto& V:Copies)
