@@ -1,8 +1,16 @@
 """Validate capture numeric refusals and layout text on a disposable fixture using a rendered editor."""
 import re
+import runpy
+from pathlib import Path
 from tmcp import Session, LOOK_TOOLSET
 session = Session()
 session.connect()
+support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
+session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+for name in ("TurboMCP.Layout.ReportScope",):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 args = {"asset": "/Game/Tests/BP_NodeTest", "graphName": "EventGraph"}
 report_args = dict(args, scope="")
 report = session.call(LOOK_TOOLSET, "LookTurboMCPLayoutReport", report_args)
