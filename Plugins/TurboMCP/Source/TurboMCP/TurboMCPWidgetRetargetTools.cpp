@@ -7,7 +7,11 @@
 
 #include "Tools/TurboMCPToolsets.h"
 
+#include "TurboMCPResult.h"
 #include "TurboMCPToolError.h"
+#include "TurboMCPTransactionGuard.h"
+
+#include "Editor.h"
 
 #include "Containers/UnrealString.h"
 
@@ -31,6 +35,10 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetRetarget(const FString& As
 
 FString UTurboMCPEditToolset::EditTurboMCPWidgetRetarget(const FString& Asset)
 {
+	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
+	{
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: binding removal requires an idle editor outside PIE and active transactions. No binding changed."));
+	}
 	FTurboMCPWidgetRetarget::FPlan Plan;
 	FString Error;
 	if (!FTurboMCPWidgetRetarget::Plan(Asset, Plan, Error))

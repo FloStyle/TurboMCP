@@ -4,6 +4,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPInheritedValues.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Blueprint/WidgetTree.h"
@@ -13,7 +14,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
-#include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 
@@ -203,16 +203,13 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	if (!Problems.IsEmpty())
 		return Refuse(TEXT("invalid_value"), Header + TEXT("\n") + FString::Join(Problems, TEXT("\n")));
 
-	// The Details panel gives a new class default to each loaded object that still has the old one.
-	// Without it, a level saved later stores the old value as an override.
 	TSet<UObject*> InstanceSet;
 	if (!bWidget)
 	{
 		for (FPlannedValue& Item : Planned)
 		{
 			if (Item.bUnchanged) continue;
-			PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue(Item.Property, Target, Item.Inheriting);
-			Item.Inheriting.RemoveAll([](const UObject* Instance) { return !IsValid(Instance); });
+			TurboMCPInheritedValues::Collect(Target, MakeArrayView(&Item.Property, 1), Item.Inheriting);
 			InstanceSet.Append(Item.Inheriting);
 		}
 	}
@@ -263,21 +260,13 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	for (FPlannedValue& Item : Planned)
 	{
 		if (Item.bUnchanged) continue;
-		// PreEditChange calls Modify, so each object is in the transaction before its first change.
-		Target->PreEditChange(Item.Property);
-		Item.Property->CopyCompleteValue(Item.Property->ContainerPtrToValuePtr<void>(Target), Item.Requested->Get());
-		FPropertyChangedEvent TargetEvent(Item.Property, EPropertyChangeType::ValueSet);
-		Target->PostEditChangeProperty(TargetEvent);
+		const TConstArrayView<FProperty*> Path = MakeArrayView(&Item.Property, 1);
+		TurboMCPInheritedValues::Write(Target, Path, Item.Requested->Get());
 		for (UObject* Instance : Item.Inheriting)
 		{
 			// An earlier notification can rerun a construction script and destroy this instance.
 			// The read-back below counts it as a mismatch, so skip the write and its notifications here.
-			if (!IsValid(Instance)) continue;
-			if (Instance->HasAnyFlags(RF_ClassDefaultObject)) Instance->SetFlags(RF_Transactional);
-			Instance->PreEditChange(Item.Property);
-			Item.Property->CopyCompleteValue(Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get());
-			FPropertyChangedEvent InstanceEvent(Item.Property, EPropertyChangeType::ValueSet);
-			Instance->PostEditChangeProperty(InstanceEvent);
+			if (IsValid(Instance)) TurboMCPInheritedValues::Write(Instance, Path, Item.Requested->Get());
 		}
 	}
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
