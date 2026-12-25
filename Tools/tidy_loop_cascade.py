@@ -942,8 +942,10 @@ def record_routing_candidate(call, evidence, persist, case='J2'):
     row['undo_restored'] = read_positions(call, asset, graph) == row['before_positions'] and read_complete_graph(call, asset, graph) == row['before_graph']
     record_wire_checks(evidence, 'routing ' + case, row['preview_geometry'],
                        row['after_positions'] if case == 'cascade' else None, 300)
-    if case == 'cascade' and row['edit_measures']['diagonal execution length']['after'] != 0:
-        evidence['wire_problems'].append('routing cascade: an execution wire stays diagonal')
+    if case == 'cascade':
+        for measure in ('unrelated box crossings', 'execution segment crossings', 'diagonal execution length'):
+            if row['edit_measures'][measure]['after'] != 0:
+                evidence['wire_problems'].append(f"routing cascade: {measure} is {row['edit_measures'][measure]['after']}, not 0")
     persist()
     if not row['undo_restored']:
         raise RuntimeError('Routing undo did not restore original graph and coordinates')
@@ -1207,6 +1209,8 @@ def record_compact_candidates(call, evidence, persist, comments_only=False):
         row['after_positions']=read_positions(call,asset,graph)
         row['reader_equal']=row['after_graph']==row['before_graph']
         if not selection:
+            if row['compact_measures']['execution segment crossings']['after'] != 0:
+                evidence.setdefault('wire_problems', []).append(name + ': execution wires cross')
             record_wire_checks(evidence, name, row['preview_geometry'],
                                row['after_positions'] if graph == 'LoopCascade' else None, 300)
             row['second_preview'] = call('PreviewTurboMCPGraphTidy', **args).splitlines()[:3]

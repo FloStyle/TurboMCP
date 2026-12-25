@@ -5864,6 +5864,8 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
             }
         // The blocker of the candidate that got furthest is the reason a skipped route reports.
         int32 BlockedStep=-1; const TCHAR* BlockedKind=nullptr; FObstacle BlockedBy{0,0,0,0,INDEX_NONE};
+        // A half unit of rounding must not put the end of a drop below another wire of the same execution input.
+        const bool bDropsToMerge=B.Y>A.Y && Wire.InputPin->LinkedTo.Num()>1 && Wire.InputPin->PinType.PinCategory==TEXT("exec");
         for(TArray<FVector2D>& Candidate:Candidates)
         {
             const TCHAR* HitKind=nullptr; FObstacle HitBy{0,0,0,0,INDEX_NONE}; int32 HitStep=-1;
@@ -5880,7 +5882,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                     || Position.Y<MIN_int32 || Position.Y>MAX_int32)
                 { bRepresentable=false; break; }
                 Position.X=FMath::RoundToDouble(Position.X);
-                Position.Y=FMath::RoundToDouble(Position.Y);
+                Position.Y=bDropsToMerge?FMath::CeilToDouble(Position.Y-0.5):FMath::RoundToDouble(Position.Y);
             }
             if(!bRepresentable) continue;
             bool bClear=true; double Length=0; FVector2D Previous=A;
