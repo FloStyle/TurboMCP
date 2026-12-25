@@ -843,6 +843,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
     {
         FString ScratchReport, MeasureError;
         if (!Preflight(OutPlan, ScratchReport, MeasureError, &OutPlan)) OutPlan.Refusals.Add(MeasureError);
+        else if (!OutPlan.bInsertion) OutPlan.ScratchReport = MoveTemp(ScratchReport);
     }
     if (OutPlan.bPlacementRequested && OutPlan.bAcceptable())
     {
@@ -1010,7 +1011,7 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
         return false;
     }
     FString PreflightReport;
-    if (!Preflight(InPlan, PreflightReport, OutError)) return false;
+    if (InPlan.ScratchReport.IsEmpty() && !Preflight(InPlan, PreflightReport, OutError)) return false;
     return ExecuteGraph(InPlan, Blueprint, Graph, OutReport, OutError, false, bJoinCallerTransaction);
 }
 
