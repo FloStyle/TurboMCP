@@ -449,6 +449,8 @@ bool FTurboMCPCollapseFailureTest::RunTest(const FString&)
 		TArray<FString> Issues;
 		return FTurboMCPGraphText::EditSnapshot(*F.Blueprint, *F.Graph, Body, Issues);
 	};
+	const FString Chain = F.Preview({First, Middle, Last});
+	TestTrue(TEXT("The preview counts each internal wire one time: ") + Chain, Chain.Contains(TEXT("internal links to re-make (2)")));
 	const FString Before = State();
 	const int32 Functions = F.Blueprint->FunctionGraphs.Num();
 	F.Package->SetDirtyFlag(false);
