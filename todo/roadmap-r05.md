@@ -13,7 +13,7 @@ Review: source-reviewed
 Verify transaction ownership, readiness, baseline diagnostics, independent read-back, rollback outcomes and persistence separation. The batch source currently emits unchanged even if rollback fails and defers its final compile. Its baseline test preserves incomplete behavior. Produce the smallest ordered repairs for ARC03-ARC09.
 
 ## Scope
-TurboMCPMutation, Rollback, Compile, GraphRepoint, BatchEditTools and read-only dirty-state callers. No general multi-asset batch expansion.
+Rollback, TransactionGuard, Compile, GraphRepoint, BatchEditTools and read-only dirty-state callers. No general multi-asset batch expansion.
 
 ## Dependencies
 R04
@@ -55,7 +55,6 @@ Deliver ordered specs: core ownership, strict batch planning, final compile/rest
 
 Reviewed at private main `6aee9dfd92a4c06a73e89c091973f982d715b7a2`. These source findings do not certify runtime behavior. Source links open the current file; line numbers refer to the reviewed revision.
 
-- [Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp](../Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp)
 - [Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRepoint.cpp](../Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphRepoint.cpp#L525)
 - [Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp](../Plugins/TurboMCP/Source/TurboMCP/TurboMCPBatchEditTools.cpp#L21)
 - [Plugins/TurboMCP/Source/TurboMCP/TurboMCPRollback.cpp](../Plugins/TurboMCP/Source/TurboMCP/TurboMCPRollback.cpp)

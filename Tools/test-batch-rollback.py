@@ -5,7 +5,7 @@ from pathlib import Path
 from tmcp import Session
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-NAMES = ("TurboMCP.Batch.PostMutationFailure", "TurboMCP.Batch.HostCaptureFailure", "TurboMCP.Mutation.CoordinatorStateMachine",
+NAMES = ("TurboMCP.Batch.PostMutationFailure", "TurboMCP.Batch.HostCaptureFailure", "TurboMCP.Rollback.Outcomes",
          "TurboMCP.Mutation.SharedContract", "TurboMCP.Compile.BaselineRule", "TurboMCP.Compile.Baseline")
 session = Session()
 session.connect()
