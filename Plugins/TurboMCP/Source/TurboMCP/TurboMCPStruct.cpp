@@ -632,7 +632,7 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 			}
 			else if (LowerKey == TEXT("category"))
 			{
-				// Apply stores this as FName; refuse before any struct mutation.
+				// The details panel makes a name from the category text, so the text has the limit of a name.
 				if (OptionValue.Len() >= NAME_SIZE)
 				{
 					OutError = FString::Printf(TEXT("category on field '%s' exceeds the maximum name length of %d characters."), *Name, NAME_SIZE - 1);
