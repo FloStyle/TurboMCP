@@ -46,6 +46,16 @@ The merge to `main` closes #4, #64 and #69. Each other issue stays open, because
 - `EditTurboMCPDataTableRows` applies a set and a remove of one row in the given order. The edit refuses a table that changed after planning.
 - A failed batch edit inside a host undo capture reports `rollback=host_undo_required` and does not block later edits.
 - `EditTurboMCPWidgetClassReplace` needs the confirmation of its preview. It refuses each authored value, reference or child that has no match on the new class.
+- A struct field edit reads types as the struct creation does. `float` is single precision and `double` is double precision. In 2.0.0, a field edit with `float` stored double precision. Such a field stays double until an edit names `float`. The preview then reports the change of precision, and the default stays.
+- A struct field edit can omit the type, for example `Weight: tooltip=Kg`. The field then keeps its exact type.
+- A struct field edit that fails is rolled back. The preview refuses a default that does not fit the type.
+- Expose on Spawn uses the metadata of the details panel. A variable that 2.0.0 exposed shows a `repair` line in the preview. The next edit of its Expose on Spawn value makes it visible in the details panel.
+- Variable defaults are stored in the form that the compiler reads. A default that the compiler cannot read exactly is refused. The integer `010` is ten.
+- A name or a path has at most 896 characters. Before, a name of 1024 characters stopped the editor.
+- `EditTurboMCPVariableRemove` and `EditTurboMCPVariableRename` refuse a variable that a bound event uses.
+- `EditTurboMCPFunctionRename` updates RepNotify variables and the local variables of child overrides. It lists text that names the function, for example in a timer node.
+- `PreviewTurboMCPLocalVars` and `EditTurboMCPLocalVars` refuse an empty graph name and list the functions.
+- One undo restores a function that `EditTurboMCPFunctionRemove` removed.
 
 ## Evidence
 
