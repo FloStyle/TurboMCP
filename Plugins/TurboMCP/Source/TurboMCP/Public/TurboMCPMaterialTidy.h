@@ -192,8 +192,8 @@ public:
 	/**
 	 * Writes the layout and checks the expression identities and the wiring. Does not compile.
 	 *
-	 * Returns the report. A layout that added or removed an expression, or that changed a connection, is
-	 * REPORTED AS A FAILURE with the difference named - never as a success with a note.
+	 * Returns the report. A changed expression set or a changed connection is a failure, never a success with
+	 * a note.
 	 */
 	static FString Apply(const FPlan& InPlan);
 };

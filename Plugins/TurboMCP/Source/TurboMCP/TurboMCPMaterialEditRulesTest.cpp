@@ -243,7 +243,7 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
     // Tidy moves expressions out of the boxes of the author: the preview names each box, and no such box changes.
     {
         FFixture Fixture;
-        // The left edge of the first planned column. An earlier version resized a box of the author there.
+        // The left edge of the first planned column. Tidy must not resize a box of the author there.
         const int32 PlannedLeft = -FMath::RoundToInt(FTurboMCPMaterialTidy::FitPadding);
         UMaterialExpressionComment* Boxes[] = {Fixture.AddBox(PlannedLeft, 2000, 500, 500, TEXT("Wind")), Fixture.AddBox(3000, 2000, 500, 500, TEXT("2: Wetness"))};
         auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(100, 2100);

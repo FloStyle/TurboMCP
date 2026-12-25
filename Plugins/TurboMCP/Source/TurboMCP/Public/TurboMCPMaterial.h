@@ -142,7 +142,7 @@ public:
 	/**
 	 * Why the graph edits must not run on this material: it has a collapsed graph. Empty when it has none.
 	 *
-	 * The collapsed node shares its inputs with hidden reroutes, so an edit counts one input two times and can
+	 * The collapsed node shares its inputs with hidden reroutes. An edit counts one such input two times and can
 	 * delete a reroute that the node needs. New nodes would also go to the wrong graph.
 	 */
 	static FString CollapsedGraphRefusal(const FPlan& InPlan);
