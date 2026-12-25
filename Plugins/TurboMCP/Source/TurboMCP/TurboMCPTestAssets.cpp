@@ -66,7 +66,7 @@ namespace
 			});
 		}
 	};
-	const FLeakCheck GLeakCheck;
+	FLeakCheck GLeakCheck;
 }
 
 FTurboMCPTestAssets::FTurboMCPTestAssets()
