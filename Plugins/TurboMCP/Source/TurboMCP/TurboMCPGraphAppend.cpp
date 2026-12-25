@@ -758,6 +758,28 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 		}
 	}
 
+	// Append never writes a value on an existing node. Refuse a value that differs from the node, because the caller
+	// expects it. Only the Append tools request placement. Patch shares this plan, and it writes these values.
+	if (bRequestPlacement)
+	{
+		const UEdGraphSchema_K2* K2Schema = Cast<UEdGraphSchema_K2>(Graph->GetSchema());
+		for (const FNewNode& Form : OutPlan.Nodes)
+		{
+			UEdGraphNode* Existing = Form.bLinksToExisting && K2Schema != nullptr ? TurboMCPGraphScratch::Find(Graph, Form.ExistingNodeId) : nullptr;
+			if (Existing == nullptr) continue;
+			for (const TurboMCPGraphTextLex::FPinForm& Pin : Form.Pins)
+			{
+				if (TurboMCPGraphTextLex::ValueIsALink(Pin.Value) || Pin.Value.IsEmpty() || Pin.Value == TEXT("self")) continue;
+				const UEdGraphPin* Current = Existing->FindPin(FName(*Pin.Name), EGPD_Input);
+				TurboMCPPinLiteral::FValue Value;
+				FString Unused;
+				if (Current != nullptr && TurboMCPPinLiteral::Parse(*K2Schema, *Current, Unquote(Pin.Value), Value, Unused) && Value.Matches(*Current)) continue;
+				OutPlan.Refusals.Add(FString::Printf(TEXT("line %d, column %d: the form names the existing node '%s', and Append does not support a new value on its pin '%s'. ")
+					TEXT("Use PreviewTurboMCPGraphPatch to change a value of an existing node."), Pin.Line, Pin.Column, *Form.ExistingNodeId, *Pin.Name));
+			}
+		}
+	}
+
 	// A text whose every form links to an existing node has nothing to create, so it is not an error - it is
 	// simply nothing to do, and the report says so rather than claiming a change it will not make.
 	bool bAnyCreation = false;

@@ -13,6 +13,7 @@ NAMES = (
     "TurboMCP.GraphLiterals.MissingReference",
     "TurboMCP.GraphLiterals.Case",
     "TurboMCP.GraphLiterals.NamedNode",
+    "TurboMCP.GraphLiterals.AppendOnExistingNode",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
 )
 session = Session()
