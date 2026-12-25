@@ -308,6 +308,13 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 			TEXT("error: %s is not a Blueprint, so it cannot hold functions."),
 			*Resolved.ObjectPath);
 	}
+	// The engine stops the editor when a macro library gets a function graph.
+	if (Blueprint->BlueprintType == BPTYPE_MacroLibrary)
+	{
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, FString::Printf(
+			TEXT("unchanged: %s is a macro library, which cannot hold functions. Add the function to a Blueprint function library or to another Blueprint."),
+			*Resolved.ObjectPath));
+	}
 
 	// THE CHECK RUNS BEFORE ANYTHING IS CREATED, so a refusal changes nothing and the Blueprint
 	// is never left with a half-made function.
