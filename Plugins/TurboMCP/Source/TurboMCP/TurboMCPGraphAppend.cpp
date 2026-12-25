@@ -565,7 +565,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	{
 		// The forms this text creates, by the key a link may name. A created form has no id yet, so it is
 		// addressed by ITS TYPE ID - which is what a caller writing a block by hand can actually know.
-		TMap<FString, int32> FormByTypeId;
+		TMap<FString, TArray<int32>> FormsByTypeId;
 		TMap<FString, int32> FormByLocalLabel;
 		for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
 		{
@@ -574,10 +574,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 			{
 				continue;
 			}
-			if (!FormByTypeId.Contains(Form.TypeId))
-			{
-				FormByTypeId.Add(Form.TypeId, Index);
-			}
+			FormsByTypeId.FindOrAdd(Form.TypeId).Add(Index);
 			if (!Form.LocalLabel.IsEmpty())
 			{
 				if (FormByLocalLabel.Contains(Form.LocalLabel))
@@ -596,6 +593,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 		// Resolves one end of a wire to either an existing node or a created form. Returns false and fills
 		// `OutReason` when neither can supply it, so the refusal names what was wrong rather than only that
 		// something was.
+		int32 LinkingForm = INDEX_NONE;
 		auto ResolveEnd = [&](const FString& InName, int32 InLine, int32 InColumn, const TCHAR* InSide,
 			FString& OutKey, int32& OutFormIndex, UEdGraphNode*& OutNode, TArray<FString>& OutKnownPins,
 			FString& OutReason) -> bool
@@ -652,12 +650,25 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 				return true;
 			}
 
-			if (const int32* Found = FormByTypeId.Find(InName))
+			if (const TArray<int32>* SameType = FormsByTypeId.Find(InName))
 			{
+				// A form does not link to itself, so a second form of the type can name the first one.
+				TArray<int32, TInlineAllocator<4>> Others;
+				for (const int32 Index : *SameType)
+				{
+					if (Index != LinkingForm) Others.Add(Index);
+				}
+				if (Others.Num() > 1)
+				{
+					OutReason = FString::Printf(TEXT("line %d, column %d: the link's %s names the type '%s', which matches more than one new node of this text (%d). ")
+						TEXT("Write '; label Name' after the form that you mean, and use that label in the link."), InLine, InColumn, InSide, *InName, Others.Num());
+					return false;
+				}
+				const int32 Found = Others.IsEmpty() ? LinkingForm : Others[0];
 				OutNode = nullptr;
 				OutKey.Reset();
-				OutFormIndex = *Found;
-				OutKnownPins = OutPlan.Nodes[*Found].ProbePinNames;
+				OutFormIndex = Found;
+				OutKnownPins = OutPlan.Nodes[Found].ProbePinNames;
 				return true;
 			}
 
@@ -687,6 +698,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 
 		for (FNewNode& Form : OutPlan.Nodes)
 		{
+			LinkingForm = static_cast<int32>(&Form - OutPlan.Nodes.GetData());
 			for (const TurboMCPGraphTextLex::FPinForm& Pin : Form.Pins)
 			{
 				if (!TurboMCPGraphTextLex::ValueIsALink(Pin.Value))
