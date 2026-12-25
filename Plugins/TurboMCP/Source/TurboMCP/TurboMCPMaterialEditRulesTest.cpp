@@ -10,7 +10,12 @@
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Engine/Texture.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -177,6 +182,39 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Each reader gets the original value through the label"),
                 Usage && Usage->Declaration && Usage->Declaration->Input.Expression == Value && Usage->Declaration->Input.OutputIndex == 1);
         }
+    }
+
+    // A texture parameter that a material function declares can be set on an instance.
+    {
+        FFixture Fixture;
+        UTexture* Original = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+        UTexture* Replacement = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"));
+        if (!TestNotNull(TEXT("Original texture"), Original) || !TestNotNull(TEXT("Replacement texture"), Replacement)) return false;
+        auto* Function = NewObject<UMaterialFunction>(Fixture.Package.Get(), TEXT("MF_Surface"), RF_Public | RF_Transactional);
+        auto* Sample = NewObject<UMaterialExpressionTextureSampleParameter2D>(Function, NAME_None, RF_Transactional);
+        Sample->Function = Function;
+        Sample->MaterialExpressionGuid = FGuid::NewGuid();
+        Sample->ParameterName = TEXT("FunctionSurface");
+        Sample->Texture = Original;
+        Sample->SamplerType = SAMPLERTYPE_Color;
+        Function->GetExpressionCollection().AddExpression(Sample);
+        auto* Output = NewObject<UMaterialExpressionFunctionOutput>(Function, NAME_None, RF_Transactional);
+        Output->Function = Function;
+        Output->MaterialExpressionGuid = FGuid::NewGuid();
+        Output->ConditionallyGenerateId(true);
+        Output->A.Connect(0, Sample);
+        Function->GetExpressionCollection().AddExpression(Output);
+        auto* Call = Fixture.Add<UMaterialExpressionMaterialFunctionCall>(0, 0);
+        TestTrue(TEXT("The material calls the function"), Call->SetMaterialFunction(Function));
+        Fixture.Finish(Call);
+        const TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(Fixture.Package.Get(), TEXT("MI_Surface"), RF_Public | RF_Transactional));
+        Instance->SetParentEditorOnly(Fixture.Material.Get());
+        Instance->PostEditChange();
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Instance->GetPathName(), {TEXT("FunctionSurface = ") + Replacement->GetPathName()});
+        AddInfo(Edit);
+        UTexture* Effective = nullptr;
+        TestTrue(TEXT("The function parameter is set"), Edit.StartsWith(TEXT("changed:"))
+            && Instance->GetTextureParameterValue(FMaterialParameterInfo(TEXT("FunctionSurface")), Effective) && Effective == Replacement);
     }
 
     return !HasAnyErrors();

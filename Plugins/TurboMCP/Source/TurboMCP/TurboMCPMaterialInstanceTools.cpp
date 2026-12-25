@@ -53,8 +53,8 @@ namespace
 		{
 			return false;
 		}
-		// Color samplers read sRGB textures; linear-color samplers read linear textures. Other sampler
-		// kinds have engine-specific constraints and are left to the expression's own validation.
+		// Only the color samplers are checked. The engine does not validate an instance override, so a wrong
+		// texture for another sampler, for example Normal or Masks, is accepted. The tool text states this limit.
 		if (SamplerType == SAMPLERTYPE_Color)
 		{
 			return Texture->SRGB;
@@ -80,11 +80,12 @@ namespace
 			{
 				continue;
 			}
-			for (UMaterialExpression* Expression : Material->GetExpressionCollection().Expressions)
+			// The declared parameters include those of each material function that the material calls.
+			TArray<UMaterialExpressionTextureSampleParameter*> TextureParameters;
+			Material->GetAllExpressionsInMaterialAndFunctionsOfType(TextureParameters);
+			for (UMaterialExpressionTextureSampleParameter* TextureParameter : TextureParameters)
 			{
-				UMaterialExpressionTextureSampleParameter* TextureParameter =
-					Cast<UMaterialExpressionTextureSampleParameter>(Expression);
-				if (TextureParameter != nullptr && TextureParameter->ParameterName == ParameterName)
+				if (TextureParameter->ParameterName == ParameterName)
 				{
 					return TextureParameter;
 				}
