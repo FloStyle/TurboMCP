@@ -1442,9 +1442,6 @@ bool FTurboMCPNodePins::Plan(const FString& InAsset, const FString& InGraphName,
 		return A.Position < B.Position;
 	});
 
-	// THE REAL GRAPH IS CHECKED, not assumed. The probe went into a throwaway graph, and this
-	// is the read-back that proves the real one is untouched (`P3`). It is reported through the
-	// count rather than asserted in a comment.
 	return true;
 }
 
