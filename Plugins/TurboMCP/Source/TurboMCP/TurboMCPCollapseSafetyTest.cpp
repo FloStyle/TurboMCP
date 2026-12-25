@@ -1,15 +1,21 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "AnimationGraphSchema.h"
+#include "Components/PrimitiveComponent.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_CustomEvent.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_IfThenElse.h"
+#include "K2Node_LoadAsset.h"
 #include "K2Node_MultiGate.h"
 #include "K2Node_SwitchInteger.h"
 #include "K2Node_VariableGet.h"
@@ -72,6 +78,14 @@ namespace
 			check(Entry && Result);
 			Entry->FindPinChecked(ThenPin)->BreakAllPinLinks();
 			Result->NodePosX = 4000;
+		}
+
+		/** Selects the event graph for the next nodes. */
+		void UseEventGraph()
+		{
+			Graph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
+			check(Graph);
+			GraphName = Graph->GetName();
 		}
 
 		template <typename NodeType>
@@ -275,6 +289,49 @@ bool FTurboMCPCollapseCycleTest::RunTest(const FString&)
 		F.Link(SetA, TEXT("Output_Get"), Add, TEXT("A"));
 		F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, SetB, TEXT("B"));
 		F.TestRefused(TEXT("A pure node between two execution nodes"), {SetA, SetB}, FCollapseFixture::Ids({Add})[0]);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseNodesTest, "TurboMCP.Workflow.CollapseNodes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseNodesTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	F.UseEventGraph();
+	UK2Node_CustomEvent* Event = F.Add<UK2Node_CustomEvent>([](UK2Node_CustomEvent& New) { New.CustomFunctionName = TEXT("Start"); });
+	UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+	F.Link(Event, ThenPin, SetA, ExecPin);
+	{
+		UK2Node_LoadAsset* Load = F.Add<UK2Node_LoadAsset>();
+		F.Link(SetA, ThenPin, Load, ExecPin);
+		F.TestRefused(TEXT("Async Load Asset"), {Load}, FCollapseFixture::Ids({Load})[0]);
+	}
+	{
+		UK2Node_ComponentBoundEvent* Bound = F.Add<UK2Node_ComponentBoundEvent>([](UK2Node_ComponentBoundEvent& New)
+		{
+			New.DelegatePropertyName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, OnComponentBeginOverlap);
+			New.DelegateOwnerClass = UPrimitiveComponent::StaticClass();
+			New.ComponentPropertyName = TEXT("Part");
+			New.CustomFunctionName = TEXT("BoundOverlap");
+		});
+		F.TestRefused(TEXT("Bound event"), {SetA, Bound}, FString::Printf(TEXT("an event node (%s)"), *FCollapseFixture::Ids({Bound})[0]));
+	}
+	{
+		UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(F.Graph, NAME_None, RF_Transactional);
+		F.Graph->AddNode(Collapsed, false, false);
+		Collapsed->CreateNewGuid();
+		Collapsed->PostPlacedNewNode();
+		Collapsed->AllocateDefaultPins();
+		F.TestRefused(TEXT("Collapsed graph"), {SetA, Collapsed}, FString::Printf(TEXT("a collapsed graph (%s)"), *FCollapseFixture::Ids({Collapsed})[0]));
+	}
+	{
+		F.Graph = FBlueprintEditorUtils::CreateNewGraph(F.Blueprint, TEXT("Poses"), UEdGraph::StaticClass(), UAnimationGraphSchema::StaticClass());
+		F.Blueprint->FunctionGraphs.Add(F.Graph);
+		F.GraphName = TEXT("Poses");
+		UK2Node_CallFunction* First = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		First->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Second->FindPinChecked(TEXT("A")));
+		F.TestRefused(TEXT("Animation graph"), {First}, TEXT("Graph 'Poses' is not an event graph"));
 	}
 	return true;
 }
