@@ -259,6 +259,8 @@ bool FTurboMCPGraphCopyReviewTest::RunTest(const FString& Parameters)
     Out(Start)->MakeLinkTo(In(A)); Out(A)->MakeLinkTo(In(B)); Out(B)->MakeLinkTo(In(Tail));
     auto* TargetStart=Event(TG,TEXT("RunCopiedFlow")); auto* Existing=Call(TG,2000,TEXT("Target-only tail")); Existing->NodePosY=400;
     const FString SA=Source->GetPathName(),TA=Target->GetPathName(); const TArray<FString> Selected={Id(A),Id(B)};
+    // The copy regenerates the skeleton class, which gives the delegate pin of the event its signature.
+    FKismetEditorUtilities::CompileBlueprint(Target);
     Source->GetPackage()->SetDirtyFlag(false); Target->GetPackage()->SetDirtyFlag(false);
     const FString Preview=UTurboMCPPreviewToolset::PreviewTurboMCPGraphCopy(SA,SG->GetName(),Selected,TA,TG->GetName(),TEXT("")); AddInfo(Preview);
     TestTrue(TEXT("Copy preview accepted"),Preview.StartsWith(TEXT("would change")));
