@@ -23,7 +23,9 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/DynamicEntryBoxBase.h"
 #include "Components/ExpandableArea.h"
+#include "Components/ListViewBase.h"
 #include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/PanelSlot.h"
@@ -145,6 +147,8 @@ struct FPlan
 	TArray<UEdGraphNode*> Nodes;
 	TArray<FString> Lines;
 	TArray<FString> Blocked;
+	/** What the caller can do instead, for a replacement with no structural equivalent. */
+	FString SafeSteps;
 	const TCHAR* BlockCode = nullptr;
 	int32 Omitted = 0;
 	/** Canonical text of every planned item and of the state that it depends on. Its digest is the confirm token. */
@@ -784,6 +788,32 @@ void PlanDesignerReferences(FPlan& Plan)
 	}
 }
 
+/** Blocks a view that game code fills at run time when the new class has no such view. The tool never invents a migration of its data. */
+void PlanDataView(FPlan& Plan)
+{
+	const FString NewName = Plan.NewClass->GetName();
+	const FString OldName = Plan.Old->GetName();
+	FString Fill;
+	if (Plan.Old->IsA<UListViewBase>() && !Plan.NewClass->IsChildOf<UListViewBase>())
+	{
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("list items: game code gives them to the list at run time (SetListItems, AddItem), and %s has no item list"), *NewName));
+		const FProperty* Mode = Plan.OldClass->FindPropertyByName(TEXT("SelectionMode"));
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("selection and scroll position (selection mode %s): the list keeps them for each item, and %s has neither"), Mode ? *ExportValue(Mode, Plan.Old) : TEXT("unknown"), *NewName));
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("entry widgets (%s): the list makes one for each visible item and gives it the item (OnListItemObjectSet), and %s does not"),
+			*GetNameSafe(CastChecked<UListViewBase>(Plan.Old)->GetEntryWidgetClass()), *NewName));
+		Fill = TEXT("make one entry for each item (BP_CreateEntry of a DynamicEntryBox), give the item to the entry, and keep the selection in the entries or in your own code");
+	}
+	else if (Plan.Old->IsA<UDynamicEntryBoxBase>() && !Plan.NewClass->IsChildOf<UDynamicEntryBoxBase>())
+	{
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("entry widgets: game code makes them at run time (CreateEntry, BP_CreateEntry), and %s has no such entries"), *NewName));
+		Fill = TEXT("give the new widget the content that the entries showed");
+	}
+	else
+		return;
+	Plan.SafeSteps = FString::Printf(TEXT("Safe steps: 1. Keep %s, and add a %s with another name next to it (EditTurboMCPWidgetAdd). 2. In the graph or in C++, %s. ")
+		TEXT("3. Move each reference of a blocked line to the new widget, then compile and test. 4. Remove %s (EditTurboMCPWidgetRemove)."), *OldName, *NewName, *Fill, *OldName);
+}
+
 /** Plans the content of the named slots of a replaced host. */
 void PlanNamedSlots(FPlan& Plan)
 {
@@ -827,14 +857,14 @@ void PlanChildren(FPlan& Plan)
 	Plan.Add(FString::Printf(TEXT("children: %d"), Count));
 	if (Count == 0) return;
 	const UPanelWidget* NewPanel = Cast<UPanelWidget>(Plan.NewClass->GetDefaultObject());
-	if (NewPanel == nullptr)
+	if (NewPanel == nullptr || (Count > 1 && !NewPanel->CanHaveMultipleChildren()))
 	{
-		Plan.Block(UnsafeCode, FString::Printf(TEXT("the old widget is a panel with %d children, and %s is not a panel"), Count, *Plan.NewClass->GetName()));
-		return;
-	}
-	if (Count > 1 && !NewPanel->CanHaveMultipleChildren())
-	{
-		Plan.Block(UnsafeCode, FString::Printf(TEXT("the old panel has %d children, and %s holds one child only"), Count, *Plan.NewClass->GetName()));
+		TArray<FString> Names;
+		Names.Reserve(Count);
+		for (const UWidget* Child : OldPanel->GetAllChildren()) Names.Add(GetNameSafe(Child));
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("the old widget is a panel with %d children, and %s %s. The replacement would lose: %s"), Count, *Plan.NewClass->GetName(),
+			NewPanel ? TEXT("holds one child only") : TEXT("is not a panel"), *FString::Join(Names, TEXT(", "))));
+		Plan.SafeSteps = FString::Printf(TEXT("Safe steps: use a panel class that holds %d children, or move the named children to another panel first. Then preview again."), Count);
 		return;
 	}
 	UClass* NewSlotClass = NewPanel->GetSlotClass();
@@ -1048,6 +1078,7 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 					*Bind->GetName(), *ParentClass->GetName(), *Bind->PropertyClass->GetName(), *Plan.NewClass->GetName()));
 		}
 	}
+	PlanDataView(Plan);
 	PlanNamedSlots(Plan);
 	PlanValues(Plan, TEXT("property"), Plan.Old, Plan.NewClass, /*bSlot=*/false, Plan.Copies);
 	PlanChildren(Plan);
@@ -1064,7 +1095,8 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 		return Run.Respond(TEXT("unchanged: The widget already has this class.\n") + Body(Plan));
 	}
 	if (Plan.BlockCode != nullptr)
-		return Run.Refuse(Plan.BlockCode, TEXT("The class replacement has items that this tool cannot keep. Each blocked line names the item and the reason.\n") + Body(Plan));
+		return Run.Refuse(Plan.BlockCode, TEXT("The class replacement has items that this tool cannot keep. Each blocked line names the item and the reason.\n") + Body(Plan)
+			+ (Plan.SafeSteps.IsEmpty() ? FString() : TEXT("\n") + Plan.SafeSteps));
 	return FString();
 }
 

@@ -12,15 +12,18 @@
 #include "Components/Border.h"
 #include "Components/BorderSlot.h"
 #include "Components/Button.h"
+#include "Components/DynamicEntryBox.h"
 #include "Components/EditableText.h"
 #include "Components/ExpandableArea.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/ListView.h"
 #include "Components/NamedSlot.h"
 #include "Components/RichTextBlock.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
+#include "Components/TileView.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "EdGraph/EdGraph.h"
@@ -765,6 +768,37 @@ bool FTurboMCPWidgetClassReplaceAnimationTest::RunTest(const FString& Parameters
 		&& Slide.MovieScene->FindPossessable(Slide.Guid)->GetLoadedPossessedObjectClass() == UHorizontalBoxSlot::StaticClass());
 	Fixture.Compile();
 	TestTrue(TEXT("The animated widgets compile"), Fixture.IsCompiled());
+	return !HasAnyErrors();
+}
+
+// A list has no structural equivalent outside the list views: the refusal names the losses and the safe steps.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceDataViewTest,
+	"TurboMCP.Widget.ClassReplaceDataViews", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceDataViewTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.Root)) return false;
+	Fixture.Compile();
+	// No compile after this point: a list without an entry class does not compile, and the preview does not need one.
+	Fixture.Place<UListView>(TEXT("Items"), true);
+	Fixture.Place<UTileView>(TEXT("Tiles"), true);
+	Fixture.Place<UDynamicEntryBox>(TEXT("Entries"), true);
+	const FString EntryBox = TEXT("/Script/UMG.DynamicEntryBox");
+	for (const TCHAR* Name : {TEXT("Items"), TEXT("Tiles")})
+	{
+		const FString Refused = Fixture.Preview(Name, EntryBox);
+		AddInfo(Refused);
+		TestTrue(FString(Name) + TEXT(": the refusal names each loss"), Refused.StartsWith(TEXT("refused:")) && HasCode(Refused, TEXT("widget_replace_unsafe"))
+			&& Refused.Contains(TEXT("list items:")) && Refused.Contains(TEXT("selection and scroll position")) && Refused.Contains(TEXT("entry widgets (")));
+		TestTrue(FString(Name) + TEXT(": the refusal gives the safe steps"), Refused.Contains(FString::Printf(TEXT("Safe steps: 1. Keep %s"), Name)) && Refused.Contains(TEXT("BP_CreateEntry")));
+	}
+	const FString Reverse = Fixture.Preview(TEXT("Entries"), TEXT("/Script/UMG.ListView"));
+	TestTrue(TEXT("An entry box into a list refuses"), Reverse.StartsWith(TEXT("refused:")) && Reverse.Contains(TEXT("entry widgets: game code makes them")));
+	const FString SameFamily = Fixture.Preview(TEXT("Items"), TEXT("/Script/UMG.TileView"));
+	AddInfo(SameFamily);
+	TestTrue(TEXT("A list into a tile view is planned"), SameFamily.StartsWith(TEXT("preview:")));
 	return !HasAnyErrors();
 }
 #endif

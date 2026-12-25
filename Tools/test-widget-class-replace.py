@@ -21,7 +21,7 @@ from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, call_stru
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NATIVE = "TurboMCP.Widget.ClassReplace"
 NATIVE_CASES = [NATIVE] + [NATIVE + name for name in (
-    "VariableFlag", "GraphReferences", "NamedSlots", "Animations",)]
+    "VariableFlag", "GraphReferences", "NamedSlots", "Animations", "DataViews",)]
 MISSING = "/Game/Tests/WBP_ClassReplaceMissing"
 
 failures = []
