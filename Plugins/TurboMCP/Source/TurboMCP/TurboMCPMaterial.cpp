@@ -488,23 +488,6 @@ FString FTurboMCPMaterial::ConstantForInput(const UMaterialExpression* InOwner,
 				Parts.Add(FString::Printf(TEXT("%s %s"), *InnerName,
 					BoolProperty->GetPropertyValue(InnerValue) ? TEXT("true") : TEXT("false")));
 			}
-			else if (const FStructProperty* ColourProperty = CastField<FStructProperty>(Inner))
-			{
-				// A COLOUR IS EXPORTED THROUGH THE ENGINE'S OWN TEXT FORM, which `2.3` requires for a
-				// struct value and which saves this file from knowing every struct shape.
-				//
-				// THE CALL TAKES `TNotNull<const void*>`, NOT A `const void*`
-				// (`UnrealType.h:587`, read rather than assumed), so the pointer is passed by
-				// ADDRESS. Passing `InnerValue` directly does not compile, which is the compiler
-				// catching a signature this file would otherwise have guessed wrong.
-				FString Exported;
-				ColourProperty->ExportTextItem_Direct(Exported, &InnerValue, nullptr, nullptr,
-					PPF_None);
-				if (!Exported.IsEmpty())
-				{
-					Parts.Add(FString::Printf(TEXT("%s %s"), *InnerName, *Quoted(Exported)));
-				}
-			}
 		}
 
 		return FString::Join(Parts, TEXT(" "));
