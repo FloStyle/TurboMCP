@@ -92,6 +92,7 @@ EXPECTED_ENGINE_TEXTS = (
 
 # The category that the engine prints an ensure and its call stack with.
 ENSURE_CATEGORY = "LogOutputDevice: "
+WHOLE_ENSURE = "EnsureFailed: "
 
 failures = []
 passed_checks = [0]
@@ -125,9 +126,11 @@ def foreign_errors(run):
     """The errors of the fixture test that the two expected ensures do not explain.
 
     The engine reports an ensure as one error per line: the condition, then the message, then the call stack.
+    The automation framework can add one error that holds the whole ensure.
     """
     errors = json.loads(run)["tests"][0]["errors"]
-    foreign = [text for text in errors if not text.startswith(ENSURE_CATEGORY)]
+    foreign = [text for text in errors if not text.startswith(ENSURE_CATEGORY)
+               and not (text.startswith(WHOLE_ENSURE) and any(known in text for known in EXPECTED_ENGINE_TEXTS))]
     for index, text in enumerate(errors):
         if text.startswith(ENSURE_CATEGORY + "Ensure condition failed"):
             message = errors[index + 1] if index + 1 < len(errors) else ""
@@ -168,8 +171,10 @@ def main():
     # The engine's `Error` lines are reported as the test's own errors - see the suite docstring for the two
     # measured ways of declaring them expected and why both were refused. So the test's verdict is checked
     # against the errors it reports: EVERY error must be one the engine caused.
-    sample = [ENSURE_CATEGORY + "Ensure condition failed: false", ENSURE_CATEGORY + EXPECTED_ENGINE_TEXTS[0]]
-    for extra in ("probe: a log was NOT recorded", ENSURE_CATEGORY + "Ensure condition failed: other"):
+    sample = [ENSURE_CATEGORY + "Ensure condition failed: false", ENSURE_CATEGORY + EXPECTED_ENGINE_TEXTS[0],
+              WHOLE_ENSURE + "Ensure condition failed: false\r\n" + EXPECTED_ENGINE_TEXTS[0]]
+    for extra in ("probe: a log was NOT recorded", ENSURE_CATEGORY + "Ensure condition failed: other",
+                  WHOLE_ENSURE + "Ensure condition failed: other"):
         check("the error rule finds: %s" % extra,
               len(foreign_errors(json.dumps({"tests": [{"errors": sample + [extra]}]}))) == 1)
     foreign = foreign_errors(run)

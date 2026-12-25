@@ -136,9 +136,9 @@ def denominator(text, check_name):
 
 
 def findings_of(text, check_name):
-    """The finding lines of one check: the lines `  [severity] ...` up to the header of the next check."""
+    """The finding lines of one check: the lines `  [severity]...` up to the header of the next check."""
     block = text.split("\n%s: looked at " % check_name, 1)[-1].split("\n\n", 1)[0]
-    return re.findall(r"^  \[\w+\] .*$", block, re.MULTILINE)
+    return re.findall(r"^  \[\w+\].*$", block, re.MULTILINE)
 
 
 def node_key_from_finding(text, check_name, graph_name=None):

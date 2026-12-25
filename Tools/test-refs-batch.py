@@ -62,9 +62,12 @@ def main():
     check(seed["type"] == "seed" and seed["class"] == "/Script/Engine.Blueprint"
           and seed["objectPath"] == "/Game/Tests/BP_NodeTest.BP_NodeTest",
           "a full record gives the class path and the object path")
-    edges = json.loads(batch(session, **node_test, includeSeeds=False))
-    check(edges["records"] and not seed_paths(edges) and edges["seedCount"] == 1,
-          "the seed records can be omitted and are still counted")
+    # BP_NodeTest uses no content package. The parent class of this child Blueprint is one.
+    edges = json.loads(batch(session, assets="/Game/Tests/TurboMCPGraphReaderChild", direction="dependencies",
+                             kinds="hard", includeSeeds=False))
+    check("/Game/Tests/TurboMCPAcceptance" in json.dumps(edges["records"])
+          and not seed_paths(edges) and edges["seedCount"] == 1,
+          "the seed records can be omitted and are still counted: " + json.dumps(edges))
     check(batch(session, **node_test, stopAtRoot=True).startswith("error:"),
           "a chain to a root is refused for dependencies")
     check(json.loads(batch(session, assets="/Game/Tests/BP_NodeTest", direction="referencers",
