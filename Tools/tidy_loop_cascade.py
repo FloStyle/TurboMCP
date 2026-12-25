@@ -665,12 +665,16 @@ def record_wire_checks(evidence, name, geometry, positions=None, row_gap=None):
     # The return node and its input join the row of one of their predecessors.
     merged = 'X' if abs(labelled['N80']['y'] - labelled['N88']['y']) < 100 else 'E'
     blocks.update(N80=merged, N81=merged)
+    # The return node stays near the last call before it.
+    row['return_distance'] = labelled['N80']['y'] - labelled['N71']['y'] - labelled['N71']['height']
+    if row_gap is not None and row['return_distance'] > 800:
+        problems.append(f"{name}: the return node is {row['return_distance']} units below its predecessor, limit 800")
     row['row_gaps'] = {}
     for block, parts in (('R', ('R', 'L2', 'L2B', 'L3B')), ('F', ('F',)), ('E', ('E',)), ('X', ('X',))):
         members = [rect for label, rect in labelled.items() if blocks.get(label) in parts]
         left, right = min(r['x'] for r in members), max(r['x'] + r['width'] for r in members)
         top = min(r['y'] for r in members)
-        above = [r['y'] + r['height'] for r in labelled.values() if r['x'] < right + 120 and r['x'] + r['width'] > left - 120 and r['y'] + r['height'] <= top]
+        above = [r['y'] + r['height'] for r in labelled.values() if r['x'] < right + 60 and r['x'] + r['width'] > left - 60 and r['y'] + r['height'] <= top]
         gap = row['row_gaps'][block] = top - max(above, default=top)
         if row_gap is not None and gap > row_gap:
             problems.append(f'{name}: row {block} is {gap} units below the content of its columns, limit {row_gap}')
