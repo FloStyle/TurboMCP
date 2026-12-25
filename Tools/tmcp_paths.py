@@ -14,11 +14,9 @@ import os
 import json
 from typing import List, Optional, Tuple
 
-#: The engine version this project is built against. A fork on another engine changes this one value.
-EXPECTED_ENGINE_VERSION = "5.8.3"
-
 #: The repository root, derived from this file's own location. ``Tools/`` sits directly under it.
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+#: The engine version this project is built against. engine.lock.json owns the value.
 with open(os.path.join(REPO, "engine.lock.json"), encoding="utf-8") as _lock_file:
     EXPECTED_ENGINE_VERSION = json.load(_lock_file)["version"]
 
