@@ -4,6 +4,8 @@
 #pragma once
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
+#include "Misc/Optional.h"
+#include "StructUtils/InstancedStruct.h"
 #include "TurboMCPDataAssetSafetyFixture.h"
 #include "TurboMCPValueFixture.generated.h"
 
@@ -61,6 +63,32 @@ struct FTurboMCPValueRow : public FTableRowBase
     int32 Old_DEPRECATED = 6;
 };
 
+/** Each kind of text whose importer makes a name. */
+USTRUCT()
+struct FTurboMCPNameValues
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    FName Tag;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<FName> List;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TSet<FName> Set;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FName, FName> Map;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TOptional<FName> Maybe;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FText Title;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FString Label;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FSoftObjectPath Path;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FInstancedStruct Any;
+};
+
 /** The constructor gives Stats.Count another value than the default of the struct. */
 UCLASS()
 class UTurboMCPValueAsset : public UDataAsset
@@ -73,6 +101,8 @@ public:
     FTurboMCPValueStats Stats;
     UPROPERTY(EditAnywhere, Category="Test")
     TMap<FName, FTurboMCPValueStats> Entries;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FName Tag;
 };
 
 /** An owned child with the same difference, for UTurboMCPDataAssetSafetyFixture::Child. */

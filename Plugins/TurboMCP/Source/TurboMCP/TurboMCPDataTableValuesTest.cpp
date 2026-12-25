@@ -6,6 +6,7 @@
 #include "Misc/ScopeExit.h"
 #include "Engine/DataTable.h"
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPValueFixture.h"
 #include "UObject/Package.h"
 
@@ -119,6 +120,14 @@ bool FTurboMCPDataTableRefusedValuesTest::RunTest(const FString& Parameters)
                 if (!TestTrue(Line + TEXT(": the refusal names the field"), Answer.Contains(Name))) AddInfo(Answer);
             }
         }
+    }
+    // A name that is too long stops the editor when the engine imports it.
+    const FString Long = FString::ChrN(TurboMCPNameLength::MaxLength + 1, TEXT('a'));
+    for (const FString& Line : {TEXT("Row = Tag=") + Long, TEXT("Row = Costs=((") + Long + TEXT(",1))"), TEXT("Row = ") + Long + TEXT("=1"), Long + TEXT(" = Health=1")})
+    {
+        const FString Answer = Fixture.Edit(Line);
+        if (!TestTrue(TEXT("A long name is refused: ") + Line.Left(20), Answer.StartsWith(TEXT("error:")) && Answer.Contains(TurboMCPNameLength::Limit())))
+            AddInfo(Answer.Left(500));
     }
     TestEqual(TEXT("No refused call changes the table"), Fixture.Table->GetTableAsString(), Before);
     TestFalse(TEXT("No refused call makes the package dirty"), Fixture.Package->IsDirty());
