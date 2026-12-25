@@ -126,6 +126,9 @@ namespace FTurboMCPDataTableRows
 		/** Names this call would ADD, so the report can say what is new rather than only what changed. */
 		TArray<FString> Additions;
 
+		/** Facts about accepted values, for example a soft reference to an asset that does not exist. */
+		TArray<FString> Notes;
+
 		/** Everything that must be reported. A plan with any refusal is NOT acceptable. */
 		TArray<FString> Refusals;
 

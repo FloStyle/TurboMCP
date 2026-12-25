@@ -94,4 +94,42 @@ bool FTurboMCPDataTableUnnamedFieldsTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("%s of the new row"), *It->GetName()), It->Identical_InContainer(Row, &Expected));
     return !HasAnyErrors();
 }
+
+// R4 finding 2: a value that the engine does not import must refuse the call, not write a default.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableRefusedValuesTest,
+    "TurboMCP.DataTable.RefusedValues", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPDataTableRefusedValuesTest::RunTest(const FString& Parameters)
+{
+    FValueTable Fixture;
+    Fixture.Table->AddRow(TEXT("Row"), ZeroRow());
+    const FString Before = Fixture.Table->GetTableAsString();
+    for (const TCHAR* Field : {TEXT("Health=abc"), TEXT("Health=12abc"), TEXT("Ratio=abc"), TEXT("Ratio=nan"), TEXT("bEnabled=maybe"),
+        TEXT("Kind=NoSuchValue"), TEXT("Icon=/Game/TurboMCPTypo.TurboMCPTypo"), TEXT("Label=unquoted"), TEXT("Tag=two words"),
+        TEXT("Stats=(Cuont=5)"), TEXT("Stats=(Count=x)"), TEXT("List=((Count=1),(Weight=x))"), TEXT("Cache=3")})
+    {
+        const FString Name = FString(Field).Left(FString(Field).Find(TEXT("=")));
+        for (const TCHAR* RowName : {TEXT("Row"), TEXT("New")})
+        {
+            const FString Request = FString::Printf(TEXT("%s = Health=7, %s"), RowName, Field);
+            // The two Health cases must not name the field twice.
+            const FString Line = Name == TEXT("Health") ? FString::Printf(TEXT("%s = %s"), RowName, Field) : Request;
+            for (const FString& Answer : {Fixture.Preview(Line), Fixture.Edit(Line)})
+            {
+                TestTrue(Line + TEXT(" is refused"), Answer.StartsWith(TEXT("error: Row edit refused; nothing was written.")));
+                if (!TestTrue(Line + TEXT(": the refusal names the field"), Answer.Contains(Name))) AddInfo(Answer);
+            }
+        }
+    }
+    TestEqual(TEXT("No refused call changes the table"), Fixture.Table->GetTableAsString(), Before);
+    TestFalse(TEXT("No refused call makes the package dirty"), Fixture.Package->IsDirty());
+
+    // Text for an empty reference still clears the reference. A soft path to a missing asset is kept and named.
+    const FString Edited = Fixture.Edit(TEXT("Row = Icon=None, Soft=/Game/TurboMCPTypo.TurboMCPTypo"));
+    AddInfo(Edited);
+    TestTrue(TEXT("The legal references are written"), Edited.StartsWith(TEXT("written: 1 row(s) set")));
+    TestTrue(TEXT("The answer names the missing asset"), Edited.Contains(TEXT("note: ")) && Edited.Contains(TEXT("does not exist")));
+    const FTurboMCPValueRow* Row = Fixture.Find(TEXT("Row"));
+    TestTrue(TEXT("The references are stored"), Row && !Row->Icon && Row->Soft.ToString() == TEXT("/Game/TurboMCPTypo.TurboMCPTypo"));
+    return !HasAnyErrors();
+}
 #endif

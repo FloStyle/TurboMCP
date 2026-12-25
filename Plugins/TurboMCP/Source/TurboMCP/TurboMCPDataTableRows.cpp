@@ -16,7 +16,6 @@
 #include "Editor/TransBuffer.h"
 #include "Engine/CompositeDataTable.h"
 #include "Engine/DataTable.h"
-#include "Misc/OutputDevice.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
@@ -45,32 +44,6 @@ namespace
 		return true;
 	}
 
-
-	/**
-	 * CAPTURES WHAT THE ENGINE'S IMPORTER SAYS, INSTEAD OF PRINTING IT TO THE LOG.
-	 *
-	 * MEASURED REASON: `UScriptStruct::ImportText` takes an `FOutputDevice*` for its errors
-	 * (`Class.h:2457`). The obvious-looking `&GError` IS NOT A CAPTURING DEVICE - it is a global that writes to the
-	 * log - so a refusal would arrive at the caller as a bare "the struct refused the text" with the engine's own
-	 * wording lost in a log nobody reads. **A REFUSAL THAT DOES NOT SAY WHY IS THE DEFECT THIS PROJECT KEEPS
-	 * RECORDING**, and this four-line device is what keeps the engine's own words.
-	 */
-	class FRowLogCapture : public FOutputDevice
-	{
-	public:
-		FString Text;
-        bool bHadError = false;
-
-		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-		{
-            if (Verbosity == ELogVerbosity::Error || Verbosity == ELogVerbosity::Fatal) bHadError = true;
-			if (!Text.IsEmpty())
-			{
-				Text += TEXT("; ");
-			}
-			Text += Message;
-		}
-	};
 
 	/**
 	 * SPLIT `(A=1,B=(C=2))` INTO ITS TOP-LEVEL `A=1` AND `B=(C=2)` PAIRS.
@@ -208,30 +181,6 @@ namespace
 		return Names.Num() > 0 ? FString::Join(Names, TEXT(", ")) : TEXT("(none)");
 	}
 
-	/** Import text into an existing struct instance, returning the engine's own error text when it refuses. */
-	bool ImportRow(const UScriptStruct* Struct, uint8* Row, UObject* Owner, const FString& Text, FString& OutError)
-	{
-		FRowLogCapture Capture;
-		const TCHAR* After = Struct->ImportText(*Text, Row, Owner, CopyFlags, &Capture,
-			Struct->GetPathName());
-
-		if (After == nullptr || Capture.bHadError)
-		{
-			OutError = FString::Printf(
-				TEXT("the row struct refused '%s'. The accepted spelling is the struct's own export text, for ")
-				TEXT("example (Health=100,Name=\"x\"). Its fields are: %s%s"),
-				*Text, *FieldNames(Struct),
-				Capture.Text.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(". The engine said: %s"), *Capture.Text));
-			return false;
-		}
-        if (!FString(After).TrimStartAndEnd().IsEmpty())
-        {
-            OutError = TEXT("row import left trailing text; the entire value must be valid engine export text");
-            return false;
-        }
-		return true;
-	}
-
 	/** Most composite tables named in one report. */
 	constexpr int32 MaxCompositeLines = 20;
 
@@ -351,10 +300,10 @@ namespace
 
 	/**
 	 * Runs the operations in order on copies of the rows. Writes nothing to the table. The field names must be internal
-	 * names. `Skip` marks refused operations and can be null. `OutChanges` can be null.
+	 * names. `Skip` marks refused operations and can be null. `OutChanges` and `OutNotes` can be null.
 	 */
 	void Simulate(UDataTable* Table, const UScriptStruct* Struct, const TArray<FRowOp>& Ops, const TBitArray<>* Skip,
-		TArray<FSequenceRow>& OutRows, TArray<FString>& OutRefusals, TArray<FFieldChange>* OutChanges)
+		TArray<FSequenceRow>& OutRows, TArray<FString>& OutRefusals, TArray<FFieldChange>* OutChanges, TArray<FString>* OutNotes)
 	{
 		const TMap<FName, uint8*>& Rows = Table->GetRowMap();
 		OutRows.Reset();
@@ -423,7 +372,7 @@ namespace
 				const bool bNamedBefore = Row.Named.Contains(Property);
 				const TurboMCPDataAssetValues::FValue Before(Property, Value);
 				FString Error;
-				if (!ImportRow(Struct, Row.Values->GetStructMemory(), Table, FString::Printf(TEXT("(%s=%s)"), *Edit.Name, *Edit.Text), Error))
+				if (!TurboMCPDataAssetValues::ImportValue(Property, Edit.Text, Value, Table, Error, CopyFlags | PPF_Delimited, OutNotes))
 				{
 					OutRefusals.Add(FString::Printf(TEXT("invalid row '%s': %s"), *Op.RowName, *Error));
 					UnknownRows.Add(Name);
@@ -595,7 +544,16 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 				Out.Refusals.Add(FString::Printf(TEXT("field '%s' is unknown or has an ambiguous display label. Use an internal name. Fields: %s"), *Edit.Name, *FieldNames(Struct)));
 				bValid = false;
 			}
-			else Edit.Name = MoveTemp(ResolvedName);
+			else
+			{
+				Edit.Name = MoveTemp(ResolvedName);
+				// The engine never imports these fields from text, and a save drops their value.
+				if (FindFProperty<FProperty>(Struct, FName(*Edit.Name))->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated))
+				{
+					Out.Refusals.Add(FString::Printf(TEXT("field '%s' is transient or deprecated, so a table does not save its value"), *Edit.Name));
+					bValid = false;
+				}
+			}
 		}
 		if (bValid && Op.Op == ERowOp::Set && Op.Fields.IsEmpty())
 		{
@@ -628,7 +586,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 
 	// A set after a removal adds the row again from the struct defaults.
 	TArray<FSequenceRow> Sequence;
-	Simulate(Table, Struct, Out.Ops, &Skip, Sequence, Out.Refusals, &Out.Changes);
+	Simulate(Table, Struct, Out.Ops, &Skip, Sequence, Out.Refusals, &Out.Changes, &Out.Notes);
 
 	if (Out.Refusals.IsEmpty())
 	{
@@ -668,6 +626,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
         Out.Additions.Reset();
         Out.Removals.Reset();
         Out.Finals.Reset();
+        Out.Notes.Reset();
     }
     return FString();
 }
@@ -696,7 +655,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	// Run the sequence again on the current table. A name stays valid, but its row or the order can change after planning.
 	TArray<FSequenceRow> Sequence;
 	TArray<FString> StaleReasons;
-	Simulate(Table, Struct, Plan.Ops, nullptr, Sequence, StaleReasons, nullptr);
+	Simulate(Table, Struct, Plan.Ops, nullptr, Sequence, StaleReasons, nullptr, nullptr);
 	if (!StaleReasons.IsEmpty())
 	{
 		return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: the table changed after planning, so the operations no longer apply in order; nothing was written: ")
