@@ -830,7 +830,9 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
             FString ColorError;
             if (InPlan.bHasColor && !ParseColor(InPlan.Color, DesiredColor, ColorError))
                 return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: ") + ColorError);
-            const bool NeedsChange = (InPlan.bHasText && OldText != InPlan.Text)
+            // `!=` of FString ignores letter case, and the text can differ only by case.
+            const bool bTextDiffers = InPlan.bHasText && !OldText.Equals(InPlan.Text, ESearchCase::CaseSensitive);
+            const bool NeedsChange = bTextDiffers
                 || !OldColor.Equals(DesiredColor)
                 || (InPlan.Width > 0.0 && OldWidth != static_cast<int32>(InPlan.Width))
                 || (InPlan.Height > 0.0 && OldHeight != static_cast<int32>(InPlan.Height));
@@ -859,7 +861,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			Graph->MarkPackageDirty();
 		Graph->NotifyGraphChanged();
 
-			const bool bChanged = OldText != Comment->NodeComment
+			const bool bChanged = bTextDiffers
 				|| !OldColor.Equals(Comment->CommentColor)
 				|| OldWidth != Comment->NodeWidth
 				|| OldHeight != Comment->NodeHeight;
@@ -872,7 +874,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 
 			FString Out = FString::Printf(TEXT("changed: updated comment box %s in %s"),
 				*InPlan.BoxKey, *Graph->GetName());
-			if (OldText != Comment->NodeComment)
+			if (bTextDiffers)
 			{
 				Out += FString::Printf(TEXT("\ntext: \"%s\" -> \"%s\""),
 					*OldText, *Comment->NodeComment);
