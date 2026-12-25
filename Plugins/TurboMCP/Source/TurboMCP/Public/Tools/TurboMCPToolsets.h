@@ -2597,7 +2597,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
 
     /** Set one unconnected K2 input pin default; records an undo transaction and marks the Blueprint dirty; schema callbacks may run and object literals may load assets; does not explicitly compile or save.
-     * Validates the literal before editing and reads the pin back afterward. Successful changed/unchanged results identify the actual node, pin and normalized display value; display text is not serialized edit syntax. A failed read-back attempts to undo only this tool's transaction; restoration is not verified.
+     * Validates the literal before editing and reads the pin back afterward. Successful changed/unchanged results identify the actual node, pin and normalized display value; display text is not serialized edit syntax. A failed read-back undoes only this tool's transaction and compares the graph with its state before the edit; rollback=complete means that it is equal.
      * @param Asset Required Blueprint asset path or unique asset name accepted by the asset resolver; empty is invalid. Prefer a full path such as /Game/Blueprints/BP_Player.
      * @param GraphName Required graph name from the reader, such as EventGraph; matches the whole name without case sensitivity. Empty or ambiguous names are refused; whitespace is not trimmed.
      * @param NodeId Required reader node ID in the short or long form, or a bare node key of at least six hexadecimal digits; surrounding whitespace is trimmed. A key that matches more than one node is refused. Empty values, display labels and numeric indices are not supported.

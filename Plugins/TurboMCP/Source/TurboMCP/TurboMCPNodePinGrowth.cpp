@@ -4,8 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
-#include "TurboMCPResult.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_MakeArray.h"
@@ -110,13 +109,12 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     const FString Report=FString::Printf(TEXT("pin count: %d -> %d\nadded pins: %s\nSequence counts output branches; arrays/operators count inputs. Existing pins, links and values are preserved. Compile separately before saving; no compile or save was requested."),Current,Desired,*Added);
     if (!Edit) return TEXT("unchanged\npreview (transient graph)\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo is unavailable.");
+    const FTurboMCPSourceSnapshot Snapshot(BP,Graph);
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP grow node pins")), nullptr);
     BP->Modify(); Graph->Modify(); Node->Modify();
     if (!Grow(BP,Node,Desired,Added))
     {
-        const bool Undone=FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return Undone?TEXT("error: pin growth failed; undo requested. Inspect the graph before retrying; restoration is not verified."):TurboMCPFail(ETurboMCPRefusal::EngineError,
-            TEXT("partial: pin growth failed and undo failed. Inspect the graph; do not save blindly."), ETurboMCPResultRollback::Failed);
+        return TEXT("error: pin growth failed\n")+Snapshot.FailureStatus(FTurboMCPRollback::EndAndUndo());
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
     Graph->NotifyGraphChanged();

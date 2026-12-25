@@ -4,12 +4,14 @@
 #include "TurboMCPGraphTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "EdGraphNode_Comment.h"
+#include "Editor.h"
 #include "K2Node_MakeArray.h"
 #include "K2Node_Select.h"
 #include "K2Node_SpawnActorFromClass.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/UObjectGlobals.h"
 
 // The literals that the pin default tool, Patch and Append write.
 namespace TurboMCPGraphLiteralTest
@@ -463,6 +465,73 @@ bool FTurboMCPTextLimitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Append preview refuses a long text"), AppendPreview(F, Text).Contains(Limit));
 	TestTrue(TEXT("Append refuses a long text"), Append(F, Text).Contains(Limit));
 	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPinFailureTest, "TurboMCP.GraphLiterals.FailedEdit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPinFailureTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("FailedEdit"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CallFunction* Print = F.AddPrint();
+	UK2Node_CallFunction* Other = F.AddPrint();
+	UK2Node_MakeArray* Array = F.Add<UK2Node_MakeArray>([](UK2Node_MakeArray* Node) { Node->NumInputs = 2; });
+	const FString Before = F.State();
+	const int32 OtherX = Other->NodePosX;
+
+	// Other editor code can change the node while an edit runs. The tools then find an unexpected pin value.
+	// `bLoseChange` also moves another node without `Modify`, and no undo can restore that change.
+	auto SetPinWithFailure = [&](bool bLoseChange)
+	{
+		bool bDone = false;
+		const FDelegateHandle Handle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda([&](UObject* Object, FPropertyChangedEvent&)
+		{
+			if (bDone || Object != F.Blueprint) return;
+			bDone = true;
+			Print->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("unexpected");
+			if (bLoseChange) Other->NodePosX = OtherX + 100;
+		});
+		const FString Answer = SetPin(F, Print, TEXT("InString"), TEXT("requested"));
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(Handle);
+		TestTrue(TEXT("The pin value changed during the edit"), bDone);
+		return Answer;
+	};
+	auto GrowWithFailure = [&](bool bLoseChange)
+	{
+		// The tool calls `Modify` first, and the node calls it again for its new pin.
+		int32 Calls = 0;
+		const FDelegateHandle Handle = FCoreUObjectDelegates::OnObjectModified.AddLambda([&](UObject* Object)
+		{
+			if (Object != Array || ++Calls != 2) return;
+			Array->FindPinChecked(TEXT("[0]"))->DefaultValue = TEXT("unexpected");
+			if (bLoseChange) Other->NodePosX = OtherX + 100;
+		});
+		const FString Answer = UTurboMCPEditToolset::EditTurboMCPNodePinGrowth(F.Asset(), F.Graph->GetName(), F.Id(Array), TEXT("3"));
+		FCoreUObjectDelegates::OnObjectModified.Remove(Handle);
+		TestTrue(TEXT("The pin value changed during the growth"), Calls >= 2);
+		return Answer;
+	};
+	auto Check = [&](const TCHAR* Tool, const TCHAR* Cause, TFunctionRef<FString(bool)> Edit)
+	{
+		F.Package->SetDirtyFlag(false);
+		const FString Restored = Edit(false);
+		AddInfo(Restored);
+		TestTrue(FString(Tool) + TEXT(": the cause is first"), Restored.StartsWith(Cause));
+		TestTrue(FString(Tool) + TEXT(": the restoration is verified"), Restored.Contains(TEXT("\nunchanged: rollback=complete; ")));
+		TestEqual(FString(Tool) + TEXT(": the graph is restored"), F.State(), Before);
+		TestFalse(FString(Tool) + TEXT(": the clean flag is restored"), F.Package->IsDirty());
+		const FString Lost = Edit(true);
+		AddInfo(Lost);
+		TestTrue(FString(Tool) + TEXT(": the lost change is reported"), Lost.StartsWith(Cause) && Lost.Contains(TEXT("\npartial: rollback=not_confirmed; "))
+			&& Lost.Contains(Other->GetPathName()) && Lost.Contains(TEXT("\"refusal\": \"verify_failed\"")));
+		TestFalse(FString(Tool) + TEXT(": no transaction stays open"), GEditor->IsTransactionActive());
+		Other->NodePosX = OtherX;
+		TestEqual(FString(Tool) + TEXT(": all other changes are undone"), F.State(), Before);
+	};
+	Check(TEXT("Pin default"), TEXT("error: pin default read-back failed\n"), SetPinWithFailure);
+	Check(TEXT("Pin growth"), TEXT("error: pin growth failed\n"), GrowWithFailure);
 	return !HasAnyErrors();
 }
 #endif

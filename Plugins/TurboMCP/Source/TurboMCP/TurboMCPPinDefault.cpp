@@ -7,8 +7,8 @@
 #include "TurboMCPGraphLinks.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPPinLiteral.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Editor.h"
-#include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -89,7 +89,8 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     for (const UEdGraphPin* NodePin : Pin->GetOwningNode()->Pins)
         if (NodePin)
             for (const UEdGraphPin* Other : NodePin->LinkedTo) LinksBefore.Emplace(NodePin, Other);
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
     Blueprint->Modify(); Graph->Modify(); Pin->GetOwningNode()->Modify();
     Schema->TrySetDefaultValue(*Pin, Value, true);
     FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
@@ -117,15 +118,5 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
         return FString(TEXT("changed: pin default verified; undo=one; compile=not_run; save=not_requested")) + VerifiedDescription;
     }
 
-    UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
-        ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
-    Transaction.Reset(); // Finalize once, then undo only the record created by this edit.
-    const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
-    const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-    const bool UndoSucceeded = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-    if (!UndoSucceeded) TurboMCPTransactionGuard::NoteHostUndo();
-    return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, UndoSucceeded
-        ? TEXT("partial: pin default read-back failed; undo succeeded but restoration was not verified; inspect the Blueprint before saving or retrying; rollback=not_confirmed; save=not_requested")
-        : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested"), ETurboMCPResultRollback::Failed);
+    return TEXT("error: pin default read-back failed\n") + Snapshot.FailureStatus(FTurboMCPRollback::EndAndUndo());
 }
