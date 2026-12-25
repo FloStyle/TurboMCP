@@ -66,8 +66,8 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(
 	}
 
 
-    FString ExecutionReport;
-    if (Plan.bAcceptable() && !FTurboMCPGraphAppend::Preflight(Plan, ExecutionReport, Error))
+    FString ExecutionReport = Plan.ScratchReport;
+    if (ExecutionReport.IsEmpty() && Plan.bAcceptable() && !FTurboMCPGraphAppend::Preflight(Plan, ExecutionReport, Error))
         return FTurboMCPToolError::AsError(Error);
     FString TokenReport;
     if (Plan.bInsertion && Plan.bAcceptable())
