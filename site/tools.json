@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "907220298012926fd7295541f19818ca4d1b21effaba3d95d3dbf07340366233",
+  "sourceTextSha256": "927400ab5a79c8830fc13f3a7563833d8c312ddedf3098755c023c0dc6201e89",
   "count": 204,
   "counts": {
     "Read": 42,
@@ -81,7 +81,7 @@
           "description": "Required exact DISCARD confirmation string from the latest PreviewTurboMCPAssetRevert for this asset. Expires after 60 seconds and is consumed before reload. Empty, expired, replaced or stale tokens are refused; preview again. Do not construct a token yourself."
         }
       ],
-      "sourceLine": 2398
+      "sourceLine": 2399
     },
     {
       "name": "EditTurboMCPAssetUndo",
@@ -105,7 +105,7 @@
           "description": "Required exact transaction GUID returned by PreviewTurboMCPAssetUndo for this asset. Empty or stale confirmation is refused; preview again if the undo stack changes."
         }
       ],
-      "sourceLine": 2377
+      "sourceLine": 2378
     },
     {
       "name": "EditTurboMCPBatchEdit",
@@ -122,7 +122,7 @@
           "description": "Required nonempty JSON array of operation objects, or an object containing only a lowercase operations array. Each entry requires string asset, graphName (or graph, not both), sourceNodeId, sourcePin, targetNodeId and targetPin. Both pins are outputs. targetNodeId may be empty with targetTypeId for creation. Optional id defaults to operation-N and must be unique; kind defaults to exact graphRepoint, the only supported kind. Optional keepSource accepts boolean or true/false/1/0 text; empty or omitted retains the source. Other fields are strings. Operation field names are case-insensitive; unknown or case-duplicate fields refuse. Empty input/array and malformed JSON refuse. Example with actual reader IDs substituted: [{\"asset\":\"/Game/Tests/BP_NodeTest\",\"graphName\":\"EventGraph\",\"sourceNodeId\":\"source reader ID\",\"sourcePin\":\"ReturnValue\",\"targetNodeId\":\"target reader ID\",\"targetPin\":\"ReturnValue\",\"keepSource\":true}]. Both nodes must expose the named outputs."
         }
       ],
-      "sourceLine": 2465
+      "sourceLine": 2466
     },
     {
       "name": "EditTurboMCPBindFunction",
@@ -181,7 +181,7 @@
           "description": "Exact object-reference output pin name, case-sensitive and not trimmed. Supply together with ObjectNodeId; both empty selects self. Example: ReturnValue when the named node actually exposes that object output."
         }
       ],
-      "sourceLine": 2503
+      "sourceLine": 2504
     },
     {
       "name": "EditTurboMCPBindNewEvent",
@@ -226,7 +226,7 @@
           "description": "Required unused identifier containing letters, digits or underscores, not starting with a digit; no whitespace. Example: OnSelectionChanged. Existing function/event names are refused. Event graphs only; parameters come from the target delegate. Return/output-value signatures are refused. The new event has no execution body. Connect its body separately and ensure the target Bind node executes at runtime. Replaced source nodes are retained; inspect remaining uses before cleanup."
         }
       ],
-      "sourceLine": 2565
+      "sourceLine": 2566
     },
     {
       "name": "EditTurboMCPBlueprintCreate",
@@ -288,7 +288,7 @@
           "description": "Exact confirmation text returned by preview, authorizing this asset/parent change and compilation. Compilation may execute project code and reinstance objects. Failure after mutation is reported as changed; no rollback or save is implied."
         }
       ],
-      "sourceLine": 2542
+      "sourceLine": 2543
     },
     {
       "name": "EditTurboMCPCallLog",
@@ -305,7 +305,7 @@
           "description": "Required boolean text: true/on/yes/1 enables recording; false/off/no/0 disables it. Case-insensitive with surrounding whitespace ignored. Empty and other values are refused. Example: true."
         }
       ],
-      "sourceLine": 2284
+      "sourceLine": 2285
     },
     {
       "name": "EditTurboMCPCallLogClear",
@@ -322,7 +322,7 @@
           "description": "Required confirmation text: yes or true, case-insensitive with surrounding whitespace ignored. Empty and other values are refused. Example: yes."
         }
       ],
-      "sourceLine": 2291
+      "sourceLine": 2292
     },
     {
       "name": "EditTurboMCPComment",
@@ -388,7 +388,7 @@
           "description": "Optional width x height in graph units, e.g. 400x200. Each side must be finite numeric text in 1..2147483647; fractional parts truncate. Empty create encloses selected nodes; empty set keeps size. Explicit create size overrides automatic enclosure. Automatic height includes wrapped-title clearance; new boxes have no floating comment bubble. Used by create/set; otherwise pass empty."
         }
       ],
-      "sourceLine": 2190
+      "sourceLine": 2191
     },
     {
       "name": "EditTurboMCPCommonButtonStyle",
@@ -402,7 +402,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required compiled CommonButtonStyle Blueprint path, not a widget. All buttons using this shared asset may change. No compile/save/runtime refresh is performed; recreate affected widgets after compiling to verify visuals."
+          "description": "Required compiled CommonButtonStyle Blueprint path, not a widget. All buttons using this shared asset may change. A loaded child style that inherits the value receives it in the same undo step, and its package becomes dirty. No compile/save/runtime refresh is performed; recreate affected widgets after compiling to verify visuals."
         },
         {
           "name": "Property",
@@ -419,14 +419,14 @@
           "description": "Required Unreal property text, not JSON; up to 65536 characters. Example padding: (Left=8,Top=4,Right=8,Bottom=4). Example color: (R=0.2,G=0.5,B=0.8,A=1). Partial structs retain other fields. Preview first; edit reparses current state. Invalid/non-finite values refuse. Requires an idle editor outside PIE."
         }
       ],
-      "sourceLine": 2049
+      "sourceLine": 2050
     },
     {
       "name": "EditTurboMCPCompile",
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Compile up to 25 named assets and report compiler and engine diagnostics; does not save",
-      "description": "Compile up to 25 named assets and report compiler and engine diagnostics; does not save. Compilation can reinstance classes and affect dependent objects. Public tool calls refuse during play or an active editor transaction. Earlier edits from other tools are not undone or queued: stop play, inspect ReadTurboMCPDirtyList, then compile and explicitly save wanted changes. Inspect each asset result before saving; this is not an atomic batch.",
+      "description": "Compile up to 25 named assets and report compiler and engine diagnostics; does not save. Compilation can reinstance classes and affect dependent objects. Public tool calls refuse during play or an active editor transaction. Earlier edits from other tools are not undone or queued: stop play, inspect ReadTurboMCPDirtyList, then compile and explicitly save wanted changes. Inspect each asset result before saving; this is not an atomic batch. The result counts new and existing compiler diagnostics against the earlier compile of that asset by this tool in this editor session, and marks each new one. Compile before an edit to get that baseline: the first compile cannot separate them. A new diagnostic does not undo the edit.",
       "parameters": [
         {
           "name": "Assets",
@@ -436,7 +436,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest|/Game/Tests/WBP_NodeTest. Empty lists and lists over 25 entries are refused. Unsupported asset types are reported individually."
         }
       ],
-      "sourceLine": 1959
+      "sourceLine": 1960
     },
     {
       "name": "EditTurboMCPCustomEventAdd",
@@ -595,7 +595,7 @@
           "description": "Required array of operation strings, for example [\"Potion = Health=100,Label=\\\"Small potion\\\"\", \"- Obsolete\"]. Each string sets named fields or removes a named row. The operations apply in the given order, and the preview lists the final state of each named row. A set creates a missing row; unspecified fields keep existing values, or the row struct's defaults for a new row or a row removed earlier in the request. Set then remove leaves no row; remove then set leaves the row from the later sets only. Use internal field names when display labels are ambiguous and Unreal export-text syntax for values, including quoted text and parenthesized structs/containers. Empty arrays or all-blank lines are refused; blank lines within a nonempty request are skipped. Empty field values are passed to the type importer, not treated as omitted. Empty/None row names, duplicate fields in one operation and the removal of a row that is absent at that point of the request are refused. No implicit operation is supplied."
         }
       ],
-      "sourceLine": 2682
+      "sourceLine": 2683
     },
     {
       "name": "EditTurboMCPDelegateRetarget",
@@ -633,7 +633,7 @@
           "description": "Existing compatible function on the node's actual object scope. Same function is a clean no-op. Does not change the object or register a runtime delegate; the consuming Bind or Timer node must execute. Unlike BindFunction, this keeps the existing node and all consumers."
         }
       ],
-      "sourceLine": 2551
+      "sourceLine": 2552
     },
     {
       "name": "EditTurboMCPDiagnosticConsole",
@@ -719,7 +719,7 @@
           "description": "Required comma- or pipe-separated entries in Name or Name=Display Name format, for example Red,Green=Dark Green,Blue. Names start with a letter or underscore and contain only letters, digits or underscores; duplicates ignoring case and _MAX are refused. Values receive consecutive integers starting at zero. Empty input is refused; empty separators are skipped. Empty display text uses the engine-generated display name. Commas and pipes cannot be escaped inside display text."
         }
       ],
-      "sourceLine": 1985
+      "sourceLine": 1986
     },
     {
       "name": "EditTurboMCPFunctionAdd",
@@ -757,7 +757,7 @@
           "description": "Optional comma-separated Name: Type declarations, for example Result: float. Empty/default creates no outputs. Uses the same type syntax and name rules as Inputs; no parameter default-value syntax is supported here."
         }
       ],
-      "sourceLine": 2142
+      "sourceLine": 2143
     },
     {
       "name": "EditTurboMCPFunctionFlags",
@@ -836,7 +836,7 @@
           "description": "Required function graph name, for example ComputeScore; case-insensitive with surrounding whitespace trimmed. Empty or ambiguous names are refused; no default. A missing name returns unchanged and lists available functions."
         }
       ],
-      "sourceLine": 2152
+      "sourceLine": 2153
     },
     {
       "name": "EditTurboMCPFunctionRename",
@@ -933,7 +933,7 @@
           "description": "Single-use token returned by insertion preview, valid for ten minutes. Repeat identical request arguments. Changed graph state refuses before mutation. Empty for other placement modes."
         }
       ],
-      "sourceLine": 2348
+      "sourceLine": 2349
     },
     {
       "name": "EditTurboMCPGraphCollapse",
@@ -978,7 +978,7 @@
           "description": "Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation."
         }
       ],
-      "sourceLine": 2716
+      "sourceLine": 2717
     },
     {
       "name": "EditTurboMCPGraphConnect",
@@ -1030,7 +1030,7 @@
           "description": "Exact input pin name from the reader, e.g. execute. Data replaces this input source; execution replaces only the named source output destination, preserving other incoming paths."
         }
       ],
-      "sourceLine": 2476
+      "sourceLine": 2477
     },
     {
       "name": "EditTurboMCPGraphCopy",
@@ -1082,7 +1082,7 @@
           "description": "Required string; pass empty. Anchor wiring is not implemented and any nonempty value is refused. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused."
         }
       ],
-      "sourceLine": 2699
+      "sourceLine": 2700
     },
     {
       "name": "EditTurboMCPGraphDead",
@@ -1106,7 +1106,7 @@
           "description": "Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection."
         }
       ],
-      "sourceLine": 2207
+      "sourceLine": 2208
     },
     {
       "name": "EditTurboMCPGraphFixBackward",
@@ -1137,7 +1137,7 @@
           "description": "Required boolean. false writes only when estimated straight-segment wire length decreases; true permits an equal or longer result and reports it. Force never bypasses identity, collision, comment or coordinate guards, and a no-op stays unchanged. Preview first; edit replans current state. No automatic compilation or saving."
         }
       ],
-      "sourceLine": 2265
+      "sourceLine": 2266
     },
     {
       "name": "EditTurboMCPGraphGroupMove",
@@ -1189,7 +1189,7 @@
           "description": "Exact comment node ID, or empty to retain external comment membership. Nonempty permits only unboxed nodes to enter that comment and its containing ancestors; the selection must fit its padded interior without resizing. Use the ID returned by PreviewTurboMCPGraphGroupPlacement."
         }
       ],
-      "sourceLine": 2390
+      "sourceLine": 2391
     },
     {
       "name": "EditTurboMCPGraphKnots",
@@ -1213,7 +1213,7 @@
           "description": "Exact existing Blueprint graph name, case-insensitive with surrounding whitespace ignored; empty, missing or ambiguous names are refused. Example: EventGraph."
         }
       ],
-      "sourceLine": 2218
+      "sourceLine": 2219
     },
     {
       "name": "EditTurboMCPGraphPatch",
@@ -1244,7 +1244,7 @@
           "description": "Nonempty graph text containing existing reader node IDs with changed literal pin defaults, links on input pins written as InputPin (-> SourceNodeId:OutputPin), and tmcp-unlink-v1 lines before the first form. No node creation or removal. Example: a reader-derived PrintString form with its original ID, a changed InString value and execute (-> <entry node ID>:then)."
         }
       ],
-      "sourceLine": 2631
+      "sourceLine": 2632
     },
     {
       "name": "EditTurboMCPGraphPositions",
@@ -1275,7 +1275,7 @@
           "description": "JSON array encoded as a string, with 1..4096 unique node IDs and integer x/y values in signed 32-bit range; booleans and numeric strings are refused; validate all entries before writing and omit unlisted nodes from movement; matching coordinates are a no-op. Example: [{\"node\":\"exact reader node ID\",\"x\":100,\"y\":200}]"
         }
       ],
-      "sourceLine": 2422
+      "sourceLine": 2423
     },
     {
       "name": "EditTurboMCPGraphRemove",
@@ -1313,7 +1313,7 @@
           "description": "JSON array encoded as a string. Each object requires sourceNodeId, sourcePin, targetNodeId and targetPin for an existing link. Use [] when removing only nodes. Do not repeat links already removed by a selected node deletion. Node references accept exact reader IDs or unique hexadecimal keys of at least six digits in the named graph. Ambiguous keys and mismatched qualified IDs are refused."
         }
       ],
-      "sourceLine": 2487
+      "sourceLine": 2488
     },
     {
       "name": "EditTurboMCPGraphReplace",
@@ -1344,7 +1344,7 @@
           "description": "Required complete ReadTurboMCPGraphLoad Format=edit document with its current tmcp-edit-v1 header. Retain unmodified forms, full lowercase node GUIDs and explicit incoming links. To delete an eligible node remove its form and add one ; tmcp-delete-v1: {\"nodeId\":\"32 lowercase hex digits\"} directive. Omission, unsupported state and stale or incomplete exports are refused. Use unique local labels on new forms when referring to their outputs."
         }
       ],
-      "sourceLine": 2366
+      "sourceLine": 2367
     },
     {
       "name": "EditTurboMCPGraphRepoint",
@@ -1410,7 +1410,7 @@
           "description": "Optional boolean text: true/1 retains the source; false/0 requests deletion. Omitted or empty defaults to true; whitespace trimmed and true/false case-insensitive. Other values refuse. Deletion refuses protected nodes or links on other source pins."
         }
       ],
-      "sourceLine": 2454
+      "sourceLine": 2455
     },
     {
       "name": "EditTurboMCPGraphSequence",
@@ -1448,7 +1448,7 @@
           "description": "Optional boolean, default true. Copy supported pure self, variable-get and literal sources per selected consumer when true; unrelated values are untouched. false preserves shared sources. Splitting may create nodes; use the edit result IDs, not provisional preview IDs."
         }
       ],
-      "sourceLine": 2588
+      "sourceLine": 2589
     },
     {
       "name": "EditTurboMCPGraphSplitValue",
@@ -1479,7 +1479,7 @@
           "description": "Required exact reader ID or unique hexadecimal node key of at least six digits in the named graph. Missing or ambiguous IDs are refused. The source must have one unsplit data output and at most 4096 connected consumer inputs. Preview IDs for new copies are provisional; use edit-result IDs for subsequent calls. No compile or save is performed."
         }
       ],
-      "sourceLine": 2578
+      "sourceLine": 2579
     },
     {
       "name": "EditTurboMCPGraphSwapCall",
@@ -1531,7 +1531,7 @@
           "description": "JSON object encoded as a string, or empty for exact-name pin matching. Optional target_self=true explicitly discards the old receiver link/default and calls the replacement on this Blueprint (instance functions only; receiver source nodes remain). It cannot be combined with a self pin mapping or new self input. Optional pin_map maps old pin names to new names; new_inputs maps new input names to objects with node and pin. Example: {\"pin_map\":{\"Old\":\"New\"}}. Unknown fields are refused."
         }
       ],
-      "sourceLine": 2433
+      "sourceLine": 2434
     },
     {
       "name": "EditTurboMCPGraphTidy",
@@ -1632,7 +1632,7 @@
           "description": "Optional false (default) or true. Requires whole-graph blocks mode and at most 512 nodes; plans nested comments for control-flow blocks, preserving existing titles and refusing partial overlaps. Added comments share the layout undo."
         }
       ],
-      "sourceLine": 2250
+      "sourceLine": 2251
     },
     {
       "name": "EditTurboMCPGraphTransfer",
@@ -1808,7 +1808,7 @@
           "description": "Copy the confirm token from a successful preview. Stale tokens refuse without edits."
         }
       ],
-      "sourceLine": 2019
+      "sourceLine": 2020
     },
     {
       "name": "EditTurboMCPLocalVariableRename",
@@ -1853,7 +1853,7 @@
           "description": "Copy the confirm token from the latest preview. Stale tokens refuse without edits."
         }
       ],
-      "sourceLine": 2029
+      "sourceLine": 2030
     },
     {
       "name": "EditTurboMCPLocalVars",
@@ -1884,7 +1884,7 @@
           "description": "JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {\"<exact output ID>\":\"Subtotal\"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit."
         }
       ],
-      "sourceLine": 2277
+      "sourceLine": 2278
     },
     {
       "name": "EditTurboMCPMaterialBlocks",
@@ -1901,7 +1901,7 @@
           "description": "Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances and material functions are refused. For an instance, explicitly name its parent material. Blocks are existing comment boxes; this tool does not create boxes or perform a full graph layout."
         }
       ],
-      "sourceLine": 2662
+      "sourceLine": 2663
     },
     {
       "name": "EditTurboMCPMaterialInstanceSet",
@@ -1925,7 +1925,7 @@
           "description": "Required array of Parameter = TextureAsset entries, for example [\"BaseColor = /Game/Textures/T_Item\"]. Names match without case sensitivity and surrounding whitespace is trimmed. Each name must identify one declared texture parameter and may appear once per call; ambiguous layer/blend names are refused. Empty arrays, empty entries and unresolved textures are refused. Empty texture values do not clear overrides; scalar, vector and static-switch edits are not supported."
         }
       ],
-      "sourceLine": 2671
+      "sourceLine": 2672
     },
     {
       "name": "EditTurboMCPMaterialLabelPromote",
@@ -1942,7 +1942,7 @@
           "description": "Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; explicitly name the parent to edit its graph."
         }
       ],
-      "sourceLine": 2653
+      "sourceLine": 2654
     },
     {
       "name": "EditTurboMCPMaterialTidy",
@@ -1966,7 +1966,7 @@
           "description": "Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty."
         }
       ],
-      "sourceLine": 2643
+      "sourceLine": 2644
     },
     {
       "name": "EditTurboMCPMenuActivate",
@@ -2059,7 +2059,7 @@
           "description": "Desired total, decimal integer 1..32. Sequence counts output branches; array/operator counts inputs. Unsupported native limits refuse."
         }
       ],
-      "sourceLine": 2514
+      "sourceLine": 2515
     },
     {
       "name": "EditTurboMCPOverrideAdd",
@@ -2083,7 +2083,7 @@
           "description": "Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default."
         }
       ],
-      "sourceLine": 2117
+      "sourceLine": 2118
     },
     {
       "name": "EditTurboMCPOverrideRemove",
@@ -2107,7 +2107,7 @@
           "description": "Required reflected override name from ReadTurboMCPOverrides with include=overridden, for example ReceiveActorOnClicked; case-insensitive, surrounding whitespace trimmed, no default. Empty is refused."
         }
       ],
-      "sourceLine": 2129
+      "sourceLine": 2130
     },
     {
       "name": "EditTurboMCPPinDefault",
@@ -2152,7 +2152,7 @@
           "description": "Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. No value is supplied automatically."
         }
       ],
-      "sourceLine": 2600
+      "sourceLine": 2601
     },
     {
       "name": "EditTurboMCPPlayInput",
@@ -2166,7 +2166,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Exact session-bound token from ReadTurboMCPPlayInputState(Target=list), or pie:0 for a single PIE world/player. Tokens expire with the world/player. External-process clients are unsupported. Input scheduling is global: release the owning target before sending input to another target."
+          "description": "Exact session-bound token from ReadTurboMCPPlayInputState(Target=list), or pie:0 for a single PIE world/player. Tokens expire with the world/player. External-process clients are unsupported. In split screen pie:0 refuses; use the token of one player. A player without an input device gets a virtual device until the play session ends, and the answer says so. Input scheduling is global: release the owning target before sending input to another target."
         },
         {
           "name": "Action",
@@ -2290,7 +2290,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. This is an explicit save list, not a dirty-asset filter."
         }
       ],
-      "sourceLine": 1968
+      "sourceLine": 1969
     },
     {
       "name": "EditTurboMCPSaveWithoutThumbnail",
@@ -2307,7 +2307,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. Explicitly saves even packages whose dirty flag is clear."
         }
       ],
-      "sourceLine": 1977
+      "sourceLine": 1978
     },
     {
       "name": "EditTurboMCPStructFields",
@@ -2331,7 +2331,7 @@
           "description": "Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice."
         }
       ],
-      "sourceLine": 2737
+      "sourceLine": 2738
     },
     {
       "name": "EditTurboMCPStructNew",
@@ -2355,7 +2355,7 @@
           "description": "Required comma-separated Name: Type declarations, such as Count: int, default=1, Label: text, tooltip=Item label. Options default=, tooltip= and category= attach to the preceding field and may appear once each. Empty input is refused; empty option values are skipped during creation. Names must be unique ignoring case. Types include bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable struct/enum paths; array<T>, set<T>, map<K,V>; a full class path denotes an object reference, for example Array</Script/Engine.SoundBase>. Nested containers are refused and set elements/map keys must be hashable. Use Unreal literal syntax for defaults; plain top-level commas delimit fields or options."
         }
       ],
-      "sourceLine": 2729
+      "sourceLine": 2730
     },
     {
       "name": "EditTurboMCPTrace",
@@ -2379,7 +2379,7 @@
           "description": "Comma-separated node IDs from ReadTurboMCPNodeFind, in the long form (/Game/Path/Asset.Asset:EventGraph:NodeKey) or the short form (Asset:EventGraph:NodeKey). Arm requires at least one; clear with empty removes ALL points and hits. Status ignores this argument. Supply an empty string when unused."
         }
       ],
-      "sourceLine": 2302
+      "sourceLine": 2303
     },
     {
       "name": "EditTurboMCPVariableFlags",
@@ -2424,7 +2424,7 @@
           "description": "Exact true/false; empty preserves. Blueprint access metadata, not a security boundary. External references are not validated. Specify at least one flag."
         }
       ],
-      "sourceLine": 2524
+      "sourceLine": 2525
     },
     {
       "name": "EditTurboMCPVariableRemove",
@@ -2455,7 +2455,7 @@
           "description": "Copy the confirm token from preview. Missing or stale tokens refuse; references are checked again."
         }
       ],
-      "sourceLine": 2001
+      "sourceLine": 2002
     },
     {
       "name": "EditTurboMCPVariableRename",
@@ -2493,7 +2493,7 @@
           "description": "Exact token from a fresh PreviewTurboMCPVariableRename result. Changed declarations, defaults, references or dependency coverage invalidate it."
         }
       ],
-      "sourceLine": 2010
+      "sourceLine": 2011
     },
     {
       "name": "EditTurboMCPVarsAdd",
@@ -2517,7 +2517,7 @@
           "description": "Required comma-separated Name: Type declarations, e.g. Health: float default=100 category=Stats. Optional space-separated key=value fields: default (alias value), category, tooltip, private, readonly, instanceEditable, exposeOnSpawn. Flags default false and accept true/false, 1/0, yes/no, on/off. Other fields default empty; empty list is refused. Values cannot contain ungrouped spaces or commas. Types include basic scalars, named engine structs, enum/struct assets, object/class/softobject/softclass<ClassPath>, Array<T>, Set<T>, Map<K,V>; map values must be basic scalar types. Duplicate names/options are refused. Defaults are validated as Unreal property text before adding any variables; compile separately before saving."
         }
       ],
-      "sourceLine": 1994
+      "sourceLine": 1995
     },
     {
       "name": "EditTurboMCPVcsCheckout",
@@ -2534,7 +2534,7 @@
           "description": "Comma- or pipe-separated asset paths or unique names, e.g. /Game/Tests/BP_NodeTest. Assets must have files on disk. Empty reports provider status without checking out files. Invalid entries are reported individually; other entries may proceed."
         }
       ],
-      "sourceLine": 2745
+      "sourceLine": 2746
     },
     {
       "name": "EditTurboMCPWidgetAdd",
@@ -2569,7 +2569,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy."
+          "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class."
         },
         {
           "name": "SlotFieldsJSON",
@@ -2579,7 +2579,7 @@
           "description": "Optional, default empty for class defaults. JSON object of parent-slot field paths to Unreal property text, at most 32 fields. Example for an overlay: {\"HorizontalAlignment\":\"HAlign_Fill\",\"VerticalAlignment\":\"VAlign_Fill\",\"Padding\":\"(Left=0,Top=0,Right=0,Bottom=0)\"}. Box slots also take Size, for example \"(Value=1,SizeRule=Fill)\". Canvas slots take LayoutData, LayoutData.Offsets, LayoutData.Anchors, LayoutData.Alignment, bAutoSize and ZOrder. Grid slots take Row, Column, RowSpan, ColumnSpan, Layer and Nudge. Names are case-sensitive; an unknown field refuses and lists the fields of the slot class. Value fields only; set references with EditTurboMCPWidgetProperty."
         }
       ],
-      "sourceLine": 2061
+      "sourceLine": 2062
     },
     {
       "name": "EditTurboMCPWidgetBindAdd",
@@ -2617,14 +2617,14 @@
           "description": "Existing reflected function, for example GetPurchaseText. Property getters must be pure or const and signature-compatible. Empty selects WidgetName_OnPropertyName but does not create that function. Compile first if reflection is stale."
         }
       ],
-      "sourceLine": 2171
+      "sourceLine": 2172
     },
     {
       "name": "EditTurboMCPWidgetClassReplace",
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Replace the class of one placed designer widget and keep its identity, in one undo transaction",
-      "description": "Replace the class of one placed designer widget and keep its identity, in one undo transaction. Needs the confirm token of PreviewTurboMCPWidgetClassReplace. Plans again from the current state and refuses a stale token or any blocked item before a change. Stages the new widget off the tree and checks the copied values first. Then it keeps the name, the variable guid, the parent slot object and the index, moves the children in order, converts the listed graph references and runs one structural refresh. It checks the result. On a failed check the owned undo restores the old widget and the dirty flag; inside a host undo capture, the undo of the host restores it. No full compile, no save, no checkout. One undo restores the old widget; compile after an undo too. Compile with EditTurboMCPCompile before a save.",
+      "description": "Replace the class of one placed designer widget and keep its identity, in one undo transaction. Needs the confirm token of PreviewTurboMCPWidgetClassReplace. Plans again from the current state and refuses a stale token or any blocked item before a change. Stages the new widget off the tree and checks the copied values first. Then it keeps the name, the variable guid, the parent slot object and the index, moves the children in order and the named slot content, converts the listed graph references and runs one structural refresh. It checks the result. On a failed check the owned undo restores the old widget and the dirty flag; inside a host undo capture, the undo of the host restores it. No full compile, no save, no checkout. One undo restores the old widget; compile after an undo too. Compile with EditTurboMCPCompile before a save.",
       "parameters": [
         {
           "name": "Asset",
@@ -2655,7 +2655,7 @@
           "description": "Required confirm token from the latest preview with the same arguments. A change to the tree, a listed value or a listed reference makes it stale."
         }
       ],
-      "sourceLine": 2081
+      "sourceLine": 2082
     },
     {
       "name": "EditTurboMCPWidgetEvent",
@@ -2693,7 +2693,7 @@
           "description": "Exact BlueprintAssignable multicast delegate name on the widget class, e.g. OnClicked for UButton; not a display label. Return/writable-output signatures refuse. Connect the new event body separately, then compile and save explicitly. This differs from BindNewEvent on an existing runtime delegate input."
         }
       ],
-      "sourceLine": 2533
+      "sourceLine": 2534
     },
     {
       "name": "EditTurboMCPWidgetProperty",
@@ -2738,14 +2738,14 @@
           "description": "Required Unreal property text for values, or None/exact Unreal object or generated-class path for a hard reference. Asset type and field metadata are checked before mutation. Other struct fields are preserved. Maximum 65536 characters. Requires an idle editor outside PIE."
         }
       ],
-      "sourceLine": 2041
+      "sourceLine": 2042
     },
     {
       "name": "EditTurboMCPWidgetRemove",
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
       "summary": "Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh",
-      "description": "Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh. No full compile or save is requested. Refuses graph references, designer bindings, animation bindings and explicit navigation targets in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.",
+      "description": "Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh. No full compile or save is requested. Refuses graph references, designer bindings, animation bindings, explicit navigation targets and required C++ BindWidget names in this Blueprint. Reports a removed desired focus widget. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.",
       "parameters": [
         {
           "name": "Asset",
@@ -2762,7 +2762,7 @@
           "description": "Required exact designer object name from ReadTurboMCPWidgetTree. Includes its descendants in this tree, not the internals of embedded UserWidgets. Missing names refuse. Example: ObsoleteCard. Preview lists every affected name."
         }
       ],
-      "sourceLine": 2070
+      "sourceLine": 2071
     },
     {
       "name": "EditTurboMCPWidgetRename",
@@ -2790,17 +2790,17 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton."
+          "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. The name of a C++ BindWidget property is accepted when the widget has the class of the property. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton."
         }
       ],
-      "sourceLine": 2091
+      "sourceLine": 2092
     },
     {
       "name": "EditTurboMCPWidgetRetarget",
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
-      "summary": "Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile, save or dedicated undo transaction",
-      "description": "Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile, save or dedicated undo transaction. Rechecks bindings before removal and reports remaining delegate failures. Keeps other bindings and leaves reported call nodes unchanged. Does not validate bound functions or signatures.",
+      "summary": "Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save",
+      "description": "Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings. Requires an idle editor outside PIE. Rechecks bindings before removal and reports remaining delegate failures. Keeps other bindings and leaves reported call nodes unchanged. Does not validate bound functions or signatures.",
       "parameters": [
         {
           "name": "Asset",
@@ -2810,7 +2810,7 @@
           "description": "Required Widget Blueprint path or unique name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved and non-Widget Blueprint assets are refused."
         }
       ],
-      "sourceLine": 2160
+      "sourceLine": 2161
     },
     {
       "name": "EditTurboMCPWidgetSubtreeCopy",
@@ -2861,8 +2861,8 @@
       "name": "EditTurboMCPWidgetsAsVars",
       "group": "Edit",
       "toolset": "TurboMCP.TurboMCPEditToolset",
-      "summary": "Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction",
-      "description": "Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction. Resolves all names before changing flags. Existing requested values are not counted as changes; names are deduplicated ignoring case. Disabling is refused for the whole request if self-variable getter/setter nodes in this Blueprint still reference a selected widget. External/dynamic references are not checked. Repair references first. This exposes existing widgets to graph logic; it does not create widgets, change appearance or connect nodes. Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.",
+      "summary": "Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save",
+      "description": "Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save. One undo restores the flags. Requires an idle editor outside PIE. Resolves all names before changing flags. Existing requested values are not counted as changes; names are deduplicated ignoring case. Disabling is refused for the whole request if self-variable getter/setter nodes or designer event nodes in this Blueprint still reference a selected widget. External/dynamic references are not checked. Repair references first. This exposes existing widgets to graph logic; it does not create widgets, change appearance or connect nodes. Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.",
       "parameters": [
         {
           "name": "Asset",
@@ -2886,14 +2886,14 @@
           "description": "Required boolean: true exposes the named widgets as variables; false removes that flag. No default is assumed."
         }
       ],
-      "sourceLine": 2104
+      "sourceLine": 2105
     },
     {
       "name": "LookTurboMCPCapture",
       "group": "Look",
       "toolset": "TurboMCP.TurboMCPLookToolset",
       "summary": "Capture a graph, asset editor, active window or live PIE game layer as a PNG. Start with Mode=graph for an overview",
-      "description": "Capture a graph, asset editor, active window or live PIE game layer as a PNG. Start with Mode=graph for an overview. ReadTurboMCPNodeFind supplies node IDs; then use Mode=node, Size=1200x800 for detail or Mode=neighbours, Size=1 for connected context. A fitted overview may make text too small to read. Inspect the image and request a smaller target; resolution and successful capture do not prove readability or graph correctness. Requires a rendered editor. May load assets and change editor view, focus or selection. Does not explicitly compile or save assets; editor callbacks may run. No automatic undo. All five string arguments are required. Pass empty strings for unused arguments.",
+      "description": "Capture a graph, asset editor, active window or live PIE game layer as a PNG. Start with Mode=graph for an overview. ReadTurboMCPNodeFind supplies node IDs; then use Mode=node, Size=1200x800 for detail or Mode=neighbours, Size=1 for connected context. A fitted overview may make text too small to read. Inspect the image and request a smaller target; resolution and successful capture do not prove readability or graph correctness. Requires a rendered editor. May load assets and change editor view, focus or selection. Does not explicitly compile or save assets; editor callbacks may run. No automatic undo.",
       "parameters": [
         {
           "name": "Asset",
@@ -2914,14 +2914,14 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Case-insensitive. Graph modes: graph (default), node, box, region, selection, neighbours, box-neighbours. Other modes: screen, asset-editor, viewport. Diagnostics: debug-window, rhi-state, select-nodes (changes selection). Viewport supports one in-process PIE world only; inspect after normal game ticks."
+          "description": "Case-insensitive. Graph modes: graph (default), node, box, region, selection, neighbours, box-neighbours. Other modes: screen, asset-editor, viewport. Diagnostics: debug-window, rhi-state, select-nodes (changes selection). Screen draws the active Slate window; with no active window it draws the editor main window, then the front visible window, and the answer names the rule. Viewport captures one in-process PIE client; inspect after normal game ticks. Editors: selection, debug-window and select-nodes open the Blueprint editor when needed, and it stays open. Asset-editor closes each editor that the call opened. All other modes open no asset editor."
         },
         {
           "name": "Target",
           "type": "const FString&",
           "required": false,
           "default": "TEXT(\"\")",
-          "description": "Node ID for node/neighbours; zero-based comment index from LookTurboMCPLayoutReport for box/box-neighbours; x,y,width,height for region (finite, within +/-10000000, positive dimensions). Asset-editor: empty keeps the view, fit frames a Material graph. Viewport requires pie. select-nodes takes comma-separated node keys. Otherwise empty."
+          "description": "Node ID for node/neighbours; zero-based comment index from LookTurboMCPLayoutReport for box/box-neighbours; x,y,width,height for region (finite, within +/-10000000, positive dimensions). Asset-editor: empty keeps the view, fit frames a Material graph. Viewport: pie captures the whole game layer of the single PIE world and names each local player; an exact token from ReadTurboMCPPlayInputState(Target=list) captures that client, or only that player's area in split screen. select-nodes takes comma-separated node keys. Otherwise empty."
         },
         {
           "name": "Size",
@@ -2976,7 +2976,7 @@
           "description": "Optional zero-based row offset in the ID-sorted selection, default 0. Must be 0..selected count. Use the same selection across pages and restart at 0 after graph changes; offsets are not snapshot tokens."
         }
       ],
-      "sourceLine": 649
+      "sourceLine": 650
     },
     {
       "name": "LookTurboMCPLayoutDoneCheck",
@@ -3011,10 +3011,10 @@
           "type": "const FString&",
           "required": false,
           "default": "TEXT(\"\")",
-          "description": "Required string in the tool schema: pass an empty string for the whole graph, node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height. A box captures its current rectangle; a node captures the resolved node. Invalid or ambiguous scopes refuse before capture. Report findings remain paged by LookTurboMCPLayoutReport defaults; use that tool for further pages."
+          "description": "Optional. Empty selects the whole graph; otherwise node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height. A box captures its current rectangle; a node captures the resolved node. Invalid or ambiguous scopes refuse before capture. Report findings remain paged by LookTurboMCPLayoutReport defaults; use that tool for further pages."
         }
       ],
-      "sourceLine": 636
+      "sourceLine": 637
     },
     {
       "name": "LookTurboMCPLayoutReport",
@@ -3049,7 +3049,7 @@
           "type": "const FString&",
           "required": false,
           "default": "TEXT(\"\")",
-          "description": "Required string: pass an empty string for the whole graph, or node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height in graph units. The tool schema requires this field even for the whole graph. Box/region scopes include intersecting node rectangles, excluding edge-only contact. A finding is included if any involved node is selected, including links to outside nodes. Measurement still covers the graph."
+          "description": "Optional. Empty selects the whole graph; otherwise node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height in graph units. Box/region scopes include intersecting node rectangles, excluding edge-only contact. A finding is included if any involved node is selected, including links to outside nodes. Measurement still covers the graph."
         },
         {
           "name": "Offset",
@@ -3066,7 +3066,7 @@
           "description": "Optional maximum whole findings per page, 1..120, default 120. Defect candidates appear before intended handoffs; overlaps lead the defect candidates. Text-budget limits never split a finding. Use targeted capture separately for visual review."
         }
       ],
-      "sourceLine": 625
+      "sourceLine": 626
     },
     {
       "name": "LookTurboMCPToolset",
@@ -3075,7 +3075,7 @@
       "summary": "Look for a live editor window that a capture could use",
       "description": "Look for a live editor window that a capture could use. Answers one question: is there an editor window to look at right now. It reads the live Slate window list without capturing images or changing assets. Returns the total visible count and up to six titles. An unavailable Slate application is reported separately from zero windows. No image is captured.",
       "parameters": [],
-      "sourceLine": 612
+      "sourceLine": 613
     },
     {
       "name": "LookTurboMCPWidgetPreview",
@@ -3120,7 +3120,7 @@
           "description": "Per-call consent: allow permits project code; empty or deny refuses before loading. Other values are refused. Defaults to deny; effects are not sandboxed or reversible."
         }
       ],
-      "sourceLine": 684
+      "sourceLine": 685
     },
     {
       "name": "PreviewTurboMCPAssetDelete",
@@ -5393,7 +5393,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy."
+          "description": "Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class."
         },
         {
           "name": "SlotFieldsJSON",
@@ -5410,7 +5410,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview a new class for one placed designer widget; nothing changes",
-      "description": "Preview a new class for one placed designer widget; nothing changes. Lists what the edit keeps, converts and blocks, and returns a confirm token. Kept: the name, the variable flag and its guid, the parent slot object with its values and index, the children in order, desired focus and navigation by name. Copied: each authored value whose property has the same name and type on the new class; an owned subobject is duplicated. Converted: graph nodes that call or read a member of the old class, and bound events, when the new class has the same member and signature. Blocked items stop the edit. Blocked: an authored value with no match; a reference with no match; a setter of the widget variable; a cast whose result changes; an animation of the widget; named slot content; a panel with children into a non-panel; several children into a one-child panel; a child slot value with no match in the new slot class. A designer ListView replacement never migrates runtime entries. Requires an idle editor outside PIE. Checks cover this Blueprint only, not external assets or child Blueprints.",
+      "description": "Preview a new class for one placed designer widget; nothing changes. Lists what the edit keeps, converts and blocks, and returns a confirm token. Kept: the name, the variable flag and its guid, the parent slot object with its values and index, the children in order, desired focus and navigation by name, named slot content when the new class has the same slot, an animation whose tracks all match the new class. Copied: each authored value whose property has the same name and type on the new class; an owned subobject is duplicated. Converted: graph nodes that call or read a member of the old class, and bound events, when the new class has the same member and signature. Blocked items stop the edit. Blocked: an authored value with no match; a reference with no match; a setter of the widget variable; a cast whose result changes; a call with several targets; an animation track or a designer or viewmodel binding with no match; named slot content with no matching slot; a panel with children into a non-panel; several children into a one-child panel; a child slot value with no match in the new slot class. A list view into another kind of widget is blocked, because its items, selection and entries exist at run time only: the refusal names each loss and the safe steps. Requires an idle editor outside PIE. Checks cover this Blueprint only, not external assets or child Blueprints.",
       "parameters": [
         {
           "name": "Asset",
@@ -5524,7 +5524,7 @@
       "group": "Preview",
       "toolset": "TurboMCP.TurboMCPPreviewToolset",
       "summary": "Preview removal; no mutation is performed",
-      "description": "Preview removal; no mutation is performed. Refuses graph references, designer bindings, animation bindings and explicit navigation targets in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.",
+      "description": "Preview removal; no mutation is performed. Refuses graph references, designer bindings, animation bindings, explicit navigation targets and required C++ BindWidget names in this Blueprint. Reports a removed desired focus widget. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.",
       "parameters": [
         {
           "name": "Asset",
@@ -5627,7 +5627,7 @@
           "description": "Required integer maximum rows in each contributor and unknown-size list. Zero or negative uses 10; positive values are used directly. Example: 20. Does not limit dependency scanning or category counts; omitted rows are reported."
         }
       ],
-      "sourceLine": 523
+      "sourceLine": 524
     },
     {
       "name": "ReadTurboMCPAssetDescribe",
@@ -5644,7 +5644,7 @@
           "description": "One or more existing assets separated by commas or pipes, e.g. /Game/Tests/BP_NodeTest. Short names must resolve uniquely; use full paths to disambiguate."
         }
       ],
-      "sourceLine": 198
+      "sourceLine": 199
     },
     {
       "name": "ReadTurboMCPAssetSearch",
@@ -5675,7 +5675,7 @@
           "description": "Include subfolders when Path is set. Default true. Set false for assets directly in Path."
         }
       ],
-      "sourceLine": 163
+      "sourceLine": 164
     },
     {
       "name": "ReadTurboMCPBPLint",
@@ -5706,7 +5706,7 @@
           "description": "Optional string of decimal digits from 0 to 2147483647. Omitted, empty or 0 disables the budget. Positive values bound finding text approximately at four characters per estimated token per asset; complete lines may exceed it. Counts and headings are outside this budget. Example: 2000. Fractions and signs are refused."
         }
       ],
-      "sourceLine": 511
+      "sourceLine": 512
     },
     {
       "name": "ReadTurboMCPBlueprintLoad",
@@ -5751,7 +5751,7 @@
           "description": "Optional string (default 60000) of positive decimal digits, up to 2147483647; empty uses 60000. This limits each asset document in characters. Several asset documents and response headings can together exceed this value. Text and JSON refuse oversized documents with the required character count while preserving requested detail. Raise TokenBudget to that count as a decimal string, narrow GraphFilter, or use ReadTurboMCPGraphLoad for paged graph reads."
         }
       ],
-      "sourceLine": 323
+      "sourceLine": 324
     },
     {
       "name": "ReadTurboMCPBulkExport",
@@ -5796,7 +5796,7 @@
           "description": "Maximum UTF-8 report size, 1..64. Default 16. No arbitrary output path or overwrite."
         }
       ],
-      "sourceLine": 177
+      "sourceLine": 178
     },
     {
       "name": "ReadTurboMCPCallCost",
@@ -5827,7 +5827,7 @@
           "description": "Optional string of positive decimal digits, e.g. 10. Omitted or empty uses 10; values above 50 are capped at 50. Limits displayed rows per list, not analysis or totals. Zero, signs and fractions are refused."
         }
       ],
-      "sourceLine": 427
+      "sourceLine": 428
     },
     {
       "name": "ReadTurboMCPCallLog",
@@ -5858,7 +5858,7 @@
           "description": "Optional timestamp string copied exactly from a log entry, e.g. 2026-10-24T09:30:00.000Z. Omitted or empty has no lower bound. Returns records strictly after this timestamp, using text comparison; other date formats are not normalized or validated."
         }
       ],
-      "sourceLine": 414
+      "sourceLine": 415
     },
     {
       "name": "ReadTurboMCPCommentList",
@@ -5903,7 +5903,7 @@
           "description": "Optional maximum whole box records per page, 1..80, default 80. The text budget can shorten a page; omitted counts remain explicit."
         }
       ],
-      "sourceLine": 384
+      "sourceLine": 385
     },
     {
       "name": "ReadTurboMCPCommonButtonStyle",
@@ -5927,7 +5927,7 @@
           "description": "Exact reflected path. Empty lists readable fields for read only. Examples: ButtonPadding or NormalHovered.TintColor.SpecifiedColor. Paths descend structs, never objects/containers. Edit conditions and color-use rules still apply. Native references and localized text are read-only."
         }
       ],
-      "sourceLine": 543
+      "sourceLine": 544
     },
     {
       "name": "ReadTurboMCPDataAssetProperty",
@@ -5979,7 +5979,7 @@
           "description": "Maximum returned rows in paged modes, 1 to 100. Default 32. A response budget can reduce this count."
         }
       ],
-      "sourceLine": 74
+      "sourceLine": 75
     },
     {
       "name": "ReadTurboMCPDataTable",
@@ -6045,7 +6045,7 @@
           "description": "Token from the first page. A changed table or query is refused; restart at Offset=0."
         }
       ],
-      "sourceLine": 400
+      "sourceLine": 401
     },
     {
       "name": "ReadTurboMCPDirtyList",
@@ -6062,7 +6062,7 @@
           "description": "Optional positive decimal maximum number of listed packages, e.g. 100. Omitted or empty uses 50; zero, non-digits and values above 2147483647 are refused."
         }
       ],
-      "sourceLine": 220
+      "sourceLine": 221
     },
     {
       "name": "ReadTurboMCPEditQueue",
@@ -6116,7 +6116,7 @@
           "description": "Maximum returned records, 1..100, default 50. Whole records also have a 24000-character response budget. Messages are stored up to 2048 UTF-16 characters; truncated tails are not searchable."
         }
       ],
-      "sourceLine": 63
+      "sourceLine": 64
     },
     {
       "name": "ReadTurboMCPGraphLoad",
@@ -6182,7 +6182,7 @@
           "description": "Case-insensitive entry-name substring, e.g. BeginPlay. Empty includes all entries. Filtered views are inspection-only."
         }
       ],
-      "sourceLine": 306
+      "sourceLine": 307
     },
     {
       "name": "ReadTurboMCPMaterialBlocks",
@@ -6206,7 +6206,7 @@
           "description": "Required integer advisory threshold in estimated tokens, e.g. 3000. Zero or negative disables the overrun warning. Output is not capped or reduced to this threshold; use Trace to narrow large graphs."
         }
       ],
-      "sourceLine": 478
+      "sourceLine": 479
     },
     {
       "name": "ReadTurboMCPMaterialInstance",
@@ -6223,7 +6223,7 @@
           "description": "Required material-instance path or unique short name, e.g. /Game/Tests/MI_TurboMCPFixture. Empty and base-material targets are refused; use ReadTurboMCPMaterialLoad for a base graph."
         }
       ],
-      "sourceLine": 485
+      "sourceLine": 486
     },
     {
       "name": "ReadTurboMCPMaterialLabels",
@@ -6240,7 +6240,7 @@
           "description": "Required Material or Material Function path or unique short name, e.g. /Game/Tests/M_TurboMCPFixture. Empty/unresolved assets are refused. Instances have no expression graph; read their parent or use ReadTurboMCPMaterialInstance."
         }
       ],
-      "sourceLine": 446
+      "sourceLine": 447
     },
     {
       "name": "ReadTurboMCPMaterialLoad",
@@ -6271,7 +6271,7 @@
           "description": "Required integer advisory threshold in estimated tokens, e.g. 3000. Zero or negative disables the overrun warning. Output is not capped or reduced to this threshold; use Trace to narrow large graphs."
         }
       ],
-      "sourceLine": 455
+      "sourceLine": 456
     },
     {
       "name": "ReadTurboMCPMaterialTrace",
@@ -6302,7 +6302,7 @@
           "description": "Required integer advisory threshold in estimated tokens, e.g. 3000. Zero or negative disables the overrun warning. Output is not capped or reduced to this threshold; use Trace to narrow large graphs."
         }
       ],
-      "sourceLine": 467
+      "sourceLine": 468
     },
     {
       "name": "ReadTurboMCPNodeContext",
@@ -6340,7 +6340,7 @@
           "description": "Optional number of downstream execution edges to follow, 0..32; default 3. Zero includes the selected node and upstream context but no downstream hops. Values outside the range are refused."
         }
       ],
-      "sourceLine": 239
+      "sourceLine": 240
     },
     {
       "name": "ReadTurboMCPNodeFind",
@@ -6434,7 +6434,7 @@
           "description": "text (default) or json. JSON returns one document including errors, hits, skips, coverage and next_cursor (null at end). Graph searches exclude Data Asset properties; use RefsBatch and DataAssetProperty before concluding an asset is unused."
         }
       ],
-      "sourceLine": 258
+      "sourceLine": 259
     },
     {
       "name": "ReadTurboMCPNodeResolve",
@@ -6451,7 +6451,7 @@
           "description": "Required comma- or pipe-separated list of 1..25 reader IDs, e.g. WBP_ShopCard:RefreshPrice:3fa91c. Full asset paths are accepted. Empty input is refused. Keys need at least six hexadecimal digits and must resolve uniquely; prefer the exact full ID from a fresh reader result. This tool takes no graph, so a bare key is refused; use ReadTurboMCPNodeContext with Asset and GraphName for a bare key."
         }
       ],
-      "sourceLine": 228
+      "sourceLine": 229
     },
     {
       "name": "ReadTurboMCPOverrides",
@@ -6475,7 +6475,7 @@
           "description": "Case-insensitive all, overridden, or available; not-overridden is an alias for available. Empty defaults to all. Unknown filters are refused."
         }
       ],
-      "sourceLine": 371
+      "sourceLine": 372
     },
     {
       "name": "ReadTurboMCPPlayCheck",
@@ -6499,7 +6499,7 @@
           "description": "Optional string. On start, a loadable map package path, e.g. /Game/Maps/TestMap; omitted or empty uses the editor's default play request. Ignored when polling. Invalid map paths are refused before requesting PIE."
         }
       ],
-      "sourceLine": 494
+      "sourceLine": 495
     },
     {
       "name": "ReadTurboMCPPlayFunction",
@@ -6530,7 +6530,7 @@
           "description": "Exact case-sensitive callable function name. Reports parameter types and directions; latent, RPC and editor-only calls are refused."
         }
       ],
-      "sourceLine": 53
+      "sourceLine": 54
     },
     {
       "name": "ReadTurboMCPPlayInputState",
@@ -6544,7 +6544,7 @@
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Use list to discover in-process local PIE players, then copy an exact session-bound target token. Tokens expire when their world/player ends. The pie:0 alias requires exactly one PIE world and local player. External-process clients are not supported."
+          "description": "Use list to discover in-process local PIE players, then copy an exact session-bound target token. Tokens expire when their world/player ends. The pie:0 alias requires exactly one PIE world. With several local players it reads player 0, and the answer says so. External-process clients are not supported."
         },
         {
           "name": "ButtonFilter",
@@ -6561,7 +6561,7 @@
           "description": "Optional maximum button paths, 0..64, default 16. Use 0 for diagnostics only. Counts report matching and omitted candidates; narrow ButtonFilter to find a specific menu. Diagnostics precede the list."
         }
       ],
-      "sourceLine": 83
+      "sourceLine": 84
     },
     {
       "name": "ReadTurboMCPPureChecks",
@@ -6585,7 +6585,7 @@
           "description": "Required literal string to inspect for an asset key, e.g. {\"asset\":\"/Game/Tests/BP_NodeTest\"}. Empty is accepted and yields no asset key. This is heuristic string extraction, not JSON validation or asset resolution. Echoed line breaks and tabs become spaces; extraction uses the original input."
         }
       ],
-      "sourceLine": 577
+      "sourceLine": 578
     },
     {
       "name": "ReadTurboMCPRefs",
@@ -6630,7 +6630,7 @@
           "description": "Omit, pass first, or pass an empty string to start. Continue with nextCursor from the refs-page line."
         }
       ],
-      "sourceLine": 339
+      "sourceLine": 340
     },
     {
       "name": "ReadTurboMCPRefsBatch",
@@ -6724,14 +6724,14 @@
           "description": "Include input-asset records (default true). False returns only reference edges. total, returned and offset count visible records; seedCount still counts inputs. Keep this option unchanged while paging."
         }
       ],
-      "sourceLine": 359
+      "sourceLine": 360
     },
     {
       "name": "ReadTurboMCPSlateText",
       "group": "Read",
       "toolset": "TurboMCP.TurboMCPReadToolset",
       "summary": "Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input",
-      "description": "Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input. Searches visible top-level windows, including hidden descendants when requested. Text comes from STextBlock or available accessibility text; custom text without either source is not covered. Visibility is not proof of clipping, hit testing, enabled input or OS foreground. Results are JSON; incomplete traversal cannot prove absence.",
+      "description": "Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input. Searches visible windows, windows with a PIE game viewport first, and includes hidden descendants when requested. Each match names its window and its play world. The windows and playWorlds lists name what was not searched, for example a minimized client window. Text comes from STextBlock or available accessibility text; custom text without either source is not covered. Visibility is not proof of clipping, hit testing, enabled input or OS foreground. Results are JSON; incomplete traversal cannot prove absence.",
       "parameters": [
         {
           "name": "Text",
@@ -6759,10 +6759,17 @@
           "type": "int32",
           "required": false,
           "default": "64",
-          "description": "Maximum tree depth, 1..128. Children beyond it set traversalTruncated. At most 20000 widgets are visited."
+          "description": "Maximum tree depth, 1..128. The count starts again at each game viewport. Children beyond the maximum set traversalTruncated. At most 20000 widgets are visited in each window."
+        },
+        {
+          "name": "Target",
+          "type": "const FString&",
+          "required": false,
+          "default": "TEXT(\"\")",
+          "description": "Empty searches all windows. A playWorld value of this tool, for example pie:0, or an exact token from ReadTurboMCPPlayInputState with Target=list searches only the game viewport of that PIE world. A token selects the world, not one split-screen player. Unknown targets refuse."
         }
       ],
-      "sourceLine": 44
+      "sourceLine": 45
     },
     {
       "name": "ReadTurboMCPStatus",
@@ -6771,7 +6778,7 @@
       "summary": "Read the MCP server state and this plugin's registration state",
       "description": "Read the MCP server state and this plugin's registration state. Use this first in a session to find out whether the server is running, on which address, and whether this plugin registered its toolsets. It does not edit assets, start the server or change preferences. Returns one line for the server and one line per TurboMCP toolset, or a line saying why a toolset is missing.",
       "parameters": [],
-      "sourceLine": 96
+      "sourceLine": 97
     },
     {
       "name": "ReadTurboMCPToolHelp",
@@ -6795,7 +6802,7 @@
           "description": "Optional; * or empty lists tools in the named toolset. ToolSchema uses argument names Toolset and Tool instead. Bare tool name, e.g. ReadTurboMCPStatus. Empty lists the named toolset; use the returned list:<offset> for another page. names lists every tool of the named toolset with one line; use the returned names:<offset> if a page is full. schema:<bare name> returns the full registry schema of one tool. find:0:<words> searches names and descriptions."
         }
       ],
-      "sourceLine": 135
+      "sourceLine": 136
     },
     {
       "name": "ReadTurboMCPToolIndex",
@@ -6804,7 +6811,7 @@
       "summary": "Read a compact summary of the registered toolsets and their available tool counts",
       "description": "Read a compact summary of the registered toolsets and their available tool counts. Includes the server and tool search state. Use ReadTurboMCPToolHelp with an exact ToolsetName and ToolName=names for every tool name with one line. Empty ToolName gives compact pages; continue with list:<offset>, or search with find:0:<words>. Pass a bare tool name for its parameters and known traps, or schema:<bare name> for the full schema of one tool. The MCP meta-tool describe_toolset (describe_toolsets on Unreal 5.9) returns the schemas of a whole toolset. The summary reports any toolsets omitted to fit the character limit.",
       "parameters": [],
-      "sourceLine": 112
+      "sourceLine": 113
     },
     {
       "name": "ReadTurboMCPToolSchema",
@@ -6828,7 +6835,7 @@
           "description": "Optional string. Omitted or empty lists tools in the selected toolset. Otherwise use a bare or fully qualified registered tool name, e.g. ReadTurboMCPNodeFind. Matching ignores case, spaces and underscores. Unknown names return suggestions; Toolset must be supplied to select a tool."
         }
       ],
-      "sourceLine": 439
+      "sourceLine": 440
     },
     {
       "name": "ReadTurboMCPTrace",
@@ -6852,7 +6859,7 @@
           "description": "Required string. Ignored for status; use an empty string. This reader reports the full registry rather than filtering by node ID."
         }
       ],
-      "sourceLine": 502
+      "sourceLine": 503
     },
     {
       "name": "ReadTurboMCPTypeFind",
@@ -6876,7 +6883,7 @@
           "description": "Optional filter: struct, enum, class, interface or any. Omitted or empty means any. Example: struct. Unknown values are refused."
         }
       ],
-      "sourceLine": 208
+      "sourceLine": 209
     },
     {
       "name": "ReadTurboMCPVcsState",
@@ -6893,7 +6900,7 @@
           "description": "Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty queries provider status only. Invalid or ambiguous assets are reported individually; other entries are still processed. Use full paths to disambiguate."
         }
       ],
-      "sourceLine": 587
+      "sourceLine": 588
     },
     {
       "name": "ReadTurboMCPWidgetInventory",
@@ -6952,7 +6959,7 @@
           "description": "Allow bounded candidate package loads. Set false for loaded candidates only, with unloaded candidates reported as skipped. Default true."
         }
       ],
-      "sourceLine": 566
+      "sourceLine": 567
     },
     {
       "name": "ReadTurboMCPWidgetProperty",
@@ -6990,24 +6997,24 @@
           "description": "Exact name or dotted struct-field path, such as Visibility, Brush.ResourceObject or EntryWidgetClass. Empty lists up to 160 supported paths, types and values. Navigation is read-only on Target=widget and reports stored Designer rules; it does not observe runtime focus."
         }
       ],
-      "sourceLine": 536
+      "sourceLine": 537
     },
     {
       "name": "ReadTurboMCPWidgetTree",
       "group": "Read",
       "toolset": "TurboMCP.TurboMCPReadToolset",
       "summary": "Inspect selected Widget Blueprint hierarchy data; loads the asset without explicitly editing, compiling or saving it",
-      "description": "Inspect selected Widget Blueprint hierarchy data; loads the asset without explicitly editing, compiling or saving it. This is not a complete or lossless export. Reports names, classes, paths, variable flags, non-default visibility and selected padding. Panel children retain slot order; this alone does not establish visual draw order. Common Button context adds the assigned style class and inherited hover-event names as inspection comments; style values and runtime overrides remain omitted. Other properties, bindings and animations are omitted. Do not assume write-back preserves omitted state.",
+      "description": "Inspect selected Widget Blueprint hierarchy data; loads the asset without explicitly editing, compiling or saving it. This is not a complete or lossless export. Reports names, classes, paths, variable flags, non-default visibility and selected padding. Panel children retain slot order; this alone does not establish visual draw order. An inner widget of a placed user widget has :owned-by with its Widget Blueprint and is read-only here. Content for a named slot of the parent class is a separate named-slot form. Common Button context adds the assigned style class and inherited hover-event names as inspection comments; style values and runtime overrides remain omitted. Other properties, bindings and animations are omitted. Do not assume write-back preserves omitted state.",
       "parameters": [
         {
           "name": "Asset",
           "type": "const FString&",
           "required": true,
           "default": null,
-          "description": "Required Widget Blueprint path or unique short name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved or non-widget assets are refused. A widget without a root returns an explicit no-root result."
+          "description": "Required Widget Blueprint path or unique short name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved or non-widget assets are refused. A widget without a root and without named-slot content returns an explicit no-root result."
         }
       ],
-      "sourceLine": 551
+      "sourceLine": 552
     }
   ]
 }

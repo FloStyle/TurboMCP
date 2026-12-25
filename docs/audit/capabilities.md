@@ -67,7 +67,7 @@ Generated from declarations, definitions and static test references. All runtime
 | EditTurboMCPPinDefault | [TurboMCPPinDefault.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPinDefault.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPPlayInput | [TurboMCPPlayInput.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInput.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPPlayInvoke | [TurboMCPPlayInvoke.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayInvoke.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
-| EditTurboMCPPropertyValues | [TurboMCPPropertyValues.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPropertyValues.cpp) | missing | not certified | retain-existing-safety-and-workflow-value |
+| EditTurboMCPPropertyValues | [TurboMCPPropertyValues.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPPropertyValues.cpp) | name_reference_only | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPSave | [TurboMCPCompile.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPSaveWithoutThumbnail | [TurboMCPCompile.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPCompile.cpp) | parsed_call | not certified | retain-existing-safety-and-workflow-value |
 | EditTurboMCPStructFields | [TurboMCPStructTools.cpp](../../Plugins/TurboMCP/Source/TurboMCP/TurboMCPStructTools.cpp) | parsed_call | not certified | compare-native-before-expanding |
