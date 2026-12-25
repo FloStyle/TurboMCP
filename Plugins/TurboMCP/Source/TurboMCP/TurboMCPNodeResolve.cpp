@@ -353,7 +353,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeResolve(const FString& NodeIds)
 
 	// The Blueprint of the previous ID is kept, because IDs in one list usually
 	// share an asset and loading is the expensive part.
-	UBlueprint* LastBlueprint = nullptr;
+	UObject* LastAsset = nullptr;
 	FString LastAssetName;
 
 	for (const FString& Part : Parts)
@@ -439,13 +439,20 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeResolve(const FString& NodeIds)
 		}
 
 		// One load per asset, reused while the list stays on the same asset.
-		if (LastBlueprint == nullptr || LastAssetName != AssetResolved.ObjectPath)
+		if (LastAsset == nullptr || LastAssetName != AssetResolved.ObjectPath)
 		{
-			LastBlueprint = Cast<UBlueprint>(
-				LoadObject<UObject>(nullptr, *AssetResolved.ObjectPath));
+			LastAsset = LoadObject<UObject>(nullptr, *AssetResolved.ObjectPath);
 			LastAssetName = AssetResolved.ObjectPath;
 		}
-
+		if (LastAsset == nullptr)
+		{
+			Errors += FString::Printf(
+				TEXT("\nerror: could not load %s. Check the asset and the editor log; its type could not be verified."),
+				*AssetResolved.ObjectPath);
+			++RefusedCount;
+			continue;
+		}
+		UBlueprint* const LastBlueprint = Cast<UBlueprint>(LastAsset);
 		if (LastBlueprint == nullptr)
 		{
 			// The asset exists but is not a Blueprint. Its graphs cannot be read,
