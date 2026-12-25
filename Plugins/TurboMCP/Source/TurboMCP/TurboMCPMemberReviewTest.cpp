@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPNodeId.h"
 #include "TurboMCPToolsetsInternal.h"
 #include "TurboMCPTypeParser.h"
 #include "JsonObjectConverter.h"
@@ -123,6 +124,39 @@ bool FTurboMCPMemberRenameUsersTest::RunTest(const FString&)
     return true;
 }
 
+// "Convert Function to Event" gives a child an event node in place of an override graph.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberChildEventTest, "TurboMCP.Members.ChildEvent",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberChildEventTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Owner = Fixture.Make(TEXT("BP_EventOwner"));
+    if (!TestNotNull(TEXT("Owner"), Owner)) return false;
+    const UEdGraph* Function = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("OpenDoor"));
+    if (!TestTrue(TEXT("Owner compiles"), Function && Compiles(Owner))) return false;
+    UBlueprint* Child = Fixture.Make(TEXT("BP_EventChild"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("Child"), Child)) return false;
+    UK2Node_Event* Event = AddNode<UK2Node_Event>(Child->UbergraphPages[0], [Owner](UK2Node_Event& Node)
+        { Node.EventReference.SetExternalMember(TEXT("OpenDoor"), Owner->GeneratedClass); Node.bOverrideFunction = true; });
+    if (!TestTrue(TEXT("Child compiles"), Compiles(Child))) return false;
+    const FString Asset = Owner->GetPathName();
+    for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")),
+            UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")),
+            UTurboMCPPreviewToolset::PreviewTurboMCPFunctionFlags(Asset, TEXT("OpenDoor"), TEXT("keep"), TEXT("true")),
+            UTurboMCPEditToolset::EditTurboMCPFunctionFlags(Asset, TEXT("OpenDoor"), TEXT("keep"), TEXT("true"))})
+    {
+        AddInfo(Answer);
+        TestTrue(TEXT("The child event is refused by name"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(Event->GetPathName()));
+    }
+    TestEqual(TEXT("The function keeps its name"), Function->GetFName(), FName(TEXT("OpenDoor")));
+    TestTrue(TEXT("The child still compiles"), Compiles(Child));
+    FBlueprintEditorUtils::RemoveNode(Child, Event, true);
+    TestTrue(TEXT("Child without the event compiles"), Compiles(Child));
+    TestTrue(TEXT("The rename runs without the event"), UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")).StartsWith(TEXT("edited:")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberDefaultsTest, "TurboMCP.Members.VariableDefaults",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
@@ -134,7 +168,8 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
     if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target)) return false;
     // Property text, which the compiler does not read for these types without a conversion.
     const FString Added = UTurboMCPEditToolset::EditTurboMCPVarsAdd(Source->GetPathName(), TEXT("Place: transform default=(Translation=(X=100,Y=2,Z=3),Scale3D=(X=2,Y=2,Z=2)), ")
-        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain"));
+        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain, ")
+        TEXT("Spun: transform default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=1,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"));
     AddInfo(Added);
     if (!TestTrue(TEXT("Variables added"), Added.StartsWith(TEXT("changed")))) return false;
     TestTrue(TEXT("Source compiles"), Compiles(Source));
@@ -153,14 +188,24 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
         const FTransform Place = Value(TEXT("Place"), FTransform::Identity);
         TestEqual(Blueprint->GetName() + TEXT(" transform translation"), Place.GetTranslation(), FVector(100, 2, 3));
         TestEqual(Blueprint->GetName() + TEXT(" transform scale"), Place.GetScale3D(), FVector(2));
+        // The rotation is stored in degrees with six decimals, so it has a tolerance.
+        const FTransform Spun = Value(TEXT("Spun"), FTransform::Identity);
+        TestTrue(Blueprint->GetName() + TEXT(" transform with a rotation"), Spun.GetRotation().Equals(FQuat(0, 0, 0.7071068, 0.7071068))
+            && Spun.GetTranslation() == FVector(1, 2, 3) && Spun.GetScale3D() == FVector::OneVector);
         TestEqual(Blueprint->GetName() + TEXT(" vector"), Value(TEXT("Offset"), FVector::ZeroVector), FVector(100, 0, 0));
         TestEqual(Blueprint->GetName() + TEXT(" rotator"), Value(TEXT("Turn"), FRotator::ZeroRotator), FRotator(90, 0, 0));
         TestEqual(Blueprint->GetName() + TEXT(" color"), Value(TEXT("Tint"), FLinearColor::Transparent), FLinearColor(1, 0.5f, 0, 0.25f));
         TestEqual(Blueprint->GetName() + TEXT(" decimal integer"), Value(TEXT("Count"), int32(0)), 10);
         TestEqual(Blueprint->GetName() + TEXT(" name"), Value(TEXT("Kind"), FName()), FName(TEXT("Plain")));
     }
-    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)")})
+    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)"),
+        // The compiler reads these complete texts and stores zero for the bad member.
+        TEXT("Bad: vector default=(X=abc,Y=1,Z=2)"), TEXT("Bad: vector default=(X=,Y=1,Z=2)"), TEXT("Bad: rotator default=(Pitch=1,Yaw=abc,Roll=2)"),
+        TEXT("Bad: transform default=(Rotation=(X=0,Y=0,Z=0.7071068,W=0.7071068),Translation=(X=0.0000001,Y=2,Z=3),Scale3D=(X=1,Y=1,Z=1))"),
+        TEXT("Bad: linearcolor default=(R=abc,G=1,B=1,A=1)"), TEXT("Bad: linearcolor default=(R=1,G=1,B=1,A=x)")})
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
+    for (const TCHAR* Good : {TEXT("Good: vector default=(X=1,Y=-2.5,Z=3e2)"), TEXT("Good: rotator default=(Pitch=1, Yaw=2, Roll=3)"), TEXT("Good: linearcolor default=(R=1.0f,G=1,B=1)")})
+        TestTrue(FString::Printf(TEXT("Accepted: %s"), Good), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Good).StartsWith(TEXT("preview:")));
     return true;
 }
 
@@ -213,6 +258,62 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
     TestFalse(TEXT("A long name default is refused"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Name), Default).IsEmpty());
     TestTrue(TEXT("A long string default is accepted"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_String), Default).IsEmpty());
     TestTrue(TEXT("A long enumerator is refused"), UTurboMCPPreviewToolset::PreviewTurboMCPEnumAdd(TEXT("/Game/Tests/E_Long"), Long).StartsWith(TEXT("error:")));
+
+    // The importer makes a name from each part of a struct value, and no name from a string.
+    const UScriptStruct* Description = FBPVariableDescription::StaticStruct();
+    const FProperty* NameValue = Description->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBPVariableDescription, VarName));
+    const FProperty* StringValue = Description->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBPVariableDescription, FriendlyName));
+    const FProperty* TextValue = Description->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBPVariableDescription, Category));
+    const FProperty* ArrayValue = Description->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBPVariableDescription, MetaDataArray));
+    if (!TestTrue(TEXT("Import properties"), NameValue && StringValue && TextValue && ArrayValue)) return false;
+    TestFalse(TEXT("Long name value"), TurboMCPNameLength::FitsImport(*NameValue, Long));
+    TestTrue(TEXT("Long string value"), TurboMCPNameLength::FitsImport(*StringValue, Long));
+    TestTrue(TEXT("Long text value"), TurboMCPNameLength::FitsImport(*TextValue, Long));
+    TestFalse(TEXT("Long string table name"), TurboMCPNameLength::FitsImport(*TextValue, TEXT("LOCTABLE(\"") + Long + TEXT("\",\"Key\")")));
+    TestFalse(TEXT("Long name in a struct"), TurboMCPNameLength::FitsImport(*ArrayValue, TEXT("((DataKey=\"") + Long + TEXT("\"))")));
+    FString Elements;
+    for (int32 Index = 0; Index < 100; ++Index) Elements += FString::Printf(TEXT("%s(DataKey=\"Key%d\",DataValue=\"A, B\")"), Index ? TEXT(",") : TEXT(""), Index);
+    TestTrue(TEXT("Long list of short names"), TurboMCPNameLength::FitsImport(*ArrayValue, TEXT("(") + Elements + TEXT(")")));
+
+    // Defaults of containers and structs. Strings and texts inside them have no limit.
+    auto DefaultError = [](FEdGraphPinType PinType, EPinContainerType Container, FString Value)
+    {
+        PinType.ContainerType = Container;
+        return FTurboMCPTypeParser::NormalizeDefault(PinType, Value);
+    };
+    const FEdGraphPinType NameType = TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Name);
+    const FEdGraphPinType StringType = TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_String);
+    const FEdGraphPinType TextType = TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Text);
+    const FEdGraphPinType StructType = TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Struct, FBPVariableMetaDataEntry::StaticStruct());
+    const FString Quoted = TEXT("(\"") + Long + TEXT("\")");
+    TestTrue(TEXT("Long name in an array default"), DefaultError(NameType, EPinContainerType::Array, Quoted).Contains(TEXT("at most")));
+    TestTrue(TEXT("Long name in a set default"), DefaultError(NameType, EPinContainerType::Set, Quoted).Contains(TEXT("at most")));
+    TestTrue(TEXT("Long name in a struct default"), DefaultError(StructType, EPinContainerType::None, TEXT("(DataKey=\"") + Long + TEXT("\")")).Contains(TEXT("at most")));
+    TestEqual(TEXT("Long string in an array default"), DefaultError(StringType, EPinContainerType::Array, Quoted), FString());
+    TestEqual(TEXT("Long text in an array default"), DefaultError(TextType, EPinContainerType::Array, Quoted), FString());
+    TestEqual(TEXT("Long string in a struct default"), DefaultError(StructType, EPinContainerType::None, TEXT("(DataKey=\"Key\",DataValue=\"") + Long + TEXT("\")")), FString());
+    FEdGraphPinType MapType = NameType;
+    MapType.PinValueType.TerminalCategory = UEdGraphSchema_K2::PC_String;
+    TestTrue(TEXT("Long key in a map default"), DefaultError(MapType, EPinContainerType::Map, TEXT("((\"") + Long + TEXT("\", \"A\"))")).Contains(TEXT("at most")));
+    TestEqual(TEXT("Long string in a map default"), DefaultError(MapType, EPinContainerType::Map, TEXT("((\"A\", \"") + Long + TEXT("\"))")), FString());
+    TestFalse(TEXT("A long name with commas"), TurboMCPNameLength::FitsImport(*NameValue, List));
+
+    // Long names in other text arguments get a refusal, not an engine name.
+    TestTrue(TEXT("Bulk export refuses a long folder"), UTurboMCPReadToolset::ReadTurboMCPBulkExport(TEXT("ReadTurboMCPNodeFind"),
+        FString::Printf(TEXT("{\"asset\":\"/Game/%s\",\"scope\":\"folder\",\"words\":\"x\"}"), *Long), 1, 5, 1).Contains(TEXT("too long")));
+    TurboMCPMemberReview::FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_LongPin"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint)) return false;
+    const FString LongDefault = UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Blueprint->GetPathName(), TEXT("Names: array<name> default=") + Quoted);
+    TestTrue(TEXT("Variable preview refuses a long array element: ") + LongDefault.Left(300), LongDefault.StartsWith(TEXT("error:")) && LongDefault.Contains(TEXT("at most")));
+    UEdGraph* Graph = Blueprint->UbergraphPages[0];
+    UK2Node_CallFunction* Call = TurboMCPMemberReview::AddNode<UK2Node_CallFunction>(Graph, [](UK2Node_CallFunction& Node)
+    {
+        Node.SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, PrintString)));
+    });
+    const FString LongPin = UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(Blueprint->GetPathName(), Graph->GetName(),
+        FString::Printf(TEXT("(%s ; %s\n %s \"1\"\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Call), *TurboMCPNodeId::MakeForNode(Call, true), *Long));
+    TestTrue(TEXT("Append refuses a long pin name: ") + LongPin.Replace(*Long, TEXT("<long>")).Left(600), LongPin.Contains(TEXT("unchanged: 1 refusal(s)")) && LongPin.Contains(TEXT("line 2")));
     return true;
 }
 
@@ -298,7 +399,8 @@ bool FTurboMCPMemberGuardsTest::RunTest(const FString&)
         TestTrue(FString::Printf(TEXT("Event name %s is refused: %s"), Name, *Event), Event.StartsWith(TEXT("unchanged:")) && Event.Contains(TEXT("already the name")));
         TestTrue(FString::Printf(TEXT("Function name %s is refused"), Name), UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Asset, Name).Contains(TEXT("already the name")));
     }
-    TestTrue(TEXT("A free event name is accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPCustomEventAdd(Asset, TEXT("EventGraph"), TEXT("Scored"), FString()).StartsWith(TEXT("preview:")));
+    const FString Free = UTurboMCPPreviewToolset::PreviewTurboMCPCustomEventAdd(Asset, TEXT("EventGraph"), TEXT("Scored"), FString());
+    TestTrue(TEXT("A free event name is accepted: ") + Free, Free.StartsWith(TEXT("preview:")));
 
     // A member write inside a collapsed graph blocks the const flag.
     UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(Function, NAME_None, RF_Transactional);

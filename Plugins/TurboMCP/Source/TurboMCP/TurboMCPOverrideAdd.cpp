@@ -12,6 +12,7 @@
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
 #include "K2Node_Event.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
@@ -101,6 +102,14 @@ bool FTurboMCPOverrideAdd::Plan(const FString& InAsset, const FString& InFunctio
 	{
 		OutError = FString::Printf(
 			TEXT("%s is not a Blueprint, so it cannot override anything."),
+			*Resolved.ObjectPath);
+		return false;
+	}
+	// The engine lists the parent functions of a macro library too, and stops the editor when one gets a graph.
+	if (!FBlueprintEditorUtils::DoesSupportOverridingFunctions(Blueprint))
+	{
+		OutError = FString::Printf(
+			TEXT("%s is a macro library, a function library or an interface, which does not support overrides. Add the override to a Blueprint class."),
 			*Resolved.ObjectPath);
 		return false;
 	}

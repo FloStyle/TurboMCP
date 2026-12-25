@@ -87,6 +87,9 @@ public:
 	/** Every node type id the engine will accept in this graph, sorted. */
 	static TArray<FString> AvailableTypeIds(UBlueprint* InBlueprint, UEdGraph* InGraph);
 
+	/** The filtered action list of one graph. */
+	struct FActions;
+
 	/**
 	 * Builds a node of this type in a THROWAWAY graph and returns it, or null.
 	 *
@@ -95,9 +98,12 @@ public:
 	 * the result and must not assume the real graph knows about it.
 	 *
 	 * @param OutNote  Why it could not be built, when it could not. Never empty on failure.
+	 * @param InOutActions  Optional. The first call fills it and later calls reuse it, because each collection scans
+	 *                      the complete action database. Use one value for one graph, and only while no node,
+	 *                      variable or action changes.
 	 */
 	static UEdGraphNode* BuildProbeNode(UBlueprint* InBlueprint, UEdGraph* InGraph,
-		const FString& InTypeId, FString& OutNote);
+		const FString& InTypeId, FString& OutNote, TSharedPtr<FActions>* InOutActions = nullptr);
 
 	/**
 	 * Marks a probe and its throwaway graph as garbage, so no later scan of the Blueprint finds them.

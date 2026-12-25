@@ -87,8 +87,6 @@ public class TurboMCP : ModuleRules
 				"AnimGraph",
 				"Niagara",
 				"NiagaraEditor",
-
-				"PythonScriptPlugin",
 			});
 	}
 }

@@ -348,7 +348,7 @@ FString FTurboMCPMaterialLabelsPromote::RenderPreview(const FPlan& InPlan)
 		if (!Promotion.bAlreadyDeclared) ++NewDeclarations;
 	Out += FString::Printf(
 		TEXT("\n\nthis edit ADDS %d declaration(s) and REWIRES %d input(s). It removes nothing, and the ")
-		TEXT("expression identities and compile errors are checked afterwards; failed checks request undo without proving restoration."),
+		TEXT("expression identities and compile errors are checked afterwards. A failed edit is undone, and the answer says if the graph is the same as before."),
 		NewDeclarations, InPlan.InputsToRetarget);
 	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
 	{
@@ -390,7 +390,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	// Compile only for an actual edit. Preview and unchanged calls never compile.
 	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
-	// Group edits in one transaction; failure paths request undo without verifying restoration.
+	// One transaction groups the edits. A failed edit is undone and compared.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialLabelsPromote",
 		"TurboMCP: promote values to labels"), nullptr);
 	auto Failed = [&InPlan](const FString& InReason)
