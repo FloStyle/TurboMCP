@@ -19,6 +19,10 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTransactionGuard.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
+#include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_Variable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraph/EdGraph.h"
@@ -70,6 +74,11 @@ bool FTurboMCPWidgetsAsVars::Plan(const FString& InAsset, const FString& InWidge
 
 FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 {
+	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
+	{
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: Is Variable edits require an idle editor outside PIE and active transactions. No widget flags changed."));
+	}
+
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty())
@@ -140,13 +149,19 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
         TArray<FString> References;
         for(UWidget* Widget:Targets) if(Widget->bIsVariable)
             for(UEdGraph* Graph:Graphs) if(Graph) for(UEdGraphNode* Node:Graph->Nodes)
-                if(const UK2Node_Variable* Variable=Cast<UK2Node_Variable>(Node))
-                    if(Variable->VariableReference.IsSelfContext() && Variable->VariableReference.GetMemberName()==Widget->GetFName())
-                        References.Add(FString::Printf(TEXT("%s: %s"),*Widget->GetName(),*TurboMCPNodeId::MakeForNode(Node,true)));
+            {
+                const UK2Node_Variable* Variable=Cast<UK2Node_Variable>(Node);
+                // The node binds the event through the generated variable. Without it, the event no longer runs.
+                const UK2Node_ComponentBoundEvent* Event=Cast<UK2Node_ComponentBoundEvent>(Node);
+                if(Variable && Variable->VariableReference.IsSelfContext() && Variable->VariableReference.GetMemberName()==Widget->GetFName())
+                    References.Add(FString::Printf(TEXT("%s: %s"),*Widget->GetName(),*TurboMCPNodeId::MakeForNode(Node,true)));
+                else if(Event && Event->GetComponentPropertyName()==Widget->GetFName())
+                    References.Add(FString::Printf(TEXT("%s: designer event %s, node %s"),*Widget->GetName(),*Event->DelegatePropertyName.ToString(),*TurboMCPNodeId::MakeForNode(Node,true)));
+            }
         if(!References.IsEmpty())
         {
             References.Sort();
-            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: no widget flags changed. Existing graph references use the requested widget variables: %s. Repair or remove those references before disabling Is Variable. This check covers self-variable nodes in this Blueprint, not external or dynamic references."),*FString::Join(References,TEXT("; "))));
+            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: no widget flags changed. Existing graph references use the requested widget variables: %s. Repair or remove those references before disabling Is Variable. This check covers self-variable and designer event nodes in this Blueprint, not external or dynamic references."),*FString::Join(References,TEXT("; "))));
         }
     }
 
@@ -154,6 +169,7 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 	int32 Changed = 0;
 	int32 AlreadySet = 0;
 	TArray<FString> Lines;
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetsAsVars", "Set widget Is Variable flags"), nullptr);
 
 	for (UWidget* Widget : Targets)
 	{
@@ -171,19 +187,27 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 			continue;
 		}
 
-		// The editor's own call, the same one the details panel's checkbox makes.
+		// The editor's own call, the same one the details panel's checkbox makes. It does not record the widget.
+		// One structural change after the loop compiles the skeleton one time for the whole list.
+		Widget->SetFlags(RF_Transactional);
+		Widget->Modify();
 		TurboMCPWidgetOps::ToggleWidgetAsVariable(
-			WidgetBlueprint, Widget, InPlan.bIsVariable, /*bMarkBlueprintModified=*/true);
+			WidgetBlueprint, Widget, InPlan.bIsVariable, /*bMarkBlueprintModified=*/false);
 
 		const bool bIs = Widget->bIsVariable;
         if(bIs!=InPlan.bIsVariable)
+        {
+            if(Changed>0) FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
             return FString::Printf(TEXT("partial: %d widget flag(s) changed before '%s' failed to reach the requested state. Inspect ReadTurboMCPWidgetTree before retrying. No rollback, full compile or save was performed."),Changed,*Widget->GetName());
+        }
         ++Changed;
 		Lines.Add(FString::Printf(TEXT("\n  %s: was %s, now %s"),
 			*Widget->GetFName().ToString(),
 			bWas ? TEXT("variable") : TEXT("not a variable"),
 			bIs ? TEXT("variable") : TEXT("not a variable")));
 	}
+
+	if (Changed > 0) FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 
 	FString Out = FString::Printf(TEXT("%s: %d of %d widget(s) in %s"),
 		Changed > 0 ? TEXT("changed") : TEXT("unchanged"),
@@ -203,7 +227,7 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 	Out += TEXT("\nIs Variable exposes the existing widget to Blueprint graph references; it does not create a widget, change its appearance or wire graph nodes.");
 	Out += TEXT("\n; Changes are in memory; this tool does not save the asset.");
 	Out += TEXT("\n; Changing a flag may regenerate the Blueprint skeleton and run editor callbacks; this is not a full compile.");
-	Out += TEXT("\n; No dedicated undo transaction is created. Review the flags, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
+	Out += TEXT("\n; One undo restores the flags. Review the flags, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
 
 	return Out;
 }

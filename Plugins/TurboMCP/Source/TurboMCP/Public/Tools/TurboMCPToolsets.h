@@ -545,8 +545,8 @@ public:
 
     /**
 	 * Inspect selected Widget Blueprint hierarchy data; loads the asset without explicitly editing, compiling or saving it. This is not a complete or lossless export.
-	 * Reports names, classes, paths, variable flags, non-default visibility and selected padding. Panel children retain slot order; this alone does not establish visual draw order. Common Button context adds the assigned style class and inherited hover-event names as inspection comments; style values and runtime overrides remain omitted. Other properties, bindings and animations are omitted. Do not assume write-back preserves omitted state.
-	 * @param Asset Required Widget Blueprint path or unique short name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved or non-widget assets are refused. A widget without a root returns an explicit no-root result.
+	 * Reports names, classes, paths, variable flags, non-default visibility and selected padding. Panel children retain slot order; this alone does not establish visual draw order. An inner widget of a placed user widget has :owned-by with its Widget Blueprint and is read-only here. Content for a named slot of the parent class is a separate named-slot form. Common Button context adds the assigned style class and inherited hover-event names as inspection comments; style values and runtime overrides remain omitted. Other properties, bindings and animations are omitted. Do not assume write-back preserves omitted state.
+	 * @param Asset Required Widget Blueprint path or unique short name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved or non-widget assets are refused. A widget without a root and without named-slot content returns an explicit no-root result.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString ReadTurboMCPWidgetTree(
@@ -929,7 +929,7 @@ public:
      * @param Asset Required destination Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Parent Required existing designer panel name from ReadTurboMCPWidgetTree, such as CardList. Empty does not select or create a root. Named-slot insertion is not supported.
      * @param WidgetClass Required compiled Widget Blueprint path/name, such as /Game/UI/WBP_Card, or concrete native class path such as /Script/UMG.TextBlock. Dirty source Blueprints must be compiled first.
-     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy.
+     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class.
      * @param SlotFieldsJSON Optional, default empty for class defaults. JSON object of parent-slot field paths to Unreal property text, at most 32 fields. Example for an overlay: {"HorizontalAlignment":"HAlign_Fill","VerticalAlignment":"VAlign_Fill","Padding":"(Left=0,Top=0,Right=0,Bottom=0)"}. Box slots also take Size, for example "(Value=1,SizeRule=Fill)". Canvas slots take LayoutData, LayoutData.Offsets, LayoutData.Anchors, LayoutData.Alignment, bAutoSize and ZOrder. Grid slots take Row, Column, RowSpan, ColumnSpan, Layer and Nudge. Names are case-sensitive; an unknown field refuses and lists the fields of the slot class. Value fields only; set references with EditTurboMCPWidgetProperty.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -937,7 +937,7 @@ public:
 
     /**
      * Preview removal; no mutation is performed.
-     * Refuses graph references, designer bindings, animation bindings and explicit navigation targets in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.
+     * Refuses graph references, designer bindings, animation bindings, explicit navigation targets and required C++ BindWidget names in this Blueprint. Reports a removed desired focus widget. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.
      * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu. Requires an idle editor outside PIE and transactions.
      * @param Widget Required exact designer object name from ReadTurboMCPWidgetTree. Includes its descendants in this tree, not the internals of embedded UserWidgets. Missing names refuse. Example: ObsoleteCard. Preview lists every affected name.
      */
@@ -2042,7 +2042,7 @@ public:
     static FString EditTurboMCPWidgetProperty(const FString& Asset, const FString& Widget, const FString& Target, const FString& Property, const FString& Value);
     /**
      * Inspect or change explicit shared CommonButtonStyle Blueprint defaults.
-     * @param Asset Required compiled CommonButtonStyle Blueprint path, not a widget. All buttons using this shared asset may change. No compile/save/runtime refresh is performed; recreate affected widgets after compiling to verify visuals.
+     * @param Asset Required compiled CommonButtonStyle Blueprint path, not a widget. All buttons using this shared asset may change. A loaded child style that inherits the value receives it in the same undo step, and its package becomes dirty. No compile/save/runtime refresh is performed; recreate affected widgets after compiling to verify visuals.
      * @param Property Exact reflected path. Empty lists readable fields for read only. Examples: ButtonPadding or NormalHovered.TintColor.SpecifiedColor. Paths descend structs, never objects/containers. Edit conditions and color-use rules still apply. Native references and localized text are read-only.
      * @param Value Required Unreal property text, not JSON; up to 65536 characters. Example padding: (Left=8,Top=4,Right=8,Bottom=4). Example color: (R=0.2,G=0.5,B=0.8,A=1). Partial structs retain other fields. Preview first; edit reparses current state. Invalid/non-finite values refuse. Requires an idle editor outside PIE.
      */
@@ -2055,7 +2055,7 @@ public:
      * @param Asset Required destination Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Parent Required existing designer panel name from ReadTurboMCPWidgetTree, such as CardList. Empty does not select or create a root. Named-slot insertion is not supported.
      * @param WidgetClass Required compiled Widget Blueprint path/name, such as /Game/UI/WBP_Card, or concrete native class path such as /Script/UMG.TextBlock. Dirty source Blueprints must be compiled first.
-     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy.
+     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class.
      * @param SlotFieldsJSON Optional, default empty for class defaults. JSON object of parent-slot field paths to Unreal property text, at most 32 fields. Example for an overlay: {"HorizontalAlignment":"HAlign_Fill","VerticalAlignment":"VAlign_Fill","Padding":"(Left=0,Top=0,Right=0,Bottom=0)"}. Box slots also take Size, for example "(Value=1,SizeRule=Fill)". Canvas slots take LayoutData, LayoutData.Offsets, LayoutData.Anchors, LayoutData.Alignment, bAutoSize and ZOrder. Grid slots take Row, Column, RowSpan, ColumnSpan, Layer and Nudge. Names are case-sensitive; an unknown field refuses and lists the fields of the slot class. Value fields only; set references with EditTurboMCPWidgetProperty.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2063,7 +2063,7 @@ public:
 
     /**
      * Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh. No full compile or save is requested.
-     * Refuses graph references, designer bindings, animation bindings and explicit navigation targets in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.
+     * Refuses graph references, designer bindings, animation bindings, explicit navigation targets and required C++ BindWidget names in this Blueprint. Reports a removed desired focus widget. External assets, dynamic string lookups and custom reference systems are not verified. Removing the root leaves an empty tree. Edit checks current state again; loaded dependent Blueprints may be refreshed. Compile and inspect before saving.
      * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu. Requires an idle editor outside PIE and transactions.
      * @param Widget Required exact designer object name from ReadTurboMCPWidgetTree. Includes its descendants in this tree, not the internals of embedded UserWidgets. Missing names refuse. Example: ObsoleteCard. Preview lists every affected name.
      */
@@ -2086,15 +2086,15 @@ public:
      * Refreshes graph/designer references handled by Unreal, including bindings, animation names and navigation. Arbitrary string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. No full compile or save is requested; inspect and compile before saving.
      * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Widget Required existing designer object name from ReadTurboMCPWidgetTree, not display text or a PIE instance path. Matching ignores case.
-     * @param NewName Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton.
+     * @param NewName Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. The name of a C++ BindWidget property is accepted when the widget has the class of the property. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetRename(const FString& Asset, const FString& Widget, const FString& NewName);
 
 	/**
-	 * Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction.
-	 * Resolves all names before changing flags. Existing requested values are not counted as changes; names are deduplicated ignoring case.
-	 * Disabling is refused for the whole request if self-variable getter/setter nodes in this Blueprint still reference a selected widget. External/dynamic references are not checked. Repair references first.
+	 * Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save. One undo restores the flags.
+	 * Requires an idle editor outside PIE. Resolves all names before changing flags. Existing requested values are not counted as changes; names are deduplicated ignoring case.
+	 * Disabling is refused for the whole request if self-variable getter/setter nodes or designer event nodes in this Blueprint still reference a selected widget. External/dynamic references are not checked. Repair references first.
 	 * This exposes existing widgets to graph logic; it does not create widgets, change appearance or connect nodes.
 	 * Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.
 	 * @param Asset Required Widget Blueprint name or package/object path, for example /Game/UI/WBP_Menu; empty is refused.
@@ -2153,8 +2153,8 @@ public:
 	static FString EditTurboMCPFunctionRemove(const FString& Asset, const FString& Name);
 
 	/**
-	 * Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile, save or dedicated undo transaction.
-	 * Rechecks bindings before removal and reports remaining delegate failures. Keeps other bindings and leaves reported call nodes unchanged. Does not validate bound functions or signatures.
+	 * Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings.
+	 * Requires an idle editor outside PIE. Rechecks bindings before removal and reports remaining delegate failures. Keeps other bindings and leaves reported call nodes unchanged. Does not validate bound functions or signatures.
 	 * @param Asset Required Widget Blueprint path or unique name, e.g. /Game/Tests/WBP_NodeTest. Empty, unresolved and non-Widget Blueprint assets are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))

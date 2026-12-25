@@ -30,9 +30,14 @@
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationBinding.h"
+#include "MovieScene.h"
+#include "MovieScenePossessable.h"
 #include "EdGraph/EdGraph.h"
 #include "K2Node_Variable.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_CallFunctionOnMember.h"
+#include "Blueprint/UserWidget.h"
 #include "TurboMCPNodeId.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -40,6 +45,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "WidgetBlueprintEditorUtils.h"
 #include "UObject/ObjectRedirector.h"
 #include "Engine/World.h"
 #include "Dom/JsonObject.h"
@@ -58,6 +64,72 @@ FString UTurboMCPReadToolset::ReadTurboMCPWidgetTree(const FString& Asset)
 		: FString::Printf(TEXT("read: %s"), *Text);
 }
 
+
+namespace
+{
+/** The BindWidget property of the parent class with this name, or null. The widget compiler looks for a widget with this name. */
+const FObjectPropertyBase* FindBindWidgetProperty(const UWidgetBlueprint* Blueprint, FName Name, bool& bOutOptional)
+{
+    bOutOptional = false;
+    const FObjectPropertyBase* Property = Blueprint->ParentClass ? CastField<FObjectPropertyBase>(Blueprint->ParentClass->FindPropertyByName(Name)) : nullptr;
+    return Property && Property->PropertyClass && FWidgetBlueprintEditorUtils::IsBindWidgetProperty(Property, bOutOptional) ? Property : nullptr;
+}
+
+/**
+ * An undo and a rollback of an add leave the widget object in the tree object, outside the designer tree.
+ * That object keeps the name, so a new object with this name is not possible until this function moves it.
+ */
+UWidget* FindDetachedWidget(UWidgetTree* Tree, FName Name)
+{
+    UWidget* Widget = FindObjectFast<UWidget>(Tree, Name);
+    return Widget && Tree->FindWidget(Name) != Widget ? Widget : nullptr;
+}
+
+void ReleaseWidgetName(UWidgetTree* Tree, FName Name)
+{
+    if (UWidget* Detached = FindDetachedWidget(Tree, Name))
+        Detached->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+}
+
+/** True when an object other than a detached widget has this name in the tree object. */
+bool IsTreeNameUsed(UWidgetTree* Tree, FName Name)
+{
+    return StaticFindObjectFast(UObject::StaticClass(), Tree, Name) && !FindDetachedWidget(Tree, Name);
+}
+
+/** Refuses a widget class that the BindWidget property cannot hold. */
+FString RefuseBindWidgetClass(const FObjectPropertyBase* Property, const UClass* WidgetClass)
+{
+    return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: %s is a BindWidget property of %s and needs the class %s. The widget has the class %s. Use a widget of the needed class, or choose another name. Nothing changed."),
+        *Property->GetName(), *Property->GetOwnerClass()->GetPathName(), *Property->PropertyClass->GetPathName(), *WidgetClass->GetPathName()));
+}
+
+/** Renames the widget in every animation binding, for the widget itself and for its slot. Needs an open transaction. */
+void RenameAnimationBindings(UWidgetBlueprint* Blueprint, FName From, FName To)
+{
+    for (UWidgetAnimation* Animation : Blueprint->Animations)
+    {
+        if (!Animation || !Animation->AnimationBindings.ContainsByPredicate([From](const FWidgetAnimationBinding& Binding) { return Binding.WidgetName == From; }))
+            continue;
+        UMovieScene* MovieScene = Animation->MovieScene;
+        Animation->SetFlags(RF_Transactional);
+        Animation->Modify();
+        if (MovieScene)
+        {
+            MovieScene->SetFlags(RF_Transactional);
+            MovieScene->Modify();
+        }
+        for (FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
+        {
+            if (Binding.WidgetName != From) continue;
+            Binding.WidgetName = To;
+            // The possessable of a slot binding does not have the name of the widget.
+            FMovieScenePossessable* Possessable = MovieScene && Binding.SlotWidgetName.IsNone() ? MovieScene->FindPossessable(Binding.AnimationGuid) : nullptr;
+            if (Possessable) Possessable->SetName(To.ToString());
+        }
+    }
+}
+}
 
 // Use the editor's rename operation so graph and designer references follow the name.
 // This does not rewrite arbitrary strings or promise a project-wide reference migration.
@@ -89,11 +161,28 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     if (Target->GetFName() == FName(*Name))
         return FString::Printf(TEXT("unchanged: Widget is already named %s (names are case-insensitive)."), *OldName);
     FKismetNameValidator Validator(Blueprint, Target->GetFName());
-    if (Blueprint->WidgetTree->FindWidget(FName(*Name)) || Validator.IsValid(Name) != EValidatorResult::Ok)
+    bool bOptional = false;
+    const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, FName(*Name), bOptional);
+    // The validator reports an inherited BindWidget property as a used name, but the widget must have this name.
+    if (IsTreeNameUsed(Blueprint->WidgetTree, FName(*Name)) || (!BindWidget && Validator.IsValid(Name) != EValidatorResult::Ok))
         return TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier. Nothing changed.");
-    // The stock operation owns its undo transaction and structural refresh. It also
-    // updates designer bindings, animation bindings, navigation and graph references.
+    if (BindWidget && !Target->IsA(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Target->GetClass());
+    // The stock operation updates designer bindings, navigation, desired focus and graph references, and
+    // requests the structural refresh. Its transaction nests in this one, so one undo reverts everything.
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRename", "Rename designer widget"), nullptr);
+    const FName OldFName = Target->GetFName();
+    const bool bWasDirty = Blueprint->GetPackage()->IsDirty();
+    ReleaseWidgetName(Blueprint->WidgetTree, FName(*Name));
+    // The stock operation stops at the first slot binding of an animation and never records the animation.
+    // Rename every animation binding first, so that the structural refresh sees the final names.
+    RenameAnimationBindings(Blueprint, OldFName, FName(*Name));
     const bool bRenamed = TurboMCPWidgetOps::RenameWidget(Blueprint, Target, Name);
+    if (Target->GetFName() == OldFName)
+    {
+        RenameAnimationBindings(Blueprint, FName(*Name), OldFName);
+        TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
+        Blueprint->GetPackage()->SetDirtyFlag(bWasDirty);
+    }
     if (!bRenamed || Target->GetFName() != FName(*Name))
         return FString::Printf(TEXT("error: Unreal did not confirm the requested rename from %s to %s. Current widget name: %s. Inspect the tree before retrying; no save was requested."), *OldName, *Name, *Target->GetName());
     return FString::Printf(TEXT("edited: Renamed widget %s to %s in %s using Unreal's editor rename operation. Graph and designer references handled by Unreal were refreshed. Dynamic string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. Compile and inspect references before saving; no full compile or save was requested."), *OldName, *Target->GetName(), *Resolved.ObjectPath);
@@ -140,15 +229,23 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
             {
                 const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node);
                 const UK2Node_ComponentBoundEvent* Event = Cast<UK2Node_ComponentBoundEvent>(Node);
-                if ((Variable && Variable->VariableReference.IsSelfContext() && Names.Contains(Variable->VariableReference.GetMemberName())) ||
+                const UK2Node_CallFunctionOnMember* MemberCall = Cast<UK2Node_CallFunctionOnMember>(Node);
+                if ((MemberCall && MemberCall->MemberVariableToCallOn.IsSelfContext() && Names.Contains(MemberCall->MemberVariableToCallOn.GetMemberName())) ||
+                    (Variable && Variable->VariableReference.IsSelfContext() && Names.Contains(Variable->VariableReference.GetMemberName())) ||
                     (Event && Names.Contains(Event->GetComponentPropertyName())))
                     Blockers.Add(FString::Printf(TEXT("graph node %s references this subtree"), *TurboMCPNodeId::MakeForNode(Node, true)));
             }
     // Refuse designer references as well: the stock delete operation can remove
     // some bindings silently, which is inappropriate for a reference-checked tool.
     for (const FDelegateEditorBinding& Binding : Blueprint->Bindings)
+    {
+        // The first segment of a source path is a member of the user widget itself, for example Title in Title.Text.
+        const TArray<FEditorPropertyPathSegment>& Source = Binding.SourcePath.Segments;
         if (Names.Contains(FName(*Binding.ObjectName)))
             Blockers.Add(FString::Printf(TEXT("designer binding on %s"), *Binding.ObjectName));
+        else if (!Source.IsEmpty() && Names.Contains(Source[0].GetMemberName()))
+            Blockers.Add(FString::Printf(TEXT("designer binding of %s.%s reads %s"), *Binding.ObjectName, *Binding.PropertyName.ToString(), *Source[0].GetMemberName().ToString()));
+    }
     for (const UWidgetAnimation* Animation : Blueprint->Animations)
         if (Animation)
             for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
@@ -162,16 +259,31 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
             if (Rule->Rule == EUINavigationRule::Explicit && Names.Contains(Rule->WidgetToFocus))
                 Blockers.Add(FString::Printf(TEXT("explicit navigation from %s to %s"), *Item->GetName(), *Rule->WidgetToFocus.ToString()));
     });
+    for (const FName Name : Names)
+    {
+        bool bOptional = false;
+        const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, Name, bOptional);
+        // A widget with a wrong class already fails the compile, so the caller can remove it.
+        const UWidget* Item = BindWidget && !bOptional ? Blueprint->WidgetTree->FindWidget(Name) : nullptr;
+        if (Item && Item->IsA(BindWidget->PropertyClass))
+            Blockers.Add(FString::Printf(TEXT("%s has a required BindWidget property %s. To change its class, use EditTurboMCPWidgetClassReplace. To use another widget, rename this widget first"),
+                *BindWidget->GetOwnerClass()->GetName(), *Name.ToString()));
+    }
     if (!Blockers.IsEmpty())
     {
         Blockers.Sort();
         return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: Widget removal refused. Resolve these references before retrying:\n%s\nNothing was removed. Checks cover this Blueprint, not external assets or dynamic string lookups."), *FString::Join(Blockers, TEXT("\n"))));
     }
-    const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified."), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", ")));
+    const UUserWidget* Defaults = Blueprint->GeneratedClass ? Cast<UUserWidget>(Blueprint->GeneratedClass->GetDefaultObject(false)) : nullptr;
+    const FName DesiredFocus = Defaults ? Defaults->GetDesiredFocusWidgetName() : NAME_None;
+    const FString Focus = !DesiredFocus.IsNone() && Names.Contains(DesiredFocus)
+        ? FString::Printf(TEXT("\ndesired focus: %s is the desired focus widget. The removal clears this class default, and one undo restores it."), *DesiredFocus.ToString()) : FString();
+    const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s"), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", "))) + Focus + TEXT("\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified.");
     if (!bApply)
         return TEXT("preview: Remove the named widget and its descendants. No changes made.\n") + Scope + TEXT("\nEdit replans from current state. Removing the root leaves an empty designer tree. Compile and inspect the result before saving.");
-    // The engine owns the undo transaction, tree detachment and structural refresh.
-    // All supported reference checks above run before that destructive operation.
+    // The engine owns the tree detachment and the structural refresh. Its transaction nests in this one, so
+    // EditTurboMCPAssetUndo accepts the step. All reference checks above run before that destructive operation.
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRemove", "Remove designer widget"), nullptr);
     FText Failure;
     if (!UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure))
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
@@ -231,8 +343,11 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, ParentWidget, Failure))
         return TEXT("error: Parent cannot accept a child: ") + Failure.ToString() + TEXT(" Nothing changed.");
     FKismetNameValidator Validator(Blueprint);
-    if (Validator.IsValid(NewName) != EValidatorResult::Ok ||
-        StaticFindObject(UObject::StaticClass(), Blueprint->WidgetTree, *NewName))
+    bool bOptional = false;
+    const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, FName(*NewName), bOptional);
+    // The validator reports an inherited BindWidget property as a used name, but the widget must have this name.
+    if ((!BindWidget && Validator.IsValid(NewName) != EValidatorResult::Ok) ||
+        IsTreeNameUsed(Blueprint->WidgetTree, FName(*NewName)))
         return TEXT("error: Name conflicts with a widget, Blueprint member, reserved name or tree object. Choose an unused identifier. Nothing changed.");
     UClass* Class = nullptr;
     const FString ClassInput = WidgetClass.TrimStartAndEnd();
@@ -250,6 +365,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     }
     if (!Class || !Class->IsChildOf(UWidget::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
         return TEXT("error: WidgetClass must be a concrete, current widget class. Nothing changed.");
+    if (BindWidget && !Class->IsChildOf(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Class);
     // Traverse class ancestry and designer dependencies before constructing anything.
     // This also catches an indirect dependency back to the destination Blueprint.
     TArray<UClass*> Pending { Class };
@@ -289,6 +405,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     }
     // The stock palette path creates a designer template, not a live PIE widget.
     // Native constructors/palette hooks may run before the transaction below begins.
+    ReleaseWidgetName(Blueprint->WidgetTree, FName(*NewName));
     UWidget* Created = Blueprint->WidgetTree->ConstructWidget<UWidget>(Class, FName(*NewName));
     if (Created) Created->CreatedFromPalette();
     if (!Created)
@@ -467,7 +584,8 @@ FString ValidateWidgetReference(const FObjectProperty* Property, const FString& 
 {
     const FString Path = Input.TrimStartAndEnd();
     if (Path == TEXT("None"))
-        return Property->HasMetaData(TEXT("NoClear")) ? TEXT("This reference cannot be cleared.") : FString();
+        // The NoClear specifier sets the flag. Some engine properties have the metadata only.
+        return Property->HasAnyPropertyFlags(CPF_NoClear) || Property->HasMetaData(TEXT("NoClear")) ? TEXT("This reference cannot be cleared.") : FString();
     if (!FPackageName::IsValidObjectPath(Path) || Path.Contains(TEXT(":")) ||
         !Path.StartsWith(TEXT("/"))) return TEXT("Use an exact Unreal object or generated-class path, or None.");
     if (!Path.StartsWith(TEXT("/Script/")))

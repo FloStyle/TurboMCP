@@ -64,6 +64,7 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphTidy(const FString& Asset,
 #include "EdGraph/EdGraphNode.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
 FString UTurboMCPEditToolset::EditTurboMCPGraphPositions(const FString& Asset, const FString& GraphName, const FString& Positions)
@@ -136,11 +137,25 @@ namespace
 		if (!Transaction || !TurboMCPTransactionGuard::IsTurboMCPTransaction(*Transaction))
 			return TEXT("error: latest undo entry is not TurboMCP; no unrelated edit was undone");
 		TArray<UObject*> Objects; Transaction->GetTransactionObjects(Objects); bool Found=false;
+		// An edit can move an object from the asset to the transient package, for example a removed widget.
+		// The undo moves it back, so such an object belongs to the asset.
+		TSet<FName> MovedOut;
+		if (Objects.ContainsByPredicate([](const UObject* Object) { return Object && Object->GetOutermost() == GetTransientPackage(); }))
+			for (const TPair<FName, TSharedPtr<FTransactionObjectEvent>>& Change : Transaction->GenerateDiff().DiffMap)
+				if (Change.Value && Change.Value->GetOriginalObjectPackageName() == BP->GetOutermost()->GetFName()) MovedOut.Add(Change.Key);
+		// A subobject moves with its owner, and the diff lists the owner only when the subobject has no other change.
+		auto IsMovedOut = [&MovedOut](const UObject* Object)
+		{
+			for (; Object && !Object->IsA<UPackage>(); Object = Object->GetOuter())
+				if (MovedOut.Contains(FName(*Object->GetPathName()))) return true;
+			return false;
+		};
 		for (UObject* Object : Objects)
 		{
 			if (!Object) continue;
 			UPackage* Owner = Object->GetOutermost();
 			if (Owner == BP->GetOutermost()) Found=true;
+			else if (Owner == GetTransientPackage() && IsMovedOut(Object)) continue;
 			// Transient objects can carry unrelated editor state too. Global undo
 			// replays the entire transaction; it cannot undo just this package.
 			else return TEXT("error: latest transaction touches another package or unrelated transient state; unchanged");
