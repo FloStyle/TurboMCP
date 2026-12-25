@@ -235,11 +235,17 @@ bool IsCopied(const FCopy& Copy, const UObject* From, const UObject* To)
 void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* ToClass, bool bSlot, TArray<FCopy>& OutCopies)
 {
 	const UObject* Archetype = From->GetArchetype();
+	const UUserWidget* UserWidget = Cast<UUserWidget>(From);
+	const UWidgetTree* InnerTree = UserWidget ? UserWidget->WidgetTree.Get() : nullptr;
 	for (TFieldIterator<FProperty> It(From->GetClass()); It; ++It)
 	{
 		const FProperty* Property = *It;
 		if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated) || IsStructural(Property)) continue;
 		if (Archetype != nullptr && SameValue(Property, From, Property, Archetype)) continue;
+		const FObjectPropertyBase* Reference = CastField<FObjectPropertyBase>(Property);
+		const UObject* Referenced = Reference ? Reference->GetObjectPropertyValue_InContainer(From) : nullptr;
+		// An initialized user widget points to the widgets of its own tree. The class makes that tree, so nobody authored the pointer.
+		if (Referenced != nullptr && InnerTree != nullptr && Referenced->IsIn(InnerTree)) continue;
 		const FString Label = FString::Printf(TEXT("%s %s [%s]"), Owner, *Property->GetName(), *Property->GetCPPType());
 		const FString Value = ExportValue(Property, From);
 		// The token covers the full value. The listed line shows a short form only.
@@ -268,21 +274,17 @@ void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* To
 			continue;
 		}
 		FCopy Copy{Property, Target, false};
-		if (const FObjectPropertyBase* Reference = CastField<FObjectPropertyBase>(Property))
+		if (Referenced != nullptr && Referenced->IsIn(From))
 		{
-			const UObject* Referenced = Reference->GetObjectPropertyValue_InContainer(From);
-			if (Referenced != nullptr && Referenced->IsIn(From))
+			// An owned subobject must move with a new owner. A plain copy would point into the trashed widget.
+			if (!Property->HasAnyPropertyFlags(CPF_InstancedReference) || !CastField<FObjectProperty>(Property) || !CastField<FObjectProperty>(Target))
 			{
-				// An owned subobject must move with a new owner. A plain copy would point into the trashed widget.
-				if (!Property->HasAnyPropertyFlags(CPF_InstancedReference) || !CastField<FObjectProperty>(Property) || !CastField<FObjectProperty>(Target))
-				{
-					Plan.Block(Code, FString::Printf(TEXT("%s: the value is an object that the old %s owns without an instanced property"), *Label, bSlot ? TEXT("slot") : TEXT("widget")));
-					continue;
-				}
-				Copy.bDuplicate = true;
-				// The exported value is a path only, so the token needs the values of the subobject too.
-				Plan.State += SavedState(Referenced) + TEXT("\n");
+				Plan.Block(Code, FString::Printf(TEXT("%s: the value is an object that the old %s owns without an instanced property"), *Label, bSlot ? TEXT("slot") : TEXT("widget")));
+				continue;
 			}
+			Copy.bDuplicate = true;
+			// The exported value is a path only, so the token needs the values of the subobject too.
+			Plan.State += SavedState(Referenced) + TEXT("\n");
 		}
 		OutCopies.Add(Copy);
 		Plan.Add(FString::Printf(TEXT("%s = %s: %s"), *Label, *Shorten(Value), Copy.bDuplicate ? TEXT("duplicated into the new owner") : TEXT("copied")));
