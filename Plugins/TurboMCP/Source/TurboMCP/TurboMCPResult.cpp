@@ -261,3 +261,28 @@ FString FTurboMCPResult::AppendTo(const FString& Body) const
 	}
 	return Body + TEXT("\n") + Line;
 }
+
+FString TurboMCPRefuse(ETurboMCPRefusal Code, const FString& Body)
+{
+	FTurboMCPResult Result;
+	Result.Outcome = ETurboMCPResultOutcome::Refused;
+	Result.Code = TurboMCPRefusal::ToToken(Code);
+	Result.Refusal = Code;
+	Result.OperationId = FTurboMCPResult::NewOperationId();
+	return Result.AppendTo(Body);
+}
+
+FString TurboMCPFail(ETurboMCPRefusal Code, const FString& Body, ETurboMCPResultRollback Rollback)
+{
+	FTurboMCPResult Result;
+	Result.Outcome = ETurboMCPResultOutcome::Failed;
+	Result.Code = TurboMCPRefusal::ToToken(Code);
+	Result.Refusal = Code;
+	Result.Rollback = Rollback;
+	if (Rollback != ETurboMCPResultRollback::Complete)
+	{
+		Result.SetChangedUnknown();
+	}
+	Result.OperationId = FTurboMCPResult::NewOperationId();
+	return Result.AppendTo(Body);
+}

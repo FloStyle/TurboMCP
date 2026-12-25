@@ -71,6 +71,22 @@ bool FTurboMCPCaptureRetentionTest::RunTest(const FString&)
         TestTrue(TEXT("Foreign or nested file untouched: ") + Path, Files.FileExists(*Path));
     TestEqual(TEXT("A folder under the limit is unchanged"), TurboMCPCaptureFiles::Prune(Directory, 3), 0);
 
+    // One call writes three images with a limit of two. The first image is the oldest file of the folder.
+    TSet<FString> CallFiles;
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        const FString Path = FPaths::Combine(Directory, FString::Printf(TEXT("call%d_"), Index) + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".png"));
+        FFileHelper::SaveArrayToFile(Bytes, *Path);
+        Files.SetTimeStamp(*Path, Base - FTimespan::FromHours(3 - Index));
+        CallFiles.Add(Path);
+        TurboMCPCaptureFiles::Prune(Directory, 2, CallFiles);
+    }
+    for (const FString& Path : CallFiles)
+        TestTrue(TEXT("An image of the current call stays: ") + Path, Files.FileExists(*Path));
+    for (const FString& Path : Owned)
+        TestFalse(TEXT("The images of earlier calls make the room: ") + Path, Files.FileExists(*Path));
+    TestEqual(TEXT("The next call prunes to the limit"), TurboMCPCaptureFiles::Prune(Directory, 2), 1);
+
     // Write prunes the real capture folder after the write. The first image is aged so that it is the
     // oldest; the limit leaves room for every earlier capture, so no file of another call is deleted.
     UTurboMCPSettings* Settings = UTurboMCPSettings::GetMutable();
@@ -83,7 +99,9 @@ bool FTurboMCPCaptureRetentionTest::RunTest(const FString&)
     const int32 Existing = CountCaptures(Folder, &Earlier);
     Settings->MaxCaptureFiles = Existing + 1;
     FString First, Second, Error;
-    TestTrue(TEXT("First write succeeds"), TurboMCPCaptureFiles::Write(Bytes, TEXT("RetentionTest"), First, Error));
+    TSet<FString> Written;
+    TestTrue(TEXT("First write succeeds"), TurboMCPCaptureFiles::Write(Bytes, TEXT("RetentionTest"), First, Error, &Written));
+    TestTrue(TEXT("The write records its file for the call"), Written.Num() == 1 && Written.Contains(First));
     ON_SCOPE_EXIT { Files.Delete(*First, false, false, true); Files.Delete(*Second, false, false, true); };
     TestTrue(TEXT("Written path is in the capture folder with a capture name"),
         FPaths::IsSamePath(FPaths::GetPath(First), Folder) && TurboMCPCaptureFiles::IsCaptureName(FPaths::GetCleanFilename(First)));

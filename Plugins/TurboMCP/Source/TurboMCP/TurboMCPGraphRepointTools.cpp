@@ -28,11 +28,12 @@ namespace
 	}
 
 	/** A request that never reached a plan: refused, nothing attempted, and that is a refusal not a failure. */
-	FTurboMCPResult RefusedResult(const FString& Code)
+	FTurboMCPResult RefusedResult(const FString& Code, const FString& Reason)
 	{
 		FTurboMCPResult Result;
 		Result.Outcome = ETurboMCPResultOutcome::Refused;
 		Result.Code = Code;
+		Result.Refusal = TurboMCPRefusal::FromRefusalText(Reason);
 		Result.SetChanged(false);
 		Result.Rollback = ETurboMCPResultRollback::NotNeeded;
 		Result.Save = ETurboMCPResultSave::NotRequested;
@@ -43,7 +44,7 @@ namespace
 	/** The result a plan's own refusals produce: refused, and nothing was written. */
 	FTurboMCPResult PlanRefusalResult(const FTurboMCPGraphRepoint::FPlan& Plan)
 	{
-		FTurboMCPResult Result = RefusedResult(TEXT("plan_refused"));
+		FTurboMCPResult Result = RefusedResult(TEXT("plan_refused"), FString::Join(Plan.Refusals, TEXT("\n")));
 		Result.Assets.Add(Plan.Asset);
 		for (const FString& Refusal : Plan.Refusals)
 		{
@@ -57,7 +58,7 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPGraphRepoint(const FString& Asse
  FTurboMCPGraphRepoint::FPlan Plan; FString Error;
  if(!FTurboMCPGraphRepoint::Plan(Asset,GraphName,SourceNodeId,SourcePin,TargetNodeId,TargetTypeId,TargetPin,KeepSource,Plan,Error))
  {
-  return WithResult(FTurboMCPToolError::AsError(Error), RefusedResult(TEXT("plan_unavailable")));
+  return WithResult(FTurboMCPToolError::AsError(Error), RefusedResult(TEXT("plan_unavailable"), Error));
  }
  if (Plan.Refusals.Num() > 0)
  {
@@ -80,7 +81,7 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphRepoint(const FString& Asset,cons
  FTurboMCPGraphRepoint::FPlan Plan; FString Error;
  if(!FTurboMCPGraphRepoint::Plan(Asset,GraphName,SourceNodeId,SourcePin,TargetNodeId,TargetTypeId,TargetPin,KeepSource,Plan,Error))
  {
-  return WithResult(FTurboMCPToolError::AsError(Error), RefusedResult(TEXT("plan_unavailable")));
+  return WithResult(FTurboMCPToolError::AsError(Error), RefusedResult(TEXT("plan_unavailable"), Error));
  }
 
  // Graph edits do not compile or save. Explicit compile runs after the transaction ends.
@@ -94,6 +95,7 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphRepoint(const FString& Asset,cons
  FTurboMCPResult Result;
  Result.Outcome = Outcome.Outcome;
  Result.Code = Outcome.Code;
+ if (Plan.Refusals.Num() > 0) Result.Refusal = TurboMCPRefusal::FromRefusalText(FString::Join(Plan.Refusals, TEXT("\n")));
  Result.Assets = Outcome.Assets;
  Result.Compile = Outcome.Compile;
  Result.Rollback = Outcome.Rollback;

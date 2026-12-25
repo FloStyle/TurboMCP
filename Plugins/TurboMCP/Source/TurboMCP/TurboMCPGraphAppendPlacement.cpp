@@ -213,7 +213,8 @@ bool FTurboMCPGraphAppend::PlanInsertionComment(UEdGraph* Graph, const FString& 
     UEdGraphNode_Comment* Container = nullptr;
     if (!ContainingCommentId.IsEmpty())
     {
-        Container = Cast<UEdGraphNode_Comment>(TurboMCPGraphScratch::Find(Graph, ContainingCommentId));
+        FString Unused;
+        Container = Cast<UEdGraphNode_Comment>(TurboMCPNodeId::SelectCommentBox(Graph, ContainingCommentId, Unused));
         if (!Container || Container->NodeWidth <= 0 || Container->NodeHeight <= 0)
         { OutError = TEXT("insertion containing comment is missing or has invalid dimensions: ") + ContainingCommentId; return false; }
     }

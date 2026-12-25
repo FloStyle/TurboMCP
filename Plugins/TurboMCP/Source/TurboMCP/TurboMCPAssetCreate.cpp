@@ -3,7 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/UserWidget.h"
@@ -106,7 +106,7 @@ FString CreateBlueprintAsset(bool Apply, const FString& ParentClass, const FStri
         return Refuse(TEXT("The destination package could not be created."));
     UBlueprint* Blueprint = nullptr;
     if (bWidget)
-        Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, FName(*Name), BPTYPE_Normal, Parent);
+        Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, FName(*Name), BPTYPE_Normal, Parent);
     else
     {
         Blueprint = FKismetEditorUtilities::CreateBlueprint(Parent, Package, FName(*Name), BPTYPE_Normal, BlueprintType, GeneratedType);

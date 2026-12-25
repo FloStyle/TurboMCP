@@ -17,6 +17,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPDescribe.h"
 #include "TurboMCPNodeId.h"
 
@@ -248,10 +249,10 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 	// Recheck after planning before asking the editor to create an override.
 	if (UEdGraph* Existing = FindExistingGraph(Blueprint, InPlan.ResolvedName))
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
 			TEXT("unchanged: %s is already overridden in '%s', so nothing was created. ")
 			TEXT("Inspect the existing implementation before deciding what to edit."),
-			*InPlan.ResolvedName.ToString(), *Existing->GetName());
+			*InPlan.ResolvedName.ToString(), *Existing->GetName()));
 	}
 
 	FString Created;

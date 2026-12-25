@@ -24,6 +24,18 @@ Inspected baseline: private main 4984478, plugin implementation unchanged from t
 | Release matrix is not executable yet | All 97 required acceptance records remain not_mapped in Tests/acceptance.json | No v1 certification or release permission |
 | Active comments can contradict current code | TurboMCPToolsets.cpp introductory comment says class U is retained; GetToolsetName removes it and nearby text documents the opposite | Keep public examples tied to observed schema; clean misleading comments within affected tasks |
 
+## State of the findings on 2026-12-24
+
+| Finding | State | Evidence |
+| --- | --- | --- |
+| False NO-ASSERT findings | Fixed | `audit-suite-quality.py` reads the syntax tree and accepts both named tests. It still warns about seven entry points that only call another suite. |
+| Coverage wording | Fixed | `audit-tool-coverage.py` reports parsed calls, name-only references and missing references separately. |
+| Batch claims unchanged after rollback failure | Fixed | `TurboMCPBatchEditTools.cpp` answers `partial` when the restoration is not verified. |
+| Baseline batch test | Fixed | `test-batch-edit.py` runs the maintained sequence suite, which refuses an unknown field. |
+| Cross-worktree resource ownership | Fixed for test runs | `execution_runtime.py` holds one kernel lock for each engine. `ownership.ps1` still writes a lease for one checkout. |
+| Release matrix | Open | `Tests/acceptance.json` has 93 `not_mapped` cases of 107. |
+| Comment about the `U` prefix | Fixed | `GetToolsetName` in `TurboMCPToolsets.cpp` states the name that the engine registers. The branch that removed a `U` could not run and is removed. |
+
 ## Still unverified
 
 Historical fixture drift/first-run failures, every tool's full semantic behavior, current runtime schema/effect coverage, installed-engine packaging and 5.9 runtime compatibility still require their assigned audit/acceptance work. No existing passing smoke or static guard closes those gaps.
