@@ -239,7 +239,7 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
         if (!bUndone)
             return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: Flags were changed, but preservation checks failed, and the rollback failed. Partial changes may remain; nothing saved. Inspect affected assets before continuing.") + Details, ETurboMCPResultRollback::Failed);
         for (int32 Index = 0; Index < Plan.Affected.Num(); ++Index) Plan.Affected[Index]->GetOutermost()->SetDirtyFlag(WasDirty[Index]);
-        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: The flag change did not keep each link, default and position. The edit was rolled back; nothing saved.") + Details, ETurboMCPResultRollback::Complete);
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: Preservation checks failed after the flag change. The edit was rolled back; nothing saved.") + Details, ETurboMCPResultRollback::Complete);
     };
     if (((Plan.Entry->GetFunctionFlags() & FUNC_BlueprintPure) != 0) != Plan.Pure ||
         ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) != Plan.Const) return RollBack();

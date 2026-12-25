@@ -834,7 +834,7 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
             {
                 const auto* Event = Cast<UK2Node_ComponentBoundEvent>(Node);
                 if (Event && Inherits && Event->GetComponentPropertyName() == Variable.VarName)
-                    return Refuse(TEXT("A bound event uses the variable. Delete the event or rename the variable in the Blueprint editor: ") + Node->GetPathName());
+                    return Refuse(TEXT("The variable is used by a bound event. Delete the event or rename the variable in the Blueprint editor: ") + Node->GetPathName());
                 const auto* Defaults = Cast<UK2Node_GetClassDefaults>(Node);
                 const auto* K2 = Cast<UK2Node>(Node);
                 if ((Defaults && DerivesFrom(Defaults->GetInputClass(), Owner) && Defaults->FindPin(Variable.VarName))
