@@ -90,4 +90,51 @@ bool FTurboMCPMissingReferenceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Append says that the asset is missing"), SoftAppended.StartsWith(TEXT("changed:")) && SoftAppended.Contains(NotExisting));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLiteralCaseTest, "TurboMCP.GraphLiterals.Case",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPLiteralCaseTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("LiteralCase"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* Print = F.AddPrint();
+	TestTrue(TEXT("Fixture linked"), F.Link(Event, TEXT("then"), Print, TEXT("execute")));
+	auto Holds = [Print](const TCHAR* Value) { return Print->FindPin(TEXT("InString"))->DefaultValue.Equals(Value, ESearchCase::CaseSensitive); };
+	TestTrue(TEXT("First value"), SetPin(F, Print, TEXT("InString"), TEXT("Ready")).StartsWith(TEXT("changed:")) && Holds(TEXT("Ready")));
+	TestTrue(TEXT("Pin default writes a new case"), SetPin(F, Print, TEXT("InString"), TEXT("READY")).StartsWith(TEXT("changed:")) && Holds(TEXT("READY")));
+	const FString PatchText = Form(F, Print, TEXT(" InString \"ready\""));
+	TestTrue(TEXT("Patch preview counts the node"), PatchPreview(F, PatchText).Contains(TEXT("1 node(s) would change")));
+	TestTrue(TEXT("Patch writes a new case"), Patch(F, PatchText).StartsWith(TEXT("changed:")) && Holds(TEXT("ready")));
+
+	// The engine default of `InString` is "Hello".
+	const FString NewPrint = FString::Printf(TEXT("(\"%s\" ; label Added\n execute (-> %s:then)\n InString \"HELLO\"\n)\n"), *TurboMCPNodeId::GetNodeTypeId(Print), *F.Id(Event));
+	const FString Movable = FString::Printf(TEXT("[\"%s\"]"), *F.Id(Print));
+	const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphAppend(F.Asset(), F.Graph->GetName(), NewPrint, TEXT("auto"), TEXT("insert"), Movable);
+	FString Token;
+	if (!TestTrue(TEXT("Insertion preview gives a token"), Preview.Split(TEXT("preview_token="), nullptr, &Token)))
+	{
+		AddError(Preview);
+		return false;
+	}
+	Token.LeftInline(32);
+	auto Insert = [&](const FString& Text)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphAppend(F.Asset(), F.Graph->GetName(), Text, TEXT("auto"), TEXT("insert"), Movable, FString(), Token);
+	};
+	const FString Before = F.State();
+	TestTrue(TEXT("The token refuses a text with another case"), Insert(NewPrint.Replace(TEXT("HELLO"), TEXT("hello"))).Contains(TEXT("differ from the preview")));
+	TestEqual(TEXT("The refusal changes nothing"), F.State(), Before);
+	const FString Inserted = Insert(NewPrint);
+	AddInfo(Inserted);
+	TestTrue(TEXT("The previewed text is accepted"), Inserted.StartsWith(TEXT("changed:")));
+	const bool bWritten = F.Graph->Nodes.ContainsByPredicate([Print](const UEdGraphNode* Node)
+	{
+		const UEdGraphPin* Pin = Node != Print ? Node->FindPin(TEXT("InString")) : nullptr;
+		return Pin != nullptr && Pin->DefaultValue.Equals(TEXT("HELLO"), ESearchCase::CaseSensitive);
+	});
+	TestTrue(TEXT("Append writes a value that differs from the engine default only by case"), bWritten);
+	return !HasAnyErrors();
+}
 #endif

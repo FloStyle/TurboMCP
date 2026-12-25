@@ -19,10 +19,10 @@ struct FValue
 	TObjectPtr<UObject> Object = nullptr;
 	FText Text;
 
-	/** True when the pin holds this value. */
+	/** True when the pin holds this value. The comparison is case-sensitive, because `==` of `FString` is not. */
 	bool Matches(const UEdGraphPin& Pin) const
 	{
-		return Pin.DefaultValue == String && Pin.DefaultObject == Object
+		return Pin.DefaultValue.Equals(String, ESearchCase::CaseSensitive) && Pin.DefaultObject == Object
 			&& Pin.DefaultTextValue.EqualTo(Text);
 	}
 };

@@ -974,7 +974,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		for (const FPinBefore& Before : PinsBefore)
 		{
 			const UEdGraphPin* Pin = PinByName(TurboMCPGraphScratch::ByGuid(Graph, Before.Node), Before.Pin);
-			if (Pin == nullptr || Pin->DefaultValue != Before.Value || Pin->DefaultObject != Before.Object
+			if (Pin == nullptr || !Pin->DefaultValue.Equals(Before.Value, ESearchCase::CaseSensitive) || Pin->DefaultObject != Before.Object
 				|| !Pin->DefaultTextValue.EqualTo(Before.Text))
 			{
 				return false;
