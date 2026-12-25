@@ -27,6 +27,9 @@ class IdentityTests(unittest.TestCase):
             built.write_bytes(b'built');other.write_bytes(b'built')
             provenance={'ArtifactPath':str(built),'ArtifactSha256':hashlib.sha256(b'built').hexdigest()}
             verify_binary(provenance,built)
+            with self.assertRaises(ValueError):verify_binary(provenance,other)
+            built.write_bytes(b'changed')
+            with self.assertRaises(ValueError):verify_binary(provenance,built)
 
     def test_installed_consumer_requires_exact_discovery_and_loaded_path(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -77,9 +80,6 @@ class IdentityTests(unittest.TestCase):
                 verify_consumer_listener([own, foreign], 7)
         with self.assertRaisesRegex(RuntimeError, 'already has a listener'):
             verify_consumer_listener([own], None)
-            with self.assertRaises(ValueError):verify_binary(provenance,other)
-            built.write_bytes(b'changed')
-            with self.assertRaises(ValueError):verify_binary(provenance,built)
 
 
 if __name__=='__main__':unittest.main()
