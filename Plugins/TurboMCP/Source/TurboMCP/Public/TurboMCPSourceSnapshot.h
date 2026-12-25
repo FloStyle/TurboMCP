@@ -16,6 +16,8 @@ class UEdGraph;
  * It covers source objects only, without the transient compile state of the Blueprint. It does not certify the
  * generated class, compiled code or the saved file.
  * The strong references keep a deleted node available for the comparison after the undo.
+ * Do not run a full compile of the Blueprint while a snapshot exists: the engine asserts when the compiler
+ * replaces an object with a strong reference.
  */
 struct FTurboMCPSourceSnapshot
 {
