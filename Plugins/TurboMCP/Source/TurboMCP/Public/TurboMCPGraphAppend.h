@@ -271,8 +271,7 @@ public:
 	 *
 	 * @param OutError  Why it could not be applied at all. Empty when a report was produced.
 	 */
-	// Internal composition only: the caller owns the sole active transaction and handles early failures.
-	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError, bool bJoinCallerTransaction = false);
+	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError);
 
 	/** Renders a plan for a Preview, which prints the same refusals an Edit would act on. */
 	static FString RenderPreview(const FPlan& InPlan);
@@ -289,6 +288,6 @@ private:
     friend class FTurboMCPPreviewIsolationTest;
 #endif
     static bool ExecuteGraph(const FPlan& InPlan, UBlueprint* Blueprint, UEdGraph* Graph,
-        FString& OutReport, FString& OutError, bool bScratch, bool bJoinCallerTransaction, TArray<UEdGraphNode*>* OutCreatedByForm = nullptr);
+        FString& OutReport, FString& OutError, bool bScratch, TArray<UEdGraphNode*>* OutCreatedByForm = nullptr);
 
 };

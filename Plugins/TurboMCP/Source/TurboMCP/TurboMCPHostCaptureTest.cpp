@@ -492,7 +492,7 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("b2: the guard accepts the host capture"),
 					TurboMCPTransactionGuard::IsInsideHostCapture() && !TurboMCPTransactionGuard::IsForeignTransactionActive());
 				FString Report, Error;
-				TestFalse(TEXT("b2: the append core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false, false));
+				TestFalse(TEXT("b2: the append core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false));
 				AddInfo(TEXT("b2: ") + Error);
 				TestTrue(TEXT("b2: the failure keeps its cause and its line number"),
 					Error.StartsWith(TEXT("line 2: ")) && Error.Contains(TEXT("has no pin named 'MissingPinForHostCaptureTest'")));

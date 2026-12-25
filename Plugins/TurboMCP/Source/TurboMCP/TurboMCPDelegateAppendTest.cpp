@@ -92,7 +92,7 @@ bool FTurboMCPDelegateAppendTest::RunTest(const FString& Parameters)
     BadPin.Value = TEXT("42");
     BadPin.Line = 2;
     FailurePlan.Nodes[0].Pins.Add(BadPin);
-    TestFalse(TEXT("Live failure is reported"), FTurboMCPGraphAppend::ExecuteGraph(FailurePlan, BP, Graph, Report, Error, false, false));
+    TestFalse(TEXT("Live failure is reported"), FTurboMCPGraphAppend::ExecuteGraph(FailurePlan, BP, Graph, Report, Error, false));
     TestTrue(TEXT("Failure reaches missing pin after spawning"), Error.Contains(BadPin.Name));
     TestEqual(TEXT("Failed append removes both generated nodes"), Graph->Nodes.Num(), BeforeFailure);
     TestTrue(TEXT("Failed append preserves existing handler"), Graph->Nodes.Contains(Handler));

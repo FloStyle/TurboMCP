@@ -34,7 +34,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
-#include "Editor/TransBuffer.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "Framework/Application/SlateApplication.h"
@@ -947,16 +946,11 @@ FString FTurboMCPGraphAppend::RenderPreview(const FPlan& InPlan)
 	return Out;
 }
 
-bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FString& OutError, bool bJoinCallerTransaction)
+bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FString& OutError)
 {
 	OutReport.Empty();
 	OutError.Empty();
-    UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
-    // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
-    const bool TransactionAllowed = bJoinCallerTransaction
-        ? Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
-        : GEditor && !TurboMCPTransactionGuard::IsForeignTransactionActive();
-    if (!IsInGameThread() || !GEditor || !TransactionAllowed || GEditor->IsPlaySessionInProgress())
+    if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     {
         OutError = TEXT("unchanged: graph write requires an idle editor outside an active transaction");
         return false;
@@ -1014,7 +1008,7 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
     }
     FString PreflightReport;
     if (InPlan.ScratchReport.IsEmpty() && !Preflight(InPlan, PreflightReport, OutError)) return false;
-    return ExecuteGraph(InPlan, Blueprint, Graph, OutReport, OutError, false, bJoinCallerTransaction);
+    return ExecuteGraph(InPlan, Blueprint, Graph, OutReport, OutError, false);
 }
 
 bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FString& OutError, FPlan* OutMeasuredPlan)
@@ -1064,7 +1058,7 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
     // Resolve type IDs in the real Blueprint context; all created nodes and schema
     // mutations belong to the scratch graph, whose owner is transient.
     TArray<UEdGraphNode*> ScratchCreated;
-    bool Accepted = ExecuteGraph(ScratchPlan, Blueprint, Scratch.Graph, OutReport, OutError, true, false,
+    bool Accepted = ExecuteGraph(ScratchPlan, Blueprint, Scratch.Graph, OutReport, OutError, true,
         OutMeasuredPlan ? &ScratchCreated : nullptr);
     if (Accepted && OutMeasuredPlan)
     {
@@ -1161,7 +1155,7 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
 }
 
 bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Blueprint, UEdGraph* Graph,
-    FString& OutReport, FString& OutError, bool bScratch, bool bJoinCallerTransaction, TArray<UEdGraphNode*>* OutCreatedByForm)
+    FString& OutReport, FString& OutError, bool bScratch, TArray<UEdGraphNode*>* OutCreatedByForm)
 {
     OutReport.Empty(); OutError.Empty();
     // Recompute permitted geometry before opening a transaction or changing any
@@ -1178,7 +1172,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     };
 	// Use one transaction for live edits. A failure undoes it and compares the graph with the snapshot.
 	TUniquePtr<FScopedTransaction> Transaction;
-	if (!bScratch && !bJoinCallerTransaction)
+	if (!bScratch)
 		Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
 	if (!bScratch) Blueprint->Modify();
 	Graph->Modify();
