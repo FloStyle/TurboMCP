@@ -737,6 +737,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     }
     Candidates.Sort([](const FAssetData& A, const FAssetData& B)
         { return A.GetObjectPathString() < B.GetObjectPathString(); });
+    if (EffectiveScope == TEXT("folder") && Candidates.IsEmpty() && !Registry.PathExists(FName(*Folder)))
+        return FString::Printf(TEXT("error: the folder %s does not exist in the asset registry. Check the path."), *Folder);
     if (EffectiveScope == TEXT("asset") && Candidates.IsEmpty()) return TEXT("error: the selected asset is not a registered or fully loaded Blueprint.");
 
     // Bind continuation to the query, the registry candidate set and the passed nodes of the
@@ -860,7 +862,8 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     const bool bScanFinished = AssetIndex == Candidates.Num();
     const int64 TotalMatched = static_cast<int64>(MatchedBefore) + Matched;
     const int64 TotalSkipped = static_cast<int64>(SkippedBefore) + Skipped;
-    const FString ScopeNote = TEXT("Search covers local Blueprint graphs, not Data Asset properties, inherited assets outside the selected scope, native implementations or runtime dispatch. A zero match count does not prove an asset unused. Use ReadTurboMCPRefsBatch, then ReadTurboMCPDataAssetProperty for Data Asset references.");
+    const FString ScopeNote = FString(Candidates.IsEmpty() ? TEXT("The scope holds no Blueprint, so no graph was searched. ") : TEXT(""))
+        + TEXT("Search covers local Blueprint graphs, not Level Blueprints, Data Asset properties, inherited assets outside the selected scope, native implementations or runtime dispatch. A zero match count does not prove an asset unused. Use ReadTurboMCPRefsBatch, then ReadTurboMCPDataAssetProperty for Data Asset references.");
     if (bJson)
     {
         TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
