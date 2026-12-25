@@ -1130,6 +1130,9 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 	// EVERY CHECK IS HERE RATHER THAN IN `Apply`, so the Preview and the Edit refuse the same input.
 	TSet<FString> Touched;
+	// The edit applies the list in order, so these two follow the struct through the list.
+	int32 FieldCount = OutPlan.CurrentFields.Num();
+	TSet<FString> RemovedEarlier;
 	for (FFieldChange& Change : OutPlan.Changes)
 	{
 		const FString& Name = Change.Field.Name;
@@ -1236,6 +1239,13 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 					*Change.Anchor, *OutPlan.ObjectPath, *Name, *FString::Join(Real, TEXT(", ")));
 				return false;
 			}
+			if (RemovedEarlier.Contains(Change.Anchor))
+			{
+				OutError = FString::Printf(
+					TEXT("'%s' cannot be moved relative to '%s', because this list removes '%s' before the move. ")
+					TEXT("Put the move first or name another field."), *Name, *Change.Anchor, *Change.Anchor);
+				return false;
+			}
 		}
 
 		if (Touched.Contains(Name))
@@ -1245,6 +1255,23 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 			return false;
 		}
 		Touched.Add(Name);
+
+		if (Change.Op == EFieldOp::Add)
+		{
+			++FieldCount;
+		}
+		else if (Change.Op == EFieldOp::Remove)
+		{
+			RemovedEarlier.Add(Name);
+			if (--FieldCount == 0)
+			{
+				OutError = FString::Printf(
+					TEXT("removing '%s' leaves %s without a field, and Unreal keeps at least one field in a user struct. ")
+					TEXT("Put the new field before this removal in the list: 'NewName: Type, remove:%s'."),
+					*Name, *OutPlan.ObjectPath, *Name);
+				return false;
+			}
+		}
 	}
 
 	// THE LOADED READERS OF EVERY REMOVAL, MEASURED HERE SO THE PREVIEW AND THE EDIT SEE ONE NUMBER.
@@ -1414,6 +1441,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	int32 Changed = 0;
 	int32 Moved = 0;
 	int32 Removed = 0;
+	TArray<FString> InPlace;
 	TArray<FString> Vanished;
 	int32 RejectedDefaults = 0;
 
@@ -1562,6 +1590,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			const FStructureEditorUtils::EMovePosition Position = Change.bAbove
 				? FStructureEditorUtils::PositionAbove
 				: FStructureEditorUtils::PositionBelow;
+			// Both fields exist, so a false answer means that the field already has this position.
+			if (!FStructureEditorUtils::CanMoveVariable(Struct, Guid, AnchorGuid, Position))
+			{
+				InPlace.Add(Name);
+				break;
+			}
 			if (!FStructureEditorUtils::MoveVariable(Struct, Guid, AnchorGuid, Position))
 			{
 				Vanished.Add(Name);
@@ -1573,7 +1607,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 		case EFieldOp::Remove:
 			if (!FStructureEditorUtils::RemoveVariable(Struct, Guid))
 			{
-				Vanished.Add(Name);
+				Vanished.Add(Name + TEXT(" (Unreal did not remove it; a user struct keeps at least one field)"));
 				continue;
 			}
 			++Removed;
@@ -1629,6 +1663,8 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	Out += FString::Printf(TEXT("\nadded: %d"), Added);
 	Out += FString::Printf(TEXT("\nchanged: %d"), Changed);
 	Out += FString::Printf(TEXT("\nmoved: %d"), Moved);
+	if (!InPlace.IsEmpty())
+		Out += TEXT("\nalready in place: ") + FString::Join(InPlace, TEXT(", "));
 	Out += FString::Printf(TEXT("\nremoved: %d"), Removed);
 	Out += FString::Printf(TEXT("\nfields now: %d"), ReadBack.Num());
 	Out += DescribeFields(ReadBack);

@@ -257,6 +257,33 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestTrue(TEXT("The outer struct is reported"), !NestedRemoval.StartsWith(TEXT("changed:")) && NestedRemoval.Contains(OuterPath));
     TestFalse(TEXT("The field stays without force"), Field(TEXT("Weight")).FriendlyName.IsEmpty());
 
+    // The preview and the edit agree on a move without effect, on a removal of the last field and on a removed anchor.
+    const FString SmallPath = Path + TEXT("_Small");
+    TestTrue(TEXT("Small struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(SmallPath, TEXT("A: int, B: int, C: int")).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* Small = FindObject<UUserDefinedStruct>(nullptr, *(SmallPath + TEXT(".") + Name + TEXT("_Small")));
+    if (!TestNotNull(TEXT("Small struct exists"), Small)) return false;
+    ON_SCOPE_EXIT { Small->GetPackage()->SetDirtyFlag(false); };
+    auto Order = [Small]()
+    {
+        FString Out;
+        for (const FStructVariableDescription& D : FStructureEditorUtils::GetVarDesc(Small)) Out += D.FriendlyName;
+        return Out;
+    };
+    struct FListCase { const TCHAR* Changes; const TCHAR* Order; const TCHAR* Text; };
+    for (const FListCase& Case : {FListCase{TEXT("move:B, above=C"), TEXT("ABC"), TEXT("already in place: B")},
+        FListCase{TEXT("move:B, above=C, D: int"), TEXT("ABCD"), TEXT("already in place: B")},
+        FListCase{TEXT("remove:D, move:A, below=D"), TEXT("ABCD"), TEXT("because this list removes 'D'")},
+        FListCase{TEXT("remove:A, remove:B, remove:C, remove:D"), TEXT("ABCD"), TEXT("removing 'D' leaves")},
+        FListCase{TEXT("remove:A, remove:B, remove:C, remove:D, E: int"), TEXT("ABCD"), TEXT("'NewName: Type, remove:D'")},
+        FListCase{TEXT("E: int, remove:A, remove:B, remove:C, remove:D"), TEXT("E"), TEXT("removed: 4")}})
+    {
+        const FString Listed = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(SmallPath, Case.Changes); AddInfo(Listed);
+        const FString Done = UTurboMCPEditToolset::EditTurboMCPStructFields(SmallPath, Case.Changes); AddInfo(Done);
+        TestEqual(FString::Printf(TEXT("Preview and edit agree on the list: %s"), Case.Changes), Listed.StartsWith(TEXT("preview:")), Done.StartsWith(TEXT("changed:")));
+        TestTrue(FString::Printf(TEXT("The answer gives the reason: %s"), Case.Text), Done.Contains(Case.Text));
+        TestEqual(FString::Printf(TEXT("Fields after: %s"), Case.Changes), Order(), FString(Case.Order));
+    }
+
     // A plan that became stale: the first change succeeds, the second change does not find its field.
     FTurboMCPStruct::FPlanFields Plan;
     FString Error;
