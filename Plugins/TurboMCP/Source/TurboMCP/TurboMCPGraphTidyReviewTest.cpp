@@ -146,6 +146,33 @@ bool FTurboMCPTidyChainCornerTest::RunTest(const FString&)
 		TestEqual(FString::Printf(TEXT("%s: the chain keeps its corner: %s"), Mode, *Edit), Corner, FIntPoint(100, 1500));
 		TestTrue(FString::Printf(TEXT("%s: the chain is compact"), Mode), Middle[2]->NodePosX < 1500);
 	}
+
+	// The chain comes back to a corner that is too small, because another chain is directly below it.
+	for (const TCHAR* Mode : {TEXT("rows"), TEXT("blocks")})
+	{
+		FTurboMCPGraphTestFixture G(TEXT("BP_ChainBelow"));
+		TArray<UEdGraphNode*> Nodes[2];
+		for (int32 Chain = 0; Chain < 2; ++Chain)
+		{
+			Nodes[Chain] = {G.AddEvent(*FString::Printf(TEXT("Start%d"), Chain)), G.AddPrint(), G.AddPrint()};
+			TestTrue(TEXT("Links"), G.Link(Nodes[Chain][0], TEXT("then"), Nodes[Chain][1], TEXT("execute")) && G.Link(Nodes[Chain][1], TEXT("then"), Nodes[Chain][2], TEXT("execute")));
+		}
+		Place(Nodes[0][0], 100, 0);
+		Place(Nodes[0][1], 1300, -900);
+		Place(Nodes[0][2], 2500, -900);
+		for (int32 Index = 0; Index < 3; ++Index) Place(Nodes[1][Index], 100 + 400 * Index, -840);
+		TArray<FString> ChainIds;
+		for (const UEdGraphNode* Node : Nodes[0]) ChainIds.Add(G.Id(Node));
+		const FString Edit = Tidy(G, Mode, ChainIds);
+		TestTrue(FString::Printf(TEXT("%s: the tidy runs: %s"), Mode, *Edit), Edit.StartsWith(TEXT("changed")));
+		FIntPoint Corner(MAX_int32, MAX_int32);
+		for (const UEdGraphNode* Node : Nodes[0]) Corner = Corner.ComponentMin(FIntPoint(Node->NodePosX, Node->NodePosY));
+		TestEqual(FString::Printf(TEXT("%s: the chain keeps its left edge"), Mode), Corner.X, 100);
+		TestTrue(FString::Printf(TEXT("%s: the chain is directly below the other chain: %d"), Mode, Corner.Y), Corner.Y > -840 && Corner.Y < 0);
+		const FString Before = G.State();
+		Tidy(G, Mode, ChainIds);
+		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps every node"), Mode), G.State(), Before);
+	}
 	return true;
 }
 
