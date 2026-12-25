@@ -33,7 +33,7 @@ bool FTurboMCPMemberFailureTest::RunTest(const FString& Parameters)
 {
     const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* const Package = CreatePackage(*(TEXT("/Game/Tests/MemberFailure_") + Suffix));
-    UPackage* const ChildPackage = CreatePackage(*(TEXT("/Game/Tests/MemberFailureChild_") + Suffix));
+    UPackage* ChildPackage = nullptr;
     TArray<UBlueprint*> Fixtures;
     ON_SCOPE_EXIT
     {
@@ -46,6 +46,7 @@ bool FTurboMCPMemberFailureTest::RunTest(const FString& Parameters)
         }
         for (UPackage* const Owned : {Package, ChildPackage})
         {
+            if (Owned == nullptr) continue;
             Owned->SetDirtyFlag(false); // Disposable, unsaved fixtures only.
             Owned->MarkAsGarbage();
         }
@@ -105,6 +106,8 @@ bool FTurboMCPMemberFailureTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The member gets the local value"), Schema->TryCreateConnection(LocalGet->GetValuePin(), ScoreSet->FindPinChecked(TEXT("Score"), EGPD_Input)));
     FKismetEditorUtilities::CompileBlueprint(Owner);
 
+    // A full compile collects garbage, so an empty package that exists before the last compile is freed.
+    ChildPackage = CreatePackage(*(TEXT("/Game/Tests/MemberFailureChild_") + Suffix));
     UBlueprint* const Child = Create(Owner->GeneratedClass, ChildPackage, TEXT("BP_MemberFailureChild"));
     if (!TestNotNull(TEXT("The child Blueprint exists"), Child)) return false;
     UEdGraph* const ChildGraph = Child->UbergraphPages[0];
