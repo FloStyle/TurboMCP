@@ -708,6 +708,10 @@ FString FTurboMCPMaterialBlocks::RenderPreview(const FPlan& InPlan)
 		TEXT("the listed graph elements; expression identities and compile errors are checked afterwards. ")
 		TEXT("Failure requests undo; full restoration is not verified."),
 		InPlan.Crossings.Num(), InPlan.Merges.Num(), InPlan.InBlockReroutes.Num());
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		Out += TEXT("\n; The edit is refused at this time: ") + Open;
+	}
 
 	return Out;
 }
@@ -909,6 +913,11 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	if (InPlan.Material == nullptr)
 	{
 		return FString::Printf(TEXT("error: %s has no material to change blocks in"), *InPlan.Asset);
+	}
+
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
 	}
 
 	// Capture compile diagnostics only for an edit that has work to apply.

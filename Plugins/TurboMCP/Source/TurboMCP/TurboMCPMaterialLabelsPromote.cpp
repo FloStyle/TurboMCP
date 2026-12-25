@@ -409,6 +409,10 @@ FString FTurboMCPMaterialLabelsPromote::RenderPreview(const FPlan& InPlan)
 		TEXT("\n\nthis edit ADDS %d declaration(s) and REWIRES %d input(s). It removes nothing, and the ")
 		TEXT("expression identities and compile errors are checked afterwards; failed checks request undo without proving restoration."),
 		NewDeclarations, InPlan.InputsToRetarget);
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		Out += TEXT("\n; The edit is refused at this time: ") + Open;
+	}
 
 	return Out;
 }
@@ -435,6 +439,11 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 	{
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing was changed by this call.");
+	}
+
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
 	}
 
 	// Compile only for an actual edit. Preview and unchanged calls never compile.
