@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialFunction.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -70,6 +71,43 @@ namespace TurboMCPMaterialEditRulesTest
             return Material->GetPathName();
         }
     };
+}
+
+// Each section gives one graph that a reader reported wrongly before.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialReaderTextTest,
+    "TurboMCP.Material.ReaderText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
+{
+    using namespace TurboMCPMaterialEditRulesTest;
+
+    // The comment boxes of a material function. One box is also in the expression list, as CreateMaterialExpression makes it.
+    {
+        const TStrongObjectPtr<UPackage> Package(CreatePackage(*(TEXT("/Game/Tests/MaterialReaderText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits))));
+        const TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(Package.Get(), TEXT("MF_ReaderText"), RF_Public | RF_Standalone));
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            auto* Value = NewObject<UMaterialExpressionVectorParameter>(Function.Get());
+            Value->MaterialExpressionGuid = FGuid::NewGuid();
+            Value->MaterialExpressionEditorX = 50 + Index * 400;
+            Function->GetExpressionCollection().AddExpression(Value);
+            auto* Box = NewObject<UMaterialExpressionComment>(Function.Get());
+            Box->MaterialExpressionEditorX = Index * 400; Box->MaterialExpressionEditorY = -50;
+            Box->SizeX = 300; Box->SizeY = 300;
+            Box->Text = FString::Printf(TEXT("Function box %d"), Index);
+            Function->GetExpressionCollection().AddComment(Box);
+            if (Index == 1) Function->GetExpressionCollection().AddExpression(Box);
+        }
+        const FString Blocks = UTurboMCPReadToolset::ReadTurboMCPMaterialBlocks(Function->GetPathName(), 0);
+        AddInfo(Blocks);
+        TestTrue(TEXT("Each box of the function counts one time"), Blocks.Contains(TEXT("blocks: 2 comment box(es), 2 expression(s)")));
+        TestTrue(TEXT("The boxes have their expressions"), Blocks.Contains(TEXT("Function box 0")) && !Blocks.Contains(TEXT("contains no expressions")));
+        Function->ClearFlags(RF_Public | RF_Standalone);
+        Function->MarkAsGarbage();
+        Package->SetDirtyFlag(false);
+        Package->MarkAsGarbage();
+    }
+
+    return !HasAnyErrors();
 }
 
 // Each section gives one graph that an edit or its answer got wrong before.

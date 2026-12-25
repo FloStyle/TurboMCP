@@ -919,9 +919,8 @@ bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
 			{
 				continue;
 			}
-			// A material function keeps its comment boxes in the same array as its expressions -
-			// `UMaterialExpressionComment` derives from `UMaterialExpression` - so they are sorted
-			// out here rather than being printed as if they computed a value.
+			// A comment made by CreateMaterialExpression is in this list. All other comments are in
+			// GetEditorComments().
 			if (UMaterialExpressionComment* Comment = Cast<UMaterialExpressionComment>(Expression))
 			{
 				OutPlan.Comments.Add(Comment);
@@ -929,6 +928,16 @@ bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
 			else
 			{
 				OutPlan.Expressions.Add(Expression);
+			}
+		}
+		if (const UMaterialFunction* Base = Function->GetBaseFunction())
+		{
+			for (const TObjectPtr<UMaterialExpressionComment>& Comment : Base->GetEditorComments())
+			{
+				if (Comment != nullptr)
+				{
+					OutPlan.Comments.AddUnique(Comment);
+				}
 			}
 		}
 	}
