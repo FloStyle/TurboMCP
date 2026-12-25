@@ -71,6 +71,8 @@ public:
 
     UPROPERTY(EditAnywhere, Category="Test")
     FTurboMCPValueStats Stats;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FName, FTurboMCPValueStats> Entries;
 };
 
 /** An owned child with the same difference, for UTurboMCPDataAssetSafetyFixture::Child. */
