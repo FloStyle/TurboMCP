@@ -181,7 +181,8 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 	// Text types, written by the engine.
 	auto RunTitle = [](const FText& Title, const TCHAR* Word)
 	{
-		return FSearch{{Word}}.Run(MakeTag(EncodeTable(NodeTexts(Title)), NodeJson));
+		const FSearch Search{{Word}};
+		return Search.Run(MakeTag(EncodeTable(NodeTexts(Title)), NodeJson));
 	};
 	const FTextFormat Named = FTextFormat(FText::FromString(TEXT("Get {VarName} now")));
 	FFormatNamedArguments Arguments;
