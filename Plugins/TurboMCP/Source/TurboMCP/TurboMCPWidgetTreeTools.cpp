@@ -584,7 +584,8 @@ FString ValidateWidgetReference(const FObjectProperty* Property, const FString& 
 {
     const FString Path = Input.TrimStartAndEnd();
     if (Path == TEXT("None"))
-        return Property->HasMetaData(TEXT("NoClear")) ? TEXT("This reference cannot be cleared.") : FString();
+        // The NoClear specifier sets the flag. Some engine properties have the metadata only.
+        return Property->HasAnyPropertyFlags(CPF_NoClear) || Property->HasMetaData(TEXT("NoClear")) ? TEXT("This reference cannot be cleared.") : FString();
     if (!FPackageName::IsValidObjectPath(Path) || Path.Contains(TEXT(":")) ||
         !Path.StartsWith(TEXT("/"))) return TEXT("Use an exact Unreal object or generated-class path, or None.");
     if (!Path.StartsWith(TEXT("/Script/")))

@@ -461,4 +461,25 @@ bool FTurboMCPWidgetTreeEditFlagsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The refusal names the event"), Off.Contains(TEXT("designer event OnClicked")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditNoClearTest,
+	"TurboMCP.WidgetTreeEdit.NoClear", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditNoClearTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	const FBlueprintableFixture Blueprintable;
+	FFixture Source(UTurboMCPWidgetTreeEditFixture::StaticClass());
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Source fixture"), Source.BP) || !TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+	Source.Place<UTextBlock>(TEXT("Title"), true);
+	Source.Compile();
+	UTurboMCPWidgetTreeEditFixture* Card = Fixture.Place<UTurboMCPWidgetTreeEditFixture>(TEXT("Card"), true, Source.BP->GeneratedClass);
+	if (!TestNotNull(TEXT("Placed widget"), Card)) return false;
+	UObject* Value = Source.BP;
+	Card->Required = Value;
+	const FString Cleared = UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Card"), TEXT("widget"), TEXT("Required"), TEXT("None"));
+	TestTrue(TEXT("The clear is refused: ") + Cleared, Cleared.Contains(TEXT("cannot be cleared")));
+	TestTrue(TEXT("The value stays"), Card->Required == Value);
+	return !HasAnyErrors();
+}
 #endif
