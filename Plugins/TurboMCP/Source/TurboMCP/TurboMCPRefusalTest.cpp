@@ -14,6 +14,11 @@
 #include "Misc/AutomationTest.h"
 
 #include "TurboMCPCallLog.h"
+#include "TurboMCPGraphAppend.h"
+#include "TurboMCPGraphPatch.h"
+#include "TurboMCPGraphReplace.h"
+#include "TurboMCPGraphStructure.h"
+#include "TurboMCPGraphSwapCall.h"
 #include "TurboMCPRefusal.h"
 #include "TurboMCPResult.h"
 
@@ -199,6 +204,18 @@ bool FTurboMCPRefusalTextTest::RunTest(const FString& Parameters)
 		{ TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection"), ETurboMCPRefusal::UnsupportedKind },
 		{ TEXT("{\"returnValue\": \"unchanged\\nrefused: GraphName is required; use an explicit graph name\"}"), ETurboMCPRefusal::InvalidArgument },
 		{ TEXT("{\"returnValue\":\"error: no asset named 'X'.\\nsecond line: the asset is ambiguous\"}"), ETurboMCPRefusal::NotFound },
+		{ TEXT("REFUSED: Queries require empty Confirmation."), ETurboMCPRefusal::InvalidArgument },
+		{ TEXT("FAILED: the reader K this plan would retarget no longer exists, so the edit was submitted for undo."), ETurboMCPRefusal::StaleState },
+		{ TEXT("error: a play in editor session is running or queued, and saving during play is refused (D-34)."), ETurboMCPRefusal::PlaySession },
+		{ TEXT("error: unchanged: graph copy could not acquire an owned undo record"), ETurboMCPRefusal::UnsafeScope },
+		// A name must not decide the code.
+		{ TEXT("error: no asset named 'BP_Stale'."), ETurboMCPRefusal::NotFound },
+		{ TEXT("error: no asset named 'Bob's idle editor'."), ETurboMCPRefusal::NotFound },
+		{ TEXT("error: no asset named \"Undo Is Unavailable\"."), ETurboMCPRefusal::NotFound },
+		{ TEXT("{\"returnValue\":\"error: no asset named \\\"BP_Stale\\\".\"}"), ETurboMCPRefusal::NotFound },
+		{ TEXT("error: /Game/Stale/BP_Timeout.BP_Timeout is not a Blueprint."), ETurboMCPRefusal::UnsupportedKind },
+		{ TEXT("error: the node's pin 'compiling' was not found"), ETurboMCPRefusal::NotFound },
+		{ TEXT("error: an unclosed 'quote is stale"), ETurboMCPRefusal::StaleState },
 	};
 	for (const FCase& Case : Cases)
 	{
@@ -220,6 +237,65 @@ bool FTurboMCPRefusalTextTest::RunTest(const FString& Parameters)
 		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged\nread: 3 nodes"), false) == ETurboMCPRefusal::None);
 	TestTrue(TEXT("unchanged: refusedx is not the refused token"),
 		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged: refusedx"), false) == ETurboMCPRefusal::None);
+	TestTrue(TEXT("unchanged: refusedX is not the refused token"),
+		TurboMCPRefusal::FromToolAnswer(TEXT("unchanged: refusedX"), false) == ETurboMCPRefusal::None);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTurboMCPRefusalAnswerTest,
+	"TurboMCP.Refusal.Answers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPRefusalAnswerTest::RunTest(const FString& Parameters)
+{
+	const FString Body = TEXT("unchanged: box K does not fit.");
+	const FString Refused = TurboMCPRefuse(ETurboMCPRefusal::NotFound, Body);
+	TestTrue(TEXT("a refused answer keeps its text first"), Refused.StartsWith(Body + TEXT("\n; tmcp-result-v1: ")));
+	TestTrue(TEXT("a refused answer states that nothing changed"),
+		Refused.Contains(TEXT("\"outcome\": \"refused\", \"code\": \"not_found\", \"changed\": false")));
+	TestTrue(TEXT("the recorder reads the refused code"),
+		TurboMCPRefusal::FromToolAnswer(Refused, false) == ETurboMCPRefusal::NotFound);
+	TestTrue(TEXT("an error prefix keeps the code"),
+		TurboMCPRefusal::FromToolAnswer(TEXT("error: ") + Refused, false) == ETurboMCPRefusal::NotFound);
+	const FString Restored = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Body, ETurboMCPResultRollback::Complete);
+	TestTrue(TEXT("a verified rollback changed nothing"),
+		Restored.Contains(TEXT("\"outcome\": \"failed\"")) && Restored.Contains(TEXT("\"changed\": false"))
+		&& Restored.Contains(TEXT("\"rollback\": \"complete\"")));
+	const FString Unknown = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Body, ETurboMCPResultRollback::Failed);
+	TestTrue(TEXT("a failed rollback leaves the change unknown"),
+		Unknown.Contains(TEXT("\"changed\": null")) && Unknown.Contains(TEXT("\"rollback\": \"failed\"")));
+	TestTrue(TEXT("the recorder reads the failed code"),
+		TurboMCPRefusal::FromToolAnswer(Unknown, false) == ETurboMCPRefusal::VerifyFailed);
+
+	// A refused plan of each graph tool gives the code of its first reason, whatever its first line is.
+	const FString Reason = TEXT("line 2: the link's source pin 'BP_Stale' does not exist");
+	auto CheckPlan = [this](const TCHAR* What, const FString& Answer, ETurboMCPRefusal Expected)
+	{
+		const ETurboMCPRefusal Code = TurboMCPRefusal::FromToolAnswer(Answer, false);
+		TestTrue(FString::Printf(TEXT("%s gives %s, not %s"), What, TurboMCPRefusal::ToToken(Expected),
+			TurboMCPRefusal::ToToken(Code)), Code == Expected);
+	};
+	FTurboMCPGraphAppend::FPlan Append;
+	Append.Refusals = { Reason, TEXT("line 3: the asset is ambiguous") };
+	CheckPlan(TEXT("GraphAppend"), FTurboMCPGraphAppend::RenderPreview(Append), ETurboMCPRefusal::NotFound);
+	FTurboMCPGraphPatch::FPlan Patch;
+	Patch.Append = Append;
+	CheckPlan(TEXT("GraphPatch"), FTurboMCPGraphPatch::RenderPreview(Patch), ETurboMCPRefusal::NotFound);
+	FTurboMCPGraphReplace::FPlan Replace;
+	FString ReplaceError;
+	TestTrue(TEXT("a text without a header gives a refused replacement plan"),
+		FTurboMCPGraphReplace::Plan(FString(), FString(), TEXT("legacy"), Replace, ReplaceError));
+	CheckPlan(TEXT("GraphReplace"), FTurboMCPGraphReplace::RenderPreview(Replace), ETurboMCPRefusal::InvalidArgument);
+	FTurboMCPGraphSwapCall::FPlan Swap;
+	Swap.Refusals = { Reason };
+	CheckPlan(TEXT("GraphSwapCall"), FTurboMCPGraphSwapCall::RenderPreview(Swap), ETurboMCPRefusal::NotFound);
+	FTurboMCPGraphStructure::FPlan Structure;
+	CheckPlan(TEXT("an accepted GraphCopy preview"), FTurboMCPGraphStructure::RenderPreview(Structure), ETurboMCPRefusal::None);
+	Structure.Missing.AddDefaulted();
+	CheckPlan(TEXT("GraphCopy with a missing member"), FTurboMCPGraphStructure::RenderPreview(Structure), ETurboMCPRefusal::NotFound);
+	Structure.Refusals = { TEXT("source and destination resolve to the same graph; choose a different destination graph") };
+	CheckPlan(TEXT("GraphCopy"), FTurboMCPGraphStructure::RenderPreview(Structure), ETurboMCPRefusal::InvalidArgument);
 	return true;
 }
 

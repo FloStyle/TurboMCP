@@ -25,7 +25,7 @@ class UTransactor;
  * docs/audit/ue59-safety-and-overlap-review.md (S1). When Epic adds a public query for an
  * installed capture, use it here.
  *
- * Without a mark (5.8.4, MCP clients, calls outside the recorder) every function keeps the
+ * Without a mark (MCP clients, calls outside the recorder) every function keeps the
  * strict behavior.
  */
 namespace TurboMCPTransactionGuard
@@ -62,7 +62,7 @@ namespace TurboMCPTransactionGuard
 
 	/**
 	 * True when the current call runs inside the host capture and the capture transaction is
-	 * the only open transaction. Always false on 5.8.4.
+	 * the only open transaction.
 	 */
 	bool IsInsideHostCapture();
 

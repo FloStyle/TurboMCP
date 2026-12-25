@@ -86,12 +86,11 @@ void FTurboMCPAnalyticsProvider::RegisterServedToolsetsAndTools()
 	// target stay visible. So each of this plugin's calls produced TWO lines: one for `call_tool`,
 	// whose hashes did not resolve, and one for the inner tool, whose did.
 	//
-	// `call_tool`, `list_toolsets` and `describe_toolset` (on 5.9 `describe_toolsets` and `describe_tools`)
+	// `call_tool`, `list_toolsets`, `describe_toolsets` and `describe_tools`
 	// never appear in `GetTools()` because the
 	// tool-search adapter registers them, which is precisely why the engine's own commandlet adds
 	// the same three by hand (`ModelContextProtocolToolHashMappingCommandlet.cpp` lines 54-56).
 	Names.Add(TEXT("list_toolsets"));
-	Names.Add(TEXT("describe_toolset"));
 	Names.Add(TEXT("describe_toolsets"));
 	Names.Add(TEXT("describe_tools"));
 	Names.Add(TEXT("call_tool"));
@@ -109,8 +108,7 @@ void FTurboMCPAnalyticsProvider::RegisterServedToolsetsAndTools()
 	// THE TOOLSETS THE SERVER ACTUALLY SERVES, UNDER BOTH NAMES THEY GO BY.
 	//
 	// `GetTools()` DID NOT HELP WITH THESE, and that is measured rather than assumed: in
-	// tool-search mode it returns exactly THREE identifiers — `call_tool`, `describe_toolset` and
-	// `list_toolsets`, all with an empty toolset prefix — because in that mode the toolset's own
+	// tool-search mode it returns only the meta-tools, all with an empty toolset prefix — because in that mode the toolset's own
 	// tools are DISPATCHED THROUGH `call_tool` rather than registered. The engine says so itself in
 	// `ModelContextProtocolToolsetRegistryAdapter.h`: "In tool-search mode ... toolset tools are
 	// dispatched through call_tool without being registered."
@@ -119,7 +117,7 @@ void FTurboMCPAnalyticsProvider::RegisterServedToolsetsAndTools()
 	// that is the bare toolset name. Measured: with `TurboMCP.TurboMCPReadToolset` registered, the
 	// event's toolset hash `025927b6f59b` did not resolve, and with the bare `TurboMCPReadToolset`
 	// it does. Both forms are registered, because a caller may pass either and the qualified form
-	// is what `describe_toolset` reports.
+	// is what `describe_toolsets` reports.
 	//
 	// `UToolsetRegistry` still exposes no list of served toolsets, so these four are named — but
 	// they are the plugin's own, and `check-mcp-server.py` fails if a fifth toolset is registered
@@ -450,12 +448,10 @@ FAnalyticsEventAttribute FTurboMCPAnalyticsProvider::GetDefaultEventAttribute(
 		: FAnalyticsEventAttribute(TEXT("TurboMCP.None"), 0);
 }
 
-#if TURBOMCP_UE59_OR_LATER
 void FTurboMCPAnalyticsProvider::AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute)
 {
 	if (Wrapped.IsValid()) { Wrapped->AddOrUpdateDefaultValue(MoveTemp(Attribute)); }
 }
-#endif
 
 void FTurboMCPAnalyticsProvider::SetAppVersion(FString&& AppVersion)
 {

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPDiagnosticConsole.h"
+#include "TurboMCPResult.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "Logging.h"
 #include "Editor.h"
@@ -253,11 +254,11 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
 {
     FRequest Request;
     const FString Error = Prepare(Target, Command, Request);
-    if (!Error.IsEmpty()) return TEXT("REFUSED: ") + Error;
+    if (!Error.IsEmpty()) return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(Error), TEXT("REFUSED: ") + Error);
     const FString Scope = ScopeText(Target, Request.World);
     if (Request.Restore && !Request.Mutates)
     {
-        if (!Confirmation.IsEmpty()) return TEXT("REFUSED: Nothing to restore, so Confirmation must be empty.");
+        if (!Confirmation.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("REFUSED: Nothing to restore, so Confirmation must be empty."));
         return Scope + TEXT("Nothing to restore: no TurboMCP diagnostic change is recorded.");
     }
     if (Preview)
@@ -280,10 +281,10 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
     {
         if (Confirmation.IsEmpty() || Confirmation != Pending.Token || Target != Pending.Target || Request.Command != Pending.Command
             || Request.Before != Pending.Before || Pending.World.Get() != Request.World || FPlatformTime::Seconds() > Pending.Expires)
-            return TEXT("REFUSED: Run a fresh preview and copy its confirmation token. Target, command or current state changed, or the token expired.");
+            return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("REFUSED: Run a fresh preview and copy its confirmation token. Target, command or current state changed, or the token expired."));
         Pending = FPending(); // Consume before callbacks; failures must not be blindly retried.
     }
-    else if (!Confirmation.IsEmpty()) return TEXT("REFUSED: Queries require empty Confirmation.");
+    else if (!Confirmation.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("REFUSED: Queries require empty Confirmation."));
     if (Request.Restore) return Scope + TEXT("Restore of TurboMCP diagnostic changes:\n") + RestoreRecorded();
     FCapture Output;
     bool Handled = false;
