@@ -451,7 +451,7 @@ function Test-TurboMCPOwnsProcess {
             # engine's own editor as a foreign one. Normalising both sides removes the whole class.
             $actual = ([System.IO.Path]::GetFullPath($ExecutablePath)).Replace('/', '\').TrimEnd('\')
             $expected = $expectedEditor.Replace('/', '\').TrimEnd('\')
-            if ($actual -ne $expected) {
+            if ($actual -ne $expected -and $actual -ne ($expected -replace '\.exe$', '-Cmd.exe')) {
                 return [pscustomobject]@{
                     Owned = $false
                     Reason = "process $ProcessId runs $actual, not this engine's editor ($expected)"
@@ -623,13 +623,15 @@ function Get-TurboMCPOwnedDescendants {
 function Get-TurboMCPEditorRecords {
     <#
     .SYNOPSIS
-        The process record of every running UnrealEditor.
+        The process record of every running UnrealEditor and UnrealEditor-Cmd.
 
     .DESCRIPTION
+        A commandlet of UnrealEditor-Cmd also locks the plugin DLL and opens the fixture assets.
+
         Throws when the process query fails. A failed query does not prove that no editor runs, so it must
         block the caller and never read as an empty list.
     #>
-    try { $records = @(Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'" -ErrorAction Stop) }
+    try { $records = @(Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'" -ErrorAction Stop) }
     catch { throw "the process query failed, so it is not known whether an editor runs: $($_.Exception.Message)" }
     return $records
 }

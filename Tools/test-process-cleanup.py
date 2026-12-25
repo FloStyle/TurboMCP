@@ -79,8 +79,9 @@ foreach($name in 'Get-TurboMCPRunningEditors','Stop-TurboMCPOwnedEditor'){
   Invoke-Expression $fn.Extent.Text
 }
 $script:stopped=@();$script:removed=0;$OwnerId='test-owner';$RepoRoot='synthetic'
-function Editor($id,$project){ [pscustomobject]@{ProcessId=$id;ExecutablePath='C:\Eng\Engine\Binaries\Win64\UnrealEditor.exe';CommandLine="UnrealEditor.exe `"$project`""} }
-function Get-CimInstance { """+inventory+r""" }
+function Editor($id,$project,$name='UnrealEditor.exe'){ [pscustomobject]@{ProcessId=$id;Name=$name;ExecutablePath="C:\Eng\Engine\Binaries\Win64\$name";CommandLine="$name `"$project`""} }
+function Get-CimInstance { param($class,$Filter) $names=[regex]::Matches($Filter,"Name='([^']+)'") | ForEach-Object { $_.Groups[1].Value }
+  & { """+inventory+r""" } | Where-Object { $names -contains $_.Name } }
 function Get-Process { return [pscustomobject]@{Id=1} }
 function Stop-Process { param([int]$Id,[switch]$Force) $script:stopped+=$Id }
 function Read-TurboMCPLease { return $null }
@@ -104,6 +105,13 @@ try { $answer="$("""+body+r""")" } catch { $answer='threw: '+$_.Exception.Messag
             result=self.ownership(failed,body)
             self.assertIn('threw: the process query failed',result['answer'],body)
         result=self.ownership(failed,'Stop-TurboMCPOwnedEditor -ProjectPath $mine -EnginePath $engine')
+        self.assertEqual((result['answer'],result['stopped'],result['removed']),('False',[],0))
+
+    def test_commandlet_of_this_project_counts_as_a_running_editor(self):
+        mine="Editor 43 'C:\\Mine\\T.uproject' 'UnrealEditor-Cmd.exe'"
+        self.assertEqual(self.ownership(mine,'Test-TurboMCPAnyOwnedEditorRunning -Project $mine -Engine $engine')['answer'],'True')
+        foreign="Editor 44 'C:\\Other\\T.uproject' 'UnrealEditor-Cmd.exe'"
+        result=self.ownership(foreign,'Stop-TurboMCPOwnedEditor -ProjectPath $mine -EnginePath $engine')
         self.assertEqual((result['answer'],result['stopped'],result['removed']),('False',[],0))
 
     def test_editor_id_is_owned_and_never_the_newest(self):
