@@ -120,6 +120,9 @@ public:
 		/** Keys of the NON-COMMENT nodes geometrically inside, from `MembersOf`. */
 		TArray<FString> MemberKeys;
 
+		/** True for a member. A box of the graph holds object names, and a generated box holds node keys. */
+		bool HasMember(const FNode& InNode) const;
+
 		/** The rectangle used for membership and for fitting. */
 		double X = 0.0;
 		double Y = 0.0;

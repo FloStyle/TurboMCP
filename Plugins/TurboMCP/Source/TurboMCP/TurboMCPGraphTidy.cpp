@@ -268,7 +268,7 @@ namespace
                 {
                     if (Mode == 0 && Box.bGenerated) continue;
                     auto Contains = [&](const FTurboMCPGraphTidy::FNode& Node)
-                    { return Box.MemberKeys.Contains(Node.Key) || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())); };
+                    { return Box.HasMember(Node); };
                     if (Contains(bCopiedSource?Target:Source) || Contains(Target)) continue;
                     const double X = Mode == 0 ? Box.X : Box.PlannedX, Y = Mode == 0 ? Box.Y : Box.PlannedY;
                     const double Width = Mode == 0 ? Box.Width : Box.PlannedWidth, Height = Mode == 0 ? Box.Height : Box.PlannedHeight;
@@ -328,7 +328,7 @@ namespace
             {
                 const auto& Wire=Plan.Wires[WireIndex];
                 if (!Plan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !Plan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
-                auto Contains=[&](const auto& N){return Box.MemberKeys.Contains(N.Key)||(N.Node && Box.MemberKeys.Contains(N.Node->GetName()));};
+                auto Contains=[&](const auto& N){return Box.HasMember(N);};
                 bool Copied=false;
                 if (Mode!=0) for (const auto& Copy:Copies) if (Copy.OriginalValuePin==Wire.OutputPin && Copy.ConsumerPin==Wire.InputPin && (Mode!=2 || Copy.Copy)) { Copied=true; break; }
                 if (Contains(Plan.Nodes[Copied?Wire.TargetNodeIndex:Wire.SourceNodeIndex]) || Contains(Plan.Nodes[Wire.TargetNodeIndex])) Owned.Add(FString::FromInt(WireIndex));
@@ -1101,6 +1101,11 @@ FVector2D FTurboMCPGraphTidy::AlignmentNodeSize(const UEdGraphNode* Node)
         if(const FVector2D* Size=CachedAlignmentNodeSizes.Find(Node)) return *Size;
     return Node?FVector2D(Node->NodeWidth,Node->NodeHeight):FVector2D::ZeroVector;
 }
+bool FTurboMCPGraphTidy::FBox::HasMember(const FNode& InNode) const
+{
+	return MemberKeys.Contains(InNode.Key) || (InNode.Node != nullptr && MemberKeys.Contains(InNode.Node->GetName()));
+}
+
 bool FTurboMCPGraphTidy::IsControlFeedbackInput(const UEdGraphPin* Pin)
 {
     if (!Pin || Pin->Direction != EGPD_Input || Pin->PinType.PinCategory != TEXT("exec")) return false;
@@ -3539,7 +3544,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                 for (int32 OtherIndex = 0; OtherIndex < OutPlan.Nodes.Num(); ++OtherIndex)
                 {
                     const FNode& Other = OutPlan.Nodes[OtherIndex];
-                    bool bMember = Container.MemberKeys.Contains(Other.Key);
+                    bool bMember = Container.HasMember(Other);
                     if (Other.bIsComment)
                         for (int32 Child = 0; Child < OutPlan.Boxes.Num(); ++Child)
                             if (OutPlan.Boxes[Child].Key == Other.Key)
@@ -3590,7 +3595,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             if (Knot.bUnreachable || (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key)))
             { Supported = false; break; }
             for (const FBox& Box : OutPlan.Boxes)
-                if (Box.MemberKeys.Contains(Knot.Key)) Supported = false;
+                if (Box.HasMember(Knot)) Supported = false;
             int32 IncomingCount = 0, OutgoingCount = 0, Predecessor = INDEX_NONE;
             for (const FWire& Wire : OutPlan.Wires)
             {
@@ -3675,8 +3680,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             {
                 // MembersOf returns engine object names; FNode.Key is the public
                 // stable ID. Resolve the same identity convention used by fitting.
-                if (Node.bIsComment || Box.MemberKeys.Contains(Node.Key)
-                    || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName()))) continue;
+                if (Node.bIsComment || Box.HasMember(Node)) continue;
                 if (Node.PlannedX < Box.PlannedX + Box.PlannedWidth && Node.PlannedX + Node.Width > Box.PlannedX
                     && Node.PlannedY < Box.PlannedY + Box.PlannedHeight && Node.PlannedY + Node.Height > Box.PlannedY)
                 {
@@ -4618,7 +4622,7 @@ namespace
       if (!Side && Box.bGenerated) continue;
       int32 TitleBlock=MAX_int32;
       for (const auto& Node:Plan.Nodes)
-       if (Node.BlockIndex!=INDEX_NONE && (Box.MemberKeys.Contains(Node.Key)||(Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())))) TitleBlock=FMath::Min(TitleBlock,Node.BlockIndex);
+       if (Node.BlockIndex!=INDEX_NONE && Box.HasMember(Node)) TitleBlock=FMath::Min(TitleBlock,Node.BlockIndex);
       if (TitleBlock==Block)
       {
        const double X=Side?Box.PlannedX:Box.X,Y=Side?Box.PlannedY:Box.Y,W=Side?Box.PlannedWidth:Box.Width;
@@ -5633,8 +5637,7 @@ bool FTurboMCPGraphTidy::ValidateScopedBoxGrowth(const FPlan& InPlan, FString& O
         }
         for (const FNode& Node : InPlan.Nodes)
         {
-            if (Node.bIsComment || Box.MemberKeys.Contains(Node.Key)
-                || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName()))) continue;
+            if (Node.bIsComment || Box.HasMember(Node)) continue;
             if (AddsOverlap(Node.X, Node.Y, Node.Width, Node.Height,
                             Node.PlannedX, Node.PlannedY, Node.Width, Node.Height))
             {
@@ -5789,7 +5792,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         for(int32 BoxIndex=0;BoxIndex<Plan.Boxes.Num();++BoxIndex)
         {
             const FBox& Box=Plan.Boxes[BoxIndex];
-            auto Owns=[&](const FNode& Node) { return Box.MemberKeys.Contains(Node.Key) || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())); };
+            auto Owns=[&](const FNode& Node) { return Box.HasMember(Node); };
             if(!Owns(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Owns(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE,BoxIndex});
         }
         bool bBlocked=false;
