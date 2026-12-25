@@ -110,6 +110,14 @@ bool FTurboMCPEnumAdd::Plan(const FString& InPath, const FString& InValues,
 		return false;
 	}
 
+	// A Blueprint stores an enum value in one byte. The engine adds the _MAX value, and 255 means "invalid".
+	constexpr int32 MaxValues = 254;
+	if (Parts.Num() > MaxValues)
+	{
+		OutError = FString::Printf(TEXT("%d values given. A Blueprint enum has at most %d values."), Parts.Num(), MaxValues);
+		return false;
+	}
+
 	TSet<FName> Seen;
 	for (const FString& Raw : Parts)
 	{
@@ -228,7 +236,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	// The engine's own creator, not a hand-built UUserDefinedEnum: it maintains the
 	// display-name map and the `_MAX` entry the editor relies on.
 	UEnum* Enum = FEnumEditorUtils::CreateUserDefinedEnum(
-		Package, FName(*InPlan.AssetName), RF_Public | RF_Standalone);
+		Package, FName(*InPlan.AssetName), RF_Public | RF_Standalone | RF_Transactional);
 
 	if (Enum == nullptr)
 	{
@@ -242,13 +250,6 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		return FString::Printf(
 			TEXT("partial: %s was created but is not a user-defined enum, so it cannot be ")
 			TEXT("edited in the enum editor."), *InPlan.AssetName);
-	}
-
-	// One enumerator per value, through the engine's utility so the internal `_MAX` entry
-	// stays in the right place.
-	for (int32 Index = 0; Index < InPlan.Values.Num(); ++Index)
-	{
-		FEnumEditorUtils::AddNewEnumeratorForUserDefinedEnum(UserEnum);
 	}
 
     // Use qualified names through the public enum API; retain Unreal's sentinel.
