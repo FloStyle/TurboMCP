@@ -5,7 +5,6 @@
 #include "Engine/World.h"
 #include "Engine/LocalPlayer.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/StrongObjectPtr.h"
@@ -36,9 +35,9 @@ bool ResolveInvocation(const FString& WorldPath,const FString& ObjectPath,const 
         if (Context.WorldType==EWorldType::PIE && Context.World() && Context.World()->GetPathName()==WorldPath)
         {if (Out.World) {Error=TEXT("WorldPath is ambiguous.");return false;} Out.World=Context.World();}
     if (!Out.World) {Error=TEXT("WorldPath does not identify a current PIE world. Read the current runtime identities again.");return false;}
-    for (TObjectIterator<UObject> It;It;++It)
-        if (It->GetPathName()==ObjectPath)
-        {if (Out.Object) {Error=TEXT("ObjectPath is ambiguous.");return false;} Out.Object=*It;}
+    Out.Object=FindObject<UObject>(nullptr,*ObjectPath);
+    // The lookup also accepts a short or decorated name. Only the exact path is an identity.
+    if (Out.Object && Out.Object->GetPathName()!=ObjectPath) Out.Object=nullptr;
     if (!IsValid(Out.Object) || Out.Object->IsTemplate())
     {Error=TEXT("ObjectPath must identify an existing runtime instance, not an asset or class default object.");return false;}
     UWorld* ObjectWorld=Out.Object->GetWorld();

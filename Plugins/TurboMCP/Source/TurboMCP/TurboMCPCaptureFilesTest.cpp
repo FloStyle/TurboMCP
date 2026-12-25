@@ -114,4 +114,60 @@ bool FTurboMCPCaptureRetentionTest::RunTest(const FString&)
         TestTrue(TEXT("An earlier capture stays: ") + Path, Files.FileExists(*Path));
     return !HasAnyErrors();
 }
+
+// A stem comes from an asset or graph name, so it can hold any character. No stem can move the image out
+// of the capture folder, hide it in an alternate data stream or make the write fail.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCaptureNameTest, "TurboMCP.Capture.FileNames",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCaptureNameTest::RunTest(const FString&)
+{
+    IFileManager& Files = IFileManager::Get();
+    const FString Folder = TurboMCPCaptureFiles::Folder();
+    const TArray<uint8> Bytes{1, 2, 3};
+    UTurboMCPSettings* Settings = UTurboMCPSettings::GetMutable();
+    if (!TestNotNull(TEXT("Settings"), Settings)) return false;
+    const int32 Previous = Settings->MaxCaptureFiles;
+    ON_SCOPE_EXIT { Settings->MaxCaptureFiles = Previous; };
+    Settings->MaxCaptureFiles = 0;
+    FString AllAscii;
+    for (TCHAR Character = 1; Character < 128; ++Character) AllAscii.AppendChar(Character);
+    const FString HighSurrogate = FString::Chr(TCHAR(0xD83D)), LowSurrogate = FString::Chr(TCHAR(0xDE00));
+    const TArray<FString> Stems{TEXT("a/b:c?"), TEXT("Is Alive?"), TEXT("X: Y"), TEXT(""), TEXT("."), TEXT(".."), TEXT("../../escape"),
+        TEXT("..\\..\\escape"), TEXT("C:\\Windows\\escape"), TEXT("C:/escape"), TEXT("//server/share/escape"), TEXT("\\\\?\\C:\\escape"),
+        TEXT("name:stream"), TEXT("NUL"), TEXT("CON"), TEXT("line\nbreak\ttab"), TEXT("%TEMP%"), TEXT("~/escape"), AllAscii,
+        FString::ChrN(1000, TEXT('L')), FString::ChrN(59, TEXT('L')) + HighSurrogate + LowSurrogate + FString::ChrN(200, TEXT('L')),
+        FString::ChrN(200, TEXT('L')) + HighSurrogate + LowSurrogate + FString::ChrN(39, TEXT('L'))};
+    for (const FString& Stem : Stems)
+    {
+        const FString Label = Stem.Left(24).ReplaceCharWithEscapedChar();
+        FString Path, Error;
+        if (!TestTrue(TEXT("Write accepts the stem: ") + Label + TEXT(" ") + Error, TurboMCPCaptureFiles::Write(Bytes, Stem, Path, Error))) continue;
+        ON_SCOPE_EXIT { Files.Delete(*Path, false, false, true); };
+        const FString Name = FPaths::GetCleanFilename(Path);
+        // The directory listing is the proof: a stream or a subfolder does not appear in it.
+        bool bListed = false;
+        Files.IterateDirectoryStat(*Folder, [&](const TCHAR* Found, const FFileStatData& Stat)
+        {
+            bListed |= !Stat.bIsDirectory && Stat.FileSize == Bytes.Num() && FPaths::GetCleanFilename(Found) == Name;
+            return !bListed;
+        });
+        TestTrue(TEXT("The capture folder lists the image: ") + Label, bListed);
+        TestEqual(TEXT("The path has no further folder: ") + Label, FPaths::GetPath(Path), Folder);
+        TestTrue(TEXT("Prune knows the name: ") + Label, TurboMCPCaptureFiles::IsCaptureName(Name));
+        TestTrue(TEXT("The name has a safe length: ") + Label, Name.Len() <= 160);
+        for (int32 Index = 0; Index < Name.Len(); ++Index)
+        {
+            const bool bHalfPair = StringConv::IsHighSurrogate(Name[Index]) ? !(Index + 1 < Name.Len() && StringConv::IsLowSurrogate(Name[Index + 1]))
+                : StringConv::IsLowSurrogate(Name[Index]) && !(Index > 0 && StringConv::IsHighSurrogate(Name[Index - 1]));
+            TestFalse(TEXT("No half of a surrogate pair remains: ") + Label, bHalfPair);
+        }
+    }
+    FString Path, Error;
+    const FString LongGraph = TEXT("BP_Door_") + FString::ChrN(300, TEXT('g')) + TEXT("_native_1600x900");
+    TestTrue(TEXT("A long stem is written"), TurboMCPCaptureFiles::Write(Bytes, LongGraph, Path, Error));
+    Files.Delete(*Path, false, false, true);
+    TestTrue(TEXT("A long name keeps the asset and the size"), FPaths::GetCleanFilename(Path).StartsWith(TEXT("BP_Door_"))
+        && Path.Contains(TEXT("_native_1600x900_")));
+    return !HasAnyErrors();
+}
 #endif

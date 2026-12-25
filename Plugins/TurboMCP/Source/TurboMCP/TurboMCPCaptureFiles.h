@@ -14,7 +14,7 @@ bool IsCaptureName(const FString& FileName);
 
 /**
  * Writes Png as <Stem>_<new GUID>.png in Folder(), then prunes the folder.
- * @param Stem Readable part of the name, for example the asset and the size. Must be a valid file name part.
+ * @param Stem Readable part of the name, for example the asset, the graph and the size. Any text is accepted: Write replaces the characters that a file name cannot hold, shortens a long stem, and never leaves Folder().
  * @param OutPath The full path of the written file. Empty on failure.
  * @param OutError The reason of a failure. A prune failure does not fail the write.
  * @param InOutCallFiles The files that one call wrote. A call that writes several images passes one set to each write, so that no write deletes an image that the answer names.
