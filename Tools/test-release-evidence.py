@@ -83,3 +83,22 @@ for r, release in binary_controls:
     except ValueError: pass
     else: raise AssertionError('Invalid binary package notice accepted')
 print('RESULT: PASS (binary package build products need their own notice)')
+
+# The header script must keep the bytes below the notice, and a notice counts only at the top.
+import shutil, subprocess
+notice = pathlib.Path(__file__).with_name('license-header.txt').read_bytes().replace(b'\r\n', b'\n')
+with tempfile.TemporaryDirectory() as d:
+    source = pathlib.Path(d)/'Plugins/TurboMCP/Source'
+    source.mkdir(parents=True)
+    dash = 'const char* Text = "before \u2014 after";\n'.encode('utf-8')
+    late = b'int Value;\n' * 9 + notice.splitlines(True)[0]
+    bodies = {'Dash.cpp': dash, 'Late.cpp': late}
+    for name, body in bodies.items(): (source/name).write_bytes(body)
+    command = [shutil.which('pwsh') or 'powershell', '-NoProfile', '-File',
+               str(pathlib.Path(__file__).with_name('apply-license-header.ps1')), '-Root', d]
+    if subprocess.run(command + ['-Check'], capture_output=True).returncode != 1: raise AssertionError('A late notice was accepted')
+    for _ in range(2):
+        subprocess.run(command, capture_output=True, check=True)
+        for name, body in bodies.items():
+            if (source/name).read_bytes() != notice.rstrip(b'\n') + b'\n\n' + body: raise AssertionError('Changed source text: ' + name)
+print('RESULT: PASS (the license header keeps the source text)')
