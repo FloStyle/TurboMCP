@@ -5,6 +5,7 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Engine/DataTable.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNameLength.h"
@@ -114,10 +115,12 @@ bool FTurboMCPDataTableLetterCaseTest::RunTest(const FString& Parameters)
     };
 
     // The undo cannot restore the letter case of a name, so the tool must not write it and must give the reason.
+    const int32 UndoSteps = GEditor->Trans->GetQueueLength();
     const FString Name = Fixture.Edit(TEXT("Row = Tag=\"PLAIN\""));
     TestTrue(TEXT("A new letter case of a name is not written: ") + Name, Name.StartsWith(TEXT("unchanged:")) && Name.Contains(TEXT("Only the letter case differs")));
     TestTrue(TEXT("The name keeps its letter case"), Has(TEXT("Plain"), TEXT("Plain")));
     TestFalse(TEXT("The package stays clean"), Fixture.Package->IsDirty());
+    TestEqual(TEXT("The undo history has no new step"), GEditor->Trans->GetQueueLength(), UndoSteps);
 
     // The other field of the same request is written, and one undo restores the complete row.
     const FString Both = Fixture.Edit(TEXT("Row = Tag=\"PLAIN\", Label=\"PLAIN\""));
