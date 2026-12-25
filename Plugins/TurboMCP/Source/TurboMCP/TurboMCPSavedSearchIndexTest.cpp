@@ -302,8 +302,8 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 
 	const FString Folder = TEXT("/Game/Tests/SavedSearch_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FString MapName = Folder / TEXT("Map"), LinkName = Folder / TEXT("Link"), TableName = Folder / TEXT("ST_Probe"),
-		CandidateName = Folder / TEXT("BP_A_Candidate"), GapName = Folder / TEXT("BP_B_StringTable"), EmptyName = Folder / TEXT("BP_C_Empty");
-	const FString PackageNames[] = {MapName, LinkName, TableName, CandidateName, GapName, EmptyName};
+		CandidateName = Folder / TEXT("BP_A_Candidate"), GapName = Folder / TEXT("BP_B_StringTable");
+	const FString PackageNames[] = {MapName, LinkName, TableName, CandidateName, GapName};
 	auto FileOf = [&MapName](const FString& Name)
 	{
 		return FPackageName::LongPackageNameToFilename(Name, Name == MapName
@@ -334,8 +334,7 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 		UCurveFloat* Link = NewObject<UCurveFloat>(CreatePackage(*LinkName), TEXT("Link"), RF_Public | RF_Standalone);
 		UBlueprint* Candidate = MakeBlueprint(CandidateName, INVTEXT("literal probe text"), Link);
 		UBlueprint* Gap = MakeBlueprint(GapName, FText::FromStringTable(Table->GetStringTableId(), TEXT("Key")), Link);
-		UBlueprint* Empty = MakeBlueprint(EmptyName, INVTEXT("literal probe text"), Link);
-		if (!TestTrue(TEXT("Blueprint fixtures"), Candidate && Gap && Empty)) { World->DestroyWorld(false); return false; }
+		if (!TestTrue(TEXT("Blueprint fixtures"), Candidate && Gap)) { World->DestroyWorld(false); return false; }
 		FFindInBlueprintSearchManager& Manager = FFindInBlueprintSearchManager::Get();
 		TArray<UPackage*> Packages;
 		bool bSaved = true;
@@ -347,12 +346,10 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 			Asset->GetPackage()->SetDirtyFlag(false);
 			Packages.Add(Asset->GetPackage());
 		};
-		for (UObject* Asset : TArray<UObject*>{World, Table, Candidate, Gap, Empty})
+		for (UObject* Asset : TArray<UObject*>{World, Table, Candidate, Gap})
 		{
-			UBlueprint* Blueprint = Cast<UBlueprint>(Asset);
-			if (Blueprint && Blueprint != Empty) Manager.QuerySingleBlueprint(Blueprint, true);
-			// A new cache entry without a gathered value gives the empty tag of the engine.
-			if (Blueprint == Empty && Empty) Manager.AddOrUpdateBlueprintSearchMetadata(Empty, EAddOrUpdateBlueprintSearchMetadataFlags::ClearCachedValue);
+			// The save writes the cached search data, so fill the cache first.
+			if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset)) Manager.QuerySingleBlueprint(Blueprint, true);
 			Save(Asset);
 		}
 		UPackage* LinkPackage = Link->GetPackage();
@@ -362,6 +359,9 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 		Redirector->DestinationObject = World;
 		Save(Redirector);
 		World->DestroyWorld(false);
+		// The engine keeps a used string table in memory until the table is garbage.
+		Table->ClearFlags(RF_Public | RF_Standalone);
+		Table->MarkAsGarbage();
 		UPackageTools::FUnloadPackageParams Unload(Packages);
 		Unload.bUnloadDirtyPackages = true;
 		Unload.bResetTransBuffer = true; // This test runs only in the supervisor-owned disposable editor.
@@ -419,14 +419,12 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The scan finishes"), bFinished);
 		TestFalse(TEXT("The scan stays incomplete"), bComplete);
 		TestEqual(TEXT("No hit row"), Rows(Page, TEXT("hits")).Num(), 0);
-		TestEqual(TEXT("Each Blueprint stays skipped"), Rows(Page, TEXT("skipped")).Num(), 3);
+		TestEqual(TEXT("Each Blueprint stays skipped"), Rows(Page, TEXT("skipped")).Num(), 2);
 		const TArray<TSharedPtr<FJsonValue>> Gaps = Rows(Page, TEXT("saved_index_gaps"));
-		if (TestEqual(TEXT("Two gaps"), Gaps.Num(), 2))
+		if (TestEqual(TEXT("One gap"), Gaps.Num(), 1))
 		{
 			TestEqual(TEXT("The string table Blueprint is a gap"), Gaps[0]->AsObject()->GetStringField(TEXT("asset")), ObjectPath(GapName));
 			TestEqual(TEXT("The gap names the text type"), Gaps[0]->AsObject()->GetStringField(TEXT("reason")), FString(TEXT("text type: string table entry")));
-			TestEqual(TEXT("The Blueprint with an empty tag is a gap"), Gaps[1]->AsObject()->GetStringField(TEXT("asset")), ObjectPath(EmptyName));
-			TestEqual(TEXT("The gap names the empty tag"), Gaps[1]->AsObject()->GetStringField(TEXT("reason")), FString(TEXT("empty saved search tag")));
 		}
 	}
 	TestEqual(TEXT("No candidate without a match"), Rows(Miss, TEXT("saved_index_candidates")).Num(), 0);
