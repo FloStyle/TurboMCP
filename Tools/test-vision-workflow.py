@@ -111,6 +111,11 @@ if os.environ.get('TURBOMCP_VISION_SCENARIO') == 'commonui' or os.environ.get('T
     common_play()
     focused_run()
 
+name = 'TurboMCP.Workflow.WidgetReferenceProperty'
+raw = s.call(support['AUTO_TOOLSET'], 'RunTests', {'testNames':[name]})
+print(raw)
+support['parse_run_tests_report'](raw, name)
+
 raw = s.call(support['AUTO_TOOLSET'], 'RunTests', {'testNames':['TurboMCP.Workflow.Vision']})
 print(raw)
 created = set(folder.glob('*/vision-review.txt')) - before

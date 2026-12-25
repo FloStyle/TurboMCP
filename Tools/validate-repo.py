@@ -1,8 +1,6 @@
 """Validate repository boundaries, tasks, syntax and canonical Markdown links."""
 import ast, importlib.util, json, pathlib, re, subprocess, sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-# This test leaves a dirty Widget Blueprint until 511508f6 is merged. Then test-vision-workflow must start it.
-PENDING_NATIVE_TESTS={'TurboMCP.Workflow.WidgetReferenceProperty'}
 def unreached_native_tests(sources,scripts):
     """The native test names that no script names. A script can give a name whole, or as a group and a quoted end."""
     names=set(re.findall(r'IMPLEMENT_\w+_AUTOMATION_TEST\w*\(\s*\w+\s*,\s*(?:\w+\s*,\s*)*"([^"]+)"',sources))
@@ -35,7 +33,6 @@ def main():
         if row['tier'] not in ('offline','engine') or row['timeout_seconds']<=0:raise ValueError('Invalid test tier/deadline')
     native=''.join(p.read_text(encoding='utf-8-sig') for p in (ROOT/'Plugins/TurboMCP/Source').rglob('*.cpp'))
     unreached=unreached_native_tests(native,[p.read_text(encoding='utf-8-sig') for p in (ROOT/'Tools').glob('test-*.py')])
-    unreached=[name for name in unreached if name not in PENDING_NATIVE_TESTS]
     if unreached:raise ValueError('No suite starts these native tests: '+', '.join(unreached))
     for task in (ROOT/'todo').glob('*.md'):
         text=task.read_text(encoding='utf8')
