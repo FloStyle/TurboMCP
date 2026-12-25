@@ -5,6 +5,7 @@
 #include "TurboMCPResult.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPNameLength.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
@@ -73,6 +74,8 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
         return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection or the node's own editing operation"));
     if (Pin->bDefaultValueIsIgnored)
         return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection"));
+    if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value))
+        return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: refused; the literal is too long: ") + TurboMCPNameLength::Limit());
     FString Parsed;
     TObjectPtr<UObject> Object = nullptr;
     FText Text;

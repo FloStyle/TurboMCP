@@ -136,12 +136,12 @@ def main():
               result.startswith("error:") and expect in result, result[:130])
 
     print()
-    print("=== the default graph is a function, and it is named in the answer ===")
-    defaulted = preview(session, "")
-    print(defaulted.splitlines()[0] if defaulted else "")
-    check("an omitted graph name still names a graph", ":" in defaulted, defaulted[:160])
-    check("it did not fall back to the event graph",
-          "event graph has no local variables" not in defaulted, defaulted[:200])
+    print("=== D-008: an empty graph name is refused, and the answer names the functions ===")
+    for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPLocalVars"), (EDIT_TOOLSET, "EditTurboMCPLocalVars")):
+        unnamed = session.call(toolset, tool, {"asset": ASSET, "graphName": ""})
+        print(unnamed.splitlines()[0] if unnamed else "")
+        check(tool + " refuses an empty graph name",
+              "graph_name_required" in unnamed and OWNED in unnamed, unnamed[:200])
 
     print()
     print("=== the suite LEAVES the probe function behind, on purpose ===")
