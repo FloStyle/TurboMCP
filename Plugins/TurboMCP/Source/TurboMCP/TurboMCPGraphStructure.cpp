@@ -35,6 +35,7 @@
 #include "K2Node_DoOnceMultiInput.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_ForEachElementInEnum.h"
+#include "K2Node_MathExpression.h"
 #include "K2Node_MultiGate.h"
 #include "K2Node_Switch.h"
 #include "K2Node_SwitchEnum.h"
@@ -46,6 +47,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -207,9 +209,15 @@ namespace
 			OutWhat = TEXT("the function's result node");
 			return true;
 		}
-		if (ClassName.Contains(TEXT("K2Node_Event")) || ClassName.Contains(TEXT("K2Node_CustomEvent")))
+		if (InNode->IsA<UK2Node_Event>())
 		{
 			OutWhat = TEXT("an event node");
+			return true;
+		}
+		// The graph of a math expression has only pure nodes. Another collapsed graph can hold any node.
+		if (InNode->IsA<UK2Node_Composite>() && !InNode->IsA<UK2Node_MathExpression>())
+		{
+			OutWhat = TEXT("a collapsed graph");
 			return true;
 		}
 		if (ClassName.Contains(TEXT("Tunnel")))
@@ -716,6 +724,25 @@ namespace
 		return nullptr;
 	}
 
+	/** An empty function graph in a transient Blueprint, so that a node can answer `CanPasteHere` and no asset changes. */
+	struct FFunctionProbe
+	{
+		explicit FFunctionProbe(const UBlueprint& InBlueprint)
+			: Owner(NewObject<UBlueprint>(GetTransientPackage(), InBlueprint.GetClass(), NAME_None, RF_Transient))
+		{
+			Owner->ParentClass = InBlueprint.ParentClass;
+			Owner->GeneratedClass = InBlueprint.GeneratedClass;
+			Owner->SkeletonGeneratedClass = InBlueprint.SkeletonGeneratedClass;
+			Graph = NewObject<UEdGraph>(Owner.Get(), NAME_None, RF_Transient);
+			Graph->Schema = UEdGraphSchema_K2::StaticClass();
+			Owner->FunctionGraphs.Add(Graph);
+		}
+		~FFunctionProbe() { Owner->MarkAsGarbage(); }
+
+		TStrongObjectPtr<UBlueprint> Owner;
+		UEdGraph* Graph = nullptr;
+	};
+
 	/** Names a pin in a refusal or a warning. */
 	FString DescribePin(const UEdGraphPin* InPin)
 	{
@@ -910,6 +937,15 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		return false;
 	}
 
+	// Pose pins are not execution pins, so the nodes of an animation graph would look like pure nodes.
+	const UEdGraphSchema* SourceSchema = Graph->GetSchema();
+	const EGraphType SourceType = SourceSchema && SourceSchema->IsA<UEdGraphSchema_K2>() ? SourceSchema->GetGraphType(Graph) : GT_MAX;
+	if (SourceType != GT_Function && SourceType != GT_Ubergraph && SourceType != GT_Macro)
+	{
+		OutPlan.Refusals.Add(FString::Printf(TEXT("Graph '%s' is not an event graph, a function or a macro, so its nodes cannot move into a function."), *InGraphName));
+		return true;
+	}
+
     if (InMemberKind == TEXT("macro"))
     {
         OutPlan.Refusals.Add(TEXT("Macro extraction is not supported. Choose function for the supported collapse workflow."));
@@ -1033,8 +1069,10 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	TSet<UEdGraphPin*> ExecutionInputs;
 	TSet<UEdGraphPin*> ExecutionContinuations;
 	bool HasExecution = false;
+	const FFunctionProbe Probe(*Blueprint);
 	for (UEdGraphNode* Node : Selected)
 	{
+		const int32 RefusalsBefore = OutPlan.Refusals.Num();
 		if (UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node))
 			if (Variable->VariableReference.IsLocalScope())
 				OutPlan.Refusals.Add(TEXT("Local-variable captures require explicit parameters; select the value-producing nodes without local variable nodes."));
@@ -1050,6 +1088,9 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 			if (!Function || Function->HasMetaData(TEXT("Latent")))
 				OutPlan.Refusals.Add(TEXT("The selection contains an unresolved or latent function call."));
 		}
+		FString Known;
+		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !Node->CanPasteHere(Probe.Graph))
+			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' (%s) cannot be placed in a function graph. Leave it out of the selection."), *KeyOf(Node), *Node->GetClass()->GetName()));
 		for (UEdGraphPin* Pin : Node->Pins)
 		{
 			if (!Pin) continue;
@@ -1195,6 +1236,11 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         Source->Nodes.Remove(Node);
         if (!Node->Rename(nullptr,Destination,REN_DontCreateRedirectors)) return Fail();
         Destination->AddNode(Node,false,false);
+        if (const UK2Node_MathExpression* Expression=Cast<UK2Node_MathExpression>(Node))
+        {
+            Source->SubGraphs.Remove(Expression->BoundGraph);
+            Destination->SubGraphs.AddUnique(Expression->BoundGraph);
+        }
         Node->NodePosX=Node->NodePosX-Left+320;Node->NodePosY=Node->NodePosY-Top;
     }
     Entry->NodePosX=0;Entry->NodePosY=Pure?-160:0;
