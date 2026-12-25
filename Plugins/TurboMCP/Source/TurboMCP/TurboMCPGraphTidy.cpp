@@ -3042,7 +3042,39 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                     AnchorPreferences.Add(0.0);
                 }
             }
-            if (Boundary.IsEmpty()) continue;
+            const auto IsClear = [&](const FVector2D& Shift)
+            {
+                for (int32 I : Component)
+                {
+                    const FNode& Node = OutPlan.Nodes[I];
+                    const double X = Node.PlannedX + Shift.X, Y = Node.PlannedY + Shift.Y;
+                    for (int32 J = 0; J < OutPlan.Nodes.Num(); ++J)
+                    {
+                        if (Members.Contains(J)) continue;
+                        const FNode& Other = OutPlan.Nodes[J];
+                        if (X < Other.PlannedX + Other.Width + 16.0 && X + Node.Width + 16.0 > Other.PlannedX
+                            && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY) return false;
+                    }
+                }
+                return true;
+            };
+            if (Boundary.IsEmpty())
+            {
+                // No wire asks for another place, so the component keeps its corner. When the corner is not
+                // clear, the position to the right of the graph stays.
+                FVector2D Corner(TNumericLimits<double>::Max()), PlannedCorner(TNumericLimits<double>::Max());
+                for (int32 I : Component)
+                {
+                    const FNode& Node = OutPlan.Nodes[I];
+                    Corner = FVector2D::Min(Corner, FVector2D(Node.X, Node.Y));
+                    PlannedCorner = FVector2D::Min(PlannedCorner, FVector2D(Node.PlannedX, Node.PlannedY));
+                }
+                const FVector2D Shift(FMath::RoundToDouble(Corner.X - PlannedCorner.X), FMath::RoundToDouble(Corner.Y - PlannedCorner.Y));
+                if (IsClear(Shift))
+                    for (int32 I : Component)
+                    { OutPlan.Nodes[I].PlannedX += Shift.X; OutPlan.Nodes[I].PlannedY += Shift.Y; }
+                continue;
+            }
             // A selected component may already have a valid boundary position.
             // Include that anchor so improving another component need not displace it.
             const FNode& SeedNode = OutPlan.Nodes[Seed];
@@ -3056,22 +3088,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                 {
                     const FVector2D& Base = Candidates[CandidateIndex];
                     const FVector2D Shift(FMath::RoundToDouble(Base.X), FMath::RoundToDouble(Base.Y + Row * SpacingY));
-                    bool Collision = false;
-                    for (int32 I : Component)
-                    {
-                        const FNode& Node = OutPlan.Nodes[I];
-                        const double X = Node.PlannedX + Shift.X, Y = Node.PlannedY + Shift.Y;
-                        for (int32 J = 0; J < OutPlan.Nodes.Num(); ++J)
-                        {
-                            if (Members.Contains(J)) continue;
-                            const FNode& Other = OutPlan.Nodes[J];
-                            if (X < Other.PlannedX + Other.Width + 16.0 && X + Node.Width + 16.0 > Other.PlannedX
-                                && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY)
-                            { Collision = true; break; }
-                        }
-                        if (Collision) break;
-                    }
-                    if (Collision) continue;
+                    if (!IsClear(Shift)) continue;
                     double Cost = AnchorPreferences[CandidateIndex];
                     bool BoundarySafe = true;
                     int32 BackwardCount = 0;
