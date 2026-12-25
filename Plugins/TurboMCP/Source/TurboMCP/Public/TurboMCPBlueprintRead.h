@@ -88,12 +88,6 @@ public:
 		/** The requested level; budget refusals never substitute a lower level. */
 		EDetail DetailUsed = EDetail::Manifest;
 
-		/** Legacy reduction flag; requested-detail reads no longer reduce output. */
-		bool bReduced = false;
-
-		/** One line per reduction, naming what was left out and the call that gets it. */
-		TArray<FString> Reductions;
-
 		/** Anything that could not be printed, as an honest note rather than a gap. */
 		TArray<FString> Notes;
 	};

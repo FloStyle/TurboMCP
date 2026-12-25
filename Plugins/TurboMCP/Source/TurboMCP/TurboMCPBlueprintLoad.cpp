@@ -211,16 +211,6 @@ FString UTurboMCPReadToolset::ReadTurboMCPBlueprintLoad(
 			}
 		}
 
-		if (Read.bReduced)
-		{
-			Result += FString::Printf(
-				TEXT("\n; character-budget handling used detail %s; see budget notes above"),
-				Read.DetailUsed == FTurboMCPBlueprintRead::EDetail::Full ? TEXT("full")
-					: Read.DetailUsed == FTurboMCPBlueprintRead::EDetail::Bodies ? TEXT("bodies")
-					: Read.DetailUsed == FTurboMCPBlueprintRead::EDetail::Signatures ? TEXT("signatures")
-					: TEXT("manifest"));
-		}
-
 		++ReadCount;
 	}
 
