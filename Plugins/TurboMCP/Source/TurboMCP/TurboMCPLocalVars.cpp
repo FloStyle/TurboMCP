@@ -249,8 +249,15 @@ namespace
         // By-value parameters can still be assigned inside a function or passed to
         // a reference input. Reject both: an entry-time capture would observe an older value.
         for (UEdGraphNode* Node : Graph->Nodes)
+        {
             if (const UK2Node_VariableSet* Set = Cast<UK2Node_VariableSet>(Node))
                 if (Parameters.Contains(Set->GetVarName())) return false;
+            // A getter of a parameter reads the same storage, so a reference input on the getter also changes it.
+            if (const UK2Node_VariableGet* Getter = Cast<UK2Node_VariableGet>(Node))
+                if (Getter->VariableReference.IsLocalScope() && Parameters.Contains(Getter->GetVarName()))
+                    for (UEdGraphPin* Pin : Getter->Pins)
+                        if (Pin && Pin->Direction == EGPD_Output && IsDataPin(Pin)) Pending.Add(Pin);
+        }
         TSet<UEdGraphPin*> Visited;
         while (!Pending.IsEmpty())
         {
@@ -485,33 +492,28 @@ bool FTurboMCPLocalVars::Plan(const FString& InAsset, const FString& InGraphName
 	}
 
 	UEdGraph* Graph = nullptr;
-	if (OutPlan.GraphName.IsEmpty())
+	for (UEdGraph* Candidate : FunctionGraphs)
 	{
-		// A default rather than a refusal, named in the answer so a caller who omitted the name
-		// knows which function was examined.
-		Graph = FunctionGraphs[0];
-	}
-	else
-	{
-		for (UEdGraph* Candidate : FunctionGraphs)
+		if (NameMatches(Candidate->GetFName(), OutPlan.GraphName))
 		{
-			if (NameMatches(Candidate->GetFName(), OutPlan.GraphName))
-			{
-				Graph = Candidate;
-				break;
-			}
+			Graph = Candidate;
+			break;
 		}
-		if (Graph == nullptr)
-		{
-			TArray<FString> Names;
-			for (UEdGraph* Candidate : FunctionGraphs) { Names.Add(Candidate->GetName()); }
-			Names.Sort();
-			OutError = FString::Printf(
+	}
+	if (Graph == nullptr)
+	{
+		TArray<FString> Names;
+		for (UEdGraph* Candidate : FunctionGraphs) { Names.Add(Candidate->GetName()); }
+		Names.Sort();
+		// D-008: an empty graph name never means "take the first graph".
+		OutError = OutPlan.GraphName.IsEmpty()
+			? FString::Printf(TEXT("graph_name_required: GraphName is empty. The functions of %s are: %s."),
+				*Resolved.ObjectPath, *FString::Join(Names, TEXT(", ")))
+			: FString::Printf(
 				TEXT("'%s' is not a function graph of this Blueprint. Its functions are: %s. ")
 				TEXT("An event graph has no local variables."),
 				*OutPlan.GraphName, *FString::Join(Names, TEXT(", ")));
-			return false;
-		}
+		return false;
 	}
 
 	OutPlan.GraphName = Graph->GetName();
@@ -1261,6 +1263,21 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("By-value parameter passed by reference refused"), MutableRefusal.StartsWith(TEXT("unchanged:"))
         && MutableRefusal.Contains(TEXT("inputs can be assigned or passed by reference")));
     ArithmeticInput->PinType.bIsReference = false;
+    // A getter of the parameter gives a second path to the same storage.
+    UK2Node_VariableGet* Getter = NewObject<UK2Node_VariableGet>(Graph, NAME_None, RF_Transactional);
+    Getter->VariableReference.SetLocalMember(TEXT("Number"), Graph->GetName(), FGuid());
+    Getter->CreateNewGuid(); Graph->AddNode(Getter, false, false); Getter->AllocateDefaultPins();
+    UK2Node_CallFunction* Mutator = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+    Mutator->SetFromFunction(UKismetMathLibrary::StaticClass()->FindFunctionByName(TEXT("Add_IntInt")));
+    Mutator->CreateNewGuid(); Graph->AddNode(Mutator, false, false); Mutator->AllocateDefaultPins();
+    UEdGraphPin* GetterValue = Getter->FindPin(TEXT("Number"), EGPD_Output);
+    if (!TestNotNull(TEXT("Parameter getter has a value"), GetterValue)) return false;
+    GetterValue->MakeLinkTo(Mutator->FindPinChecked(TEXT("A")));
+    Mutator->FindPinChecked(TEXT("A"))->PinType.bIsReference = true;
+    const FString GetterRefusal = FTurboMCPLocalVars::Apply(Plan);
+    TestTrue(TEXT("A getter passed by reference is refused"), GetterRefusal.StartsWith(TEXT("unchanged:"))
+        && GetterRefusal.Contains(TEXT("inputs can be assigned or passed by reference")));
+    Mutator->DestroyNode(); Getter->DestroyNode();
     UEdGraphPin* Start = ExactPin(CurrentEntries[0], UEdGraphSchema_K2::PN_Then, EGPD_Output);
     if (!TestTrue(TEXT("Fixture has one execution successor"), Start && Start->LinkedTo.Num() == 1)) return false;
     UEdGraphPin* Continuation = Start->LinkedTo[0];
