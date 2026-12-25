@@ -154,7 +154,7 @@ namespace
 
 	/**
 	 * The engine's text for the whole row. The row is also its own default, as in the copy command of the
-	 * data table editor, because a null default makes the engine omit each field that is equal to zero.
+	 * data table editor. A null default makes the engine omit each field that is equal to zero.
 	 * The text is evidence for a report and for a comparison. It rounds numbers, so no row value comes from it.
 	 */
 	FString WholeRowText(const UScriptStruct* Struct, const uint8* Row, UObject* Owner)

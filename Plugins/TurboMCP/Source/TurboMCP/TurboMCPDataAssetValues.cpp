@@ -289,8 +289,8 @@ bool TokensFitNames(const FString& Text)
 
 /**
  * Compares each part of an import text with the value that the text asks for.
- * The engine importer reports no message for an unknown struct field, for a struct field whose text does not
- * parse and for a reference that does not resolve. The field then keeps its old value, or it gets a default.
+ * The engine importer reports no message for an unknown field, a field text that does not parse or an
+ * unresolved reference. The field then keeps its old value, or it gets a default.
  * So each part is imported alone into scratch storage and checked there.
  */
 struct FImportCheck

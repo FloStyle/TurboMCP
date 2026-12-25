@@ -36,11 +36,11 @@ bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary,
 
 /** Import property text of any value shape, containers included, into temporary storage.
  * A struct field that the text does not name keeps the value that Temporary has.
- * The engine importer reports no message for a bad struct member or an unresolved reference, so each
- * leaf value is checked separately, before the import and against the imported value.
- * Refuses an unknown field, a value that does not parse, trailing text, a non-finite number, an enum
- * value that does not exist, an empty element, a duplicate key, and an object or class path that does
- * not resolve. The text None, () or an empty text clears a reference.
+ * The engine importer reports no message for a bad struct member or an unresolved reference. So the
+ * function checks each leaf value separately, before the import and against the imported value.
+ * Refuses an unknown field, a value that does not parse, trailing text and a non-finite number.
+ * Also refuses an unknown enum value, an empty element, a duplicate key and an unresolved object or
+ * class path. The text None, () or an empty text clears a reference.
  * A soft path to a missing asset is legal. Notes then receives one line that names the asset.
  * Error names each refused part. Refusal may alter Temporary, but never touches live property memory.
  * PortFlags needs PPF_Delimited when the text comes from a field list: a string then needs quotes.
