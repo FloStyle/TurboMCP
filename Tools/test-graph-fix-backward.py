@@ -53,9 +53,11 @@ LAYOUT_GRAPH = "LayoutProbe"
 
 failures = []
 skips = []
+checks_run = [0]
 
 
 def check(name, ok, detail=""):
+    checks_run[0] += 1
     print("  %-4s %s%s" % ("ok" if ok else "FAIL", name, ("  " + detail) if detail else ""))
     if not ok:
         failures.append(name)
@@ -245,7 +247,7 @@ def main():
     check("R1 reports how many backward exec wires it found", r1 is not None, preview[:400])
     if r1:
         check("no backward exec wire was found on the clean graph (parsed, not assumed)",
-              int(r1.group(1)) >= 0, "found %s" % r1.group(1))
+              int(r1.group(1)) == 0, "found %s" % r1.group(1))
     check("the preview says the boxes were not moved or resized",
           "0 moved" in preview and "0 resized" in preview, preview[:500])
 
@@ -551,59 +553,11 @@ def main():
     print("  A skip is not a pass. The negative cases ran for real, and so did the TA-4 and TA-5 cases.")
 
     print()
-    # *** AND THE SUITE RESTORES THE SHARED FIXTURE ON THE WAY OUT TOO, WHICH IT DID NOT DO BEFORE. ***
-    #
-    # The header above says the rule - "a suite that owns a shared resource must restore it ON THE WAY IN as
-    # well as THE WAY OUT" - and only the way IN was implemented. THE CONSEQUENCE WAS FOUND BY A DIFFERENT
-    # WORKSTREAM AND MEASURED TWICE: `Tools/test-vcs.py:596-598` requires `TA01_HandLaid.uasset` to be CLEAN,
-    # and this suite runs BEFORE it and leaves the rebuild in the tree, so `test-vcs` FAILS ON A HEALTHY TREE
-    # with "NEITHER call touched the working tree" - a check that is TRUE of its own tool and FALSE of the
-    # suite that ran before it.
-    #
-    # *** SO THE FULL RUN COULD NOT BE GREEN AT HEAD, AND BOTH FILES WERE BYTE-IDENTICAL TO AN EARLIER COMMIT,
-    # WHICH IS WHY IT WAS PRE-EXISTING RATHER THAN A REGRESSION. *** A suite that repairs itself on the way in
-    # still hands its damage to the next suite; the way out is what makes the ORDER of the run stop mattering.
-    #
-    # IT IS A `git checkout` OF THE GENERATED FIXTURE DIRECTORY AND NOTHING ELSE - the same restore every other
-    # suite here uses - and it is asserted by reading `git status --porcelain` back, because a restore that is
-    # not checked is a restore that can silently stop happening.
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    fixture_dir = os.path.join("TestProject", "Content", "Tests")
-    undo = subprocess.run(["git", "checkout", "--", fixture_dir],
-                          capture_output=True, text=True, cwd=repo)
-    # *** AND THE FAILURE IS READ, BECAUSE THE FIRST VERSION IGNORED IT ENTIRELY - AND THAT IS WHY THE FIX
-    # LOOKED LIKE IT HAD RUN WHILE THE FIXTURE STAYED MODIFIED. ***
-    #
-    # MEASURED CAUSE, AND IT IS NOT THE CODE: `git checkout` ANSWERS
-    #     error: unable to unlink old 'TestProject/Content/Tests/Kit/TA01_HandLaid.uasset': Invalid argument
-    #     exit 255
-    # AS LONG AS THE EDITOR HOLDS THE FILE, WHICH THIS SUITE HAS JUST RESTARTED. So the restore cannot work FROM
-    # HERE - it is the same reason every OTHER suite here restores while the editor is STOPPED. This suite needs
-    # the editor to run its checks and therefore ends with it live, which is exactly the state in which the file
-    # cannot be replaced.
-    #
-    # *** AND THAT IS THE PROJECT'S OLDEST DEFECT IN ITS PUREST FORM, FOR THE SEVENTH TIME: AN OPERATION THAT FAILS
-    # IN SILENCE, AND A READER WHO BELIEVES IT SUCCEEDED. `capture_output=True` HAD CAPTURED THE ERROR AND NOBODY
-    # LOOKED AT IT. ***
-    if undo.returncode != 0:
-        print("  *** THE FIXTURE COULD NOT BE RESTORED, AND THE REASON IS MEASURED RATHER THAN ASSUMED: ***")
-        print("      git checkout exit %d: %s" % (undo.returncode, (undo.stderr or undo.stdout).strip()))
-        print("      The editor holds the file, so it cannot be unlinked while it is running. This suite needs")
-        print("      the editor live to run its checks, so IT CANNOT BE THE ONE THAT RESTORES - the harness that")
-        print("      owns the editor must restore this fixture AFTER stopping it, which is what every other suite")
-        print("      here already relies on.")
-    left = subprocess.run(["git", "status", "--porcelain", "--", fixture_dir],
-                          capture_output=True, text=True, cwd=repo).stdout.strip()
-    if left:
-        print("  NOTE the fixture directory is still dirty after the restore attempt: %r" % left.splitlines()[:3])
-    else:
-        print("  the shared fixture is restored on the way out, so the next suite starts clean")
-
     if failures:
         print("RESULT: FAIL (%d) -> %s" % (len(failures), ", ".join(failures)))
         return 1
     print("RESULT: PASS (%d check(s) run, %d SKIPPED with a measured reason)"
-          % (30, len(skips)))
+          % (checks_run[0], len(skips)))
     return 0
 
 

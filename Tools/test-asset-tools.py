@@ -183,8 +183,6 @@ def main():
             "an unloaded type says so and explains it",
             "load the asset before using it" in user,
         )
-    else:
-        check("a loaded type is not wrongly marked unloaded", True)
 
     bad_kind = s.call(READ_TOOLSET, "ReadTurboMCPTypeFind", {"words": "Vector", "kind": "banana"})
     print(bad_kind)

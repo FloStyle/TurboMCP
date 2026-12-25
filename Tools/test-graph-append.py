@@ -479,7 +479,6 @@ def main():
     if session is None:
         print("RESULT: FAIL (the fixture could not be rebuilt, so nothing was tested)")
         return 1
-    check("the fixture was REBUILT on the way in, so this suite is re-runnable from any state", True)
 
     initial_target, initial_read = link_target_id(session)
     if initial_target is None:
