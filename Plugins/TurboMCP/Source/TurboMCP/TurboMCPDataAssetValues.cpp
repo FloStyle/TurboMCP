@@ -646,7 +646,7 @@ bool ResolveReference(const FProperty* Property, const FString& Path, UObject* O
         Error = TEXT("This operation requires a hard object reference and an exact object path.");
         return false;
     }
-    UObject* Object = FindObject<UObject>(nullptr, *Path);
+    UObject* Object = Path.Len() < NAME_SIZE ? FindObject<UObject>(nullptr, *Path) : nullptr;
     if (!IsValid(Object) || Object->GetPathName() != Path || !Object->IsA(ObjectProperty->PropertyClass))
     {
         Error = TEXT("The object path is not loaded, is not exact, or has an incompatible class. Nothing was loaded or created.");

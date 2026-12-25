@@ -123,7 +123,8 @@ bool ResolveField(UObject* Asset, const FString& Path, FTarget& Target, FString&
     Target.Owner = Asset;
     for (int32 Index = 0; Index < Parts.Num(); ++Index)
     {
-        FProperty* Property = Parts[Index].IsEmpty() ? nullptr : FindFProperty<FProperty>(Type, *Parts[Index]);
+        // A name of NAME_SIZE characters or more stops the editor when the engine makes an FName from it.
+        FProperty* Property = Parts[Index].IsEmpty() || Parts[Index].Len() >= NAME_SIZE ? nullptr : FindFProperty<FProperty>(Type, *Parts[Index]);
         if (bReadOnly ? !Readable(Property) : !Editable(Property))
         {
             Error = (bReadOnly ? TEXT("Missing or unreadable property: ") : TEXT("Missing or non-editable property: ")) + Parts[Index];
@@ -750,7 +751,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
             if (Item.Key != TEXT("class") && Item.Key != TEXT("fields")) return Refuse(TEXT("Unknown create_child option: ") + FString(*Item.Key));
         FString ClassPath;
         if (!Spec->TryGetStringField(TEXT("class"), ClassPath)) return Refuse(TEXT("create_child requires a class path string."));
-        UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+        UClass* Class = ClassPath.Len() < NAME_SIZE ? FindObject<UClass>(nullptr, *ClassPath) : nullptr;
         if (!Class || Class->GetPathName() != ClassPath || !Class->IsChildOf(ChildProperty->PropertyClass) ||
             !Class->HasAnyClassFlags(CLASS_EditInlineNew) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
             return Refuse(TEXT("Class must be loaded, exact, concrete, EditInlineNew and compatible with the property."));
@@ -762,7 +763,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
             if (!Spec->TryGetObjectField(TEXT("fields"), Fields)) return Refuse(TEXT("fields must be a JSON object whose values are Unreal property-text strings."));
             for (const auto& Item : (*Fields)->Values)
             {
-                FProperty* Field = FindFProperty<FProperty>(Class, *Item.Key);
+                FProperty* Field = Item.Key.Len() < NAME_SIZE ? FindFProperty<FProperty>(Class, *Item.Key) : nullptr;
                 FString Input;
                 if (!Editable(Field) || !Item.Value->TryGetString(Input)) return Refuse(TEXT("Each initial field must be an editable reflected field with a string value: ") + FString(*Item.Key));
                 // A partial struct value must keep the members that the class sets, so start from the class default.

@@ -124,6 +124,20 @@ bool FTurboMCPValueImportTest::RunTest(const FString& Parameters)
     const FProperty* Label = FindFProperty<FProperty>(Struct, TEXT("Label"));
     TestFalse(TEXT("Letter case is a difference"), TurboMCPDataAssetValues::SameValue(Label, &Row.Label, &Full.Label));
 
+    // R4 finding 7: a text of NAME_SIZE characters or more stops the editor when the engine makes a name from it.
+    const FString Long = FString::ChrN(1100, TEXT('a'));
+    for (const TCHAR* Field : {TEXT("Tag"), TEXT("Icon"), TEXT("Soft"), TEXT("Kind")})
+        TestFalse(FString(Field) + TEXT(" refuses a text that no name can hold"), Import(Field, *(TEXT("/Game/") + Long), PPF_None));
+    TStrongObjectPtr<UObject> Held;
+    TestFalse(TEXT("A long reference path is refused"), TurboMCPDataAssetValues::ResolveReference(FindFProperty<FProperty>(Struct, TEXT("Icon")),
+        TEXT("/Game/") + Long, nullptr, false, &Row.Icon, Held, Error));
+    const FString ClassPath = UTurboMCPValueAsset::StaticClass()->GetPathName();
+    UTurboMCPValueAsset::StaticClass()->GetDefaultObject();
+    for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPDataAssetCreate(TEXT("/Script/") + Long, TEXT("/Game/A")),
+        UTurboMCPPreviewToolset::PreviewTurboMCPDataAssetCreate(ClassPath, TEXT("/Game/") + Long),
+        UTurboMCPPreviewToolset::PreviewTurboMCPDataAssetCreate(ClassPath, TEXT("/Game/Tests/TurboMCPLong"), TEXT("{\"") + Long + TEXT("\":\"1\"}"))})
+        TestTrue(TEXT("Asset creation refuses a long name"), Answer.Contains(TEXT("refused:")));
+
     // ParseValue has the same check, so the data asset tools cannot report a skipped member as written.
     const FProperty* Stats = FindFProperty<FProperty>(Struct, TEXT("Stats"));
     TestFalse(TEXT("ParseValue refuses an unknown member"), TurboMCPDataAssetValues::ParseValue(Stats, TEXT("(Cuont=5,Weight=3)"), &Row.Stats, Error));
