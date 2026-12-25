@@ -161,6 +161,17 @@ public:
 	/** A caption as a label name. Each other character becomes an underscore, so `A + B` stays readable. */
 	static FString LabelNameFrom(const FString& InCaption);
 
+	/** The labels that a new label must not repeat. The engine compares label names as `FName`. */
+	static TSet<FName> LabelNamesInUse(const FPlan& InPlan);
+
+	/**
+	 * Gives a name that is not in use, and adds it to the names in use.
+	 *
+	 * The engine renames a repeated label to `Name_1`, which reads as output 1 of `Name`. The added text also
+	 * has no underscore before the number, so an `FName` keeps the number as text.
+	 */
+	static FString UniqueLabelName(const FString& InName, TSet<FName>& InOutNamesInUse);
+
 	/** `R-MAT-LABELS`. */
 	static FString RenderLabels(const FPlan& InPlan);
 

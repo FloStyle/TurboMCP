@@ -822,6 +822,28 @@ FString FTurboMCPMaterial::LabelNameFrom(const FString& InCaption)
 	return Out.IsEmpty() || FChar::IsDigit(Out[0]) ? TEXT("Value_") + Out : Out;
 }
 
+TSet<FName> FTurboMCPMaterial::LabelNamesInUse(const FPlan& InPlan)
+{
+	TSet<FName> Names;
+	Names.Reserve(InPlan.DeclarationsByLabel.Num());
+	for (const TPair<FString, UMaterialExpressionNamedRerouteDeclaration*>& Pair : InPlan.DeclarationsByLabel)
+	{
+		Names.Add(FName(*Pair.Key));
+	}
+	return Names;
+}
+
+FString FTurboMCPMaterial::UniqueLabelName(const FString& InName, TSet<FName>& InOutNamesInUse)
+{
+	FString Out = InName;
+	for (int32 Index = 2; InOutNamesInUse.Contains(FName(*Out)); ++Index)
+	{
+		Out = FString::Printf(TEXT("%s_Value%d"), *InName, Index);
+	}
+	InOutNamesInUse.Add(FName(*Out));
+	return Out;
+}
+
 bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
 	const FString& InOutputProperty, bool bInIncludeInstanceOverrides,
 	FPlan& OutPlan, FString& OutError)
