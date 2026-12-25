@@ -438,6 +438,22 @@ Each TurboMCP tool gives its access mode to Unreal 5.9. The MCP server sends `re
 
 Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. TurboMCP never deletes an image that the current call wrote, so the folder can hold more files than the limit until the next write.
 
+### Undo of an edit
+
+Each edit tool that changes an existing asset makes one undo step. One Undo in the editor restores the state before the call, and one Redo runs the change again. `EditTurboMCPAssetUndo` accepts these steps for a Blueprint when the step changes only that Blueprint.
+
+| Edit | Undo steps |
+| --- | --- |
+| A change of an existing asset, also when the tool changes many members or nodes | 1 |
+| `EditTurboMCPOverrideAdd` for an event | 1 |
+| `EditTurboMCPOverrideAdd` for a function | 1 |
+| `EditTurboMCPDataAssetCreate` | 1, which removes the new object from memory |
+| Each other tool that creates an asset: Blueprint, function library, duplicate, enum or struct | 0. `EditTurboMCPAssetDelete` can remove the new asset only after a save. Without a save, the asset is lost when the editor closes. |
+| `EditTurboMCPBlueprintReparent` | 0. Reparent the Blueprint again. |
+| `EditTurboMCPAssetDelete`, `EditTurboMCPAssetRevert`, `EditTurboMCPSave`, `EditTurboMCPSaveWithoutThumbnail`, `EditTurboMCPCompile` and `EditTurboMCPVcsCheckout` | 0 |
+
+A preview makes no undo step. When a failed edit answers `unchanged: rollback=complete`, the tool restored the state itself and left no undo step.
+
 ### Node IDs and member names
 
 All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::SelectNode`.
