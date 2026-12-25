@@ -2623,6 +2623,44 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             }
 	};
 
+	// Finds the exclusive reroutes of a feedback wire, from the macro back to the loop body. Returns the body, or
+	// INDEX_NONE when the wire has no such chain of two or more reroutes in the scope.
+	const auto FindFeedbackChain = [&OutPlan](const FWire& Feedback, TArray<int32>& OutReverseChain)
+	{
+		OutReverseChain.Reset();
+		if (!Feedback.bControlFeedback) return static_cast<int32>(INDEX_NONE);
+		int32 Cursor = Feedback.SourceNodeIndex;
+		while (OutPlan.Nodes.IsValidIndex(Cursor) && OutPlan.Nodes[Cursor].bIsKnot)
+		{
+			const FNode& Knot = OutPlan.Nodes[Cursor];
+			if (OutReverseChain.Contains(Cursor)
+				|| (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key))) return static_cast<int32>(INDEX_NONE);
+			int32 IncomingCount = 0, OutgoingCount = 0, Predecessor = INDEX_NONE;
+			for (const FWire& Wire : OutPlan.Wires)
+			{
+				if (Wire.TargetNodeIndex == Cursor) { ++IncomingCount; Predecessor = Wire.SourceNodeIndex; }
+				if (Wire.SourceNodeIndex == Cursor) ++OutgoingCount;
+			}
+			if (IncomingCount != 1 || OutgoingCount != 1) return static_cast<int32>(INDEX_NONE);
+			OutReverseChain.Add(Cursor);
+			Cursor = Predecessor;
+		}
+		return OutReverseChain.Num() >= 2 && OutPlan.Nodes.IsValidIndex(Cursor) ? Cursor : static_cast<int32>(INDEX_NONE);
+	};
+	const auto IsBoxed = [&OwnerOfNode](const int32 Index) { return OwnerOfNode[Index] != INDEX_NONE; };
+
+	// Rows keep a chain with a boxed reroute in its place. The row planner has no order for a wire that goes back,
+	// so it would exchange the reroutes at each run.
+	TSet<int32> KeptReroutes;
+	TArray<int32> FeedbackChain;
+	if (!bFlowComments)
+	{
+		for (const FWire& Feedback : OutPlan.Wires)
+		{
+			if (FindFeedbackChain(Feedback, FeedbackChain) != INDEX_NONE && FeedbackChain.ContainsByPredicate(IsBoxed)) KeptReroutes.Append(FeedbackChain);
+		}
+	}
+
 	for (const int32 BoxIndex : BoxOrder)
 	{
         // Whole-graph compact mode plans connected nodes together, then fits
@@ -2651,7 +2689,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 		TArray<int32> Owned;
 		for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 		{
-			if (OwnerOfNode[NodeIndex] != BoxIndex || OutPlan.Nodes[NodeIndex].bIsComment)
+			if (OwnerOfNode[NodeIndex] != BoxIndex || OutPlan.Nodes[NodeIndex].bIsComment || KeptReroutes.Contains(NodeIndex))
 			{
 				continue;
 			}
@@ -2761,7 +2799,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 		for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 		{
 			const FNode& Candidate = OutPlan.Nodes[NodeIndex];
-			if (Candidate.bIsComment)
+			if (Candidate.bIsComment || KeptReroutes.Contains(NodeIndex))
 			{
 				continue;
 			}
@@ -3562,49 +3600,26 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     // retain their existing positions; this pass never expands selection ownership.
     for (const FWire& Feedback : OutPlan.Wires)
     {
-        if (!Feedback.bControlFeedback) continue;
-        TArray<int32> ReverseChain;
-        int32 Cursor = Feedback.SourceNodeIndex;
-        TSet<int32> Seen;
-        bool Supported = true;
-        while (OutPlan.Nodes.IsValidIndex(Cursor) && OutPlan.Nodes[Cursor].bIsKnot)
-        {
-            if (Seen.Contains(Cursor)) { Supported = false; break; }
-            Seen.Add(Cursor);
-            const FNode& Knot = OutPlan.Nodes[Cursor];
-            if (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key))
-            { Supported = false; break; }
-            for (const FBox& Box : OutPlan.Boxes)
-                if (Box.HasMember(Knot)) Supported = false;
-            int32 IncomingCount = 0, OutgoingCount = 0, Predecessor = INDEX_NONE;
-            for (const FWire& Wire : OutPlan.Wires)
-            {
-                if (Wire.TargetNodeIndex == Cursor) { ++IncomingCount; Predecessor = Wire.SourceNodeIndex; }
-                if (Wire.SourceNodeIndex == Cursor) ++OutgoingCount;
-            }
-            if (!Supported || IncomingCount != 1 || OutgoingCount != 1) { Supported = false; break; }
-            ReverseChain.Add(Cursor);
-            Cursor = Predecessor;
-        }
-        if (!Supported || ReverseChain.Num() < 2 || !OutPlan.Nodes.IsValidIndex(Cursor)) continue;
-        const FNode& Body = OutPlan.Nodes[Cursor];
+        const int32 BodyIndex = FindFeedbackChain(Feedback, FeedbackChain);
+        if (BodyIndex == INDEX_NONE || FeedbackChain.ContainsByPredicate(IsBoxed)) continue;
+        const FNode& Body = OutPlan.Nodes[BodyIndex];
         const FNode& Macro = OutPlan.Nodes[Feedback.TargetNodeIndex];
         double Below = FMath::Max(Body.PlannedY + Body.Height, Macro.PlannedY + Macro.Height);
         for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
-            if (!Seen.Contains(Index))
+            if (!FeedbackChain.Contains(Index))
                 Below = FMath::Max(Below, OutPlan.Nodes[Index].PlannedY + OutPlan.Nodes[Index].Height);
         for (const FBox& Box : OutPlan.Boxes) Below = FMath::Max(Below, Box.Y + Box.PlannedHeight);
         for (const FGetterCopy& Copy : OutPlan.GetterCopies) Below = FMath::Max(Below, Copy.PlannedY + Copy.Height);
         Below += VerticalNodeGap;
-        const double Left = Macro.PlannedX - HorizontalNodeGap - OutPlan.Nodes[ReverseChain[0]].Width;
+        const double Left = Macro.PlannedX - HorizontalNodeGap - OutPlan.Nodes[FeedbackChain[0]].Width;
         const double Right = Body.PlannedX + Body.Width + HorizontalNodeGap;
         if (!FMath::IsFinite(Left) || !FMath::IsFinite(Right) || !FMath::IsFinite(Below)
             || Left < MIN_int32 || Right > MAX_int32 || Below > MAX_int32)
         { OutError = TEXT("Feedback routing exceeds graph coordinate limits; no nodes moved."); return false; }
-        for (int32 Index = 0; Index < ReverseChain.Num(); ++Index)
+        for (int32 Index = 0; Index < FeedbackChain.Num(); ++Index)
         {
-            FNode& Knot = OutPlan.Nodes[ReverseChain[Index]];
-            Knot.PlannedX = FMath::Lerp(Left, Right, static_cast<double>(Index) / (ReverseChain.Num() - 1));
+            FNode& Knot = OutPlan.Nodes[FeedbackChain[Index]];
+            Knot.PlannedX = FMath::Lerp(Left, Right, static_cast<double>(Index) / (FeedbackChain.Num() - 1));
             Knot.PlannedY = Below;
         }
     }

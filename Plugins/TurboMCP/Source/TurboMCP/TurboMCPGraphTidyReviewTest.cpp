@@ -37,7 +37,13 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTidyBoxedFeedbackTest, "TurboMCP.Graph.TidyBoxedFeedback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPTidyBoxedFeedbackTest::RunTest(const FString&)
 {
-	for (const TCHAR* Mode : {TEXT("rows"), TEXT("blocks")})
+	// Rows keep the reroutes in place, in a box of their own and in a box around the loop. Blocks move a box with its members.
+	struct FCase { const TCHAR* Name; const TCHAR* Mode; FIntRect Box; };
+	const FCase Cases[] = {
+		{TEXT("rows, small box"), TEXT("rows"), FIntRect(600, 600, 1500, 800)},
+		{TEXT("rows, box around the loop"), TEXT("rows"), FIntRect(-100, -100, 2700, 900)},
+		{TEXT("blocks, small box"), TEXT("blocks"), FIntRect(600, 600, 1500, 800)}};
+	for (const FCase& Case : Cases)
 	{
 		FTurboMCPGraphTestFixture F(TEXT("BP_BoxedFeedback"));
 		UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
@@ -51,20 +57,28 @@ bool FTurboMCPTidyBoxedFeedbackTest::RunTest(const FString&)
 		Place(Body, 1900, 60);
 		Place(First, 1300, 700);
 		Place(Last, 700, 700);
-		const UEdGraphNode_Comment* Box = AddBox(F, FIntRect(600, 600, 1500, 800));
+		UEdGraphNode_Comment* Box = AddBox(F, Case.Box);
 		TestTrue(TEXT("Loop links"), F.Link(Event, TEXT("then"), Loop, TEXT("execute")) && F.Link(Loop, TEXT("LoopBody"), Body, TEXT("execute"))
 			&& F.Link(Body, TEXT("then"), First, TEXT("InputPin")) && F.Link(First, TEXT("OutputPin"), Last, TEXT("InputPin"))
 			&& F.Link(Last, TEXT("OutputPin"), Loop, TEXT("Break")));
+		TArray<FString> Members;
+		FTurboMCPComment::MembersOf(Box, Members);
 
-		const FString Edit = Tidy(F, Mode);
-		TestTrue(FString::Printf(TEXT("%s: the tidy runs: %s"), Mode, *Edit), Edit.StartsWith(TEXT("changed")));
-		TestEqual(FString::Printf(TEXT("%s: first reroute"), Mode), FIntPoint(First->NodePosX, First->NodePosY), FIntPoint(1300, 700));
-		TestEqual(FString::Printf(TEXT("%s: last reroute"), Mode), FIntPoint(Last->NodePosX, Last->NodePosY), FIntPoint(700, 700));
+		const FString Edit = Tidy(F, Case.Mode);
+		TestTrue(FString::Printf(TEXT("%s: the tidy runs: %s"), Case.Name, *Edit), Edit.StartsWith(TEXT("changed")));
+		if (FCString::Strcmp(Case.Mode, TEXT("rows")) == 0)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the reroutes keep their positions"), Case.Name),
+				First->NodePosX == 1300 && First->NodePosY == 700 && Last->NodePosX == 700 && Last->NodePosY == 700);
+		}
+		TArray<FString> MembersAfter;
+		FTurboMCPComment::MembersOf(Box, MembersAfter);
+		TestTrue(FString::Printf(TEXT("%s: the box keeps its members"), Case.Name), Members == MembersAfter);
 		const FString Before = F.State();
 		const int32 Height = Box->NodeHeight;
-		const FString Again = Tidy(F, Mode);
-		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps every node: %s"), Mode, *Again), F.State(), Before);
-		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps the box"), Mode), Box->NodeHeight, Height);
+		const FString Again = Tidy(F, Case.Mode);
+		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps every node: %s"), Case.Name, *Again), F.State(), Before);
+		TestEqual(FString::Printf(TEXT("%s: a second tidy keeps the box"), Case.Name), Box->NodeHeight, Height);
 	}
 	return true;
 }

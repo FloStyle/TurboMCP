@@ -322,7 +322,9 @@ bool FTurboMCPCollapseNodesTest::RunTest(const FString&)
 	UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
 	F.Link(Event, ThenPin, SetA, ExecPin);
 	{
-		const FString Preview = F.Preview({F.Call(UKismetSystemLibrary::StaticClass(), TEXT("IsSplitScreen"))});
+		UK2Node_CallFunction* Deprecated = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("IsSplitScreen"));
+		F.Link(Deprecated, UEdGraphSchema_K2::PN_ReturnValue, F.Call(UKismetSystemLibrary::StaticClass(), TEXT("PrintString")), TEXT("bPrintToLog"));
+		const FString Preview = F.Preview({Deprecated});
 		TestTrue(TEXT("A call of a deprecated function is accepted: ") + Preview, Preview.StartsWith(TEXT("would change")));
 	}
 	{
