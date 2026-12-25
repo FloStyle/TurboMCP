@@ -130,7 +130,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `PreviewTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `PreviewTurboMCPBindFunction` | Preview connecting an existing function through a Create Event node on a transient graph; no live graph edits, compile or save |
-| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `PreviewTurboMCPVariableFlags` | Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `PreviewTurboMCPWidgetEvent` | Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
 | `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
@@ -220,7 +220,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `EditTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `EditTurboMCPBindFunction` | Connect an existing function through a Create Event node in one undo transaction; replaces the target input and marks the asset modified, with no compile or save |
-| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `EditTurboMCPVariableFlags` | Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `EditTurboMCPWidgetEvent` | Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
 | `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
