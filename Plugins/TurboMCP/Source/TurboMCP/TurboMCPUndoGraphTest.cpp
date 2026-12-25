@@ -142,6 +142,24 @@ bool FTurboMCPUndoGraphTest::RunTest(const FString& Parameters)
 		return UTurboMCPEditToolset::EditTurboMCPComment(Asset, Function, TEXT("delete"), FString(), Id(Box));
 	}, Asset);
 
+	// GraphReplace of a small page, GraphDead of the node without an entry, and CustomEventAdd.
+	UEdGraph* const Small = AddPage(Blueprint, TEXT("Small"));
+	UK2Node_CallFunction* const Used = AddCallNode(Small, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	TestTrue(TEXT("Small event link"), Schema->TryCreateConnection(
+		AddEventNode(Small, 0, TEXT("SmallEvent"))->FindPinChecked(UEdGraphSchema_K2::PN_Then), Used->GetExecPin()));
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	Fixture.Prove(TEXT("GraphReplace"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphReplace(Asset, TEXT("Small"), UTurboMCPReadToolset::ReadTurboMCPGraphLoad(Asset, TEXT("Small"), TEXT("edit"))
+			+ TEXT("(Development|PrintString\n InString \"added\"\n execute (-> ") + Used->NodeGuid.ToString(EGuidFormats::DigitsLower) + TEXT(":then)\n)\n"));
+	}, Asset);
+	AddCallNode(Small, 800, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	Fixture.Prove(TEXT("GraphDead"), Source, [&] { return UTurboMCPEditToolset::EditTurboMCPGraphDead(Asset, TEXT("Small")); }, Asset);
+	Fixture.Prove(TEXT("CustomEventAdd"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPCustomEventAdd(Asset, TEXT("Small"), TEXT("OnMeasured"), TEXT("Value:int"));
+	}, Asset);
+
 	// BindNewEvent, first into an empty delegate input, then as a replacement of an existing handler.
 	UEdGraph* const Bindings = AddPage(Blueprint, TEXT("Bindings"));
 	FMulticastDelegateProperty* const Destroyed = FindFProperty<FMulticastDelegateProperty>(AActor::StaticClass(), TEXT("OnDestroyed"));
