@@ -26,6 +26,8 @@ NAMES = (
     "TurboMCP.GraphLinks.AppendInCommentBox",
     "TurboMCP.GraphLinks.SwapDropsWorldContext",
     "TurboMCP.GraphLinks.RepointNewTargetPosition",
+    "TurboMCP.GraphLinks.BatchWildcardSource",
+    "TurboMCP.GraphLinks.PromotionOnSplitMacro",
 )
 session = Session()
 session.connect()

@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
@@ -940,15 +941,21 @@ namespace
             FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
         }
         if (Blueprint->Status == BS_Error) return Fail(TEXT("registering the local variables failed compilation"));
-        TMap<FString, UEdGraphPin*> Tails;
+        // The new links are collected first and made in one call, because a macro or Enum to String consumer rebuilds
+        // its pins when it loses a link. A tail is the last execution output behind its anchor.
+        using FAnchorKey = TPair<FGuid, FName>;
+        TMap<FAnchorKey, TurboMCPGraphLinks::FPinRef> AnchorTails;
+        TArray<TurboMCPGraphLinks::FLink> OldLinks;
+        TArray<TurboMCPGraphLinks::FLink> NewLinks;
         for (const FLocalCapture& Capture : Captures)
         {
-            const FString Key = Capture.Anchor.ToString() + Capture.AnchorPin.ToString();
-            if (Tails.Contains(Key)) continue;
+            const FAnchorKey Key(Capture.Anchor, Capture.AnchorPin);
+            if (AnchorTails.Contains(Key)) continue;
             UEdGraphPin* Anchor = ExactPin(ExactNode(Graph, Capture.Anchor), Capture.AnchorPin, EGPD_Output);
             UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
             if (!Anchor || !Successor || !Anchor->LinkedTo.Contains(Successor)) return Fail(TEXT("assignment anchor changed during local registration"));
-            Anchor->BreakLinkTo(Successor); Tails.Add(Key, Anchor);
+            OldLinks.Emplace(Anchor, Successor);
+            AnchorTails.Emplace(Key, Anchor);
         }
         for (FLocalCapture& Capture : Captures)
         {
@@ -979,19 +986,27 @@ namespace
             {
                 UEdGraphPin* Consumer = ExactPin(ExactNode(Graph, Reader.Key), Reader.Value, EGPD_Input);
                 if (!Consumer || !Consumer->LinkedTo.Contains(Output)) return Fail(TEXT("a planned consumer link changed"));
-                Output->BreakLinkTo(Consumer);
-                if (!Graph->GetSchema()->TryCreateConnection(ValueOut, Consumer)) return Fail(TEXT("the schema refused a local getter connection"));
+                OldLinks.Emplace(Output, Consumer);
+                NewLinks.Emplace(ValueOut, Consumer);
             }
-            if (!Graph->GetSchema()->TryCreateConnection(Output, ValueIn)
-                || !Graph->GetSchema()->TryCreateConnection(Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()], ExecIn)) return Fail(TEXT("the schema refused a local assignment connection"));
-            Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()] = ExecOut;
+            NewLinks.Emplace(Output, ValueIn);
+            TurboMCPGraphLinks::FPinRef& Tail = AnchorTails.FindChecked(FAnchorKey(Capture.Anchor, Capture.AnchorPin));
+            TurboMCPGraphLinks::FLink& Assignment = NewLinks.AddDefaulted_GetRef();
+            Assignment.A = Tail;
+            Assignment.B = TurboMCPGraphLinks::FPinRef(ExecIn);
+            Tail = TurboMCPGraphLinks::FPinRef(ExecOut);
         }
         for (const FLocalCapture& Capture : Captures)
         {
-            UEdGraphPin* Tail = Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()];
-            UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
-            if (!Tail->LinkedTo.Contains(Successor) && !Graph->GetSchema()->TryCreateConnection(Tail, Successor)) return Fail(TEXT("the schema refused the original execution continuation"));
+            // Captures with one anchor share one continuation, so the first capture takes the tail.
+            TurboMCPGraphLinks::FLink Continuation;
+            if (!AnchorTails.RemoveAndCopyValue(FAnchorKey(Capture.Anchor, Capture.AnchorPin), Continuation.A)) continue;
+            Continuation.B = TurboMCPGraphLinks::FPinRef(ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input));
+            NewLinks.Add(Continuation);
         }
+        FString LinkError;
+        if (!TurboMCPGraphLinks::Relink(*Graph->GetSchema(), OldLinks, NewLinks, LinkError))
+            return Fail(TEXT("the local variable links could not be made: ") + LinkError);
         if (bFailAfterRewire) return Fail(TEXT("injected post-rewire regression failure"));
         FCompilerResultsLog CompileLog;
         {
@@ -1001,7 +1016,7 @@ namespace
         if (CompileLog.NumErrors || CompileLog.NumWarnings || Blueprint->Status != BS_UpToDate)
             return Fail(TEXT("the promoted function did not compile without diagnostics"));
         // Compilation may reconstruct nodes. Read back by full identities, never old pins.
-        Tails.Reset();
+        TMap<FString, UEdGraphPin*> Tails;
         for (const FLocalCapture& Capture : Captures)
         {
             const FString Key = Capture.Anchor.ToString() + Capture.AnchorPin.ToString();
@@ -1018,7 +1033,7 @@ namespace
             for (const TPair<FGuid, FName>& Reader : Capture.Consumers)
             {
                 UEdGraphPin* Consumer = ExactPin(ExactNode(Graph, Reader.Key), Reader.Value, EGPD_Input);
-                if (!Consumer || !Consumer->LinkedTo.Contains(ValueOut) || !ValueOut->LinkedTo.Contains(Consumer))
+                if (!Consumer || Consumer->LinkedTo.Num() != 1 || Consumer->LinkedTo[0] != ValueOut || !ValueOut->LinkedTo.Contains(Consumer))
                     return Fail(TEXT("post-compile consumer verification failed"));
             }
             Tails.Add(Key, ExactPin(Setter, UEdGraphSchema_K2::PN_Then, EGPD_Output));
