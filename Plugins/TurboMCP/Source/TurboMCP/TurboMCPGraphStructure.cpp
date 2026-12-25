@@ -975,6 +975,18 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		return false;
 	}
 
+	// The engine stops the editor when a macro library gets a function graph.
+	if (Blueprint->BlueprintType == BPTYPE_MacroLibrary)
+	{
+		OutPlan.Refusals.Add(FString::Printf(TEXT("'%s' is a macro library, which does not support functions. Copy the nodes to a graph of another Blueprint with EditTurboMCPGraphCopy, and collapse them there."), *Resolved.PackagePath));
+		return true;
+	}
+	if (Blueprint->BlueprintType == BPTYPE_Interface)
+	{
+		OutPlan.Refusals.Add(FString::Printf(TEXT("'%s' is a Blueprint interface, which does not support functions with a body. Collapse the nodes in a Blueprint that implements the interface."), *Resolved.PackagePath));
+		return true;
+	}
+
 	// Pose pins are not execution pins, so the nodes of an animation graph would look like pure nodes.
 	const UEdGraphSchema* SourceSchema = Graph->GetSchema();
 	const EGraphType SourceType = SourceSchema && SourceSchema->IsA<UEdGraphSchema_K2>() ? SourceSchema->GetGraphType(Graph) : GT_MAX;

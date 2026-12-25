@@ -24,6 +24,7 @@
 #include "K2Node_SwitchInteger.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -35,6 +36,7 @@
 #include "TurboMCPGraphStructure.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeId.h"
+#include "UObject/Interface.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
 
@@ -44,18 +46,26 @@ namespace
 	const FName ElsePin = UEdGraphSchema_K2::PN_Else;
 	const FName ExecPin = UEdGraphSchema_K2::PN_Execute;
 
-	/** One transient Blueprint with a function graph and the integer variables A, B and Next. */
+	/** One transient Blueprint with a function graph and the integer variables A, B and Next. A macro library gets a macro graph only. */
 	struct FCollapseFixture
 	{
-		explicit FCollapseFixture(FAutomationTestBase& InTest, UClass* InParent = AActor::StaticClass()) : Test(InTest)
+		explicit FCollapseFixture(FAutomationTestBase& InTest, UClass* InParent = AActor::StaticClass(), EBlueprintType InType = BPTYPE_Normal) : Test(InTest)
 		{
 			Package = CreatePackage(*(TEXT("/Game/Tests/CollapseSafety_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 			Blueprint = FKismetEditorUtilities::CreateBlueprint(InParent, Package, TEXT("BP_CollapseSafety"),
-				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+				InType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			if (InType == BPTYPE_MacroLibrary)
+			{
+				GraphName = TEXT("Shared");
+				Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, *GraphName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+				FBlueprintEditorUtils::AddMacroGraph(Blueprint, Graph, true, nullptr);
+				return;
+			}
 			FEdGraphPinType Integer;
 			Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
 			for (const FName Name : {FName(TEXT("A")), FName(TEXT("B")), FName(TEXT("Next"))})
 			{
+				if (InType != BPTYPE_Normal) break;
 				FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, Integer, TEXT("0"));
 			}
 			AddFunction(TEXT("Flow"));
@@ -358,6 +368,50 @@ bool FTurboMCPCollapseNodesTest::RunTest(const FString&)
 		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
 		First->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Second->FindPinChecked(TEXT("A")));
 		F.TestRefused(TEXT("Animation graph"), {First}, TEXT("Graph 'Poses' is not an event graph"));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseBlueprintTypesTest, "TurboMCP.Workflow.CollapseBlueprintTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseBlueprintTypesTest::RunTest(const FString&)
+{
+	const struct { EBlueprintType Type; UClass* Parent; const TCHAR* Refusal; } Cases[] = {
+		{BPTYPE_MacroLibrary, ACharacter::StaticClass(), TEXT("is a macro library")},
+		{BPTYPE_Interface, UInterface::StaticClass(), TEXT("is a Blueprint interface")},
+		{BPTYPE_FunctionLibrary, UBlueprintFunctionLibrary::StaticClass(), nullptr},
+		{BPTYPE_Const, AActor::StaticClass(), nullptr}};
+	for (const auto& Case : Cases)
+	{
+		FCollapseFixture F(*this, Case.Parent, Case.Type);
+		const FString Asset = F.Blueprint->GetPathName();
+		UK2Node_CallFunction* First = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		F.Link(First, UEdGraphSchema_K2::PN_ReturnValue, Second, TEXT("A"));
+		if (Case.Refusal)
+		{
+			F.TestRefused(Case.Refusal, {First}, Case.Refusal);
+		}
+		else
+		{
+			F.Link(Second, UEdGraphSchema_K2::PN_ReturnValue, F.Result, TEXT("Out"));
+			F.Link(F.Entry, ThenPin, F.Result, ExecPin);
+			const FString Edit = F.Edit({First});
+			TestTrue(TEXT("Collapse: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+			FKismetEditorUtilities::CompileBlueprint(F.Blueprint);
+			TestTrue(FString::Printf(TEXT("Blueprint type %d compiles after the collapse"), static_cast<int32>(Case.Type)), F.Blueprint->Status == BS_UpToDate);
+		}
+		if (Case.Type != BPTYPE_MacroLibrary) continue;
+
+		// The other tools that make a function graph have the same limit.
+		F.Package->SetDirtyFlag(false);
+		const FString Function = UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Asset, TEXT("Compute"), TEXT(""), TEXT(""));
+		TestTrue(TEXT("FunctionAdd refuses: ") + Function, Function.StartsWith(TEXT("unchanged:")) && Function.Contains(Case.Refusal));
+		for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPOverrideAdd(Asset, TEXT("CanJumpInternal")),
+			UTurboMCPEditToolset::EditTurboMCPOverrideAdd(Asset, TEXT("CanJumpInternal"))})
+		{
+			TestTrue(TEXT("OverrideAdd refuses: ") + Answer, Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("does not support overrides")));
+		}
+		TestTrue(TEXT("The macro library has no function"), F.Blueprint->FunctionGraphs.IsEmpty() && !F.Package->IsDirty());
 	}
 	return true;
 }

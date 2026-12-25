@@ -12,7 +12,7 @@ for name in ("TurboMCP.Workflow.CollapseFunction", "TurboMCP.Workflow.CollapseFl
              "TurboMCP.Workflow.CollapseCycle", "TurboMCP.Workflow.CollapseNodes",
              "TurboMCP.Workflow.CollapseUndo", "TurboMCP.Workflow.CopyMembers",
              "TurboMCP.Workflow.CollapseFailure", "TurboMCP.Workflow.CollapseReads",
-             "TurboMCP.Workflow.CollapseThreadSafe"):
+             "TurboMCP.Workflow.CollapseThreadSafe", "TurboMCP.Workflow.CollapseBlueprintTypes"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     try:
