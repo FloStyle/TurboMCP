@@ -497,4 +497,43 @@ bool FTurboMCPWidgetTreeEditAbstractTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The abstract widget is refused with the reason: ") + Answer, Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("is abstract")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditNamedSlotTest,
+	"TurboMCP.WidgetTreeEdit.InheritedNamedSlot", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditNamedSlotTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	FFixture Parent;
+	if (!TestNotNull(TEXT("Parent fixture"), Parent.BP)) return false;
+	Parent.Place<UTextBlock>(TEXT("ParentLabel"), true);
+	Parent.Place<UNamedSlot>(TEXT("Content"), true);
+	Parent.Compile();
+	FFixture Child(Parent.BP->GeneratedClass, nullptr);
+	if (!TestNotNull(TEXT("Child fixture"), Child.BP)) return false;
+	TestNull(TEXT("The child has no own root"), Child.BP->WidgetTree->RootWidget.Get());
+	UTextBlock* Filled = Child.BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Filled"));
+	Child.BP->WidgetTree->SetContentForSlot(TEXT("Content"), Filled);
+	const FString Answer = UTurboMCPReadToolset::ReadTurboMCPWidgetTree(Child.Asset);
+	TestTrue(TEXT("The read lists the slot content: ") + Answer, Answer.Contains(TEXT("(named-slot Content\n(widget Filled :class TextBlock :path Filled")));
+
+	FFixture Host;
+	if (!TestNotNull(TEXT("Host fixture"), Host.BP)) return false;
+	// Only an initialized instance has the inner widgets, and the engine does not initialize one in an archetype
+	// tree. A new tree has this flag until the first load (UWidgetBlueprint::PostLoad), so clear it as a load does.
+	Host.BP->WidgetTree->ClearFlags(RF_ArchetypeObject);
+	UUserWidget* Card = Host.BP->WidgetTree->ConstructWidget<UUserWidget>(Parent.BP->GeneratedClass.Get(), TEXT("Card"));
+	if (!TestNotNull(TEXT("Placed user widget"), Card)) return false;
+	Host.Root->AddChildToVerticalBox(Card);
+	const FString Tree = UTurboMCPReadToolset::ReadTurboMCPWidgetTree(Host.Asset);
+	const FString Owner = TEXT(" :owned-by ") + Parent.Package->GetName();
+	TArray<FString> Lines;
+	Tree.ParseIntoArrayLines(Lines);
+	for (const FString& Line : Lines)
+	{
+		if (Line.Contains(TEXT("(widget Card "))) TestFalse(TEXT("The placed widget is editable here: ") + Line, Line.Contains(TEXT(":owned-by")));
+		if (Line.Contains(TEXT("(widget ParentLabel "))) TestTrue(TEXT("The inner widget names its owner: ") + Line, Line.Contains(Owner));
+	}
+	TestTrue(TEXT("The read lists the inner widget: ") + Tree, Tree.Contains(TEXT("(widget ParentLabel ")));
+	return !HasAnyErrors();
+}
 #endif

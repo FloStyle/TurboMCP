@@ -14,6 +14,7 @@ namespace
 	const TCHAR* ClauseSlot = TEXT("slot");
 	const TCHAR* ClauseProperty = TEXT("property");
 	const TCHAR* KeywordVariable = TEXT(":variable");
+	const TCHAR* KeywordOwner = TEXT(":owned-by");
 
 	using TurboMCPWidgetTreeText::FAssignment;
 	using TurboMCPWidgetTreeText::FNode;
@@ -60,6 +61,10 @@ namespace
 		{
 			Out += FString::Printf(TEXT(" %s"), KeywordVariable);
 		}
+		if (!InNode.Owner.IsEmpty())
+		{
+			Out += FString::Printf(TEXT(" %s %s"), KeywordOwner, *WriteValue(InNode.Owner));
+		}
 
 		if (InNode.Slot.Num() > 0)
 		{
@@ -100,6 +105,16 @@ FString TurboMCPWidgetTreeText::Render(const FTree& InTree, int32 InIndent)
 	{
 		Out += Pad + FString::Printf(TEXT("(%s\n"), TreeFormName);
 		RenderNode(InTree.Root, Pad, Out);
+		Out += TEXT(")");
+	}
+	for (const FNamedSlot& NamedSlot : InTree.NamedSlots)
+	{
+		if (!Out.IsEmpty())
+		{
+			Out += TEXT("\n");
+		}
+		Out += Pad + FString::Printf(TEXT("(named-slot %s\n"), *WriteValue(NamedSlot.Name));
+		RenderNode(NamedSlot.Content, Pad, Out);
 		Out += TEXT(")");
 	}
 	return Out;
