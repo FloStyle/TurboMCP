@@ -3,6 +3,7 @@ import runpy
 import time
 import re
 from pathlib import Path
+from engine_network_warnings import check_play_reports, unexpected_warnings
 from tmcp import Session, READ_TOOLSET, LOOK_TOOLSET
 root = Path(__file__).resolve().parents[1]
 support = runpy.run_path(str(Path(__file__).with_name('test-widget-roundtrip.py')))
@@ -102,6 +103,7 @@ def common_play():
     if evidence.exists(): print(evidence.read_text(encoding='utf-8-sig'))
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh CommonUI evidence missing')
+    print('IGNORED TELEMETRY WARNINGS:', check_play_reports(evidence.read_text(encoding='utf-8-sig')))
     print('RESULT: PASS CommonUI controller workflow')
 import os
 if os.environ.get('TURBOMCP_VISION_SCENARIO') == 'commonui' or os.environ.get('TMCP_COMMON_PLAY_ONLY') == '1':
@@ -115,11 +117,11 @@ for p in sorted(created):
     print('WORKFLOW TRANSCRIPT:', p); print(p.read_text(encoding='utf-8-sig'))
 entry, _ = support['parse_run_tests_report'](raw, 'TurboMCP.Workflow.Vision')
 # Opening the stock UMG editor registers this known conflicting shortcut.
-# Preserve it in evidence; every other native warning still fails this workflow.
+# Preserve it in evidence. The only other accepted warnings are those of a failed Epic telemetry request.
 known = "LogSlate: The command 'UMGEditor.OpenAnimDrawer' has the same default chord as 'EditorViewport.Next' [Ctrl+Shift+Space Bar]"
-unexpected = [warning for warning in entry['warnings'] if warning != known]
+unexpected = unexpected_warnings([warning for warning in entry['warnings'] if warning != known])
 if unexpected: raise RuntimeError(repr(unexpected))
-if entry['warnings']: print('KNOWN ENGINE SHORTCUT WARNING:', entry['warnings'])
+if entry['warnings']: print('KNOWN ENGINE WARNINGS:', entry['warnings'])
 if len(created) != 1: raise RuntimeError('Expected one fresh transcript')
 # Return control to the editor between captures so asynchronous shader work can finish.
 transcript = next(iter(created))
@@ -163,6 +165,7 @@ print(result)
 print(menu_text)
 support['parse_run_tests_report'](result, name)
 if not menu_evidence.exists(): raise RuntimeError('Fresh menu workflow evidence missing')
+print('IGNORED TELEMETRY WARNINGS:', check_play_reports(menu_text))
 print('RESULT: PASS')
 
 common_play()

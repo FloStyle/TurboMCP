@@ -11,6 +11,7 @@
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Engine/World.h"
 #include "Engine/LocalPlayer.h"
+#include "GameMapsSettings.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Misc/Guid.h"
 #include "Engine/GameInstance.h"
@@ -48,12 +49,15 @@ struct FPlayInputTarget
     uint32 User=0;
     FInputDeviceId Device=INPUTDEVICEID_NONE;
     int32 PlayerIndex=0;
+    // Set when the request names no player and several exist. The answer must then name the player used.
+    FString PlayerNote;
 };
 struct FHeldPlayInput
 {
     FKey Key;
     float Value=0;
     uint32 User=0;
+    int32 PlayerIndex=0;
     FInputDeviceId Device=INPUTDEVICEID_NONE;
     double Deadline=0;
     TWeakObjectPtr<UWorld> World;
@@ -77,6 +81,10 @@ FTSTicker::FDelegateHandle SequenceTick;
 FTSTicker::FDelegateHandle TickHandle;
 FDelegateHandle EndHandle;
 FString LastInput=TEXT("none");
+TWeakObjectPtr<UPlayerInput> LastInputPlayer;
+// The devices that this tool mapped to a player who had none. They exist until the play session ends.
+TArray<FInputDeviceId> VirtualDevices;
+FDelegateHandle ShutdownHandle;
 FString LastReleaseReason=TEXT("none");
 
 // Opaque tokens bind object identity, so a restarted PIE instance cannot reuse
@@ -91,8 +99,6 @@ TArray<FDiscoveredPlayTarget> DiscoveredTargets;
 FString DiscoverPlayTargets()
 {
     if (!GEditor) return TEXT("error: An editor is required to list local PIE clients.");
-    DiscoveredTargets.RemoveAll([](const FDiscoveredPlayTarget& Entry)
-        { return !Entry.World.IsValid() || !Entry.Player.IsValid(); });
     FString Result=TEXT("local PIE targets (session-bound; external processes are not listed)");
     int32 Count=0;
     for (const FWorldContext& Context:GEditor->GetWorldContexts())
@@ -105,25 +111,17 @@ FString DiscoverPlayTargets()
         {
             ULocalPlayer* Player=Instance->GetLocalPlayers()[Index];
             if (!Player) continue;
-            FDiscoveredPlayTarget* Entry=DiscoveredTargets.FindByPredicate([&](const FDiscoveredPlayTarget& Item)
-                { return Item.World.Get()==World && Item.Player.Get()==Player; });
-            if (!Entry)
-            {
-                FDiscoveredPlayTarget NewEntry;
-                NewEntry.World=World; NewEntry.Player=Player;
-                NewEntry.Token=TEXT("pie:")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
-                Entry=&DiscoveredTargets.Add_GetRef(MoveTemp(NewEntry));
-            }
             UGameViewportClient* Client=World->GetGameViewport();
             Result+=FString::Printf(TEXT("\ntarget: %s; world: %s; PIE instance: %d; player: %d; viewport: %s"),
-                *Entry->Token,*World->GetPathName(),Context.PIEInstance,Index,
+                *TurboMCPPlayInput::PlayerToken(World,Player),*World->GetPathName(),Context.PIEInstance,Index,
                 Client && Client->GetGameViewportWidget().IsValid()?TEXT("ready"):TEXT("not ready"));
             ++Count;
         }
     }
     return Result+FString::Printf(TEXT("\ntotal: %d. Copy an exact target into input/state calls. Tokens expire with their world/player."),Count);
 }
-FString ResolvePlayInput(const FString& Target, FPlayInputTarget& Out)
+// A read can answer for player 0 when pie:0 names no player and several exist. An input never guesses its player.
+FString ResolvePlayInput(const FString& Target, FPlayInputTarget& Out, bool Read=false)
 {
     if (!GEditor || !FSlateApplication::IsInitialized()) return TEXT("error: A rendering editor and live PIE session are required.");
     ULocalPlayer* Player=nullptr;
@@ -134,33 +132,31 @@ FString ResolvePlayInput(const FString& Target, FPlayInputTarget& Out)
             if (Context.WorldType==EWorldType::PIE && Context.World()) {Out.World=Context.World();++Worlds;}
         if (Worlds!=1) return TEXT("error: pie:0 requires exactly one live PIE world; no input was sent. ReadTurboMCPPlayInputState with Target=list lists explicit clients.");
         UGameInstance* Instance=Out.World->GetGameInstance();
-        if (!Instance || Instance->GetLocalPlayers().Num()!=1) return TEXT("error: pie:0 requires exactly one local player; no input was sent. Use Target=list to discover explicit clients.");
+        const int32 Players=Instance?Instance->GetLocalPlayers().Num():0;
+        if (Players==0 || (Players>1 && !Read)) return TEXT("error: pie:0 requires exactly one local player; no input was sent. Use Target=list to discover explicit clients.");
         Player=Instance->GetLocalPlayers()[0];
+        if (Players>1) Out.PlayerNote=FString::Printf(TEXT("\nplayer selection: pie:0 names no player and %d local players exist; this answer is for player 0 (%s). Target=list gives the exact target of each player."),Players,*TurboMCPPlayInput::PlayerToken(Out.World,Player));
     }
     else
     {
-        const FDiscoveredPlayTarget* Entry=DiscoveredTargets.FindByPredicate([&](const FDiscoveredPlayTarget& Item){return Item.Token==Target;});
-        if (!Entry || !Entry->World.IsValid() || !Entry->Player.IsValid())
-            return TEXT("error: Unknown or expired PIE target. Use ReadTurboMCPPlayInputState with Target=list; no input was sent.");
-        Out.World=Entry->World.Get(); Player=Entry->Player.Get();
-        bool Live=false;
-        for (const FWorldContext& Context:GEditor->GetWorldContexts())
-            if (Context.WorldType==EWorldType::PIE && Context.World()==Out.World) Live=true;
-        UGameInstance* Instance=Out.World->GetGameInstance();
-        Out.PlayerIndex=Instance?Instance->GetLocalPlayers().IndexOfByKey(Player):INDEX_NONE;
-        if (!Live || Out.PlayerIndex==INDEX_NONE)
-            return TEXT("error: PIE target is no longer a live local client; no input was sent. Discover targets again.");
+        const FString Error=TurboMCPPlayInput::FindPlayer(Target,Out.World,Player,Out.PlayerIndex);
+        if (!Error.IsEmpty()) return Error;
     }
     Out.Controller=Player ? Player->GetPlayerController(Out.World):nullptr;
-    const TSharedPtr<FSlateUser> User=Player ? Player->GetSlateUser():nullptr;
     UGameViewportClient* Client=Out.World->GetGameViewport();
     Out.Viewport=Client ? Client->GetGameViewportWidget():nullptr;
-    if (!Out.Controller || !User.IsValid() || !Out.Viewport.IsValid()) return TEXT("error: Player, Slate user or game viewport is not ready; retry after normal editor ticks.");
-    Out.User=User->GetUserIndex();
+    if (!Out.Controller || !Out.Viewport.IsValid()) return TEXT("error: Player or game viewport is not ready; retry after normal editor ticks.");
+    // Slate creates the user of a second local player only on the first focus or input. A read reports that state.
+    Out.User=FSlateApplication::Get().GetUserIndexForController(Player->GetControllerId());
     Out.Device=IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(Player->GetPlatformUserId());
     return FString();
 }
 
+// SetUserFocus ignores a user that does not exist. An empty reply creates the user and changes nothing else.
+void EnsureSlateUser(const FPlayInputTarget& Target)
+{
+    FSlateApplication::Get().ProcessExternalReply(FWidgetPath(),FReply::Unhandled(),static_cast<int32>(Target.User));
+}
 bool HasPlayFocus(const FPlayInputTarget& Target)
 {
     for (TSharedPtr<SWidget> Widget=FSlateApplication::Get().GetUserFocusedWidget(Target.User);Widget.IsValid();Widget=Widget->GetParentWidget())
@@ -179,14 +175,52 @@ bool WouldForwardPlayInput(UWorld* World, const FKey& Key)
     UGameViewportClient* Client=World->GetGameViewport();
     return Forward && SingleProcess && Client && GEngine->GetNextPIEViewport(Client)!=nullptr;
 }
-FString PlayRoutingRefusal(const FPlayInputTarget& Target, const FKey& Key)
+// With this setting the game viewport gives the gamepad of player N to player N+1. A menu that has the focus
+// gets the key before the viewport, so only gameplay input can reach the wrong player.
+bool WouldOffsetPlayInput(const UWorld* World, int32 PlayerIndex, uint32 User, const TSharedPtr<SViewport>& Viewport, const FKey& Key)
+{
+    if (!World || !Key.IsGamepadKey() || !GetDefault<UGameMapsSettings>()->bOffsetPlayerGamepadIds) return false;
+    const UGameInstance* Instance=World->GetGameInstance();
+    return Instance && Instance->GetLocalPlayers().IsValidIndex(PlayerIndex+1)
+        && FSlateApplication::Get().GetUserFocusedWidget(User)==Viewport;
+}
+void RemoveVirtualDevices()
+{
+    // Unreal keeps a device in its table. A device without a user cannot route input.
+    for (const FInputDeviceId Device:VirtualDevices)
+        IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(Device,PLATFORMUSERID_NONE,EInputDeviceConnectionState::Disconnected);
+    VirtualDevices.Reset();
+}
+// Gives a player without a device the kind of virtual device that UGameViewportClient::RemapControllerInput
+// makes. A second local player has no device until a second gamepad connects.
+FString PreparePlayDevice(FPlayInputTarget& Target)
 {
     if (!Target.Device.IsValid())
-        return TEXT("error: The selected player has no mapped input device. No input was sent.");
-    if (WouldForwardPlayInput(Target.World,Key))
-        return TEXT("error: Unreal's Route Gamepad to Second Window setting would redirect this input to another client. Disable that setting explicitly before targeting this player. No settings were changed and no input was sent.");
+    {
+        IPlatformInputDeviceMapper& Mapper=IPlatformInputDeviceMapper::Get();
+        const FPlatformUserId User=Target.Controller->GetLocalPlayer()->GetPlatformUserId();
+        const FInputDeviceId Device=User.IsValid()?Mapper.AllocateNewInputDeviceId():INPUTDEVICEID_NONE;
+        if (!Device.IsValid() || !Mapper.Internal_MapInputDeviceToUser(Device,User,EInputDeviceConnectionState::Connected))
+            return TEXT("error: The selected player has no mapped input device. No input was sent.");
+        VirtualDevices.Add(Device);
+        Target.Device=Device;
+        // After EndPIE, so that the ending game does not react to a lost controller.
+        if (!ShutdownHandle.IsValid()) ShutdownHandle=FEditorDelegates::ShutdownPIE.AddLambda([](bool){RemoveVirtualDevices();});
+    }
     if (GEngine->GetLocalPlayerFromInputDevice(Target.World->GetGameViewport(),Target.Device)!=Target.Controller->GetLocalPlayer())
         return TEXT("error: The mapped input device does not resolve to the selected local player. No input was sent.");
+    return FString();
+}
+FString DeviceNote(const FInputDeviceId Device)
+{
+    return VirtualDevices.Contains(Device)?TEXT("\ninput device: virtual; this player had no input device, so TurboMCP mapped one until the play session ends."):TEXT("");
+}
+FString PlayRoutingRefusal(const FPlayInputTarget& Target, const FKey& Key)
+{
+    if (WouldForwardPlayInput(Target.World,Key))
+        return TEXT("error: Unreal's Route Gamepad to Second Window setting would redirect this input to another client. Disable that setting explicitly before targeting this player. No settings were changed and no input was sent.");
+    if (WouldOffsetPlayInput(Target.World,Target.PlayerIndex,Target.User,Target.Viewport,Key))
+        return TEXT("error: Unreal's Skip Assigning Gamepad to Player 1 setting would redirect this input to the next local player. Send the key to a focused menu of this player, use a keyboard key, or disable that project setting explicitly. No settings were changed and no input was sent.");
     return FString();
 }
 bool SendPlayEvent(const FHeldPlayInput& Input, bool Release)
@@ -238,6 +272,8 @@ bool InputTargetHasFocus(const FHeldPlayInput& Input)
     if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().IsActive() || WouldForwardPlayInput(Input.World.Get(),Input.Key)) return false;
     const TSharedPtr<SViewport> Viewport=Input.Viewport.Pin();
     if (!Viewport.IsValid()) return false;
+    // A menu can close during a hold. The focus is then on the viewport, and Unreal would redirect the key.
+    if (WouldOffsetPlayInput(Input.World.Get(),Input.PlayerIndex,Input.User,Viewport,Input.Key)) return false;
     for (TSharedPtr<SWidget> Widget=FSlateApplication::Get().GetUserFocusedWidget(Input.User);Widget.IsValid();Widget=Widget->GetParentWidget())
         if (Widget==Viewport) return true;
     return false;
@@ -353,7 +389,7 @@ bool TickSequence(float)
         Input.Deadline=SequenceStart+Event.At+Event.Duration;
         SequenceInputs.Add(Input);
         StartedThisTick.Add(Input.Key);
-        LastInput=Input.Key.GetFName().ToString();
+        LastInput=Input.Key.GetFName().ToString(); LastInputPlayer=Input.PlayerInput;
         SendPlayEvent(Input,false);
         if (Generation!=SequenceGeneration) return false;
         if (!InputTargetHasFocus(Input))
@@ -375,7 +411,7 @@ bool TickSequence(float)
     }
     return true;
 }
-FString StartSequence(const FPlayInputTarget& Target,const FString& Json)
+FString StartSequence(FPlayInputTarget& Target,const FString& Json)
 {
     if (Held.Key.IsValid() || SequenceActive) return TEXT("error: Release the active tool input before starting a sequence. No sequence was started.");
     TArray<TSharedPtr<FJsonValue>> Values;
@@ -416,17 +452,20 @@ FString StartSequence(const FPlayInputTarget& Target,const FString& Json)
         if ((InputKey.IsDigital() && Target.Controller->IsInputKeyDown(InputKey)) || !FMath::IsNearlyZero(Target.Controller->GetInputAnalogKeyState(InputKey)))
             return TEXT("error: A sequence key already has player input. No input was sent.");
         Event.Input.Value=static_cast<float>(Amount);
-        Event.Input.User=Target.User; Event.Input.Device=Target.Device; Event.Input.World=Target.World;
+        Event.Input.User=Target.User; Event.Input.PlayerIndex=Target.PlayerIndex; Event.Input.World=Target.World;
         Event.Input.PlayerInput=Target.Controller->PlayerInput; Event.Input.Viewport=Target.Viewport;
         Events.Add(Event);
     }
     if (!FSlateApplication::Get().IsActive() || !HasPlayFocus(Target)) return TEXT("error: Active PIE viewport or menu focus is required. No input was sent.");
+    const FString DeviceError=PreparePlayDevice(Target);
+    if (!DeviceError.IsEmpty()) return DeviceError;
+    for (FTimedPlayEvent& Event:Events) Event.Input.Device=Target.Device;
     if (!EndHandle.IsValid()) EndHandle=FEditorDelegates::EndPIE.AddLambda([](bool){CancelPlayHold(TEXT("PIE ended"));});
     PendingInputs=MoveTemp(Events);
     SequenceActive=true; ++SequenceGeneration; SequenceStart=FPlatformTime::Seconds();
     SequenceStatus=TEXT("pending: scheduled inputs require normal editor ticks");
     SequenceTick=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickSequence));
-    return FString::Printf(TEXT("play input sequence: admitted %d events; completion within 5 wall-clock seconds. Pending normal editor ticks. Distinct keys may overlap. Release cancels all owned inputs. Late events, focus loss or PIE end cancel remaining events. Routing does not prove a gameplay action occurred; inspect PlayInputState and the game/UI. No asset edit, save or undo was performed."),PendingInputs.Num());
+    return FString::Printf(TEXT("play input sequence: admitted %d events; completion within 5 wall-clock seconds. Pending normal editor ticks. Distinct keys may overlap. Release cancels all owned inputs. Late events, focus loss or PIE end cancel remaining events. Routing does not prove a gameplay action occurred; inspect PlayInputState and the game/UI. No asset edit, save or undo was performed."),PendingInputs.Num())+DeviceNote(Target.Device);
 }
 
 }
@@ -434,6 +473,31 @@ void TurboMCPPlayInput::Shutdown()
 {
     CancelPlayHold(TEXT("plugin shutdown"));
     if (EndHandle.IsValid()) {FEditorDelegates::EndPIE.Remove(EndHandle);EndHandle.Reset();}
+    if (ShutdownHandle.IsValid()) {FEditorDelegates::ShutdownPIE.Remove(ShutdownHandle);ShutdownHandle.Reset();}
+    RemoveVirtualDevices();
+}
+FString TurboMCPPlayInput::PlayerToken(UWorld* World,ULocalPlayer* Player)
+{
+    DiscoveredTargets.RemoveAll([](const FDiscoveredPlayTarget& Entry)
+        { return !Entry.World.IsValid() || !Entry.Player.IsValid(); });
+    if (const FDiscoveredPlayTarget* Entry=DiscoveredTargets.FindByPredicate([&](const FDiscoveredPlayTarget& Item)
+        { return Item.World.Get()==World && Item.Player.Get()==Player; })) return Entry->Token;
+    return DiscoveredTargets.Add_GetRef({World,Player,TEXT("pie:")+FGuid::NewGuid().ToString(EGuidFormats::Digits)}).Token;
+}
+FString TurboMCPPlayInput::FindPlayer(const FString& Token,UWorld*& OutWorld,ULocalPlayer*& OutPlayer,int32& OutIndex)
+{
+    const FDiscoveredPlayTarget* Entry=DiscoveredTargets.FindByPredicate([&](const FDiscoveredPlayTarget& Item){return Item.Token==Token;});
+    if (!Entry || !Entry->World.IsValid() || !Entry->Player.IsValid())
+        return TEXT("error: Unknown or expired PIE target. Use ReadTurboMCPPlayInputState with Target=list; no input was sent.");
+    OutWorld=Entry->World.Get(); OutPlayer=Entry->Player.Get();
+    bool Live=false;
+    for (const FWorldContext& Context:GEditor->GetWorldContexts())
+        if (Context.WorldType==EWorldType::PIE && Context.World()==OutWorld) Live=true;
+    UGameInstance* Instance=OutWorld->GetGameInstance();
+    OutIndex=Instance?Instance->GetLocalPlayers().IndexOfByKey(OutPlayer):INDEX_NONE;
+    if (!Live || OutIndex==INDEX_NONE)
+        return TEXT("error: PIE target is no longer a live local client; no input was sent. Discover targets again.");
+    return FString();
 }
 
 FString UTurboMCPEditToolset::EditTurboMCPPlayInput(const FString& Target,const FString& Action,const FString& Key,const FString& Value,const FString& Seconds)
@@ -482,6 +546,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPlayInput(const FString& Target,const 
             // continues to preserve Slate focus for menu navigation.
             const TSharedPtr<SWidget> Previous = FSlateApplication::Get().GetUserFocusedWidget(Resolved.User);
             const bool DisplacedMenu = Previous.IsValid() && Previous.Get() != Resolved.Viewport.Get();
+            EnsureSlateUser(Resolved);
             FSlateApplication::Get().SetUserFocus(Resolved.User, Resolved.Viewport, EFocusCause::SetDirectly);
             GameplayFocus = FString::Printf(TEXT("\nGameplay viewport focus now: %s\nPrevious focus widget: %s; non-viewport focus displaced: %s\nNo key was sent. Activation was requested; OS foreground permission is not guaranteed. Read PlayInputState after normal ticks before sending input."),
                 HasPlayFocus(Resolved) ? TEXT("yes") : TEXT("no"), Previous.IsValid() ? *Previous->GetTypeAsString() : TEXT("none"), DisplacedMenu ? TEXT("yes") : TEXT("no"));
@@ -505,6 +570,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPlayInput(const FString& Target,const 
         const TSharedPtr<SWidget> PreviousFocus = FSlateApplication::Get().GetUserFocusedWidget(Resolved.User);
         const FString PreviousType = PreviousFocus.IsValid() ? PreviousFocus->GetTypeAsString() : TEXT("none");
         const bool DisplacedChild = HasPlayFocus(Resolved) && PreviousFocus != Resolved.Viewport;
+        EnsureSlateUser(Resolved);
         FSlateApplication::Get().SetUserFocus(Resolved.User,Resolved.Viewport,EFocusCause::SetDirectly);
         const bool Focused=HasPlayFocus(Resolved);
         if (!Focused) return TEXT("error: The game viewport did not accept Slate focus. No key was sent.");
@@ -538,12 +604,14 @@ FString UTurboMCPEditToolset::EditTurboMCPPlayInput(const FString& Target,const 
     // same-frame axis press/release events even when the axis has returned to zero.
     if ((InputKey.IsDigital() && Resolved.Controller->IsInputKeyDown(InputKey)) || !FMath::IsNearlyZero(Resolved.Controller->GetInputAnalogKeyState(InputKey))) return TEXT("error: This key already has player input. Release it before starting a synthetic hold; the tool will not take ownership of existing input.");
     if (!HasPlayFocus(Resolved)) return TEXT("error: This player's focus is outside the PIE viewport. Inspect the UI; explicitly use focus for gameplay or a Slate control ref for menu input. No key was sent.");
+    const FString DeviceError=PreparePlayDevice(Resolved);
+    if (!DeviceError.IsEmpty()) return DeviceError;
     if (!EndHandle.IsValid()) EndHandle=FEditorDelegates::EndPIE.AddLambda([](bool){CancelPlayHold(TEXT("PIE ended"));});
-    Held.Key=InputKey;Held.Value=Amount;Held.User=Resolved.User;Held.Device=Resolved.Device;Held.World=Resolved.World;Held.PlayerInput=Resolved.Controller->PlayerInput;Held.Viewport=Resolved.Viewport;Held.Deadline=FPlatformTime::Seconds()+Duration;
+    Held.Key=InputKey;Held.Value=Amount;Held.User=Resolved.User;Held.PlayerIndex=Resolved.PlayerIndex;Held.Device=Resolved.Device;Held.World=Resolved.World;Held.PlayerInput=Resolved.Controller->PlayerInput;Held.Viewport=Resolved.Viewport;Held.Deadline=FPlatformTime::Seconds()+Duration;
     const bool Handled=SendPlayEvent(Held,false);
-    LastInput=Key;
+    LastInput=Key; LastInputPlayer=Resolved.Controller->PlayerInput;
     TickHandle=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickPlayHold));
-    return FString::Printf(TEXT("play input: routed %s through Slate for player %d, Slate user %u\nvalue: %.3f; automatic release after %.3f wall-clock seconds\nSlate handled initial event: %s\nThis is synthetic key/axis input, not Enhanced Input action injection or physical-device emulation. Normal frames are required. Delivery does not prove the action fired; inspect PlayInputState, the menu and the next capture. No asset edit, save or undo was performed."),*Key,Resolved.PlayerIndex,Resolved.User,Amount,Duration,Handled?TEXT("yes"):TEXT("no"));
+    return FString::Printf(TEXT("play input: routed %s through Slate for player %d, Slate user %u\nvalue: %.3f; automatic release after %.3f wall-clock seconds\nSlate handled initial event: %s\nThis is synthetic key/axis input, not Enhanced Input action injection or physical-device emulation. Normal frames are required. Delivery does not prove the action fired; inspect PlayInputState, the menu and the next capture. No asset edit, save or undo was performed."),*Key,Resolved.PlayerIndex,Resolved.User,Amount,Duration,Handled?TEXT("yes"):TEXT("no"))+DeviceNote(Resolved.Device);
 }
 
 // A visible child can still be hidden or disabled by an ancestor. Runtime
@@ -580,6 +648,7 @@ FString UTurboMCPEditToolset::EditTurboMCPMenuActivate(const FString& Target,con
     if(CommonButton && Match->IsA(CommonButton) && NativeGetter(Match,CommonButton,TEXT("IsInteractionEnabled"))!=TEXT("True"))return TEXT("error: CommonUI button interaction is disabled. No input was sent.");
     // Follow the widget's normal focus forwarding, including CommonButton's
     // internal Slate button; never call its click delegates directly.
+    EnsureSlateUser(Resolved);
     Match->SetUserFocus(Resolved.Controller);
     const UUserWidget* UserButton=Cast<UUserWidget>(Match);
     if(!Match->HasUserFocus(Resolved.Controller) && (!UserButton || !UserButton->HasUserFocusedDescendants(Resolved.Controller)))return TEXT("error: Button did not accept user focus. No input was sent.");
@@ -594,11 +663,15 @@ FString UTurboMCPReadToolset::ReadTurboMCPPlayInputState(const FString& Target,c
     if (ButtonLimit<0 || ButtonLimit>64) return TEXT("error: ButtonLimit must be 0..64. Use 0 for diagnostics without button paths. No input was sent.");
     if (Target==TEXT("list")) return DiscoverPlayTargets();
     FPlayInputTarget Resolved;
-    const FString Error=ResolvePlayInput(Target,Resolved);
+    const FString Error=ResolvePlayInput(Target,Resolved,true);
     if (!Error.IsEmpty()) return Error;
     const TSharedPtr<SWidget> Focus=FSlateApplication::Get().GetUserFocusedWidget(Resolved.User);
     FString Out=FString::Printf(TEXT("play input state\nworld: %s\nplayer: %d; Slate user: %u\ngame paused: %s\nfocus widget type: %s\nfocus inside PIE viewport: %s\ntool-held input: %s\nlast synthetic key: %s"),*Resolved.World->GetPathName(),Resolved.PlayerIndex,Resolved.User,Resolved.World->IsPaused()?TEXT("yes"):TEXT("no"),Focus.IsValid()?*Focus->GetTypeAsString():TEXT("none"),HasPlayFocus(Resolved)?TEXT("yes"):TEXT("no"),(Held.Key.IsValid() && Held.World.Get()==Resolved.World && Held.PlayerInput.Get()==Resolved.Controller->PlayerInput)?*Held.Key.GetFName().ToString():TEXT("none"),*LastInput);
-    Out+=TEXT("\ntarget: ")+Target;
+    if (LastInputPlayer.IsValid() && LastInputPlayer.Get()!=Resolved.Controller->PlayerInput) Out+=TEXT(" (sent to another target)");
+    Out+=TEXT("\ntarget: ")+Target+Resolved.PlayerNote;
+    if (!FSlateApplication::Get().GetUser(static_cast<int32>(Resolved.User)).IsValid())
+        Out+=TEXT("\nSlate user state: not created yet. Unreal creates it on the first focus or input of this player.");
+    Out+=Resolved.Device.IsValid()?DeviceNote(Resolved.Device):TEXT("\ninput device: none. A hold or sequence maps a virtual device to this player until the play session ends.");
     Out+=TEXT("\ninput sequence: ")+SequenceStatus;
     Out+=TEXT("\nInput scheduling is shared across targets; held and pending counts describe global tool ownership.");
     Out+=FString::Printf(TEXT("\nsequence held: %d; pending: %d"),SequenceInputs.Num(),PendingInputs.Num());

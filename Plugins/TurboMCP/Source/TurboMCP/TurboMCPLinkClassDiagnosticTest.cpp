@@ -30,9 +30,16 @@ bool FTurboMCPLinkClassDiagnosticTest::RunTest(const FString& Parameters)
     FMulticastDelegateProperty* Property = FindFProperty<FMulticastDelegateProperty>(GroupClass, TEXT("OnButtonBaseClicked"));
     if (!TestNotNull(TEXT("Group dispatcher property"), Property)) return false;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/LinkClassDiagnostic_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_LinkClasses"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;
+    ON_SCOPE_EXIT
+    {
+        // This fixture ends with compile errors. A live one makes the next play session refuse to start clean.
+        BP->ClearFlags(RF_Public | RF_Standalone);
+        BP->MarkAsGarbage();
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
     FEdGraphPinType Type; Type.PinCategory = UEdGraphSchema_K2::PC_Object; Type.PinSubCategoryObject = ButtonClass;
     FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("TargetButton"), Type);
     Type.PinSubCategoryObject = GroupClass;
