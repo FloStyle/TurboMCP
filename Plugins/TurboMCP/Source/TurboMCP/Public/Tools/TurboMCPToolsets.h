@@ -241,7 +241,7 @@ public:
 
 	/**
 	 * Search Blueprint nodes by text; may load assets, without requesting edits, compile or save.
-	 * Returns up to PageSize matches with continuation; scans at most 16 assets and 10000 nodes per call. Searches local graphs, including nested graphs when unscoped, but not inherited assets or native implementations. This is not a gameplay-tag reference search or proof of runtime execution.
+	 * Returns up to PageSize matches with continuation; scans at most 16 assets and 10000 nodes per call. Searches local graphs, including nested graphs when unscoped, but not Level Blueprints, inherited assets or native implementations. This is not a gameplay-tag reference search or proof of runtime execution.
 	 * @param Asset Blueprint path for asset scope, content folder such as /Game/UI for folder scope, or empty for project scope. With Scope auto, this value selects the scope.
 	 * @param Words Required search terms separated by whitespace, commas or pipes, e.g. Print String. Each term must match a title, function, variable, class, comment or pin name as a case-insensitive substring. A double-quoted phrase such as "Print String" is one term and matches only that phrase in one field, in all and any modes. Empty input or an unterminated quote is refused.
 	 * @param GraphName Required string; pass an empty string to search all local graphs, or one exact unique graph name such as EventGraph. Missing or ambiguous names are refused. Graph paths are not accepted selectors.
@@ -316,7 +316,7 @@ public:
 	 * This is not a complete export or proof of runtime behavior. Relation analysis is static; omitted content and budget refusals are reported. Widget details are included only for unfiltered text reads above manifest detail.
 	 * @param Assets Required comma- or pipe-separated list of 1..8 Blueprint paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty input is refused. Per-asset failures do not discard other results. Split the list into smaller calls or read one asset per call if the combined response exceeds the client's capacity.
 	 * @param Detail Optional string (default manifest): manifest, signatures, bodies or full (case-insensitive). Empty uses manifest. Higher levels add signatures/relations, graph bodies, then editing details; oversized documents are refused without lowering detail. Text relations distinguish explicit setters, stock container mutation sites and possible non-const reference writes; tracing follows getters through reroutes, not arbitrary aliases.
-	 * @param GraphFilter Optional; * (default) or empty selects all graphs. Comma- or pipe-separated graph-name fragments. Empty selects all local graphs; otherwise any case-insensitive substring match is included. No match produces a per-asset refusal listing graph names. Filters graph names, signatures, relations and directly referenced variable/component declarations. Asset identity, parent and interfaces remain asset-level context; filtered reads do not establish whole-asset nonuse.
+	 * @param GraphFilter Optional; * (default) or empty selects all graphs. Comma- or pipe-separated graph-name fragments; put a name that contains a separator in double quotes. Empty selects all local graphs; otherwise any case-insensitive substring match is included. No match produces a per-asset refusal listing graph names. Filters graph names, signatures, relations and directly referenced variable/component declarations. Asset identity, parent and interfaces remain asset-level context; filtered reads do not establish whole-asset nonuse.
 	 * @param Format Optional string (default read): read or json (case-insensitive); empty uses read. JSON is embedded per asset in a text response with headings/status, not returned as one standalone JSON document. Both formats support all detail levels.
 	 * @param TokenBudget Optional string (default 60000) of positive decimal digits, up to 2147483647; empty uses 60000. This limits each asset document in characters. Several asset documents and response headings can together exceed this value. Text and JSON refuse oversized documents with the required character count while preserving requested detail. Raise TokenBudget to that count as a decimal string, narrow GraphFilter, or use ReadTurboMCPGraphLoad for paged graph reads.
 	 */
@@ -1118,7 +1118,7 @@ public:
 	 * Identify removal candidates using static graph reachability; loads the Blueprint without requesting edits, compilation or saving.
 	 * Selection uses recognized entries and variable/call heuristics, not proof that nodes are unwanted or behaviorally irrelevant. Inspect the preview before editing; edit recomputes candidates.
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous values are refused; prefer a full path.
-	 * @param GraphName Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection.
+	 * @param GraphName Optional event, function or macro graph name, also of a collapsed graph; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection. Other graph types, for example animation graphs, are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPGraphDead(const FString& Asset, const FString& GraphName = TEXT(""));
@@ -1275,6 +1275,9 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Whitespace-only pin names are quoted exactly as shown by NodePins: `" " (-> Source:" ")`.
      * Preserve the spaces inside those quotes; they are engine pin names, not missing values.
      * To feed an existing node, copy its reader form header with its node ID, then add that input link.
+     * Such a form accepts links only. To change a value on an existing node, use EditTurboMCPGraphPatch.
+     * When several new nodes have one type ID, a link names its source by label, not by type ID.
+     * The text has at most 24000 characters.
      * Do not write a reverse link on a source output pin. Discover creation IDs with PreviewTurboMCPNodeType;
      * use PreviewTurboMCPNodePins for exact pin names. Native engine search IDs are not interchangeable.
      * In a function graph, use Function|Result for another Return; link execute from a reachable branch and set or link its result inputs.
@@ -1439,7 +1442,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
     
     static FString PreviewTurboMCPBindFunction(const FString& Asset,const FString& GraphName,const FString& TargetNodeId,const FString& TargetPin,const FString& FunctionName,const FString& ObjectNodeId = TEXT(""),const FString& ObjectPin = TEXT(""));
 
-    /** Preview growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save.
+    /** Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save.
      * Workflow: append a base node, read its ID, preview/grow, then connect new pins explicitly.
      * Existing pins and links are preserved. No shrink, compile or save. An equal target is a clean no-op.
      * @param Asset Blueprint asset path or unique name. Loading may execute project callbacks.
@@ -2203,7 +2206,7 @@ public:
 	 * Delete statically selected node groups and their links in one undo transaction; requires an idle editor outside PIE; does not compile or save.
 	 * Selection uses recognized entries and variable/call heuristics, not proof that nodes are unwanted or behaviorally irrelevant. Inspect the preview before editing; edit recomputes candidates.
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous values are refused; prefer a full path.
-	 * @param GraphName Optional event, function or macro graph name; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection.
+	 * @param GraphName Optional event, function or macro graph name, also of a collapsed graph; case-insensitive and trimmed. Omitted or empty selects EventGraph or the first available graph. Example: EventGraph. Specify a name to avoid fallback selection. Other graph types, for example animation graphs, are refused.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPGraphDead(const FString& Asset, const FString& GraphName = TEXT(""));
@@ -2305,7 +2308,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
 	/**
      * Add nodes and connections without deleting existing nodes; Placement=local searches nearby; Placement=outside uses space beyond existing bounds and may create long wires. Placement=per-anchor places each disconnected component near its own fixed connection, preserving existing nodes; missing or conflicting anchors and blocked local space refuse.
-     * Explicit links to occupied inputs can replace their current connections.
+     * A link to an input that already has a source replaces that link. The preview and the answer list each replaced link.
      * Does not change function signatures, compile, save or prove runtime behavior.
      * Preview validates a temporary graph; edit replans against the current graph.
      * A successful preview is not a reservation or a guarantee of later success.
@@ -2324,6 +2327,9 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Whitespace-only pin names are quoted exactly as shown by NodePins: `" " (-> Source:" ")`.
      * Preserve the spaces inside those quotes; they are engine pin names, not missing values.
      * To feed an existing node, copy its reader form header with its node ID, then add that input link.
+     * Such a form accepts links only. To change a value on an existing node, use EditTurboMCPGraphPatch.
+     * When several new nodes have one type ID, a link names its source by label, not by type ID.
+     * The text has at most 24000 characters.
      * Do not write a reverse link on a source output pin. Discover creation IDs with PreviewTurboMCPNodeType;
      * use PreviewTurboMCPNodePins for exact pin names. Native engine search IDs are not interchangeable.
      * In a function graph, use Function|Result for another Return; link execute from a reachable branch and set or link its result inputs.
@@ -2504,7 +2510,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
     
     static FString EditTurboMCPBindFunction(const FString& Asset,const FString& GraphName,const FString& TargetNodeId,const FString& TargetPin,const FString& FunctionName,const FString& ObjectNodeId = TEXT(""),const FString& ObjectPin = TEXT(""));
 
-    /** Edit growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save.
+    /** Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save.
      * Workflow: append a base node, read its ID, preview/grow, then connect new pins explicitly.
      * Existing pins and links are preserved. No shrink, compile or save. An equal target is a clean no-op.
      * @param Asset Blueprint asset path or unique name. Loading may execute project callbacks.
@@ -2591,12 +2597,12 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 
 
     /** Set one unconnected K2 input pin default; records an undo transaction and marks the Blueprint dirty; schema callbacks may run and object literals may load assets; does not explicitly compile or save.
-     * Validates the literal before editing and reads the pin back afterward. Successful changed/unchanged results identify the actual node, pin and normalized display value; display text is not serialized edit syntax. A failed read-back attempts to undo only this tool's transaction; restoration is not verified.
+     * Validates the literal before editing and reads the pin back afterward. Successful changed/unchanged results identify the actual node, pin and normalized display value; display text is not serialized edit syntax. A failed read-back undoes only this tool's transaction and compares the graph with its state before the edit; rollback=complete means that it is equal.
      * @param Asset Required Blueprint asset path or unique asset name accepted by the asset resolver; empty is invalid. Prefer a full path such as /Game/Blueprints/BP_Player.
      * @param GraphName Required graph name from the reader, such as EventGraph; matches the whole name without case sensitivity. Empty or ambiguous names are refused; whitespace is not trimmed.
      * @param NodeId Required reader node ID in the short or long form, or a bare node key of at least six hexadecimal digits; surrounding whitespace is trimmed. A key that matches more than one node is refused. Empty values, display labels and numeric indices are not supported.
      * @param PinName Required exact input pin name from the reader; case-sensitive and not trimmed. The pin must be unconnected, non-execution, non-orphaned and accept editable defaults; empty is not a default selector.
-     * @param Value Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. No value is supplied automatically.
+     * @param Value Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. An object or class path that does not load is refused; None clears the reference. A soft reference keeps the path of a missing asset, and the result says that the asset does not exist. No value is supplied automatically.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPPinDefault(const FString& Asset, const FString& GraphName,
