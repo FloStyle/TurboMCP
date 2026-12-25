@@ -1,0 +1,86 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+
+#pragma once
+#include "Engine/DataAsset.h"
+#include "Engine/DataTable.h"
+#include "TurboMCPDataAssetSafetyFixture.h"
+#include "TurboMCPValueFixture.generated.h"
+
+// Native fixtures of the value import tests. Production tools never use them.
+// Each default differs from zero, so a test sees a field that a write resets to its default or to zero.
+
+UENUM()
+enum class ETurboMCPValueKind : uint8
+{
+    First,
+    Second,
+};
+
+USTRUCT()
+struct FTurboMCPValueStats
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    int32 Count = 4;
+    UPROPERTY(EditAnywhere, Category="Test")
+    float Weight = 1.5f;
+};
+
+USTRUCT()
+struct FTurboMCPValueRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    int32 Health = 100;
+    UPROPERTY(EditAnywhere, Category="Test")
+    double Ratio = 0.5;
+    UPROPERTY(EditAnywhere, Category="Test")
+    bool bEnabled = true;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FName Tag = TEXT("DefaultTag");
+    UPROPERTY(EditAnywhere, Category="Test")
+    FString Label = TEXT("DefaultLabel");
+    UPROPERTY(EditAnywhere, Category="Test")
+    ETurboMCPValueKind Kind = ETurboMCPValueKind::Second;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPValueStats Stats;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<FTurboMCPValueStats> List;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FName, int32> Costs;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TObjectPtr<UObject> Icon;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TSoftObjectPtr<UObject> Soft;
+    UPROPERTY(Transient)
+    int32 Cache = 5;
+    UPROPERTY()
+    int32 Old_DEPRECATED = 6;
+};
+
+/** The constructor gives Stats.Count another value than the default of the struct. */
+UCLASS()
+class UTurboMCPValueAsset : public UDataAsset
+{
+    GENERATED_BODY()
+public:
+    UTurboMCPValueAsset() { Stats.Count = 40; }
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPValueStats Stats;
+};
+
+/** An owned child with the same difference, for UTurboMCPDataAssetSafetyFixture::Child. */
+UCLASS(EditInlineNew, DefaultToInstanced, Transient)
+class UTurboMCPValueChild : public UTurboMCPDataAssetSafetyChild
+{
+    GENERATED_BODY()
+public:
+    UTurboMCPValueChild() { Stats.Count = 40; }
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPValueStats Stats;
+};

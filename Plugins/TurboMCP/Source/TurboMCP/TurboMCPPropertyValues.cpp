@@ -166,6 +166,7 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	TArray<FPlannedValue> Planned;
 	Planned.Reserve(Requests.Num());
 	TArray<FString> Unknown;
+	TArray<FString> Notes;
 	for (const TPair<FString, FString>& Request : Requests)
 	{
 		FProperty* Property = FindFProperty<FProperty>(Target->GetClass(), FName(*Request.Key));
@@ -187,14 +188,14 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		// Import over a copy of the current value, so a struct field that the text does not name keeps its value.
 		Item.Requested = MakeUnique<FValue>(Property, Live);
 		FString Error;
-		if (!TurboMCPDataAssetValues::ImportValue(Property, Request.Value, Item.Requested->Get(), Target, Error))
+		if (!TurboMCPDataAssetValues::ImportValue(Property, Request.Value, Item.Requested->Get(), Target, Error, PPF_None, &Notes))
 		{
 			Problems.Add(FString::Printf(TEXT("%s: %s"), *Property->GetName(), *Error));
 			continue;
 		}
 		Item.BeforeText = Export(Property, Item.Before->Get(), Target);
 		Item.RequestedText = Export(Property, Item.Requested->Get(), Target);
-		Item.bUnchanged = Property->Identical(Live, Item.Requested->Get(), PPF_None);
+		Item.bUnchanged = TurboMCPDataAssetValues::SameValue(Property, Live, Item.Requested->Get());
 		Planned.Add(MoveTemp(Item));
 	}
 	if (!Unknown.IsEmpty())
@@ -227,9 +228,10 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 				continue;
 			}
 			const void* Live = Item.Property->ContainerPtrToValuePtr<void>(Target);
-			const bool bMatch = Item.Property->Identical(Live, Item.Requested->Get(), PPF_None);
+			const bool bMatch = TurboMCPDataAssetValues::SameValue(Item.Property, Live, Item.Requested->Get());
 			Out += FString::Printf(TEXT("\n  stored: %s\n  matches_request: %s"), *Export(Item.Property, Live, Target), bMatch ? TEXT("yes") : TEXT("no"));
 		}
+		for (const FString& Note : Notes) Out += TEXT("\nnote: ") + Note;
 		return Out;
 	};
 
@@ -278,9 +280,9 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	for (const FPlannedValue& Item : Planned)
 	{
 		if (!bTargetValid) break;
-		if (!Item.Property->Identical(Item.Property->ContainerPtrToValuePtr<void>(Target), Item.Requested->Get(), PPF_None)) ++Mismatches;
+		if (!TurboMCPDataAssetValues::SameValue(Item.Property, Item.Property->ContainerPtrToValuePtr<void>(Target), Item.Requested->Get())) ++Mismatches;
 		for (UObject* Instance : Item.Inheriting)
-			if (!IsValid(Instance) || !Item.Property->Identical(Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get(), PPF_None)) ++Mismatches;
+			if (!IsValid(Instance) || !TurboMCPDataAssetValues::SameValue(Item.Property, Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get())) ++Mismatches;
 	}
 	if (!bTargetValid || Mismatches > 0)
 	{
