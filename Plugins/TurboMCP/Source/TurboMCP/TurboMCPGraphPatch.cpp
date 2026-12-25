@@ -296,6 +296,81 @@ namespace
 		Edit.Line = InLine;
 		return Edit;
 	}
+
+	/** Lists each link that differs between the live graph and the scratch copy that ran the edits. */
+	void MeasureLinks(UEdGraph* InLiveGraph, const UEdGraph* InScratchGraph, FTurboMCPGraphPatch::FPlan& OutPlan)
+	{
+		TSet<FLinkId> LinksAfter;
+		CollectLinks(InScratchGraph, LinksAfter);
+		for (const FLinkId& Link : LinksAfter)
+		{
+			if (!OutPlan.LinksBefore.Contains(Link))
+			{
+				OutPlan.LinksAdded.Add(Measured(InLiveGraph, Link, RequestLine(OutPlan.Makes, Link)));
+			}
+		}
+		for (const FLinkId& Link : OutPlan.LinksBefore)
+		{
+			if (!LinksAfter.Contains(Link))
+			{
+				OutPlan.LinksRemoved.Add(Measured(InLiveGraph, Link, RequestLine(OutPlan.Breaks, Link)));
+			}
+		}
+		auto ByText = [](const FLinkEdit& A, const FLinkEdit& B) { return A.Describe() < B.Describe(); };
+		OutPlan.LinksAdded.Sort(ByText);
+		OutPlan.LinksRemoved.Sort(ByText);
+	}
+
+	/** A new class, object or text default can rebuild the pins of its node, and that can break a link. */
+	bool CanRebuildPins(const UEdGraphPin& InPin)
+	{
+		const FName Category = InPin.PinType.PinCategory;
+		return Category == UEdGraphSchema_K2::PC_Class || Category == UEdGraphSchema_K2::PC_SoftClass
+			|| Category == UEdGraphSchema_K2::PC_Object || Category == UEdGraphSchema_K2::PC_SoftObject
+			|| Category == UEdGraphSchema_K2::PC_Text;
+	}
+
+	/**
+	 * Lists the links that the literals of a text without link edits break. The graph copy is made only for a
+	 * changed literal that can rebuild a node with links. A copy that fails gives no list and no refusal: the
+	 * literals are valid, and the edit reports a link that it did not plan. A broken link is never a refusal.
+	 */
+	void MeasureLiteralLinks(UBlueprint* InBlueprint, UEdGraph* InGraph, FTurboMCPGraphPatch::FPlan& OutPlan)
+	{
+		const bool bMeasure = OutPlan.Updates.ContainsByPredicate([InGraph](const FTurboMCPGraphPatch::FUpdate& Update)
+		{
+			UEdGraphNode* Node = Update.bWouldChange ? TurboMCPGraphScratch::ByGuid(InGraph, Update.NodeGuid) : nullptr;
+			return Node != nullptr
+				&& Node->Pins.ContainsByPredicate([](const UEdGraphPin* Pin) { return Pin != nullptr && Pin->LinkedTo.Num() > 0; })
+				&& Update.Pins.ContainsByPredicate([Node](const TurboMCPGraphTextLex::FPinForm& Form)
+					{ const UEdGraphPin* Pin = PinByName(Node, Form.Name); return Pin != nullptr && CanRebuildPins(*Pin); });
+		});
+		if (!bMeasure) return;
+
+		TGuardValue<ITransaction*> SuppressScratchUndo(GUndo, nullptr);
+		TurboMCPGraphScratch::FCopy Scratch;
+		if (!Scratch.Init(InBlueprint, InGraph)) return;
+		for (const FTurboMCPGraphPatch::FUpdate& Update : OutPlan.Updates)
+		{
+			for (const TurboMCPGraphTextLex::FPinForm& Form : Update.Pins)
+			{
+				// Find the node again, because an earlier literal can rebuild it.
+				UEdGraphNode* Node = TurboMCPGraphScratch::ByGuid(Scratch.Graph, Update.NodeGuid);
+				bool bDifferent = false;
+				FString Error;
+				if (!SetLiteral(Scratch.Graph, PinByName(Node, Form.Name), Unquote(Form.Value), bDifferent, Error)) return;
+			}
+		}
+		// The engine can insert a conversion node when it makes a link again. The edit undoes such a patch, so the
+		// preview must not announce it as possible.
+		if (Scratch.Graph->Nodes.Num() != InGraph->Nodes.Num())
+		{
+			OutPlan.Refusals.Add(TEXT("the literal makes the engine add or remove a node to keep a link, and Patch does not support that."));
+			return;
+		}
+		CollectLinks(InGraph, OutPlan.LinksBefore);
+		MeasureLinks(InGraph, Scratch.Graph, OutPlan);
+	}
 }
 
 bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphName,
@@ -423,7 +498,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		}
 	}
 
-	// ---- 4. THE LINK EDITS, EACH END RESOLVED BY THE SHARED NODE ID RULE ------------------------------
+	// The link edits. The shared node ID rule resolves each end.
 	for (const TurboMCPGraphTextLex::FLine& Line : TurboMCPGraphTextLex::SplitLines(InText))
 	{
 		FString Directive = Line.Text.TrimStartAndEnd();
@@ -534,8 +609,6 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		return true;
 	}
 
-	// ---- 5. THE LITERALS AND THE LINKS, IN THE ORDER OF THE EDIT ---------------------------------------
-	//
 	// With link edits, a scratch copy runs breaks, literals and makes as the edit does. A literal can rebuild
 	// pins that a later make uses. The scratch work records nothing in an undo transaction.
 	const bool bLinkEdits = OutPlan.HasLinkEdits();
@@ -551,9 +624,6 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 			return false;
 		}
 		Target = Scratch.Graph;
-		// A node callback can mark its Blueprint as structurally modified. That rebuilds the skeleton class, which
-		// the scratch owner shares with the live Blueprint. The engine skips the rebuild in this state.
-		Scratch.Owner->Status = BS_BeingCreated;
 		const UEdGraphSchema* Schema = Target->GetSchema();
 		for (const FLinkEdit& Break : OutPlan.Breaks)
 		{
@@ -584,8 +654,13 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		}
 	}
 
-	if (!bLinkEdits || OutPlan.Refusals.Num() > 0)
+	if (OutPlan.Refusals.Num() > 0)
 	{
+		return true;
+	}
+	if (!bLinkEdits)
+	{
+		MeasureLiteralLinks(Blueprint, Graph, OutPlan);
 		return true;
 	}
 
@@ -650,25 +725,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		return true;
 	}
 
-	TSet<FLinkId> LinksAfter;
-	CollectLinks(Target, LinksAfter);
-	for (const FLinkId& Link : LinksAfter)
-	{
-		if (!OutPlan.LinksBefore.Contains(Link))
-		{
-			OutPlan.LinksAdded.Add(Measured(Graph, Link, RequestLine(OutPlan.Makes, Link)));
-		}
-	}
-	for (const FLinkId& Link : OutPlan.LinksBefore)
-	{
-		if (!LinksAfter.Contains(Link))
-		{
-			OutPlan.LinksRemoved.Add(Measured(Graph, Link, RequestLine(OutPlan.Breaks, Link)));
-		}
-	}
-	auto ByText = [](const FLinkEdit& A, const FLinkEdit& B) { return A.Describe() < B.Describe(); };
-	OutPlan.LinksAdded.Sort(ByText);
-	OutPlan.LinksRemoved.Sort(ByText);
+	MeasureLinks(Graph, Target, OutPlan);
 	return true;
 }
 
@@ -702,9 +759,7 @@ FString FTurboMCPGraphPatch::RenderPreview(const FPlan& InPlan)
 	const TArray<FString> AllRefusals = InPlan.AllRefusals();
 	const bool bRefused = AllRefusals.Num() > 0;
 
-	// THE COUNT THAT MATTERS FOR `T-WRITE-5`, STATED IN THE PREVIEW SO A CALLER CAN SEE IT BEFORE WRITING:
-	// a patch that would touch more nodes than the caller intended is visible here rather than after the fact.
-	// A node changes when a literal of it differs or when a link of it is added or removed.
+	// Count the changed nodes here, so that the caller sees an unexpected node before the edit. A changed literal or link changes its node.
 	TSet<FString> ChangedKeys;
 	if (!bRefused)
 	{
@@ -731,7 +786,7 @@ FString FTurboMCPGraphPatch::RenderPreview(const FPlan& InPlan)
 			Out += FString::Printf(TEXT("\n    would CHANGE  %s  %s  %d submitted pin value(s)"),
 				*Update.Key, *Update.ClassName, Update.Pins.Num());
 		}
-		if (InPlan.HasLinkEdits())
+		if (InPlan.HasLinkEdits() || InPlan.LinksAdded.Num() > 0 || InPlan.LinksRemoved.Num() > 0)
 		{
 			Out += FString::Printf(TEXT("\n%d link(s) would be made, %d link(s) would be broken"),
 				InPlan.LinksAdded.Num(), InPlan.LinksRemoved.Num());
@@ -812,11 +867,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		return false;
 	}
 
-	// ---- 1. EVERY NODE'S ID, EVERY LINK AND THE DESCRIBED PIN VALUES, BEFORE THE WRITE ---------------------
-	//
-	// TAKEN BEFORE ANYTHING IS TOUCHED, because `T-WRITE-5` is a claim about what CHANGED and the only way to
-	// measure a change is to have the state it is a change FROM. A tool that reports its own change set proves
-	// nothing; the sets below are what the report is computed from, and what a rollback is verified against.
+	// Record the state before the change. The report and the rollback check compare against it.
 	const int32 NodesBefore = Graph->Nodes.Num();
 	const TSet<FGuid> GuidsBefore = CollectNodes(Graph);
 	auto SameNodes = [&]() -> bool
@@ -862,11 +913,11 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 	}
 
     // Validate every requested default before opening a transaction. A repeated
-    // patch must not dirty a clean package or add an empty undo entry. When links
-    // change, the plan ran the literals on the scratch copy after the breaks.
+    // patch must not dirty a clean package or add an empty undo entry. When link edits
+    // change links, the plan ran the literals on the scratch copy after the breaks.
     const bool bLinkChanges = InPlan.LinksAdded.Num() > 0 || InPlan.LinksRemoved.Num() > 0;
-    bool bNeedsWrite = bLinkChanges;
-    if (!bLinkChanges)
+    bool bNeedsWrite = InPlan.HasLinkEdits() && bLinkChanges;
+    if (!bNeedsWrite)
     {
         for (const FUpdate& Update : InPlan.Updates)
         {
@@ -892,7 +943,6 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
         return true;
     }
 
-	// ---- 2. ONE OWNED TRANSACTION ---------------------------------------------------------------------
 	UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
 	if (Buffer == nullptr || !GEditor->CanTransact())
 	{
@@ -969,7 +1019,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 	}
 	const UEdGraphSchema* Schema = Graph->GetSchema();
 
-	// ---- 3. BREAKS, THEN LITERALS, THEN MAKES: THE ORDER THE PLAN CHECKED ----------------------------
+	// The plan checked this order: breaks, then literals, then makes.
 	for (const FLinkEdit& Break : InPlan.Breaks)
 	{
 		UEdGraphPin* From = nullptr;
@@ -1054,14 +1104,12 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 	for (const FLinkEdit& Link : InPlan.LinksRemoved) Expected.Remove(Link.Link);
 	for (const FLinkEdit& Link : InPlan.LinksAdded) Expected.Add(Link.Link);
 	const bool bLinksAsPlanned = SameLinks(LinksAfter, Expected);
-	// A text without link edits has no planned links. A literal on a class pin can still rebuild linked pins, and
-	// the report names that side effect.
+	// A text without link edits asks for no link. A link change that the preview did not measure is a warning there.
 	if (!bLinksAsPlanned && InPlan.HasLinkEdits())
 	{
 		return Fail(TEXT("the link read-back differs from the plan"));
 	}
 
-	// ---- 4. MARK DIRTY WITHOUT COMPILING, THEN READ BACK AND MEASURE THE CHANGE ---------------------------------------------
 	if (bLinkChanges)
 	{
 		Graph->NotifyGraphChanged();
@@ -1069,8 +1117,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 	// Compile is explicit and must run after the edit transaction ends.
 
-	// THE READ BACK IS THE CHECK THAT MATTERS MOST, because `T-WRITE-5` is a claim about WHICH nodes changed and
-	// a tool's own summary is not evidence for it.
+	// Read the graph back: a patch must not add or remove a node.
 	if (!SameNodes())
 	{
 		return Fail(TEXT("node-set verification failed: a patch may neither add nor remove a node"));
@@ -1086,16 +1133,13 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		}
 	}
 
-	// ---- 5. THE REPORT, FIRST LINE `changed` OR `unchanged` --------------------------------------------
 	const bool bChanged = ActuallyChanged.Num() > 0;
 	FString Out = FString::Printf(TEXT("%s: patched %s in %s : %d node(s) changed, %d pin value(s) written, %d link(s) made, %d link(s) broken"),
 		bChanged ? TEXT("changed") : TEXT("unchanged"),
 		*InPlan.Append.GraphName, *InPlan.Append.Asset, ActuallyChanged.Num(), PinsWritten,
 		InPlan.LinksAdded.Num(), InPlan.LinksRemoved.Num());
 
-	// THE NODES THAT CHANGED, BY KEY. This is what `T-WRITE-5` is measured against, and a list rather than a
-	// count because a count cannot show that the RIGHT two nodes moved. The verb and the list are derived from the
-	// SAME value so they cannot disagree.
+	// List the keys, because a count does not show which nodes changed.
 	if (bChanged)
 	{
 		Out += TEXT("\nchanged, by key:");
@@ -1117,7 +1161,6 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		Out += TEXT("\nno node changed, so there is nothing to list: every pin the text describes already held the value it gives");
 	}
 
-	// THE COUNT THAT MATTERS FOR THE ACCEPTANCE ROW, STATED AS A NUMBER A SUITE CAN PARSE.
 	Out += FString::Printf(TEXT("\n%d node(s) named by the text, %d node(s) changed, %d left alone"),
 		InPlan.Updates.Num(), ActuallyChanged.Num(), InPlan.NodeCountBefore - ActuallyChanged.Num());
 	Out += TEXT("\nthe read back matches: every other node is still there, and no node was added.");

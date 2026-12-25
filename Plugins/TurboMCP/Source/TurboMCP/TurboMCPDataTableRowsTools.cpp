@@ -174,6 +174,8 @@ namespace
 				Error.StartsWith(TEXT("unchanged:")) ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
 		}
 
+		if (OutReport.StartsWith(TEXT("unchanged:"))) return OutReport;
+
 		FString Summary = PreviewText(Table, Plan);
         Summary.ReplaceInline(TEXT("items the edit would change"), TEXT("requested field changes"));
         Summary.ReplaceInline(TEXT("rows the edit would REMOVE"), TEXT("requested row removals"));

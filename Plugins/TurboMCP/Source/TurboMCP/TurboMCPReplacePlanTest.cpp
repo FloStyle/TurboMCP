@@ -223,6 +223,11 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Object default is rendered by exact object path"), Export.Contains(GetDefault<UKismetTextLibrary>()->GetPathName()));
     const FString TextFormTag = TEXT(" ; ") + Id(*TextSource) + TEXT("\n");
     TestEqual(TEXT("Shared pure node emitted exactly once"), Export.Replace(*TextFormTag, TEXT("")).Len(), Export.Len() - TextFormTag.Len());
+    // G02T: each consumer reads the source pin of that one definition.
+    const FString SharedEdge = TEXT("(-> ") + Id(*TextSource) + TEXT(":\"ReturnValue\")");
+    TestEqual(TEXT("G02T: the shared pure node has two source-pin edges"),
+        (Export.Len() - Export.Replace(*SharedEdge, TEXT("")).Len()) / SharedEdge.Len(), 2);
+    TestEqual(TEXT("G02T: the live source pin has the same two links"), TextSource->FindPinChecked(TEXT("ReturnValue"))->LinkedTo.Num(), 2);
     const FString TargetTag = TEXT(" ; ") + Id(*Target) + TEXT("\n");
     const int32 Tag = Export.Find(TargetTag, ESearchCase::CaseSensitive);
     if (!TestTrue(TEXT("Exact target form exists"), Tag != INDEX_NONE)) return false;

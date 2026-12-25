@@ -47,19 +47,19 @@ bool FTurboMCPNodeIdMemberNameCaseTest::RunTest(const FString& Parameters)
     const FString Asset = BP->GetPathName();
     const FString FunctionName = Function->GetName();
 
-    // Another letter case finds the one declaration.
-    auto ExpectFound = [&](const TCHAR* Tool, const FString& Result)
+    // Another letter case finds the one declaration, so the tool gives its normal preview.
+    auto ExpectFound = [&](const TCHAR* Tool, const FString& Result, const TCHAR* Start)
     {
         AddInfo(FString::Printf(TEXT("%s: %s"), Tool, *Result.Left(400)));
-        TestFalse(FString::Printf(TEXT("%s finds a name in another letter case"), Tool),
-            Result.Contains(TEXT("not found")) || Result.Contains(TEXT("must match")) || Result.Contains(TEXT("differ only in letter case")));
+        TestTrue(FString::Printf(TEXT("%s finds a name in another letter case"), Tool), Result.StartsWith(Start));
     };
-    ExpectFound(TEXT("PreviewTurboMCPVariableRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("health")));
+    ExpectFound(TEXT("PreviewTurboMCPVariableRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("health")), TEXT("preview: Remove one unused owned variable"));
     TestTrue(TEXT("Variable remove previews the member"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("HEALTH")).StartsWith(TEXT("preview:")));
-    ExpectFound(TEXT("PreviewTurboMCPVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("hEALTH"), TEXT("Vitality")));
-    ExpectFound(TEXT("PreviewTurboMCPVariableFlags"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableFlags(Asset, TEXT("health"), TEXT("true"), TEXT(""), TEXT("")));
-    ExpectFound(TEXT("PreviewTurboMCPLocalVariableRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRemove(Asset, FunctionName, TEXT("count")));
-    ExpectFound(TEXT("PreviewTurboMCPLocalVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("COUNT"), TEXT("Total")));
+    ExpectFound(TEXT("PreviewTurboMCPVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("hEALTH"), TEXT("Vitality")), TEXT("preview: Rename one owned member"));
+    ExpectFound(TEXT("PreviewTurboMCPVariableFlags"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableFlags(Asset, TEXT("health"), TEXT("true"), TEXT(""), TEXT("")),
+        TEXT("unchanged\npreview: declaration flag changes"));
+    ExpectFound(TEXT("PreviewTurboMCPLocalVariableRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRemove(Asset, FunctionName, TEXT("count")), TEXT("preview: Remove one unused local declaration"));
+    ExpectFound(TEXT("PreviewTurboMCPLocalVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("COUNT"), TEXT("Total")), TEXT("preview: Rename local "));
 
     // A token holds the declared name, so the edit can use another letter case than the preview.
     auto TokenOf = [&](const FString& Preview)

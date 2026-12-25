@@ -24,6 +24,7 @@
 #include "Components/Widget.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_Timeline.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_VariableSet.h"
 #include "Internationalization/Text.h"
@@ -45,6 +46,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
@@ -248,6 +251,44 @@ namespace
         else Node->VariableReference.SetLocalMember(Entry.InputName,Entry.InputScope,FGuid());
         Node->CreatePin(EGPD_Output,Entry.InputType,Entry.InputName);
         Graph->AddNode(Node,false,false);
+        return Node;
+    }
+
+    // A stock spawner can write to the Blueprint that owns the graph: a timeline or a component template in the
+    // generated class, a name counter, the dirty flag, a skeleton rebuild. A probe or a scratch copy must leave none.
+    UEdGraphNode* InvokeWithoutTrace(const FEntry& Entry, UEdGraph* Graph)
+    {
+        UBlueprint* Owner = FBlueprintEditorUtils::FindBlueprintForGraphChecked(Graph);
+        if (Entry.Spawner->NodeClass == UK2Node_Timeline::StaticClass())
+        {
+            // The timeline spawner also renames conflicting variables of loaded child Blueprints. A new timeline has
+            // no track, so the node has the same pins without its template.
+            UK2Node_Timeline* Node = NewObject<UK2Node_Timeline>(Graph);
+            Node->CreateNewGuid();
+            Node->TimelineName = FBlueprintEditorUtils::FindUniqueTimelineName(Owner);
+            Node->AllocateDefaultPins();
+            Graph->AddNode(Node, false, false);
+            return Node;
+        }
+        TGuardValue<ITransaction*> SuppressUndo(GUndo, nullptr);
+        // The engine skips the skeleton rebuild and the modified state of a Blueprint in this status.
+        TGuardValue<TEnumAsByte<EBlueprintStatus>> SuppressRebuild(Owner->Status, BS_BeingCreated);
+        UPackage* Package = Owner->GetOutermost();
+        const bool bDirtyBefore = Package->IsDirty();
+        const TArray<TObjectPtr<UActorComponent>> TemplatesBefore = Owner->ComponentTemplates;
+        const TMap<FName, int32> NameIndexBefore = Owner->ComponentTemplateNameIndex;
+        const FBlueprintActionInfo ActionInfo(Entry.Owner, Entry.Spawner);
+        UEdGraphNode* Node = Entry.Spawner->Invoke(Graph, ActionInfo.GetBindings(), FVector2D::ZeroVector);
+        for (UActorComponent* Template : Owner->ComponentTemplates)
+            if (Template && !TemplatesBefore.Contains(Template))
+            {
+                // The generated class must not keep the object, because a save or a later name search would find it.
+                Template->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+                Template->MarkAsGarbage();
+            }
+        Owner->ComponentTemplates = TemplatesBefore;
+        Owner->ComponentTemplateNameIndex = NameIndexBefore;
+        if (!bDirtyBefore) Package->SetDirtyFlag(false);
         return Node;
     }
 
@@ -659,9 +700,9 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
         }
         if(Entry.bDesignerGetter || !Entry.InputScope.IsEmpty()) return CreateInputGetter(Entry,ProbeGraph);
         if (Entry.BoundDelegate) return CreateBoundEvent(Entry, ProbeGraph);
-		FBlueprintActionInfo ActionInfo(Entry.Owner, Entry.Spawner);
-		UEdGraphNode* Spawned = Entry.Spawner->Invoke(ProbeGraph, ActionInfo.GetBindings(),
-			FVector2D::ZeroVector);
+		UEdGraphNode* Spawned = InvokeWithoutTrace(Entry, ProbeGraph);
+		// An event spawner returns the existing node of the Blueprint, so no probe uses this graph.
+		if (Spawned == nullptr || Spawned->GetGraph() != ProbeGraph) ProbeGraph->MarkAsGarbage();
 		if (Spawned == nullptr)
 		{
 			OutNote = FString::Printf(TEXT("the engine's spawner for '%s' returned no node, so it declined to build one in this context"), *InTypeId);
@@ -669,6 +710,7 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
         if (Spawned && !VerifyVariableIdentity(Entry, Spawned, OutNote))
         {
             Spawned->DestroyNode();
+            ProbeGraph->MarkAsGarbage();
             return nullptr;
         }
 		return Spawned;
@@ -688,6 +730,19 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
             OutNote += TEXT(" Supported self-reference creation ID(s): ") + FString::Join(Suggestions, TEXT(", ")) + TEXT(".");
     }
 	return nullptr;
+}
+
+void FTurboMCPNodeType::RetireProbe(UEdGraphNode* InProbe)
+{
+	UEdGraph* ProbeGraph = InProbe ? InProbe->GetGraph() : nullptr;
+	UBlueprint* Owner = ProbeGraph && ProbeGraph->HasAnyFlags(RF_Transient) ? Cast<UBlueprint>(ProbeGraph->GetOuter()) : nullptr;
+	if (Owner == nullptr) return;
+	// An event probe can be the existing node of a graph that the Blueprint owns.
+	TArray<UEdGraph*> Graphs;
+	Owner->GetAllGraphs(Graphs);
+	if (Graphs.Contains(ProbeGraph)) return;
+	InProbe->MarkAsGarbage();
+	ProbeGraph->MarkAsGarbage();
 }
 
 FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
@@ -754,7 +809,9 @@ FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
             return OutNode ? ESpawnResult::Spawned : ESpawnResult::SpawnerDeclined;
         }
 		FBlueprintActionInfo ActionInfo(Entry.Owner, Entry.Spawner);
-		UEdGraphNode* Spawned = Entry.Spawner->Invoke(InGraph, ActionInfo.GetBindings(), FVector2D::ZeroVector);
+		// Only a scratch copy has a separate discovery graph, and it shares its generated class with the live Blueprint.
+		UEdGraphNode* Spawned = DiscoveryGraph ? InvokeWithoutTrace(Entry, InGraph)
+			: Entry.Spawner->Invoke(InGraph, ActionInfo.GetBindings(), FVector2D::ZeroVector);
 		if (Spawned == nullptr)
 		{
 			OutNote = FString::Printf(TEXT("the engine's spawner for '%s' returned no node, so it declined to build one in this graph"), *InTypeId);
@@ -1221,6 +1278,7 @@ bool FTurboMCPNodePins::Plan(const FString& InAsset, const FString& InGraphName,
 		OutError = Note.IsEmpty() ? TEXT("the node could not be built") : Note;
 		return false;
 	}
+	ON_SCOPE_EXIT { FTurboMCPNodeType::RetireProbe(Probe); };
 
 	// PURITY AND LATENCY come from the node rather than from the id's shape.
 	if (const UK2Node* K2 = Cast<UK2Node>(Probe))

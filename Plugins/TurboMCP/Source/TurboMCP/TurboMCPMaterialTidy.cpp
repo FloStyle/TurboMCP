@@ -475,7 +475,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing changed.");
 
 	const FString WiringBefore = ConnectionSnapshot(Current, false);
-	const TArray<FString> CompileErrorsBefore = UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
+	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
 	// Group geometry edits in a transaction; failure paths request undo without certifying restoration.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialTidy", "TurboMCP: tidy a material"), nullptr);

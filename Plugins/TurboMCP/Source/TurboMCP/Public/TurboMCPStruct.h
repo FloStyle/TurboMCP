@@ -93,7 +93,7 @@ public:
 		/** The tooltip, or empty. Set through `ChangeVariableTooltip`. */
 		FString Tooltip;
 
-		/** The category, or empty. Written onto the description's `Category`. */
+		/** The display category, or empty. It is the `Category` metadata of the field, not its pin type. */
 		FString Category;
 	};
 
