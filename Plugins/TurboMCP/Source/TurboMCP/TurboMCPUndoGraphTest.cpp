@@ -18,7 +18,7 @@
 
 namespace TurboMCPUndoGraphTest
 {
-	UK2Node_CallFunction* AddCall(UEdGraph* Graph, int32 X, UClass* Library, const TCHAR* Function)
+	UK2Node_CallFunction* AddCallNode(UEdGraph* Graph, int32 X, UClass* Library, const TCHAR* Function)
 	{
 		return FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Graph, X, [Library, Function](UK2Node_CallFunction* Node)
 		{
@@ -26,7 +26,7 @@ namespace TurboMCPUndoGraphTest
 		});
 	}
 
-	UK2Node_CustomEvent* AddEvent(UEdGraph* Graph, int32 X, const TCHAR* Name)
+	UK2Node_CustomEvent* AddEventNode(UEdGraph* Graph, int32 X, const TCHAR* Name)
 	{
 		return FTurboMCPUndoTestFixture::AddNode<UK2Node_CustomEvent>(Graph, X, [Name](UK2Node_CustomEvent* Node)
 		{
@@ -77,7 +77,7 @@ bool FTurboMCPUndoGraphTest::RunTest(const FString& Parameters)
 	TArray<FString> Pure;
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
-		UK2Node_CallFunction* const Node = AddCall(Format, 320 + Index * 320, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"));
+		UK2Node_CallFunction* const Node = AddCallNode(Format, 320 + Index * 320, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"));
 		Node->NodePosY = 160;
 		Node->FindPinChecked(TEXT("B"))->DefaultValue = FString::FromInt(Index + 1);
 		TestTrue(TEXT("Chain link"), Schema->TryCreateConnection(Previous, Node->FindPinChecked(TEXT("A"))));
@@ -96,10 +96,10 @@ bool FTurboMCPUndoGraphTest::RunTest(const FString& Parameters)
 
 	// GraphCollapse of execution nodes and a math expression, which owns a graph below its source graph.
 	UEdGraph* const Work = AddPage(Blueprint, TEXT("Work"));
-	UK2Node_CustomEvent* const Start = AddEvent(Work, 0, TEXT("StartWork"));
-	UK2Node_CallFunction* const Delay = AddCall(Work, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
-	UK2Node_CallFunction* const Text = AddCall(Work, 200, UKismetStringLibrary::StaticClass(), TEXT("Conv_DoubleToString"));
-	UK2Node_CallFunction* const Last = AddCall(Work, 900, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	UK2Node_CustomEvent* const Start = AddEventNode(Work, 0, TEXT("StartWork"));
+	UK2Node_CallFunction* const Delay = AddCallNode(Work, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	UK2Node_CallFunction* const Text = AddCallNode(Work, 200, UKismetStringLibrary::StaticClass(), TEXT("Conv_DoubleToString"));
+	UK2Node_CallFunction* const Last = AddCallNode(Work, 900, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
 	UK2Node_MathExpression* const Math = FTurboMCPUndoTestFixture::AddNode<UK2Node_MathExpression>(Work, 0, [](UK2Node_MathExpression*) {});
 	Math->NodePosY = 300;
 	Math->OnRenameNode(TEXT("1.5 + 2.5"));
@@ -183,14 +183,14 @@ bool FTurboMCPUndoGraphTransferTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Source function"), Announce)) return false;
 	TArray<UK2Node_FunctionEntry*> Entries;
 	Announce->GetNodesOfClass(Entries);
-	UK2Node_CallFunction* const Print = AddCall(Announce, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	UK2Node_CallFunction* const Print = AddCallNode(Announce, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
 	TestTrue(TEXT("Function body link"), Schema->TryCreateConnection(Entries[0]->FindPinChecked(UEdGraphSchema_K2::PN_Then), Print->GetExecPin()));
 
 	UEdGraph* const Page = AddPage(Source, TEXT("Work"));
-	UK2Node_CallFunction* const EventPrint = AddCall(Page, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
-	TestTrue(TEXT("Event body link"), Schema->TryCreateConnection(AddEvent(Page, 0, TEXT("OnWork"))->FindPinChecked(UEdGraphSchema_K2::PN_Then), EventPrint->GetExecPin()));
+	UK2Node_CallFunction* const EventPrint = AddCallNode(Page, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	TestTrue(TEXT("Event body link"), Schema->TryCreateConnection(AddEventNode(Page, 0, TEXT("OnWork"))->FindPinChecked(UEdGraphSchema_K2::PN_Then), EventPrint->GetExecPin()));
 	// The target has an empty declaration of the event, which the transfer replaces.
-	AddEvent(AddPage(Target, TEXT("Work")), 0, TEXT("OnWork"));
+	AddEventNode(AddPage(Target, TEXT("Work")), 0, TEXT("OnWork"));
 	FKismetEditorUtilities::CompileBlueprint(Source);
 	FKismetEditorUtilities::CompileBlueprint(Target);
 
