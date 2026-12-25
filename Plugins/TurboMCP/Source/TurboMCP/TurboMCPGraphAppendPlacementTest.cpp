@@ -1659,7 +1659,7 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
                     // test hook reaches the failure after authorized tail movement.
                     FailurePlan.Nodes[0].TypeId = TEXT("MissingInsertionFixtureType");
                     TestFalse(TEXT("Spawner failure aborts insertion after movement"), FTurboMCPGraphAppend::ExecuteGraph(
-                        FailurePlan, Fixture.Blueprint, Graph, FailureReport, FailureError, false, false));
+                        FailurePlan, Fixture.Blueprint, Graph, FailureReport, FailureError, false));
                     AddInfo(FailureError);
                     TestTrue(TEXT("Failed insertion restores graph and comment dimensions"), SameGraph(BeforeFailure, CaptureGraph(Graph)));
                     TestEqual(TEXT("Failed insertion restores dirty state"), Fixture.Package->IsDirty(), DirtyBeforeFailure);
