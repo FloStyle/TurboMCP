@@ -30,7 +30,7 @@ namespace TurboMCPNameLength
 
 	/**
 	 * True when `FProperty::ImportText_Direct` can read the text without a name that is too long.
-	 * A string or a text has no limit. In a struct or a map, each part of the text has the limit.
+	 * A string or a text has no limit, also as a struct field or a container element.
 	 */
 	bool FitsImport(const FProperty& InProperty, const FString& InText);
 
