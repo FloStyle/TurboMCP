@@ -49,6 +49,7 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
         Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
         Graph->AddNode(Node, false, false);
         Node->CreateNewGuid();
+        Node->PostPlacedNewNode(); // An undo reconstructs the node and sets the same DevelopmentOnly state.
         Node->AllocateDefaultPins();
         Node->NodePosX = X;
         return Node;
