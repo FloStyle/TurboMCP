@@ -447,7 +447,7 @@ public:
 	static FString ReadTurboMCPMaterialLabels(const FString& Asset);
 
 	/**
-	 * Read material parameters and connected output trees, or the dedicated instance report. Loads the asset; no explicit edit, compile or save. TokenBudget is advisory, not a hard cap.
+	 * Read material parameters and connected output trees, or the dedicated instance report. A link names the output and channels that it reads when these are not the full first output, e.g. $1a2b3c:R or :[RGB]. Loads the asset; no explicit edit, compile or save. TokenBudget is advisory, not a hard cap.
 	 * @param Asset Required Material, Material Function or constant Material Instance path or unique short name. Empty/unresolved values are refused; e.g. /Game/Tests/M_TurboMCPFixture.
 	 * @param bIncludeInstanceOverrides Required boolean. true permits constant Material Instances and reports their parent chain, overrides and inherited values; false refuses instances with parent guidance. Ignored for base materials/functions.
 	 * @param TokenBudget Required integer advisory threshold in estimated tokens, e.g. 3000. Zero or negative disables the overrun warning. Output is not capped or reduced to this threshold; use Trace to narrow large graphs.
@@ -459,7 +459,7 @@ public:
 		int32 TokenBudget);
 
 	/**
-	 * Read one connected material output tree and its label definitions; unused-expression findings consider all connected outputs. No explicit edit, compile or save. TokenBudget is advisory, not a hard cap.
+	 * Read one connected material output tree and its label definitions; unused-expression findings consider all connected outputs. A link names the output and channels that it reads when these are not the full first output, e.g. $1a2b3c:R or :[RGB]. No explicit edit, compile or save. TokenBudget is advisory, not a hard cap.
 	 * @param Asset Required Material or Material Function path or unique short name, e.g. /Game/Tests/M_TurboMCPFixture. Empty/unresolved assets are refused. Instances have no expression graph; read their parent or use ReadTurboMCPMaterialInstance.
 	 * @param OutputProperty Required connected output identifier from MaterialLoad, e.g. MP_BaseColor. Empty or unconnected output is refused; use MaterialLoad to discover connected outputs.
 	 * @param TokenBudget Required integer advisory threshold in estimated tokens, e.g. 3000. Zero or negative disables the overrun warning. Output is not capped or reduced to this threshold; use Trace to narrow large graphs.
@@ -1126,7 +1126,7 @@ public:
 	/** Inspect repeated computed outputs, stable input-array counts and stock loop indexes in a Blueprint function; candidates and exclusions are advisory. Preview does not edit, compile or save. Edit supports stable scalar arithmetic at entry, explicitly selected immutable input-array counts at entry and scalar indexes at LoopBody after dominance, Completed, reference and lifetime checks; a clean compile baseline is required.
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
      * @param Asset Required Blueprint asset path or unique asset name, for example /Game/Blueprints/BP_Player; surrounding whitespace is trimmed and empty is refused. Prefer a full path to avoid ambiguity.
-     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. Pass empty to select the first function graph in the Blueprint's stored order; the result names the selected graph. Prefer an explicit name.
+     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. An empty name is refused, and the answer lists the function graphs.
      * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1557,8 +1557,8 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 		const FString& Text);
 
 	/**
-	 * Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions or instances.
-	 * Uses estimated expression sizes. Matching expression identities and compile errors do not prove identical rendered output.
+	 * Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions, instances or materials with a collapsed graph.
+	 * A comment box that Tidy did not write stays in place, also when its expressions move out; the answer lists each such box. Uses estimated expression sizes. Matching expression identities and connections do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; name their parent explicitly.
 	 * @param Force Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty.
 	 */
@@ -1568,7 +1568,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 		const FString& Force = TEXT(""));
 
 	/**
-	 * Plan named reroutes for exact material outputs read by multiple expressions. Loads the Material but does not compile, change connections or save. Material functions and instances are refused.
+	 * Plan named reroutes for exact material outputs read by multiple expressions; a material with a collapsed graph is refused. Loads the Material but does not compile, change connections or save. Material functions and instances are refused.
 	 * Names use parameter/caption and output context. One exact output and mask must have at least two distinct direct readers; existing named-reroute readers are left alone. Existing positions are preserved; new nodes use conservative collision bounds, not full graph tidy or comment containment. Edit replans current state and compiles only when changing it. Compiler and identity checks do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; explicitly name the parent to edit its graph.
 	 */
@@ -1577,7 +1577,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 		const FString& Asset);
 
 	/**
-	 * Plan material label and reroute cleanup using the loaded graph. Does not compile, change graph data or save.
+	 * Plan material label and reroute cleanup using the loaded graph; a material with a collapsed graph is refused. Does not compile, change graph data or save.
 	 * Uses existing comment boxes as blocks. Adds labels for values read by multiple blocks, merges repeated usages per block, and removes eligible internal reroutes. Existing node positions are preserved; new usages need free space inside their block. This is cleanup, not full graph layout. Edit rebuilds the plan from current state; request another preview if the material changed. Compile and identity checks do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances and material functions are refused. For an instance, explicitly name its parent material. Blocks are existing comment boxes; this tool does not create boxes or perform a full graph layout.
 	 */
@@ -1633,7 +1633,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 		const FString& MemberKind);
 
 	/** Inspect a proposed user-defined struct; type resolution may load referenced assets; does not create, compile or save the struct.
-     * Existing assets are refused. Preview validates field syntax and resolves types, but does not guarantee creation or validate every default. Edit lists observed fields; defaults and metadata are not fully verified. Failures may leave a partial unsaved asset; inspect before saving or retrying.
+     * Existing assets are refused. Preview validates field syntax, types and defaults, but does not guarantee creation. Edit lists observed fields; defaults and metadata are not fully verified. Failures may leave a partial unsaved asset; inspect before saving or retrying.
      * @param Path Required new package path including the asset name, such as /Game/Structs/S_Item; no object suffix or file extension. Whitespace is trimmed; empty, invalid and relative paths are refused. No automatic path is chosen.
      * @param Fields Required comma-separated Name: Type declarations, such as Count: int, default=1, Label: text, tooltip=Item label. Options default=, tooltip= and category= attach to the preceding field and may appear once each. Empty input is refused; empty option values are skipped during creation. Names must be unique ignoring case. Types include bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable struct/enum paths; array<T>, set<T>, map<K,V>; a full class path denotes an object reference, for example Array</Script/Engine.SoundBase>. Nested containers are refused and set elements/map keys must be hashable. Use Unreal literal syntax for defaults; plain top-level commas delimit fields or options.
      */
@@ -1641,9 +1641,9 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	static FString PreviewTurboMCPStructNew(const FString& Path, const FString& Fields);
 
 	/** Inspect proposed struct field edits; loads the struct and referenced types and queries source-control status; does not edit, compile, check out or save the struct.
-     * Removal consent counts only loaded dependent assets, not all project references. Checkout failure is reported but does not block the in-memory edit. A failed operation may leave earlier changes applied; no automatic rollback is performed. Inspect the returned fields and dependent assets before saving.
+     * Removal consent counts only loaded dependent assets, not all project references. Checkout failure is reported but does not block the in-memory edit. A failed operation rolls the complete edit back. Inspect the returned fields and dependent assets before saving.
      * @param Struct Required user-defined struct asset name or package/object path, for example /Game/Structs/S_Item; empty or unresolved values and native C++ structs are refused.
-     * @param Changes Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice.
+     * @param Changes Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. To keep the exact type of an existing field, name only options: Weight: tooltip=Kg. float is single precision and double is double precision, as in EditTurboMCPStructNew. A type change clears the default, except between float and double; the preview reports both cases. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPStructFields(const FString& Struct, const FString& Changes);
@@ -1971,6 +1971,7 @@ public:
 	/**
 	 * Write named asset packages directly to disk without refreshing thumbnails; does not explicitly compile.
 	 * Skips the editor thumbnail draw, but package serialization still runs engine and asset save callbacks. This is not a sandbox or an undoable graph edit. Existing thumbnails may remain stale. Mounted package filenames must resolve successfully.
+	 * Refuses a level and each other package that holds a map before its checkout and its write: save a level with EditTurboMCPSave. An object inside an asset is refused too.
 	 * Refuses during play, simulation or an active editor transaction. A refusal does not undo earlier edits or queue a save. Stop play and inspect ReadTurboMCPDirtyList before compiling and saving wanted changes. Saves each asset separately with one retry on failure; earlier writes are not rolled back. Source-control checkout results are reported, not a guarantee that a lock was acquired. An asset whose package file is still read-only after the checkout is refused before its write. A failed save returns the engine save message.
 	 * @param Assets Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. Explicitly saves even packages whose dirty flag is clear.
 	 */
@@ -2144,7 +2145,7 @@ public:
 		const FString& Inputs = TEXT(""), const FString& Outputs = TEXT(""));
 
 	/**
-	 * Delete a function graph and all its nodes without repairing callers or bindings; no full compile, save or dedicated undo transaction, and editor callbacks may close asset editors and regenerate the skeleton.
+	 * Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton.
 	 * Requires an idle editor outside PIE. Does not repair callers or bindings. Removing the graph does not guarantee its name is immediately reusable; inspect the result before recreating it.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
 	 * @param Name Required function graph name, for example ComputeScore; case-insensitive with surrounding whitespace trimmed. Empty or ambiguous names are refused; no default. A missing name returns unchanged and lists available functions.
@@ -2271,7 +2272,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	/** Promote reviewed scalar arithmetic or explicitly selected immutable input-array counts at entry, and selected stable stock loop indexes at LoopBody, retaining original calculations. Replans live state, compiles and verifies links; does not save. Requires a clean compile baseline and a single assignment continuation. Any selected excluded candidate refuses the whole edit. Unproven array-element, reference, latent or reentrant lifetimes are refused. Failure attempts owned undo but does not claim verified restoration.
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
      * @param Asset Required Blueprint asset path or unique asset name, for example /Game/Blueprints/BP_Player; surrounding whitespace is trimmed and empty is refused. Prefer a full path to avoid ambiguity.
-     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. Pass empty to select the first function graph in the Blueprint's stored order; the result names the selected graph. Prefer an explicit name.
+     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. An empty name is refused, and the answer lists the function graphs.
      * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2308,8 +2309,8 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Does not change function signatures, compile, save or prove runtime behavior.
      * Preview validates a temporary graph; edit replans against the current graph.
      * A successful preview is not a reservation or a guarantee of later success.
-     * Live edits use a transaction. Failures attempt undo and report whether it
-     * completed; complete restoration is unverified, so inspect before retrying.
+     * Live edits use a transaction. A failure undoes the edit and compares the
+     * graph with its state before the edit; rollback=complete means that it is equal.
      * Success verifies created nodes and requested links, and reports their IDs.
      * Repeating new node forms creates another set of nodes; this is not idempotent.
      * Local labels name the PRECEDING node form. Prefer `(TypeId) ; label Name` for a pinless node,
@@ -2635,8 +2636,8 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 		const FString& Text);
 
 	/**
-	 * Move material expressions and write comment boxes in an undo transaction; recompiles before and after layout and runs editor callbacks, but does not save; failure cleanup is attempted, not certified restoration.
-	 * Uses estimated expression sizes. Matching expression identities and compile errors do not prove identical rendered output.
+	 * Move material expressions and write comment boxes in an undo transaction; does not compile or save; failure cleanup is attempted, not certified restoration; refused for a material with a collapsed graph and while the material is open in an asset editor.
+	 * A comment box that Tidy did not write stays in place, also when its expressions move out; the answer lists each such box. Uses estimated expression sizes. Matching expression identities and connections do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; name their parent explicitly.
 	 * @param Force Legacy compatibility string; leave empty. Layout is always recomputed and an already matching result remains unchanged, including when Force is nonempty.
 	 */
@@ -2646,7 +2647,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 		const FString& Force = TEXT(""));
 
 	/**
-	 * Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes. Reuse matching declarations, preserve existing positions, and place new usages without conservative-bound overlaps. Replans current state; a nonempty edit compiles and runs editor callbacks in an undo transaction. Does not save. Material functions and instances are refused. Failed-edit restoration is not guaranteed.
+	 * Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes; refused for a material with a collapsed graph and while the material is open in an asset editor. Reuse matching declarations, preserve existing positions, and place new usages without conservative-bound overlaps. Replans current state; a nonempty edit compiles and runs editor callbacks in an undo transaction. Does not save. Material functions and instances are refused. Failed-edit restoration is not guaranteed.
 	 * Names use parameter/caption and output context. One exact output and mask must have at least two distinct direct readers; existing named-reroute readers are left alone. Existing positions are preserved; new nodes use conservative collision bounds, not full graph tidy or comment containment. Edit replans current state and compiles only when changing it. Compiler and identity checks do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances are refused; explicitly name the parent to edit its graph.
 	 */
@@ -2655,7 +2656,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 		const FString& Asset);
 
 	/**
-	 * Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback.
+	 * Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback; refused for a material with a collapsed graph and while the material is open in an asset editor.
 	 * Uses existing comment boxes as blocks. Adds labels for values read by multiple blocks, merges repeated usages per block, and removes eligible internal reroutes. Existing node positions are preserved; new usages need free space inside their block. This is cleanup, not full graph layout. Edit rebuilds the plan from current state; request another preview if the material changed. Compile and identity checks do not prove identical rendered output.
 	 * @param Asset Required material name or package/object path, e.g. /Game/Materials/M_Surface; empty is refused. Material instances and material functions are refused. For an instance, explicitly name its parent material. Blocks are existing comment boxes; this tool does not create boxes or perform a full graph layout.
 	 */
@@ -2663,7 +2664,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	static FString EditTurboMCPMaterialBlocks(
 		const FString& Asset);
 
-	/** Set texture overrides on a Material Instance Constant in one undo step; loads the instance and textures and runs PostEditChange, which may update rendering resources; does not save.
+	/** Set texture overrides on a Material Instance Constant in one undo step; loads the instance and textures and runs PostEditChange, which may update rendering resources; does not save; refused while the instance is open in an asset editor.
      * Only texture parameters are supported. Validates all requested overrides before writing and checks effective texture values afterward; a failed check undoes the edit and reports whether the previous overrides were restored. Sampler checks cover color versus linear sRGB compatibility, not all texture constraints or rendered correctness.
      * @param Asset Required Material Instance Constant name or package/object path, for example /Game/Materials/MI_Item; empty, ambiguous or non-instance targets are refused. Prefer a full path.
      * @param Overrides Required array of Parameter = TextureAsset entries, for example ["BaseColor = /Game/Textures/T_Item"]. Names match without case sensitivity and surrounding whitespace is trimmed. Each name must identify one declared texture parameter and may appear once per call; ambiguous layer/blend names are refused. Empty arrays, empty entries and unresolved textures are refused. Empty texture values do not clear overrides; scalar, vector and static-switch edits are not supported.
@@ -2722,7 +2723,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 		const FString& MemberKind);
 
 	/** Create and compile a user-defined struct in memory within an undo transaction in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save.
-     * Existing assets are refused. Preview validates field syntax and resolves types, but does not guarantee creation or validate every default. Edit lists observed fields; defaults and metadata are not fully verified. Failures may leave a partial unsaved asset; inspect before saving or retrying.
+     * Existing assets are refused. Preview validates field syntax, types and defaults, but does not guarantee creation. Edit lists observed fields; defaults and metadata are not fully verified. Failures may leave a partial unsaved asset; inspect before saving or retrying.
      * @param Path Required new package path including the asset name, such as /Game/Structs/S_Item; no object suffix or file extension. Whitespace is trimmed; empty, invalid and relative paths are refused. No automatic path is chosen.
      * @param Fields Required comma-separated Name: Type declarations, such as Count: int, default=1, Label: text, tooltip=Item label. Options default=, tooltip= and category= attach to the preceding field and may appear once each. Empty input is refused; empty option values are skipped during creation. Names must be unique ignoring case. Types include bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable struct/enum paths; array<T>, set<T>, map<K,V>; a full class path denotes an object reference, for example Array</Script/Engine.SoundBase>. Nested containers are refused and set elements/map keys must be hashable. Use Unreal literal syntax for defaults; plain top-level commas delimit fields or options.
      */
@@ -2730,9 +2731,9 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	static FString EditTurboMCPStructNew(const FString& Path, const FString& Fields);
 
 	/** Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data; does not save.
-     * Removal consent counts only loaded dependent assets, not all project references. Checkout failure is reported but does not block the in-memory edit. A failed operation may leave earlier changes applied; no automatic rollback is performed. Inspect the returned fields and dependent assets before saving.
+     * Removal consent counts only loaded dependent assets, not all project references. Checkout failure is reported but does not block the in-memory edit. A failed operation rolls the complete edit back. Inspect the returned fields and dependent assets before saving.
      * @param Struct Required user-defined struct asset name or package/object path, for example /Game/Structs/S_Item; empty or unresolved values and native C++ structs are refused.
-     * @param Changes Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice.
+     * @param Changes Required comma-separated operations: Name: Type adds a missing field or changes an existing field; move:Name, above=Other or below=Other reorders; remove:Name deletes. Field declarations use the same types and default=, tooltip=, category= options as EditTurboMCPStructNew. Empty options leave existing settings unchanged, not cleared. To keep the exact type of an existing field, name only options: Weight: tooltip=Kg. float is single precision and double is double precision, as in EditTurboMCPStructNew. A type change clears the default, except between float and double; the preview reports both cases. Each field may be targeted once per call; empty input is refused. For removal, force=N must match the current loaded-dependent count reported by preview (integer 0 through 2147483647); omission is allowed only when there are no loaded dependents. Preview again if the count changes. Example: Count: int, default=1, move:Count, above=Label must be split into two calls because Count appears twice.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPStructFields(const FString& Struct, const FString& Changes);

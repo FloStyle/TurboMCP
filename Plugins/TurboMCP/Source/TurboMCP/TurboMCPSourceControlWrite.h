@@ -130,6 +130,9 @@ struct FTurboMCPWriteCheckoutAsset
 	bool bAdded = false;
 	bool bModified = false;
 
+	/** False when the local file is not the latest revision. Read it only when bStateRead is true. */
+	bool bCurrent = false;
+
 	/**
 	 * TRUE WHEN THE PROVIDER REPORTS "UsesCheckout() == false", WHICH IS THE TRAP OWN FLAG.
 	 *
@@ -225,4 +228,11 @@ public:
 	 * the text rather than left to be inferred.
 	 */
 	static FString EnsureCheckedOut(const FTurboMCPWriteCheckoutPlan& InPlan, const FString& InWriteTool);
+
+	/**
+	 * One warning line, with a line break before it, for each controlled file that is not at the latest
+	 * revision. Empty when all files are current. A checkout of an old revision succeeds, so the
+	 * checkout report alone does not show it.
+	 */
+	static FString OutOfDateWarning(const FTurboMCPWriteCheckoutPlan& InPlan);
 };

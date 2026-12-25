@@ -139,9 +139,9 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPGraphSplitValue` | Preview copies of a shared pure value on a transient graph without editing, compiling or saving the asset; requires an idle editor |
 | `PreviewTurboMCPGraphSequence` | Preview ordered Sequence rows on a transient graph without editing the asset; no compile or save, and requires an idle editor |
 | `PreviewTurboMCPGraphPatch` | Change only what changed: name existing nodes by id and give the pins that differ |
-| `PreviewTurboMCPMaterialTidy` | Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions or instances |
-| `PreviewTurboMCPMaterialLabelPromote` | Plan named reroutes for exact material outputs read by multiple expressions |
-| `PreviewTurboMCPMaterialBlocks` | Plan material label and reroute cleanup using the loaded graph |
+| `PreviewTurboMCPMaterialTidy` | Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions, instances or materials with a collapsed graph |
+| `PreviewTurboMCPMaterialLabelPromote` | Plan named reroutes for exact material outputs read by multiple expressions; a material with a collapsed graph is refused |
+| `PreviewTurboMCPMaterialBlocks` | Plan material label and reroute cleanup using the loaded graph; a material with a collapsed graph is refused |
 | `PreviewTurboMCPDataTableRows` | Inspect proposed row edits using temporary row data; loads the table and may load objects referenced by imported values; does not write rows, compile or save |
 | `PreviewTurboMCPGraphCopy` | Plan a node copy and report external links; loads both Blueprints without applying the copy, compiling or saving |
 | `PreviewTurboMCPGraphCollapse` | Extract a supported selection into a new function |
@@ -196,7 +196,7 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
 | `EditTurboMCPOverrideRemove` | Delete an override event node or an entire override function graph and its contents; uses an undo transaction, may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save |
 | `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save or provide a dedicated undo transaction |
-| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile, save or dedicated undo transaction, and editor callbacks may close asset editors and regenerate the skeleton |
+| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
 | `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings |
 | `EditTurboMCPWidgetBindAdd` | Add or replace a single-cast designer binding after checking the reflected function signature and property purity |
 | `EditTurboMCPComment` | Create, change, resize or delete comment boxes in an undo transaction; loads/measures the graph and does not compile or save |
@@ -230,10 +230,10 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPGraphSequence` | Replace an ordered synchronous call chain with Sequence rows in one undo transaction; marks the asset modified but does not compile, save or tidy it |
 | `EditTurboMCPPinDefault` | Set one unconnected K2 input pin default; records an undo transaction and marks the Blueprint dirty; schema callbacks may run and object literals may load assets; does not explicitly compile or save |
 | `EditTurboMCPGraphPatch` | The Edit twin of PreviewTurboMCPGraphPatch |
-| `EditTurboMCPMaterialTidy` | Move material expressions and write comment boxes in an undo transaction; recompiles before and after layout and runs editor callbacks, but does not save; failure cleanup is attempted, not certified restoration |
-| `EditTurboMCPMaterialLabelPromote` | Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes |
-| `EditTurboMCPMaterialBlocks` | Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback |
-| `EditTurboMCPMaterialInstanceSet` | Set texture overrides on a Material Instance Constant; loads the instance and textures and runs PostEditChange, which may update rendering resources; no tool-owned undo transaction or save is performed |
+| `EditTurboMCPMaterialTidy` | Move material expressions and write comment boxes in an undo transaction; does not compile or save; failure cleanup is attempted, not certified restoration; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialLabelPromote` | Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialBlocks` | Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialInstanceSet` | Set texture overrides on a Material Instance Constant in one undo step; loads the instance and textures and runs PostEditChange, which may update rendering resources; does not save; refused while the instance is open in an asset editor |
 | `EditTurboMCPDataTableRows` | Set or remove DataTable rows in an undo transaction; removals discard row data and edits may run editor callbacks and mark the package dirty; does not explicitly compile or save |
 | `EditTurboMCPGraphCopy` | Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save |
 | `EditTurboMCPGraphCollapse` | Extract a supported selection into a new function |

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPFunction.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
@@ -183,6 +185,13 @@ FString Fingerprint(UEdGraph* Graph)
     }
     Parts.Sort(); return FString::Join(Parts,TEXT("\n"));
 }
+// The nodes that declare a member, for example a custom event or a timeline.
+TSet<FGuid> StructuralNodes(const UEdGraph* Graph)
+{
+    TSet<FGuid> Result;
+    for(const UEdGraphNode* N:Graph->Nodes) if(const UK2Node* K=Cast<UK2Node>(N)) if(K->NodeCausesStructuralBlueprintChange()) Result.Add(K->NodeGuid);
+    return Result;
+}
 FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOperation& Operation,bool bCanCreateNodes=true)
 {
     if(!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive()) return TEXT("unchanged\nrefused: requires idle editor game thread outside PIE/transactions");
@@ -208,6 +217,7 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     BP->Modify(); Graph->Modify(); for(UEdGraphNode* N:Graph->Nodes) if(N) N->Modify();
     Report.Reset();
+    const TSet<FGuid> StructureBefore=StructuralNodes(Graph);
     if(!Operation(Graph,Graph,Report,Error))
     {
         Tx.Reset(); const int32 Index=Buffer->GetQueueLength()-Buffer->GetUndoCount()-1;
@@ -216,12 +226,15 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
         if(!UndoApplied) TurboMCPTransactionGuard::NoteHostUndo();
         // Undo success does not prove complete restoration of properties or callback effects.
         // Do not clear dirty state or report unchanged without a complete comparison.
-        return FString(UndoApplied
+        return TurboMCPFail(ETurboMCPRefusal::EngineError, FString(UndoApplied
             ? TEXT("partial\nrollback=applied; restoration=unverified\n")
             : TEXT("partial\nrollback=failed; restoration=unverified\n"))
-            + Error + TEXT("\ncompile=not_run; save=not_requested\nInspect the asset before retrying or saving.");
+            + Error + TEXT("\ncompile=not_run; save=not_requested\nInspect the asset before retrying or saving."), ETurboMCPResultRollback::Failed);
     }
-    Graph->NotifyGraphChanged(); FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+    Graph->NotifyGraphChanged();
+    const TSet<FGuid> StructureAfter=StructuralNodes(Graph);
+    if(StructureAfter.Num()==StructureBefore.Num() && StructureAfter.Includes(StructureBefore)) FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+    else FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     return TEXT("changed\n")+Report+TEXT("\nundo=one\ncompile/save=deferred\nInspect layout after structural edits; tidy only the affected nodes if needed.");
 }
 bool BindNewEvent(UEdGraph* Graph,UEdGraph* Identity,const FString& TargetId,const FString& TargetPin,const FString& EventName,FString& Report,FString& Error)
@@ -238,6 +251,8 @@ bool BindNewEvent(UEdGraph* Graph,UEdGraph* Identity,const FString& TargetId,con
     if(OriginalBP && ((OriginalBP->SkeletonGeneratedClass && OriginalBP->SkeletonGeneratedClass->FindFunctionByName(Name))
         || (OriginalBP->GeneratedClass && OriginalBP->GeneratedClass->FindFunctionByName(Name))))
     { Error=TEXT("event name already exists as a function"); return false; }
+    if(OriginalBP && FTurboMCPFunction::IsMemberNameTaken(*OriginalBP,Name))
+    { Error=TEXT("event name already exists as a variable, component, dispatcher, macro or graph"); return false; }
     TArray<UEdGraph*> AllGraphs;
     if(OriginalBP) OriginalBP->GetAllGraphs(AllGraphs);
     for(UEdGraph* G:AllGraphs) if(G) for(UEdGraphNode* N:G->Nodes)
@@ -458,7 +473,10 @@ bool Remove(UEdGraph* Graph,UEdGraph* Identity,const FString& Nodes,const FStrin
     for(UEdGraphNode* Node:Delete)
     {
         for(UEdGraphPin* P:Node->Pins) if(P) P->BreakAllPinLinks(false);
-        Graph->RemoveNode(Node);
+        // The node owns data outside the graph: a timeline template, an inner graph, breakpoints and watches.
+        // A copied node in the preview refers to the live data, so only the live removal destroys the node.
+        if(Graph==Identity) FBlueprintEditorUtils::RemoveNode(FBlueprintEditorUtils::FindBlueprintForGraph(Graph),Node,true);
+        else Graph->RemoveNode(Node);
         if(Graph->Nodes.Contains(Node)) { Error=TEXT("node removal read-back failed"); return false; }
     }
     for(const FNotifyPin& Ref:NotifyPins)
