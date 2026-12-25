@@ -34,8 +34,8 @@ CLIENT_NAME = "turbomcp-build-check"
 CLIENT_VERSION = "1.0"
 
 # list_toolsets is an MCP-level meta-tool. When bEnableToolSearch is on, which is
-# the default, the client sees only list_toolsets, describe_toolset and
-# call_tool, and every other toolset tool is reached through call_tool.
+# the default, the client sees only list_toolsets, describe_toolsets,
+# describe_tools and call_tool, and every other toolset tool is reached through call_tool.
 LIST_TOOLSETS = "list_toolsets"
 
 

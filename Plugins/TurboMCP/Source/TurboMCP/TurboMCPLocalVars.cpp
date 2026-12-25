@@ -7,6 +7,7 @@
 
 #include "TurboMCPLocalVars.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/Set.h"
 #include "Dom/JsonObject.h"
@@ -835,56 +836,56 @@ namespace
     // The failure injection is private to this translation unit and used only by the native regression.
     FString ApplyLocalPlan(const FTurboMCPLocalVars::FPlan& Requested, bool bFailAfterRewire = false)
     {
-        auto Refuse = [](const FString& Why)
+        auto Refuse = [](ETurboMCPRefusal Code, const FString& Why)
         {
-            return TEXT("unchanged: ") + Why + TEXT("; no graph changes were made; compile=not_run; save=not_requested");
+            return TurboMCPRefuse(Code, TEXT("unchanged: ") + Why + TEXT("; no graph changes were made; compile=not_run; save=not_requested"));
         };
         if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
             || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress() || IsEngineExitRequested())
-            return Refuse(TEXT("local promotion requires an idle editor outside PIE, shutdown and active transactions"));
+            return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("local promotion requires an idle editor outside PIE, shutdown and active transactions"));
         FTurboMCPLocalVars::FPlan Plan;
         FString Error;
-        if (!FTurboMCPLocalVars::Plan(Requested.Asset, Requested.GraphName, Plan, Error, Requested.Names)) return Refuse(Error);
+        if (!FTurboMCPLocalVars::Plan(Requested.Asset, Requested.GraphName, Plan, Error, Requested.Names)) return Refuse(TurboMCPRefusal::FromRefusalText(Error), Error);
         if (!Plan.bExplicitSelection) for (const auto& Candidate:Plan.Candidates) if (Candidate.bEntryArrayCount)
-            return Refuse(TEXT("array counts require explicit output selection in Names; automatic entry-arithmetic behavior is unchanged"));
-        if (Plan.Candidates.IsEmpty()) return Refuse(TEXT("no value was promoted; the preview has no repeatedly consumed output values"));
+            return Refuse(ETurboMCPRefusal::InvalidArgument, TEXT("array counts require explicit output selection in Names; automatic entry-arithmetic behavior is unchanged"));
+        if (Plan.Candidates.IsEmpty()) return TEXT("unchanged: no value was promoted; the preview has no repeatedly consumed output values; no graph changes were made; compile=not_run; save=not_requested");
         UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Plan.Asset);
         if (!Blueprint || Blueprint->bBeingCompiled || Blueprint->Status != BS_UpToDate)
-            return Refuse(TEXT("compile the Blueprint successfully without warnings before requesting promotion"));
+            return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("compile the Blueprint successfully without warnings before requesting promotion"));
         UEdGraph* Graph = nullptr;
         for (UEdGraph* Found : Blueprint->FunctionGraphs)
             if (Found && Found->GetName() == Plan.GraphName)
             {
-                if (Graph) return Refuse(TEXT("the function graph name is ambiguous"));
+                if (Graph) return Refuse(ETurboMCPRefusal::AmbiguousId, TEXT("the function graph name is ambiguous"));
                 Graph = Found;
             }
-        if (!Graph || !Graph->GetSchema()) return Refuse(TEXT("the function graph is unavailable"));
+        if (!Graph || !Graph->GetSchema()) return Refuse(ETurboMCPRefusal::NotFound, TEXT("the function graph is unavailable"));
         TArray<UK2Node_FunctionEntry*> Entries;
         Graph->GetNodesOfClass(Entries);
-        if (Entries.Num() != 1) return Refuse(TEXT("the function must have exactly one entry"));
+        if (Entries.Num() != 1) return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("the function must have exactly one entry"));
         UK2Node_FunctionEntry* Entry = Entries[0];
         UEdGraphPin* EntryExec = ExactPin(Entry, UEdGraphSchema_K2::PN_Then, EGPD_Output);
         if (!EntryExec || EntryExec->LinkedTo.Num() != 1 || !EntryExec->LinkedTo[0])
-            return Refuse(TEXT("the function entry must have exactly one connected execution successor"));
+            return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("the function entry must have exactly one connected execution successor"));
         TArray<FLocalCapture> Captures;
         for (const FTurboMCPLocalVars::FCandidate& Candidate : Plan.Candidates)
         {
             if (!Candidate.bSelected) continue;
-            if (!Candidate.bSafe) return Refuse(Candidate.Key + TEXT(": ") + Candidate.UnsafeReason);
+            if (!Candidate.bSafe) return Refuse(ETurboMCPRefusal::UnsupportedKind, Candidate.Key + TEXT(": ") + Candidate.UnsafeReason);
             UEdGraphNode* Source = ExactNode(Graph, Candidate.NodeGuid);
             UEdGraphPin* Output = ExactPin(Source, Candidate.OutputPinName, EGPD_Output);
             if (!Output || Output->PinType.IsContainer() || Output->PinType.bIsReference
                 || (Output->PinType.PinCategory != UEdGraphSchema_K2::PC_Int
                     && Output->PinType.PinCategory != UEdGraphSchema_K2::PC_Int64
                     && Output->PinType.PinCategory != UEdGraphSchema_K2::PC_Real))
-                return Refuse(TEXT("the output must be one unambiguous scalar arithmetic value"));
+                return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("the output must be one unambiguous scalar arithmetic value"));
             FLocalCapture Capture;
             Capture.Source = Candidate.NodeGuid;
             Capture.Output = Candidate.OutputPinName;
             Capture.Depth = Candidate.bBodyScoped ? 0 : CalculationDepth(Source);
             Capture.Anchor = Candidate.AnchorGuid; Capture.AnchorPin = Candidate.AnchorPinName;
             UEdGraphPin* Anchor = ExactPin(ExactNode(Graph, Capture.Anchor), Capture.AnchorPin, EGPD_Output);
-            if (!Anchor || Anchor->LinkedTo.Num() != 1 || !Anchor->LinkedTo[0]) return Refuse(TEXT("assignment anchor requires exactly one connected execution successor"));
+            if (!Anchor || Anchor->LinkedTo.Num() != 1 || !Anchor->LinkedTo[0]) return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("assignment anchor requires exactly one connected execution successor"));
             Capture.Successor = Anchor->LinkedTo[0]->GetOwningNode()->NodeGuid;
             Capture.SuccessorPin = Anchor->LinkedTo[0]->PinName;
             Capture.Variable.VarName = FBlueprintEditorUtils::FindUniqueKismetName(Blueprint, Candidate.ProposedName);
@@ -900,20 +901,20 @@ namespace
                 if (!Consumer || Consumer->Direction != EGPD_Input || Consumer->GetOwningNode()->GetGraph() != Graph
                     || ExactPin(ExactNode(Graph, Consumer->GetOwningNode()->NodeGuid), Consumer->PinName, EGPD_Input) != Consumer
                     || Consumer->LinkedTo.Num() != 1 || Consumer->LinkedTo[0] != Output)
-                    return Refuse(TEXT("an output has a broken, duplicate, ambiguous or cross-graph consumer link"));
+                    return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("an output has a broken, duplicate, ambiguous or cross-graph consumer link"));
                 Capture.Consumers.Emplace(Consumer->GetOwningNode()->NodeGuid, Consumer->PinName);
             }
             Captures.Add(MoveTemp(Capture));
         }
-        if (Captures.IsEmpty()) return Refuse(TEXT("no outputs selected; select exact output IDs using Names"));
+        if (Captures.IsEmpty()) return Refuse(ETurboMCPRefusal::InvalidArgument, TEXT("no outputs selected; select exact output IDs using Names"));
         Captures.Sort([](const FLocalCapture& A, const FLocalCapture& B) { return A.Depth < B.Depth; });
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-        if (!Buffer) return Refuse(TEXT("editor undo is unavailable"));
+        if (!Buffer) return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("editor undo is unavailable"));
         TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
         // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
         const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
             ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
-        if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(TEXT("could not acquire an owned undo record")); }
+        if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("could not acquire an owned undo record")); }
         auto Fail = [&](const FString& Why)
         {
             Transaction.Reset();

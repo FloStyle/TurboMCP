@@ -30,7 +30,7 @@ namespace
 {
 using FOperation=TFunction<bool(UEdGraph*,UEdGraph*,FString&,FString&)>;
 /** Resolve edit endpoints without dropping asset/graph qualifiers or guessing a match.
- * The identity graph is the scope of a bare key; a qualified ID must name that graph.
+ * The identity graph is the scope of a bare key. A qualified ID must name that graph.
  */
 UEdGraphNode* ResolveEditNode(UEdGraph* Graph, UEdGraph* Identity, const FString& Id, FString& Error)
 {

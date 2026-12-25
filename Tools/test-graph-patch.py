@@ -427,7 +427,7 @@ def main():
     # *** THE REFUSAL NAMES THE OTHER TOOL, WHICH IS THE DIFFERENCE BETWEEN A REFUSAL A CALLER CAN ACT ON AND ONE
     # THAT ONLY SAYS NO. ***
     check("the refusal NAMES the tool that adds nodes, so a caller knows where to go",
-          "APPEND" in no_id, no_id[:400])
+          "PreviewTurboMCPGraphAppend" in no_id, no_id[:400])
 
     # (b) A PIN THAT DOES NOT EXIST IS REFUSED WITH THE REAL PIN NAMES, as the spec requires.
     bad_pin = session.call(EDIT_TOOLSET, "EditTurboMCPGraphPatch",

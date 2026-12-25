@@ -5,6 +5,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPHash.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Blueprint.h"
@@ -27,7 +28,6 @@
 #include "ScopedTransaction.h"
 #include "TurboMCPRollback.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Misc/SecureHash.h"
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
@@ -104,8 +104,8 @@ FString LoadBlockerRefusal(const FString& ObjectPath, const FString& Blocker)
 // Incomplete discovery is a refusal, not evidence that a variable is unused.
 // A reader of the variable serializes a reference to the class that holds it: the owner or a
 // Blueprint child. So only the direct referencers of those class packages can read it, and only a
-// child class or a redirector extends the frontier. The full transitive referencer closure of a
-// widely used Blueprint reached the old 256-package limit without finding any reader.
+// child class or a redirector extends the frontier. A full transitive closure would load packages
+// that cannot read the variable.
 FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Variable, int32& OutPackagesInspected)
 {
     IAssetRegistry& Registry=FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -279,10 +279,11 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
     if (!ReferenceError.IsEmpty()) return ReferenceError;
     const FString BeforeDeclarations=Declarations(Blueprint);
     const FString BeforeGraphs=GraphState(Blueprint);
-    const FString Token=FMD5::HashAnsiString(*(Blueprint->GetPathName()+Name+BeforeDeclarations+BeforeGraphs));
+    const FString DeclaredName=Variable.VarName.ToString();
+    const FString Token=TurboMCPHash::Md5(Blueprint->GetPathName()+DeclaredName+BeforeDeclarations+BeforeGraphs);
     const FString Limits=FString::Printf(TEXT("\nregistered packages inspected: %d (this Blueprint, its child Blueprints and their direct referencers). Every loaded Blueprint graph and widget binding was also inspected. Consumers of those referencers cannot read the variable without a direct reference, so they are not loaded."), PackagesInspected)
         +TEXT(" Dynamic strings, native code and unavailable content are not proven safe. Inspection can load assets and run load callbacks. Structural refresh may compile dependencies; no save and no guaranteed undo across compilation.");
-    if (!Apply) return TEXT("preview: Remove one unused owned variable; no declaration or graph edit performed.\nvariable: ")+Name+TEXT("\nconfirm: ")+Token+Limits;
+    if (!Apply) return TEXT("preview: Remove one unused owned variable; no declaration or graph edit performed.\nvariable: ")+DeclaredName+TEXT("\nconfirm: ")+Token+Limits;
     if (Confirm!=Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
     const bool WasDirty=Blueprint->GetOutermost()->IsDirty();
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP remove unused variable")), nullptr);
@@ -299,7 +300,7 @@ FString Remove(const FString& Asset,const FString& Name,const FString& Confirm,b
         return Restored?TEXT("error: Removal verification failed; declaration and graph baseline restored. Nothing saved.")
             :TEXT("error: Removal verification failed and rollback could not be verified. Inspect the Blueprint before saving; changes may remain.");
     }
-    return TEXT("edited: Removed unused member variable ")+Name+TEXT(". Other declarations and graph nodes/links/defaults/positions verified unchanged. Compile and inspect before explicitly saving.")+Limits;
+    return TEXT("edited: Removed unused member variable ")+DeclaredName+TEXT(". Other declarations and graph nodes/links/defaults/positions verified unchanged. Compile and inspect before explicitly saving.")+Limits;
 }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(const FString& Asset,const FString& Name)
@@ -380,14 +381,16 @@ FString RemoveLocal(const FString& Asset, const FString& Function, const FString
     const FString BeforeLocals = LocalDeclarations(Blueprint);
     const FString BeforeMembers = Declarations(Blueprint);
     const FString BeforeGraphs = GraphState(Blueprint);
-    const FString Token = FMD5::HashAnsiString(*(Blueprint->GetPathName() + Function + Name + BeforeLocals + BeforeMembers + BeforeGraphs));
+    const FString FunctionName = ScopeGraph->GetName();
+    const FString DeclaredName = Variable.VarName.ToString();
+    const FString Token = TurboMCPHash::Md5(Blueprint->GetPathName() + FunctionName + DeclaredName + BeforeLocals + BeforeMembers + BeforeGraphs);
     const FString Limits = TEXT("\nNo save or checkout. Structural refresh can compile and affect undo. Native or dynamic references are not proven safe.");
     if (!Apply)
     {
         FString Description;
         FBPVariableDescription::StaticStruct()->ExportText(Description, &Variable, nullptr, Blueprint, PPF_None, nullptr);
-        return TEXT("preview: Remove one unused local declaration. No edits performed.\nfunction: ") + Function
-            + TEXT("\nvariable: ") + Name + TEXT("\ndeclaration: ") + Description + TEXT("\nconfirm: ") + Token + Limits;
+        return TEXT("preview: Remove one unused local declaration. No edits performed.\nfunction: ") + FunctionName
+            + TEXT("\nvariable: ") + DeclaredName + TEXT("\ndeclaration: ") + Description + TEXT("\nconfirm: ") + Token + Limits;
     }
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing removed.");
     const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
@@ -406,7 +409,7 @@ FString RemoveLocal(const FString& Asset, const FString& Function, const FString
         return Restored ? TEXT("error: Removal verification failed; declaration and graph baseline restored. Nothing saved.")
             : TEXT("error: Removal verification failed and rollback could not be verified. Inspect the Blueprint before saving; changes may remain.");
     }
-    return TEXT("edited: Removed unused local variable ") + Function + TEXT(".") + Name
+    return TEXT("edited: Removed unused local variable ") + FunctionName + TEXT(".") + DeclaredName
         + TEXT(". Other declarations and graph state verified unchanged. Compile and inspect before saving.") + Limits;
 }
 }
@@ -506,9 +509,11 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
             return TEXT("error: Unsupported local reference node at ") + Node->GetPathName() + TEXT(". Nothing renamed.");
     }
     const FString Before = RenameState(Blueprint);
-    const FString Token = FMD5::HashAnsiString(*(Blueprint->GetPathName() + Function + Name + NewName + Before));
+    const FString FunctionName = ScopeGraph->GetName();
+    const FString DeclaredName = Variable.VarName.ToString();
+    const FString Token = TurboMCPHash::Md5(Blueprint->GetPathName() + FunctionName + DeclaredName + NewName + Before);
     const FString Limits = TEXT("\nNo save or checkout. Structural refresh can compile and affect undo. Dynamic/native references are not verified.");
-    if (!Apply) return FString::Printf(TEXT("preview: Rename local %s.%s to %s; %d reference node(s). No edits performed.\n"), *Function, *Name, *NewName, Affected.Num())
+    if (!Apply) return FString::Printf(TEXT("preview: Rename local %s.%s to %s; %d reference node(s). No edits performed.\n"), *FunctionName, *DeclaredName, *NewName, Affected.Num())
         + FString::Join(Paths, TEXT("\n")) + TEXT("\nconfirm: ") + Token + Limits;
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing renamed.");
     const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
@@ -519,7 +524,7 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
     for (UK2Node_Variable* Node : Affected)
     {
         Node->Modify();
-        Node->VariableReference.SetLocalMember(NewVariableName, Function, Variable.VarGuid);
+        Node->VariableReference.SetLocalMember(NewVariableName, FunctionName, Variable.VarGuid);
         // Pin names change in place; no reconstruction or broad name-only engine dispatch.
         for (UEdGraphPin* Pin : Node->Pins) if (Pin && Pin->PinName == Variable.VarName) Pin->PinName = NewVariableName;
     }
@@ -533,7 +538,7 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
         return Restored ? TEXT("error: Rename verification failed; original declarations and graph state restored.")
             : TEXT("error: Rename verification failed and rollback is unverified. Changes may remain; inspect before saving.");
     }
-    return FString::Printf(TEXT("edited: Renamed local %s.%s to %s and updated %d reference node(s). Compile and inspect before saving."), *Function, *Name, *NewName, Affected.Num()) + Limits;
+    return FString::Printf(TEXT("edited: Renamed local %s.%s to %s and updated %d reference node(s). Compile and inspect before saving."), *FunctionName, *DeclaredName, *NewName, Affected.Num()) + Limits;
 }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(const FString& Asset, const FString& Function, const FString& Name, const FString& NewName)
@@ -845,7 +850,7 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     TArray<FString> AssetPaths;
     for (UBlueprint* Blueprint : Affected) AssetPaths.Add(Blueprint->GetPathName());
     const FString DeclaredName = Variable.VarName.ToString();
-    const FString Token = FMD5::HashAnsiString(*(Owner->GetPathName() + DeclaredName + NewName + Baseline));
+    const FString Token = TurboMCPHash::Md5(Owner->GetPathName() + DeclaredName + NewName + Baseline);
     const FString Limits = TEXT("\nCoverage: direct referencers of the Blueprint and of its child Blueprints, and resident Blueprint graphs/bindings. Dynamic strings and native code are not verified. Inspection may load assets and run load callbacks. No save or checkout. Edit refreshes skeletons; compile affected assets separately before saving. Undo is not guaranteed across compilation.");
     const FString Summary = FString::Printf(TEXT("\nmember: %s -> %s\nregistered packages inspected: %d\naffected assets (%d):\n"),
         *DeclaredName, *NewName, PackagesInspected, Affected.Num())
