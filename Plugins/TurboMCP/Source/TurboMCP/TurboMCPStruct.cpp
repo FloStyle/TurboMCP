@@ -44,7 +44,8 @@ namespace
         // without an empty default keeps the old value, and for such a type the letter case has no effect.
         if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase))
             FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, FString());
-        FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default);
+        // A successful setter can normalize the text, for example 2 to 2.000000, so a true result is enough.
+        if (FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default)) return;
         Observed = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid);
         if (!Observed || !Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase))
             Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
