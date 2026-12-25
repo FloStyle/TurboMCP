@@ -503,7 +503,7 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     FTurboMCPGraphReplace::bFailNextApplyForTest = true;
     TestFalse(TEXT("Injected failure after live removal/write returns false"), FTurboMCPGraphReplace::Apply(LivePlan, Report, Error));
     AddInfo(Error);
-    TestTrue(TEXT("Failure reports owned undo without claiming restoration"), Error.Contains(TEXT("owned undo applied; restoration is unverified")));
+    TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
     TestFalse(TEXT("Failure leaves no active transaction"), GEditor->IsTransactionActive());
     TestTrue(TEXT("Failure never reports a changed result"), Report.IsEmpty());
     TestEqual(TEXT("Owned rollback restores graph nodes, positions, exact edges and defaults"), Inspect(), Original);

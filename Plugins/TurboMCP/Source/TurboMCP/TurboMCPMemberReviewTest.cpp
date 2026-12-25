@@ -1,0 +1,418 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "Tools/TurboMCPToolsets.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "TurboMCPAssetResolver.h"
+#include "TurboMCPNameLength.h"
+#include "TurboMCPToolsetsInternal.h"
+#include "TurboMCPTypeParser.h"
+#include "JsonObjectConverter.h"
+#include "BlueprintEditorLibrary.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "Editor.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SceneComponent.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/TimelineTemplate.h"
+#include "Engine/UserDefinedEnum.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_CreateDelegate.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_Event.h"
+#include "K2Node_Timeline.h"
+#include "K2Node_VariableSet.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
+#include "ScopedTransaction.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+
+namespace TurboMCPMemberReview
+{
+// Unsaved Blueprints of one test. The end of the test makes their packages clean and removes them from later scans.
+struct FFixture
+{
+    TArray<UBlueprint*> Assets;
+    UBlueprint* Make(const TCHAR* Name, UClass* Parent = AActor::StaticClass())
+    {
+        UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/Member_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+        UBlueprint* Result = FKismetEditorUtilities::CreateBlueprint(Parent, Package, Name, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+        if (Result) Assets.Add(Result);
+        return Result;
+    }
+    ~FFixture()
+    {
+        for (UBlueprint* Asset : Assets)
+        {
+            Asset->GetOutermost()->SetDirtyFlag(false);
+            Asset->ClearFlags(RF_Public | RF_Standalone);
+            Asset->SetFlags(RF_Transient);
+        }
+    }
+};
+FEdGraphPinType Type(FName Category, UObject* Object = nullptr)
+{
+    FEdGraphPinType Result; Result.PinCategory = Category; Result.PinSubCategoryObject = Object; return Result;
+}
+template <typename T> T* AddNode(UEdGraph* Graph, TFunctionRef<void(T&)> Setup)
+{
+    T* Node = NewObject<T>(Graph, NAME_None, RF_Transactional);
+    Graph->AddNode(Node, false, false); Node->CreateNewGuid(); Setup(*Node); Node->AllocateDefaultPins();
+    return Node;
+}
+bool Compiles(UBlueprint* Blueprint)
+{
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    return Blueprint->Status != BS_Error;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameUsersTest, "TurboMCP.Members.FunctionRenameUsers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberRenameUsersTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Owner = Fixture.Make(TEXT("BP_RenameOwner"));
+    if (!TestNotNull(TEXT("Owner"), Owner)) return false;
+    UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("OnRep_Health"));
+    FBlueprintEditorUtils::AddMemberVariable(Owner, TEXT("Health"), Type(UEdGraphSchema_K2::PC_Int));
+    Owner->NewVariables[0].PropertyFlags |= CPF_Net | CPF_RepNotify;
+    Owner->NewVariables[0].RepNotifyFunc = TEXT("OnRep_Health");
+    AddNode<UK2Node_CallFunction>(Owner->UbergraphPages[0], [](UK2Node_CallFunction& Node)
+        { Node.SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("K2_SetTimer"))); })
+        ->FindPinChecked(TEXT("FunctionName"))->DefaultValue = TEXT("OnRep_Health");
+    if (!TestTrue(TEXT("Owner compiles"), Compiles(Owner))) return false;
+
+    // A child override with one local variable that its own graph writes.
+    UBlueprint* Child = Fixture.Make(TEXT("BP_RenameChild"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("Child"), Child)) return false;
+    UEdGraph* Override = FBlueprintEditorUtils::CreateNewGraph(Child, TEXT("OnRep_Health"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+    FBlueprintEditorUtils::AddFunctionGraph<UClass>(Child, Override, false, Owner->GeneratedClass);
+    if (!TestTrue(TEXT("Child compiles"), Compiles(Child))) return false;
+    FBlueprintEditorUtils::AddLocalVariable(Child, Override, TEXT("Count"), Type(UEdGraphSchema_K2::PC_Int));
+    UStruct* Scope = Child->SkeletonGeneratedClass->FindFunctionByName(TEXT("OnRep_Health"));
+    AddNode<UK2Node_VariableSet>(Override, [&](UK2Node_VariableSet& Node)
+        { Node.VariableReference.SetLocalMember(TEXT("Count"), Scope, FBlueprintEditorUtils::FindLocalVariableGuidByName(Child, Scope, TEXT("Count"))); });
+    if (!TestTrue(TEXT("Child with a local variable compiles"), Compiles(Child))) return false;
+
+    const FString Asset = Owner->GetPathName();
+    const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(Asset, TEXT("OnRep_Health"), TEXT("OnRep_Life"));
+    AddInfo(Preview);
+    TestTrue(TEXT("Preview lists the RepNotify variable"), Preview.Contains(TEXT("RepNotify variable: ") + Asset + TEXT(":Health")));
+    TestTrue(TEXT("Preview lists the child override"), Preview.Contains(TEXT("child override: ") + Override->GetPathName()));
+    TestTrue(TEXT("Preview lists the function name text"), Preview.Contains(TEXT("function name text not updated: ")));
+    const FString Edit = UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OnRep_Health"), TEXT("OnRep_Life"));
+    AddInfo(Edit);
+    TestTrue(TEXT("Rename succeeds"), Edit.StartsWith(TEXT("edited:")));
+    TestEqual(TEXT("The variable names the new function"), Owner->NewVariables[0].RepNotifyFunc, FName(TEXT("OnRep_Life")));
+    TestEqual(TEXT("The override has the new name"), Override->GetFName(), FName(TEXT("OnRep_Life")));
+    TestTrue(TEXT("Owner compiles after the rename"), Compiles(Owner));
+    TestTrue(TEXT("Child compiles after the rename"), Compiles(Child));
+    const FProperty* Property = FindFProperty<FProperty>(Owner->GeneratedClass, TEXT("Health"));
+    TestEqual(TEXT("The compiled property calls the new function"), Property ? Property->RepNotifyFunc : NAME_None, FName(TEXT("OnRep_Life")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberDefaultsTest, "TurboMCP.Members.VariableDefaults",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Source = Fixture.Make(TEXT("BP_DefaultSource"));
+    UBlueprint* Target = Fixture.Make(TEXT("BP_DefaultTarget"));
+    if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target)) return false;
+    // Property text, which the compiler does not read for these types without a conversion.
+    const FString Added = UTurboMCPEditToolset::EditTurboMCPVarsAdd(Source->GetPathName(), TEXT("Place: transform default=(Translation=(X=100,Y=2,Z=3),Scale3D=(X=2,Y=2,Z=2)), ")
+        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain"));
+    AddInfo(Added);
+    if (!TestTrue(TEXT("Variables added"), Added.StartsWith(TEXT("changed")))) return false;
+    TestTrue(TEXT("Source compiles"), Compiles(Source));
+    const FString Merged = UTurboMCPEditToolset::EditTurboMCPMergeMembers(Source->GetPathName(), Target->GetPathName(), FString());
+    AddInfo(Merged);
+    TestTrue(TEXT("Members merged"), Merged.StartsWith(TEXT("edited:")));
+    TestTrue(TEXT("Target compiles"), Compiles(Target));
+    for (UBlueprint* Blueprint : {Source, Target})
+    {
+        UObject* Defaults = Blueprint->GeneratedClass->GetDefaultObject();
+        auto Value = [&]<typename T>(const TCHAR* Name, const T& Fallback)
+        {
+            const FProperty* Property = FindFProperty<FProperty>(Blueprint->GeneratedClass, Name);
+            return Property ? *Property->ContainerPtrToValuePtr<T>(Defaults) : Fallback;
+        };
+        const FTransform Place = Value(TEXT("Place"), FTransform::Identity);
+        TestEqual(Blueprint->GetName() + TEXT(" transform translation"), Place.GetTranslation(), FVector(100, 2, 3));
+        TestEqual(Blueprint->GetName() + TEXT(" transform scale"), Place.GetScale3D(), FVector(2));
+        TestEqual(Blueprint->GetName() + TEXT(" vector"), Value(TEXT("Offset"), FVector::ZeroVector), FVector(100, 0, 0));
+        TestEqual(Blueprint->GetName() + TEXT(" rotator"), Value(TEXT("Turn"), FRotator::ZeroRotator), FRotator(90, 0, 0));
+        TestEqual(Blueprint->GetName() + TEXT(" color"), Value(TEXT("Tint"), FLinearColor::Transparent), FLinearColor(1, 0.5f, 0, 0.25f));
+        TestEqual(Blueprint->GetName() + TEXT(" decimal integer"), Value(TEXT("Count"), int32(0)), 10);
+        TestEqual(Blueprint->GetName() + TEXT(" name"), Value(TEXT("Kind"), FName()), FName(TEXT("Plain")));
+    }
+    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)")})
+        TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberNameLengthTest, "TurboMCP.Members.NameLength",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
+{
+    const FString Long = FString::ChrN(1100, TEXT('a'));
+    FString Error;
+    int32 Names = 0;
+    TSet<FString> Text;
+    for (const TSubclassOf<UToolsetDefinition>& Toolset : TurboMCPToolsets::GetToolsetClasses())
+        for (TFieldIterator<UFunction> Function(Toolset.Get(), EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
+        {
+            if (!Function->HasMetaData(TEXT("AICallable"))) continue;
+            for (TFieldIterator<FProperty> It(*Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+            {
+                if (It->HasAnyPropertyFlags(CPF_ReturnParm)) continue;
+                const bool bArray = CastField<FArrayProperty>(*It) != nullptr;
+                if (!bArray && !CastField<FStrProperty>(*It)) continue;
+                auto Check = [&](const FString& Value)
+                {
+                    return TurboMCPNameLength::CheckArguments(**Function, FString::Printf(TEXT("{\"%s\":%s\"%s\"%s}"),
+                        *FJsonObjectConverter::StandardizeCase(It->GetName()), bArray ? TEXT("[") : TEXT(""), *Value, bArray ? TEXT("]") : TEXT("")), Error);
+                };
+                if (Check(Long)) Text.Add(It->GetName()); else ++Names;
+            }
+        }
+    AddInfo(FString::Printf(TEXT("name arguments checked: %d; free text: %s"), Names, *FString::Join(Text.Array(), TEXT(", "))));
+    TestTrue(TEXT("Most arguments are names"), Names > 300);
+    for (const TCHAR* Name : {TEXT("Asset"), TEXT("Function"), TEXT("NewName"), TEXT("Name"), TEXT("PackagePath"), TEXT("ClassPath"), TEXT("Widget"), TEXT("GraphName"), TEXT("Type"), TEXT("NodeIds"), TEXT("Property")})
+        TestFalse(FString::Printf(TEXT("%s has a limit"), Name), Text.Contains(Name));
+
+    // A list can be longer than one name, and free text has no limit.
+    const UFunction* Rename = UTurboMCPPreviewToolset::StaticClass()->FindFunctionByName(TEXT("PreviewTurboMCPLocalVars"));
+    const UFunction* Append = UTurboMCPPreviewToolset::StaticClass()->FindFunctionByName(TEXT("PreviewTurboMCPGraphAppend"));
+    if (!TestNotNull(TEXT("List tool"), Rename) || !TestNotNull(TEXT("Text tool"), Append)) return false;
+    FString List;
+    for (int32 Index = 0; Index < 300; ++Index) List += FString::Printf(TEXT("Name%d,"), Index);
+    TestTrue(TEXT("A long list is accepted"), TurboMCPNameLength::CheckArguments(*Rename, FString::Printf(TEXT("{\"names\":\"%s\"}"), *List), Error));
+    TestFalse(TEXT("A long name in a list is refused"), TurboMCPNameLength::CheckArguments(*Rename, FString::Printf(TEXT("{\"names\":\"A,%s\"}"), *Long), Error));
+    TestTrue(TEXT("Long text is accepted"), TurboMCPNameLength::CheckArguments(*Append, FString::Printf(TEXT("{\"text\":\"%s\"}"), *Long), Error));
+
+    // The shared readers of names inside free text.
+    FTurboMCPAssetResolver::FResolved Resolved;
+    TestTrue(TEXT("Resolver refuses a long path"), FTurboMCPAssetResolver::Resolve(TEXT("/Game/") + Long, Resolved).Contains(TEXT("too long")));
+    FEdGraphPinType PinType;
+    TestFalse(TEXT("Type parser refuses a long type"), FTurboMCPTypeParser::Resolve(TEXT("/Script/") + Long, PinType, Error));
+    FString Default = Long;
+    TestFalse(TEXT("A long name default is refused"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Name), Default).IsEmpty());
+    TestTrue(TEXT("A long string default is accepted"), FTurboMCPTypeParser::NormalizeDefault(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_String), Default).IsEmpty());
+    TestTrue(TEXT("A long enumerator is refused"), UTurboMCPPreviewToolset::PreviewTurboMCPEnumAdd(TEXT("/Game/Tests/E_Long"), Long).StartsWith(TEXT("error:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberBoundEventTest, "TurboMCP.Members.BoundEventUse",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberBoundEventTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_BoundEvent"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint)) return false;
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Hit"), Type(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Free"), Type(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+    if (!TestTrue(TEXT("Blueprint compiles"), Compiles(Blueprint))) return false;
+    UK2Node_ComponentBoundEvent* Event = AddNode<UK2Node_ComponentBoundEvent>(Blueprint->UbergraphPages[0], [&](UK2Node_ComponentBoundEvent& Node)
+    {
+        Node.InitializeComponentBoundEventParams(FindFProperty<FObjectProperty>(Blueprint->SkeletonGeneratedClass, TEXT("Hit")),
+            FindFProperty<FMulticastDelegateProperty>(UPrimitiveComponent::StaticClass(), TEXT("OnComponentHit")));
+    });
+    if (!TestTrue(TEXT("Blueprint with the event compiles"), Compiles(Blueprint))) return false;
+    const FString Asset = Blueprint->GetPathName();
+    const FString Removal = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("Hit"));
+    TestTrue(TEXT("Removal names the event: ") + Removal, Removal.StartsWith(TEXT("error:")) && Removal.Contains(Event->GetName()));
+    const FString Rename = UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("Hit"), TEXT("Impact"));
+    TestTrue(TEXT("Rename names the event: ") + Rename, Rename.StartsWith(TEXT("error:")) && Rename.Contains(Event->GetName()));
+    TestTrue(TEXT("A variable without an event is accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("Free")).StartsWith(TEXT("preview:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberNodeDataTest, "TurboMCP.Members.RemovedNodeData",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberNodeDataTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_NodeData"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !GEditor) return false;
+    UEdGraph* Graph = Blueprint->UbergraphPages[0];
+    UTimelineTemplate* Template = FBlueprintEditorUtils::AddNewTimeline(Blueprint, TEXT("Fade"));
+    UK2Node_Timeline* Timeline = AddNode<UK2Node_Timeline>(Graph, [&](UK2Node_Timeline& Node) { Node.TimelineName = TEXT("Fade"); Node.TimelineGuid = Template->TimelineGuid; });
+    UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(Graph, NAME_None, RF_Transactional);
+    Graph->AddNode(Collapsed, false, false); Collapsed->CreateNewGuid(); Collapsed->PostPlacedNewNode(); Collapsed->AllocateDefaultPins();
+    UK2Node_CustomEvent* Event = AddNode<UK2Node_CustomEvent>(Graph, [](UK2Node_CustomEvent& Node) { Node.CustomFunctionName = TEXT("Ping"); });
+    if (!TestTrue(TEXT("Blueprint compiles"), Compiles(Blueprint))) return false;
+    if (!TestEqual(TEXT("One timeline"), Blueprint->Timelines.Num(), 1) || !TestEqual(TEXT("One inner graph"), Graph->SubGraphs.Num(), 1)) return false;
+    const FString Nodes = FString::Printf(TEXT("[\"%s\",\"%s\",\"%s\"]"), *Timeline->GetPathName(), *Collapsed->GetPathName(), *Event->GetPathName());
+    const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphRemove(Blueprint->GetPathName(), Graph->GetName(), Nodes, TEXT("[]"));
+    AddInfo(Preview);
+    TestTrue(TEXT("The preview keeps the timeline"), Blueprint->Timelines.Num() == 1 && Template->GetOuter() == Blueprint->GeneratedClass);
+    TestTrue(TEXT("The preview keeps the inner graph"), Graph->SubGraphs.Num() == 1 && Collapsed->BoundGraph);
+    const FString Edit = UTurboMCPEditToolset::EditTurboMCPGraphRemove(Blueprint->GetPathName(), Graph->GetName(), Nodes, TEXT("[]"));
+    AddInfo(Edit);
+    TestTrue(TEXT("Nodes removed"), Edit.StartsWith(TEXT("changed")));
+    TestEqual(TEXT("The timeline template is removed"), Blueprint->Timelines.Num(), 0);
+    TestEqual(TEXT("The inner graph is removed"), Graph->SubGraphs.Num(), 0);
+    TestNull(TEXT("The skeleton has no event"), Blueprint->SkeletonGeneratedClass->FindFunctionByName(TEXT("Ping")));
+    TestTrue(TEXT("Blueprint compiles after the removal"), Compiles(Blueprint));
+    TestTrue(TEXT("One undo"), GEditor->UndoTransaction());
+    TestEqual(TEXT("Undo restores the timeline"), Blueprint->Timelines.Num(), 1);
+    TestEqual(TEXT("Undo restores the inner graph"), Graph->SubGraphs.Num(), 1);
+    TestTrue(TEXT("Undo restores the nodes"), Graph->Nodes.Contains(Timeline) && Graph->Nodes.Contains(Collapsed) && Graph->Nodes.Contains(Event));
+    TestTrue(TEXT("Blueprint compiles after the undo"), Compiles(Blueprint));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberGuardsTest, "TurboMCP.Members.Guards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberGuardsTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_Guards"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint)) return false;
+    const FString Asset = Blueprint->GetPathName();
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Score"), Type(UEdGraphSchema_K2::PC_Int));
+    UEdGraph* Function = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, TEXT("Collapsed"));
+    if (!TestNotNull(TEXT("Function"), Function) || !TestTrue(TEXT("Blueprint compiles"), Compiles(Blueprint))) return false;
+
+    // The name of a variable or a graph is not free for an event or a function.
+    for (const TCHAR* Name : {TEXT("Score"), TEXT("EventGraph")})
+    {
+        const FString Event = UTurboMCPPreviewToolset::PreviewTurboMCPCustomEventAdd(Asset, TEXT("EventGraph"), Name, FString());
+        TestTrue(FString::Printf(TEXT("Event name %s is refused: %s"), Name, *Event), Event.StartsWith(TEXT("unchanged:")) && Event.Contains(TEXT("already the name")));
+        TestTrue(FString::Printf(TEXT("Function name %s is refused"), Name), UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Asset, Name).Contains(TEXT("already the name")));
+    }
+    TestTrue(TEXT("A free event name is accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPCustomEventAdd(Asset, TEXT("EventGraph"), TEXT("Scored"), FString()).StartsWith(TEXT("preview:")));
+
+    // A member write inside a collapsed graph blocks the const flag.
+    UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(Function, NAME_None, RF_Transactional);
+    Function->AddNode(Collapsed, false, false); Collapsed->CreateNewGuid(); Collapsed->PostPlacedNewNode(); Collapsed->AllocateDefaultPins();
+    UK2Node_VariableSet* Write = AddNode<UK2Node_VariableSet>(Collapsed->BoundGraph, [](UK2Node_VariableSet& Node) { Node.VariableReference.SetSelfMember(TEXT("Score")); });
+    TestTrue(TEXT("Blueprint with the collapsed graph compiles"), Compiles(Blueprint));
+    const FString Const = UTurboMCPPreviewToolset::PreviewTurboMCPFunctionFlags(Asset, TEXT("Collapsed"), TEXT("keep"), TEXT("true"));
+    TestTrue(TEXT("Collapsed member write is found: ") + Const, Const.Contains(TEXT("writes a member of this receiver")));
+    Write->DestroyNode();
+    TestTrue(TEXT("Without the write the flag is accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPFunctionFlags(Asset, TEXT("Collapsed"), TEXT("keep"), TEXT("true")).StartsWith(TEXT("preview:")));
+
+    {
+        FScopedTransaction Transaction(NSLOCTEXT("TurboMCPTest", "OverrideGuard", "Override guard"));
+        const FString Guarded = UTurboMCPEditToolset::EditTurboMCPOverrideAdd(Asset, TEXT("ReceiveDestroyed"));
+        TestTrue(TEXT("Override add is refused inside a transaction: ") + Guarded, Guarded.StartsWith(TEXT("unchanged:")) && Guarded.Contains(TEXT("active transactions")));
+        Transaction.Cancel();
+    }
+
+    // An enum value has one byte.
+    FString Values;
+    for (int32 Index = 0; Index < 255; ++Index) Values += FString::Printf(TEXT("V%d,"), Index);
+    const FString EnumPath = TEXT("/Game/Tests/E_Member_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    TestTrue(TEXT("255 enum values are refused"), UTurboMCPPreviewToolset::PreviewTurboMCPEnumAdd(EnumPath, Values).Contains(TEXT("at most 254")));
+    TestTrue(TEXT("Enum created"), UTurboMCPEditToolset::EditTurboMCPEnumAdd(EnumPath, TEXT("Red,Green=Dark Green")).StartsWith(TEXT("changed:")));
+    UPackage* EnumPackage = FindPackage(nullptr, *EnumPath);
+    const UUserDefinedEnum* Enum = FindObject<UUserDefinedEnum>(EnumPackage, *FPackageName::GetShortName(EnumPath));
+    if (TestNotNull(TEXT("Enum exists"), Enum))
+    {
+        TestTrue(TEXT("A new enum supports undo"), Enum->HasAnyFlags(RF_Transactional));
+        TestEqual(TEXT("Two values and the _MAX value"), Enum->NumEnums(), 3);
+        TestEqual(TEXT("Display name"), Enum->GetDisplayNameTextByIndex(1).ToString(), FString(TEXT("Dark Green")));
+        EnumPackage->SetDirtyFlag(false);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberTransferTest, "TurboMCP.Members.TransferEvents",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberTransferTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Source = Fixture.Make(TEXT("BP_TransferSource"));
+    UBlueprint* Target = Fixture.Make(TEXT("BP_TransferTarget"));
+    if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target)) return false;
+    auto AddVariables = [](UBlueprint* Blueprint)
+    {
+        for (const TCHAR* Name : {TEXT("Left"), TEXT("Right")})
+            FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, Type(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+        return Compiles(Blueprint);
+    };
+    auto AddPage = [&](const TCHAR* Name)
+    {
+        UEdGraph* Page = FBlueprintEditorUtils::CreateNewGraph(Source, Name, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        FBlueprintEditorUtils::AddUbergraphPage(Source, Page);
+        return Page;
+    };
+    auto AddBound = [](UBlueprint* Blueprint, UEdGraph* Graph, const TCHAR* Component)
+    {
+        return AddNode<UK2Node_ComponentBoundEvent>(Graph, [&](UK2Node_ComponentBoundEvent& Node)
+        {
+            Node.InitializeComponentBoundEventParams(FindFProperty<FObjectProperty>(Blueprint->SkeletonGeneratedClass, Component),
+                FindFProperty<FMulticastDelegateProperty>(UPrimitiveComponent::StaticClass(), TEXT("OnComponentHit")));
+        });
+    };
+    auto AddTick = [](UEdGraph* Graph)
+    {
+        AddNode<UK2Node_Event>(Graph, [](UK2Node_Event& Node) { Node.EventReference.SetExternalMember(TEXT("ReceiveTick"), AActor::StaticClass()); Node.bOverrideFunction = true; });
+    };
+    auto Preview = [&](const TCHAR* Page, const TCHAR* TargetPage)
+    {
+        const FString Result = UTurboMCPPreviewToolset::PreviewTurboMCPGraphTransfer(Source->GetPathName(), Page, Target->GetPathName(), TargetPage);
+        AddInfo(Result);
+        return Result;
+    };
+    if (!TestTrue(TEXT("Source variables"), AddVariables(Source))) return false;
+    AddTick(AddPage(TEXT("TickPage")));
+    AddBound(Source, AddPage(TEXT("BoundPage")), TEXT("Left"));
+    AddNode<UK2Node_CreateDelegate>(AddPage(TEXT("DelegatePage")), [](UK2Node_CreateDelegate& Node) { Node.SetFunction(TEXT("OnlyInSource")); });
+
+    // The placeholder events of a new Blueprint are disabled, so they do not block a transfer to a new page.
+    TestTrue(TEXT("A disabled target event is no duplicate"), Preview(TEXT("TickPage"), TEXT("NewTick")).StartsWith(TEXT("preview:")));
+    UEdGraph* TargetEvents = Target->UbergraphPages[0];
+    AddTick(TargetEvents);
+    TestTrue(TEXT("A duplicate event on a new page is refused"), Preview(TEXT("TickPage"), TEXT("NewTick")).Contains(TEXT("matching event entry point")));
+
+    TestTrue(TEXT("A missing bound component is listed"), Preview(TEXT("BoundPage"), TEXT("NewBound")).Contains(TEXT("bound event: Left")));
+    if (!TestTrue(TEXT("Target variables"), AddVariables(Target))) return false;
+    AddBound(Target, TargetEvents, TEXT("Right"));
+    TestTrue(TEXT("The same delegate on another component is accepted"), Preview(TEXT("BoundPage"), TEXT("EventGraph")).StartsWith(TEXT("preview:")));
+    AddBound(Target, TargetEvents, TEXT("Left"));
+    TestTrue(TEXT("The same component and delegate are refused"), Preview(TEXT("BoundPage"), TEXT("EventGraph")).Contains(TEXT("matching event entry point")));
+    TestTrue(TEXT("A missing delegate function is listed"), Preview(TEXT("DelegatePage"), TEXT("NewDelegate")).Contains(TEXT("delegate function: OnlyInSource")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberReparentTest, "TurboMCP.Members.ReparentComponent",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberReparentTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Child = Fixture.Make(TEXT("BP_ReparentChild"));
+    UBlueprint* Free = Fixture.Make(TEXT("BP_ReparentFree"));
+    UBlueprint* Taken = Fixture.Make(TEXT("BP_ReparentTaken"));
+    if (!TestNotNull(TEXT("Child"), Child) || !TestNotNull(TEXT("Free"), Free) || !TestNotNull(TEXT("Taken"), Taken)) return false;
+    Child->SimpleConstructionScript->AddNode(Child->SimpleConstructionScript->CreateNode(USceneComponent::StaticClass(), TEXT("Muzzle")));
+    FBlueprintEditorUtils::AddMemberVariable(Taken, TEXT("Muzzle"), Type(UEdGraphSchema_K2::PC_Int));
+    if (!TestTrue(TEXT("Blueprints compile"), Compiles(Child) && Compiles(Free) && Compiles(Taken))) return false;
+    auto Preview = [&](UBlueprint* Parent) { return UTurboMCPPreviewToolset::PreviewTurboMCPBlueprintReparent(Child->GetPathName(), Parent->GeneratedClass->GetPathName()); };
+    const FString Refused = Preview(Taken);
+    TestTrue(TEXT("A component name of the new parent is refused: ") + Refused, Refused.Contains(TEXT("Owned component conflicts")) && Refused.Contains(TEXT("Muzzle")));
+    const FString Accepted = Preview(Free);
+    TestTrue(TEXT("Another parent is accepted: ") + Accepted, Accepted.Contains(TEXT("preview: reparent")));
+    return true;
+}
+#endif

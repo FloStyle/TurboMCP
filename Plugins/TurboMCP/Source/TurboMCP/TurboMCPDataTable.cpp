@@ -28,6 +28,7 @@
 #include "UObject/UnrealType.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 /**
  * R-DATATABLE: describe a data table.
@@ -398,12 +399,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
         // Registry existence does not establish that dependency scanning has finished.
         IAssetRegistry* Registry = IAssetRegistry::Get();
         if (Registry == nullptr)
-            return TEXT("partial: DataTable reader lookup unavailable.\n") + Out
-                + TEXT("\nreaders: unknown; asset registry unavailable. Retry after editor startup. No reader counts were produced.");
+            return TurboMCPPartial(ETurboMCPRefusal::UnsafeScope, TEXT("partial: DataTable reader lookup unavailable.\n") + Out
+                + TEXT("\nreaders: unknown; asset registry unavailable. Retry after editor startup. No reader counts were produced."), /*bChanged=*/false);
         Registry->WaitForCompletion();
         if (Registry->IsGathering())
-            return TEXT("partial: DataTable reader lookup incomplete.\n") + Out
-                + TEXT("\nreaders: unknown; asset registry is still scanning mounted content. Retry after scanning finishes. No reader counts were produced.");
+            return TurboMCPPartial(ETurboMCPRefusal::UnsafeScope, TEXT("partial: DataTable reader lookup incomplete.\n") + Out
+                + TEXT("\nreaders: unknown; asset registry is still scanning mounted content. Retry after scanning finishes. No reader counts were produced."), /*bChanged=*/false);
         Out += TEXT("\nreader coverage: saved registry dependencies; graph inspection only for loaded Blueprints. Unsaved or dynamic references may be absent.");
 
 		TArray<FAssetDependency> Referencers;

@@ -20,6 +20,8 @@
 #include "TurboMCPResult.h"
 #include "TurboMCPDescribe.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTransactionGuard.h"
+#include "Editor.h"
 
 namespace
 {
@@ -232,6 +234,8 @@ FString FTurboMCPOverrideAdd::RenderPreview(const FPlan& InPlan)
 
 FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 {
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: override creation requires an idle editor outside PIE and active transactions"));
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty())

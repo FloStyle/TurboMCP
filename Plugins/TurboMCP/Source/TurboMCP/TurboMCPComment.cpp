@@ -70,57 +70,32 @@ namespace
 	}
 
 	/**
-	 * The nodes a box encloses, computed by the rule the EDITOR uses.
+	 * True when the box fully contains the rectangle of the node, as `SGraphNodeComment::IsNodeUnderComment`
+	 * decides it. The engine keeps the result only for a box that an open graph editor selected, so
+	 * `GetNodesUnderComment` is empty for an asset that is not open.
 	 *
-	 * MEMBERSHIP IS GEOMETRIC, AND THE ENGINE'S CACHE CANNOT BE USED HERE.
-	 *
-	 * `UEdGraphNode_Comment::GetNodesUnderComment` returns a CACHED set that
-	 * `SGraphNodeComment::HandleSelection` fills from the RENDERED widgets: it walks the graph
-	 * panel's children and calls `AddNodeUnderComment` for each node whose rendered rectangle is
-	 * contained in the comment's. Measured consequence: an asset read without its graph editor open
-	 * has an EMPTY cache for every box, so `GetNodesUnderComment` reports nothing even for a box
-	 * drawn around ten nodes. The engine exposes no function that rebuilds it.
-	 *
-	 * So the RULE is reproduced rather than the cache read, taken from
-	 * `SGraphNodeComment::IsNodeUnderComment`, which is
-	 * `FSlateRect::IsRectangleContained(CommentRect, NodeRect)` in graph space. A box's rectangle
-	 * starts `TitleBarHeight` BELOW its position, because the title bar's own strip sits above it;
-	 * using the position directly would claim a box contains the row of nodes drawn under its title.
+	 * `TopInset` is 0 for the rule of the editor.
 	 */
-	void LocalComputeMembers(UEdGraphNode_Comment* InComment, TArray<FString>& OutMembers)
+	bool Encloses(const UEdGraphNode_Comment* Box, const UEdGraphNode* Node, double TopInset)
+	{
+		const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(Node);
+		return Node->NodePosX >= Box->NodePosX && Node->NodePosY >= Box->NodePosY + TopInset
+			&& Node->NodePosX + Size.X <= static_cast<double>(Box->NodePosX) + Box->NodeWidth
+			&& Node->NodePosY + Size.Y <= static_cast<double>(Box->NodePosY) + Box->NodeHeight;
+	}
+
+	/** The nodes in a box. Nested comment boxes are not listed. */
+	void LocalComputeMembers(const UEdGraphNode_Comment* InComment, TArray<FString>& OutMembers, double TopInset = 0.0)
 	{
 		OutMembers.Reset();
-		UEdGraph* Graph = InComment->GetGraph();
+		const UEdGraph* Graph = InComment->GetGraph();
 		if (Graph == nullptr)
 		{
 			return;
 		}
-
-		const double CommentLeft = InComment->NodePosX;
-		const double CommentTop = InComment->NodePosY + FTurboMCPComment::TitleBarHeight;
-		const double CommentRight = InComment->NodePosX + InComment->NodeWidth;
-		const double CommentBottom = InComment->NodePosY + InComment->NodeHeight;
-
-		for (UEdGraphNode* Node : Graph->Nodes)
+		for (const UEdGraphNode* Node : Graph->Nodes)
 		{
-			if (Node == nullptr || Node == InComment
-				|| Cast<UEdGraphNode_Comment>(Node) != nullptr)
-			{
-				// A comment inside a comment is the editor's own nesting feature and is not a
-				// member in this sense; including it would make every box look populated.
-				continue;
-			}
-
-			const double Left = Node->NodePosX;
-			const double Top = Node->NodePosY;
-			const double Right = Node->NodePosX + FTurboMCPGraphTidy::AlignmentNodeSize(Node).X;
-			const double Bottom = Node->NodePosY + FTurboMCPGraphTidy::AlignmentNodeSize(Node).Y;
-
-			// `FSlateRect::IsRectangleContained`, written out: a node counts only when it is
-			// WHOLLY inside, not when it merely overlaps. A partly covered node would be moved out
-			// from under the box by a tidy, which is the opposite of what a label is for.
-			if (Left >= CommentLeft && Right <= CommentRight
-				&& Top >= CommentTop && Bottom <= CommentBottom)
+			if (Node != nullptr && !Node->IsA<UEdGraphNode_Comment>() && Encloses(InComment, Node, TopInset))
 			{
 				OutMembers.Add(Node->GetName());
 			}
@@ -162,40 +137,44 @@ namespace
 		}
 	}
 
-	/** A box's rectangle, grown to enclose everything inside it. */
-	bool ComputeFit(UEdGraphNode_Comment* InComment, double& OutX, double& OutY,
-		double& OutWidth, double& OutHeight)
+	/** The nodes and the nested comment boxes in a box. Empty when the box holds no node. */
+	TArray<UEdGraphNode*> FitContents(const UEdGraphNode_Comment* InComment)
 	{
-		TArray<FString> Members;
-		LocalComputeMembers(InComment, Members);
-		if (Members.Num() == 0)
+		TArray<UEdGraphNode*> Contents;
+		bool bHoldsNode = false;
+		for (UEdGraphNode* Node : InComment->GetGraph()->Nodes)
+		{
+			if (Node != nullptr && Node != InComment && Encloses(InComment, Node, 0.0))
+			{
+				Contents.Add(Node);
+				bHoldsNode |= !Node->IsA<UEdGraphNode_Comment>();
+			}
+		}
+		if (!bHoldsNode)
+		{
+			Contents.Reset();
+		}
+		return Contents;
+	}
+
+	/** The rectangle of a box around its contents. The top-left corner of the box does not move. */
+	bool ComputeFit(const UEdGraphNode_Comment* InComment, const TArray<UEdGraphNode*>& Contents,
+		double& OutX, double& OutY, double& OutWidth, double& OutHeight)
+	{
+		if (Contents.IsEmpty())
 		{
 			return false;
 		}
-
-		// The box's own top-left is the anchor the editor uses: a comment's title bar sits ABOVE
-		// its rectangle, so the contents grow DOWN and RIGHT from the box's position and the fit
-		// keeps the position rather than moving the box to chase its contents.
-		double MaxRight = InComment->NodePosX;
-		double MaxBottom = InComment->NodePosY;
-
-		for (UEdGraphNode* Node : InComment->GetGraph()->Nodes)
-		{
-			if (Node == nullptr || Node == InComment
-				|| Cast<UEdGraphNode_Comment>(Node) != nullptr)
-			{
-				continue;
-			}
-			if (!Members.Contains(Node->GetName()))
-			{
-				continue;
-			}
-			MaxRight = FMath::Max<double>(MaxRight, Node->NodePosX + FTurboMCPGraphTidy::AlignmentNodeSize(Node).X);
-			MaxBottom = FMath::Max<double>(MaxBottom, Node->NodePosY + FTurboMCPGraphTidy::AlignmentNodeSize(Node).Y);
-		}
-
 		OutX = InComment->NodePosX;
 		OutY = InComment->NodePosY;
+		double MaxRight = OutX;
+		double MaxBottom = OutY;
+		for (const UEdGraphNode* Node : Contents)
+		{
+			const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(Node);
+			MaxRight = FMath::Max<double>(MaxRight, Node->NodePosX + Size.X);
+			MaxBottom = FMath::Max<double>(MaxBottom, Node->NodePosY + Size.Y);
+		}
 		OutWidth = (MaxRight - OutX) + FTurboMCPComment::FitPadding;
 		OutHeight = (MaxBottom - OutY) + FTurboMCPComment::FitPadding;
 		return true;
@@ -256,7 +235,10 @@ namespace
 		return true;
 	}
 
-	/** Parses `#RRGGBB` or `R,G,B`, each 0..255. */
+	/**
+	 * Parses `#RRGGBB` or `R,G,B`, each 0..255. The bytes are sRGB, as the comment list and the color picker
+	 * of the editor print them, and `CommentColor` is linear.
+	 */
 	bool ParseColor(const FString& InText, FLinearColor& OutColor, FString& OutWhy)
 	{
 		if (InText.StartsWith(TEXT("#")))
@@ -275,11 +257,10 @@ namespace
 					return false;
 				}
 			}
-			OutColor = FLinearColor(
-				static_cast<float>(FParse::HexNumber(*Hex.Mid(0, 2))) / 255.0f,
-				static_cast<float>(FParse::HexNumber(*Hex.Mid(2, 2))) / 255.0f,
-				static_cast<float>(FParse::HexNumber(*Hex.Mid(4, 2))) / 255.0f,
-				1.0f);
+			OutColor = FLinearColor(FColor(
+				static_cast<uint8>(FParse::HexNumber(*Hex.Mid(0, 2))),
+				static_cast<uint8>(FParse::HexNumber(*Hex.Mid(2, 2))),
+				static_cast<uint8>(FParse::HexNumber(*Hex.Mid(4, 2)))));
 			return true;
 		}
 
@@ -290,25 +271,26 @@ namespace
 			OutWhy = TEXT("a colour is #RRGGBB or three 0..255 numbers as 128,64,32");
 			return false;
 		}
-		float Channels[3];
+		uint8 Channels[3];
 		for (int32 Index = 0; Index < 3; ++Index)
 		{
-			const int32 Value = FCString::Atoi(*Parts[Index].TrimStartAndEnd());
-			if (Value < 0 || Value > 255)
+			const FString Part = Parts[Index].TrimStartAndEnd();
+			int32 Value = 0;
+			if (!LexTryParseString(Value, *Part) || Value < 0 || Value > 255)
 			{
-				OutWhy = FString::Printf(TEXT("'%s' is outside 0..255"), *Parts[Index]);
+				OutWhy = FString::Printf(TEXT("'%s' is not a whole number from 0 to 255"), *Part);
 				return false;
 			}
-			Channels[Index] = static_cast<float>(Value) / 255.0f;
+			Channels[Index] = static_cast<uint8>(Value);
 		}
-		OutColor = FLinearColor(Channels[0], Channels[1], Channels[2], 1.0f);
+		OutColor = FLinearColor(FColor(Channels[0], Channels[1], Channels[2]));
 		return true;
 	}
 }
 
 void FTurboMCPComment::MembersOf(UEdGraphNode_Comment* InComment, TArray<FString>& OutMembers)
 {
-	LocalComputeMembers(InComment, OutMembers);
+	LocalComputeMembers(InComment, OutMembers, TitleBarHeight);
 }
 
 bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
@@ -918,18 +900,32 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 	int32 Empty = 0;
 	TArray<FString> FittedLines;
 
+	// A fit can grow a nested box past its container. So the contents are read before the first change, and an
+	// inner box is fitted before the box that holds it.
+	struct FFitTarget
+	{
+		UEdGraphNode_Comment* Box;
+		TArray<UEdGraphNode*> Contents;
+		int64 Area;
+	};
+	TArray<FFitTarget> Targets;
 	for (UEdGraphNode* Node : Graph->Nodes)
 	{
-		UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-		if (Comment == nullptr || (InPlan.BoxGuid.IsValid() && Comment->NodeGuid != InPlan.BoxGuid))
+		UEdGraphNode_Comment* Box = Cast<UEdGraphNode_Comment>(Node);
+		if (Box != nullptr && (!InPlan.BoxGuid.IsValid() || Box->NodeGuid == InPlan.BoxGuid))
 		{
-			continue;
+			Targets.Add({Box, FitContents(Box), static_cast<int64>(Box->NodeWidth) * Box->NodeHeight});
 		}
+	}
+	Targets.StableSort([](const FFitTarget& A, const FFitTarget& B) { return A.Area < B.Area; });
 
+	for (const FFitTarget& Target : Targets)
+	{
+		UEdGraphNode_Comment* Comment = Target.Box;
 		double X = 0.0, Y = 0.0, Width = 0.0, Height = 0.0;
 		if (!InPlan.NodeKeys.IsEmpty())
 		{ X = InPlan.Planned.X; Y = InPlan.Planned.Y; Width = InPlan.Planned.Width; Height = InPlan.Planned.Height; }
-		else if (!ComputeFit(Comment, X, Y, Width, Height))
+		else if (!ComputeFit(Comment, Target.Contents, X, Y, Width, Height))
 		{
 			// A box with nothing in it has no size to fit to. Reported rather than resized to
 			// zero, which would make it invisible and look like the tool had deleted it.

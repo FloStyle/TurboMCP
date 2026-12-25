@@ -611,7 +611,7 @@
       "selector": "TurboMCP.Mutation.SharedContract (M01 sections); TurboMCP.Workflow.CommonPlay checks the gate while play runs",
       "dependencyFiles": [
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutationTest.cpp",
-        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPRollback.cpp",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTransactionGuard.cpp",
         "Tools/test-batch-rollback.py",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallRecorder.cpp",
@@ -687,7 +687,7 @@
       "selector": "TurboMCP.Mutation.SharedContract (M04 sections)",
       "dependencyFiles": [
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutationTest.cpp",
-        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPRollback.cpp",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTransactionGuard.cpp",
         "Tools/test-batch-rollback.py"
       ],
@@ -757,7 +757,7 @@
       "step": "S07",
       "level": "L3",
       "action": "Request a second edit while the mutation guard is held",
-      "expected": "Explicit busy refusal, no nested transaction",
+      "expected": "Explicit refusal that names the active transaction, no nested transaction",
       "status": "mapped_pending",
       "existingEquivalent": "TurboMCP.Mutation.SharedContract",
       "command": [
@@ -772,7 +772,7 @@
       "selector": "TurboMCP.Mutation.SharedContract (M07 section)",
       "dependencyFiles": [
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutationTest.cpp",
-        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPMutation.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPRollback.cpp",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPTransactionGuard.cpp",
         "Tools/test-batch-rollback.py",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallRecorder.cpp"
@@ -780,7 +780,7 @@
       "fixture": "Owned transient Blueprint",
       "evidence": [],
       "required": false,
-      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates. The coordinator answers busy. A public edit tool names the active transaction."
+      "releaseDisposition": "Retained extended specification; not a V1 release gate or a passing result. See #33 and the V1-* gates. No separate mutation guard exists (ARC03): the open transaction of the first edit is the guard, and a public edit tool names the active transaction."
     },
     {
       "id": "M08",
@@ -1899,7 +1899,7 @@
       "action": "Delay or refuse PIE startup past startup deadline",
       "expected": "startup_failed, zero observed played duration",
       "status": "mapped_pending",
-      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd. Current contract: the report says NEVER REACHED A RUNNING WORLD and gives no play time; there is no startup_failed token. The test covers a refused start, not the 60 second deadline.",
+      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd and TurboMCP.Workflow.PlayCheckLateStart. Current contract: the report says NEVER REACHED A RUNNING WORLD and gives no play time; there is no startup_failed token. PlayCheckStartEnd covers a refused start. TurboMCP.Workflow.PlayCheckLateStart covers the report of a start after the deadline, with a deadline of 0 s in place of 60 s.",
       "command": [
         "python",
         "Tools/execute-tests.py",
@@ -1909,7 +1909,7 @@
         "test-play-check",
         "--execute"
       ],
-      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R05T section)",
+      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R05T section) and TurboMCP.Workflow.PlayCheckLateStart",
       "dependencyFiles": [
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheck.cpp",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheckTest.cpp",

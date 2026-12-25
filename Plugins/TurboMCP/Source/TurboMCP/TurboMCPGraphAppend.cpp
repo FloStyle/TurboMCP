@@ -9,7 +9,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphCheck.h"
 #include "TurboMCPGraphScratch.h"
@@ -18,6 +18,7 @@
 #include "TurboMCPGraphReachability.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPNameLength.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -93,6 +94,7 @@ namespace
             || Pin->bDefaultValueIsReadOnly || Pin->bDefaultValueIsIgnored || Pin->LinkedTo.Num()
             || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
         { Error = TEXT("pin cannot accept a literal default"); return false; }
+        if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
         FString Literal = Value;
         if (const UEnum* Enum = Cast<UEnum>(Pin->PinType.PinSubCategoryObject.Get()))
         {
@@ -1118,30 +1120,18 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     // object. The same guard runs against live and scratch graph identities.
     if (!ValidateInsertionGeometry(InPlan, Graph, OutError)) return false;
     // Scratch failures discard the entire transient graph, without touching undo.
-    const FString BeforeInsertion = !bScratch && InPlan.bInsertion ? PlacementSourceState(Graph) : FString();
-    const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
-    bool bInsertionRestored = false;
+    TOptional<FTurboMCPSourceSnapshot> Snapshot;
+    if (!bScratch) Snapshot.Emplace(Blueprint, Graph);
+    // An error puts this status after the cause, because the first line of an error gives its refusal code.
+    FString RollbackText = TEXT("scratch execution failed; live graph unchanged");
     auto Rollback = [&]()
     {
         if (bScratch) return true;
-        const bool Undone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        // Do not infer restoration from Undo's return value. Compare every node,
-        // frame rectangle, pin/default and connection used by insertion planning.
-        bInsertionRestored = Undone && InPlan.bInsertion
-            && PlacementSourceState(Graph) == BeforeInsertion
-            && Blueprint->GetOutermost()->IsDirty() == WasDirty;
-        return Undone;
+        const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
+        RollbackText = TEXT("\n") + Snapshot->FailureStatus(Undo);
+        return Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
     };
-    auto RollbackStatus = [&](bool bUndone) -> const TCHAR*
-    {
-        if (bScratch) return TEXT("scratch execution failed; live graph unchanged");
-        if (bInsertionRestored)
-            return TEXT("unchanged: insertion graph geometry, pins, defaults, links and package dirty state restored; compile=not_run; save=not_requested");
-        return bUndone
-            ? TEXT("partial: undo completed; restoration is unverified; inspect the graph before retrying; compile=not_run; save=not_requested")
-            : TEXT("partial: undo did not complete; inspect the graph before retrying; compile=not_run; save=not_requested");
-    };
-	// Use one transaction for live edits. Failure attempts undo; restoration remains unverified.
+	// Use one transaction for live edits. A failure undoes it and compares the graph with the snapshot.
 	TUniquePtr<FScopedTransaction> Transaction;
 	if (!bScratch && !bJoinCallerTransaction)
 		Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
@@ -1222,7 +1212,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted '%s' but the graph refused it at apply time: %s. ")
 				TEXT("%s"),
-				Form.Line, *Form.TypeId, *SpawnNote, RollbackStatus(true));
+				Form.Line, *Form.TypeId, *SpawnNote, *RollbackText);
 			return false;
 		}
 
@@ -1251,7 +1241,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 }
 				OutError = FString::Printf(
 					TEXT("placement: form %d has no planned position at apply time. %s"),
-					FormIndex, RollbackStatus(true));
+					FormIndex, *RollbackText);
 				return false;
 			}
 			Made->NodePosX = Position->X;
@@ -1291,7 +1281,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 }
 				OutError = FString::Printf(
 					TEXT("line %d: '%s' has no pin named '%s' at apply time. %s"),
-					Pin.Line, *Form.TypeId, *Pin.Name, RollbackStatus(true));
+					Pin.Line, *Form.TypeId, *Pin.Name, *RollbackText);
 				return false;
 			}
 
@@ -1307,8 +1297,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
             bool Changed = false; FString PinError;
             if (!SetLiteral(Graph, Target, Literal, Changed, PinError))
             {
-                const bool Undone = Rollback();
-                OutError = FString::Printf(TEXT("%s: invalid pin default '%s': %s"), RollbackStatus(Undone), *Pin.Name, *PinError);
+                Rollback();
+                OutError = FString::Printf(TEXT("invalid pin default '%s': %s. %s"), *Pin.Name, *PinError, *RollbackText);
                 return false;
             }
             ++LiteralAssignmentsAccepted;
@@ -1368,7 +1358,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link from '%s' to '%s', but one end was not in the graph ")
 				TEXT("at apply time. %s"),
-				Link.Line, *Link.FromNodeKey, *Link.ToPin, RollbackStatus(true));
+				Link.Line, *Link.FromNodeKey, *Link.ToPin, *RollbackText);
 			return false;
 		}
 
@@ -1406,7 +1396,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				TEXT("line %d: the plan accepted a link '%s' -> '%s', but a pin was missing at apply time ")
 				TEXT("(%s). %s"),
 				Link.Line, *Link.FromPin, *Link.ToPin,
-				FromPin == nullptr ? TEXT("source") : TEXT("target"), RollbackStatus(true));
+				FromPin == nullptr ? TEXT("source") : TEXT("target"), *RollbackText);
 			return false;
 		}
 
@@ -1422,8 +1412,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 const FString Reason = FString::Printf(TEXT("line %d: cannot connect '%s' (%s) to '%s' (%s): %s"),
                     Link.Line, *Link.FromPin, *UEdGraphSchema_K2::TypeToText(FromPin->PinType).ToString(),
                     *Link.ToPin, *UEdGraphSchema_K2::TypeToText(ToPin->PinType).ToString(), *Response.Message.ToString());
-                const bool Undone = Rollback();
-                OutError = FString(RollbackStatus(Undone)) + TEXT(". ") + Reason;
+                Rollback();
+                OutError = Reason + TEXT(". ") + RollbackText;
                 return false;
             }
 			if (Response.Response == CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE)
@@ -1436,7 +1426,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 					OutError = TEXT("partial: conversion link refused and rollback failed; inspect graph before retrying; save=not_requested. ") + Reason;
 					return false;
 				}
-				OutError = (FString(RollbackStatus(true)) + TEXT(". ")) + Reason;
+				OutError = Reason + TEXT(" ") + RollbackText;
 				return false;
 			}
 		}
@@ -1470,7 +1460,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			OutError = FString::Printf(
 				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. ")
 				TEXT("The original chain was %s before rollback; %s"),
-				Link.Line, *Link.FromPin, *Link.ToPin, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), RollbackStatus(true));
+				Link.Line, *Link.FromPin, *Link.ToPin, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), *RollbackText);
 			return false;
 		}
 
@@ -1568,7 +1558,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				OutError = FString::Printf(
 					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. ")
 					TEXT("The original chain was %s before rollback; %s"),
-					Link.Line, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), RollbackStatus(true));
+					Link.Line, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), *RollbackText);
 				return false;
 			}
 		}
@@ -1589,8 +1579,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         bool Changed=false; FString Why;
         if(!Target || !FormPin || !SetLiteral(Graph,Target,Unquote(FormPin->Value),Changed,Why))
         {
-            const bool Undone=Rollback();
-            OutError=FString::Printf(TEXT("%s: deferred default '%s' failed after type propagation: %s"),RollbackStatus(Undone),*Deferred.Value,*Why);
+            Rollback();
+            OutError=FString::Printf(TEXT("deferred default '%s' failed after type propagation: %s. %s"),*Deferred.Value,*Why,*RollbackText);
             return false;
         }
         ++LiteralAssignmentsAccepted;
@@ -1640,8 +1630,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         }
         if(!Connected)
         {
-            const bool Undone=Rollback();
-            OutError=(FString(RollbackStatus(Undone)) + TEXT(": "))+TEXT("explicit continuation requires reachable unconnected exec exits or one valid label:pin");
+            Rollback();
+            OutError=FString(TEXT("explicit continuation requires reachable unconnected exec exits or one valid label:pin. "))+RollbackText;
             return false;
         }
     }
@@ -1663,9 +1653,9 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         if(Target) for(UEdGraphPin* Pin:Target->Pins) if(Pin && Pin->Direction==EGPD_Input && Pin->PinName.ToString()==Requested.ToPin) Input=Pin;
         if(!HasLink(Output,Input))
         {
-            const bool Undone=Rollback();
-            OutError=FString::Printf(TEXT("%s: requested wire at line %d did not survive the complete edit; inspect conflicting output connections"),
-                RollbackStatus(Undone),Requested.Line);
+            Rollback();
+            OutError=FString::Printf(TEXT("requested wire at line %d did not survive the complete edit; inspect conflicting output connections. %s"),
+                Requested.Line,*RollbackText);
             return false;
         }
     }
@@ -1807,8 +1797,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 	Out += TEXT("\ncompile=not_run; save=not_requested; run EditTurboMCPCompile explicitly after editing");
     if (Unmatched.Num() > 0)
     {
-        const bool Undone = Rollback();
-        OutError = FString(RollbackStatus(Undone)) + TEXT("; node-set verification failed");
+        Rollback();
+        OutError = FString(TEXT("node-set verification failed. ")) + RollbackText;
         OutReport = TEXT("save=not_requested; attempted read-back is not final state");
         return false;
     }
@@ -1847,9 +1837,9 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     if (!UnreachableCreated.IsEmpty())
     {
         const FString NodeList = FString::Join(UnreachableCreated, TEXT(", "));
-        const bool Undone = Rollback();
-        OutError = FString::Printf(TEXT("%s: newly created execution nodes have no path from recognized entries: %s"),
-            RollbackStatus(Undone), *NodeList);
+        Rollback();
+        OutError = FString::Printf(TEXT("newly created execution nodes have no path from recognized entries: %s. %s"),
+            *NodeList, *RollbackText);
         OutReport = TEXT("compile=not_run; save=not_requested; connect each impure node through its execution input to a recognized event or function entry; data links alone do not execute it");
         return false;
     }
@@ -1882,8 +1872,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         }
         if (!GeometryMismatch.IsEmpty())
         {
-            const bool Undone = Rollback();
-            OutError = FString(RollbackStatus(Undone)) + TEXT("; insertion geometry did not match the plan: ") + GeometryMismatch;
+            Rollback();
+            OutError = TEXT("insertion geometry did not match the plan: ") + GeometryMismatch + TEXT(". ") + RollbackText;
             OutReport = TEXT("compile=not_run; save=not_requested; attempted geometry is not final state");
             return false;
         }

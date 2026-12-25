@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPDescribe.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "EdGraphSchema_K2.h"
@@ -22,7 +23,7 @@ FString Flags(const FBPVariableDescription& Variable)
 {
     return FString::Printf(TEXT("InstanceEditable=%s; ExposeOnSpawn=%s; Private=%s"),
         (Variable.PropertyFlags&CPF_DisableEditOnInstance)?TEXT("false"):TEXT("true"),
-        (Variable.PropertyFlags&CPF_ExposeOnSpawn)?TEXT("true"):TEXT("false"),PrivateFlag(Variable)?TEXT("true"):TEXT("false"));
+        TurboMCPDescribe::IsExposedOnSpawn(Variable)?TEXT("true"):TEXT("false"),PrivateFlag(Variable)?TEXT("true"):TEXT("false"));
 }
 FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FString& InstanceEditable,const FString& ExposeOnSpawn,const FString& Private)
 {
@@ -50,10 +51,16 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
         if (InstanceEditable==TEXT("true")) Planned.PropertyFlags&=~CPF_DisableEditOnInstance;
         else Planned.PropertyFlags|=CPF_DisableEditOnInstance;
     }
-    if (!ExposeOnSpawn.IsEmpty())
+    // The metadata is the source, as in the details panel. The compiler makes the property flag from it.
+    // With only the flag, which TurboMCP 2.0.0 wrote, the editor check box stays off and cannot clear the flag.
+    const bool bStraySpawnFlag=(Before.PropertyFlags&CPF_ExposeOnSpawn)!=0 && !Before.HasMetaData(FBlueprintMetadata::MD_ExposeOnSpawn);
+    const bool bSpawnBefore=TurboMCPDescribe::IsExposedOnSpawn(Before);
+    const bool bSpawnAfter=ExposeOnSpawn.IsEmpty()?bSpawnBefore:ExposeOnSpawn==TEXT("true");
+    if (bStraySpawnFlag || bSpawnBefore!=bSpawnAfter)
     {
-        if (ExposeOnSpawn==TEXT("true")) Planned.PropertyFlags|=CPF_ExposeOnSpawn;
-        else Planned.PropertyFlags&=~CPF_ExposeOnSpawn;
+        Planned.PropertyFlags&=~CPF_ExposeOnSpawn;
+        if (bSpawnAfter) Planned.SetMetaData(FBlueprintMetadata::MD_ExposeOnSpawn,TEXT("true"));
+        else Planned.RemoveMetaData(FBlueprintMetadata::MD_ExposeOnSpawn);
     }
     if (!Private.IsEmpty() && PrivateFlag(Before)!=(Private==TEXT("true")))
     {
@@ -61,8 +68,10 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
         if (Private==TEXT("true")) Planned.MetaDataArray.Emplace(FBlueprintMetadata::MD_Private,TEXT("true"));
     }
     const FString Report=TEXT("variable: ")+Name+TEXT("\nbefore: ")+Flags(Before)+TEXT("\nafter: ")+Flags(Planned)
+        +(bStraySpawnFlag?TEXT("\nrepair: Expose on Spawn is stored only as a property flag. An edit moves it to the metadata that the details panel uses."):TEXT(""))
         +TEXT("\nDeclaration flags only. Compile separately to update generated properties and spawn/access behavior; then inspect compiler diagnostics before saving. Existing external references are not validated. Private is Blueprint access metadata, not a security boundary. No compile or save was requested.");
-    if (Flags(Before)==Flags(Planned)) return TEXT("unchanged\nRequested flags already match.\n")+Report;
+    // A stray flag is a change only when the request names Expose on Spawn. The compiled result stays the same.
+    if (Flags(Before)==Flags(Planned) && (!bStraySpawnFlag || ExposeOnSpawn.IsEmpty())) return TEXT("unchanged\nRequested flags already match.\n")+Report;
     if (!Edit) return TEXT("unchanged\npreview: declaration flag changes\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable.");
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP edit variable flags")), nullptr);

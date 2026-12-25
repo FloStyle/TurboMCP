@@ -241,7 +241,7 @@ FString FindDataAssetForRead(const FString& Selector, FPropertyReadTarget& Targe
             return LoadError;
         Target.bLoadAttempted = true;
         Object = StaticLoadObject(UDataAsset::StaticClass(), nullptr, *Resolved.ObjectPath, {},
-            LOAD_DisableCompileOnLoad | LOAD_NoRedirects | LOAD_NoWarn);
+            LOAD_NoRedirects | LOAD_NoWarn);
     }
     if (!IsValid(Object) || !Object->IsA<UDataAsset>() || Object->HasAnyFlags(PendingLoadFlags) ||
         Object->GetOuter() != Object->GetOutermost() ||
@@ -444,6 +444,13 @@ void ReadPropertyRows(FPropertyPage& Page, const FPropertyReadTarget& ReadTarget
     }
 }
 
+/** The code of a refusal text. A text that no rule knows describes the request, as `invalid_request` states. */
+ETurboMCPRefusal RefusalOf(const FString& Message)
+{
+    const ETurboMCPRefusal Code = TurboMCPRefusal::FromRefusalText(Message);
+    return Code == ETurboMCPRefusal::Other ? ETurboMCPRefusal::InvalidArgument : Code;
+}
+
 FString ReadPropertyPage(const FString& Asset, const FString& Property, const FString& Mode, const FString& Source,
     int64 Offset, int32 PageSize)
 {
@@ -453,6 +460,7 @@ FString ReadPropertyPage(const FString& Asset, const FString& Property, const FS
     {
         Result.Outcome = ETurboMCPResultOutcome::Refused;
         Result.Code = TEXT("invalid_request");
+        Result.Refusal = RefusalOf(Message);
         Result.bComplete = false;
         return Result.AppendTo(TEXT("refused: ") + Message);
     };
@@ -553,6 +561,7 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
     auto Refuse = [&](const FString& Message)
     {
         Result.Outcome = ETurboMCPResultOutcome::Refused; Result.Code = TEXT("invalid_request");
+        Result.Refusal = RefusalOf(Message);
         return Respond(TEXT("refused: ") + Message + TEXT(" No property write was applied."));
     };
     // Mode 0 is the legacy read: it follows the play-session rule of reads. Preview and edit refuse during play.

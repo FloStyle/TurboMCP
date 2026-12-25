@@ -3,6 +3,8 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
+#include "TurboMCPRollback.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -156,7 +158,10 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
         return TEXT("error: Compile the defining Blueprint successfully before changing flags. Nothing changed.") + Summary;
     // Const restricts writes through this receiver. External-object effects are
     // not a promise this tool can infer from a function's name or pure flag.
-    for (UEdGraphNode* Node : Plan.Graph->Nodes)
+    // A collapsed graph is part of the body, so its nodes have the same limits.
+    TArray<UEdGraph*> Body{Plan.Graph};
+    Plan.Graph->GetAllChildrenGraphs(Body);
+    for (UEdGraph* BodyGraph : Body) if (BodyGraph) for (UEdGraphNode* Node : BodyGraph->Nodes)
     {
         if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
         {
@@ -213,6 +218,8 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
             }
         }
     }
+    TArray<bool> WasDirty;
+    for (UBlueprint* Blueprint : Plan.Affected) WasDirty.Add(Blueprint->GetOutermost()->IsDirty());
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "FunctionFlags", "Change Blueprint function flags"), nullptr);
     for (UBlueprint* Blueprint : Plan.Affected) Blueprint->Modify();
     Plan.Graph->Modify();
@@ -224,11 +231,20 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
     // Use the editor's signature propagation, rather than changing only the
     // generated UFunction and leaving serialized entry flags inconsistent.
     GetDefault<UEdGraphSchema_K2>()->HandleParameterDefaultValueChanged(Plan.Entry);
-    auto Partial = [&]() { return TEXT("error: Flags were changed, but preservation checks failed. Partial changes may remain; nothing saved. Inspect affected assets or undo before continuing.") + Details; };
+    auto RollBack = [&]() -> FString
+    {
+        const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction()
+            && ((Plan.Entry->GetFunctionFlags() & FUNC_BlueprintPure) != 0) == Plan.WasPure
+            && ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) == Plan.WasConst;
+        if (!bUndone)
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: Flags were changed, but preservation checks failed, and the rollback failed. Partial changes may remain; nothing saved. Inspect affected assets before continuing.") + Details, ETurboMCPResultRollback::Failed);
+        for (int32 Index = 0; Index < Plan.Affected.Num(); ++Index) Plan.Affected[Index]->GetOutermost()->SetDirtyFlag(WasDirty[Index]);
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("error: Preservation checks failed after the flag change. The edit was rolled back; nothing saved.") + Details, ETurboMCPResultRollback::Complete);
+    };
     if (((Plan.Entry->GetFunctionFlags() & FUNC_BlueprintPure) != 0) != Plan.Pure ||
-        ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) != Plan.Const) return Partial();
+        ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) != Plan.Const) return RollBack();
     for (const auto& Pair : Positions)
-        if (!IsValid(Pair.Key) || Pair.Key->NodePosX != Pair.Value.X || Pair.Key->NodePosY != Pair.Value.Y) return Partial();
+        if (!IsValid(Pair.Key) || Pair.Key->NodePosX != Pair.Value.X || Pair.Key->NodePosY != Pair.Value.Y) return RollBack();
     for (const FPinState& State : Pins)
     {
         UEdGraphPin* Pin = IsValid(State.Node) ? State.Node->FindPin(State.Name, State.Direction) : nullptr;
@@ -236,13 +252,13 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
         {
             // Disconnected execution pins are the intentional purity delta.
             if (State.Exec && State.Links.IsEmpty() && Plan.Calls.Contains(Cast<UK2Node_CallFunction>(State.Node)) && Plan.Pure) continue;
-            return Partial();
+            return RollBack();
         }
-        if (Pin->DefaultValue != State.Default || Pin->DefaultObject != State.Object || !Pin->DefaultTextValue.EqualTo(State.Text) || Pin->LinkedTo.Num() != State.Links.Num()) return Partial();
+        if (Pin->DefaultValue != State.Default || Pin->DefaultObject != State.Object || !Pin->DefaultTextValue.EqualTo(State.Text) || Pin->LinkedTo.Num() != State.Links.Num()) return RollBack();
         for (const auto& Link : State.Links)
         {
             UEdGraphPin* Other = IsValid(Link.Key) ? Link.Key->FindPin(Link.Value, State.Direction == EGPD_Input ? EGPD_Output : EGPD_Input) : nullptr;
-            if (!Other || !Pin->LinkedTo.Contains(Other) || !Other->LinkedTo.Contains(Pin)) return Partial();
+            if (!Other || !Pin->LinkedTo.Contains(Other) || !Other->LinkedTo.Contains(Pin)) return RollBack();
         }
     }
     return TEXT("edited: Function flags changed in memory; existing links, defaults and positions were preserved. Nothing saved.") + Details + Limits;

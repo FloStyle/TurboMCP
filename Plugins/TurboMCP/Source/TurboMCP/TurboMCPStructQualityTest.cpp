@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPRefusal.h"
 #include "Misc/AutomationTest.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Kismet2/StructureEditorUtils.h"
@@ -16,6 +17,51 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphSchema_K2.h"
 #include "Sound/SoundBase.h"
+#include "TurboMCPStruct.h"
+#include "TurboMCPTypeParser.h"
+#include "Misc/ScopeExit.h"
+
+namespace
+{
+    /**
+     * TurboMCP 2.0.0 wrote the `category=` text over the pin type of a field. The release notes of 2.1.0 tell a user
+     * to set the type, the default and the category again. This check does those steps on two damaged fields.
+     */
+    void CheckCategoryDamageRepair(FAutomationTestBase& Test, const FString& Path, const FString& Name)
+    {
+        const FString Created=UTurboMCPEditToolset::EditTurboMCPStructNew(Path,TEXT("Count: int, default=5, Label: string, default=Ready, Whole: float, default=2"));
+        UUserDefinedStruct* Struct=FindObject<UUserDefinedStruct>(nullptr,*(Path+TEXT(".")+Name));
+        if (!Test.TestTrue(TEXT("Struct for the category damage"),Created.StartsWith(TEXT("changed:"))) || !Test.TestNotNull(TEXT("Damaged struct exists"),Struct)) return;
+        auto Field=[Struct](const TCHAR* Wanted)
+        {
+            return FStructureEditorUtils::GetVarDesc(Struct).FindByPredicate([Wanted](const FStructVariableDescription& D){return D.FriendlyName==Wanted;});
+        };
+        for (const TCHAR* Damaged:{TEXT("Count"),TEXT("Label")})
+            if (FStructVariableDescription* Description=Field(Damaged)) Description->Category=TEXT("Item");
+        // The engine compiles an unknown type as an integer, so only a default that is not a number gives a message.
+        Test.AddExpectedError(TEXT("Cannot parse value. Property: Label"),EAutomationExpectedErrorFlags::Contains,0);
+        FStructureEditorUtils::CompileStructure(Struct);
+        const FString Listed=UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path,TEXT("Whole: float")); Test.AddInfo(Listed);
+        Test.TestTrue(TEXT("The preview lists a damaged string field as int32"),Listed.Contains(TEXT("Label: int32")));
+        Test.TestTrue(TEXT("The preview keeps the type of a good field"),Listed.Contains(TEXT("Whole: float\n")));
+        // The damaged integer field compiles to the same type as before, so only the mark shows the damage.
+        for (const TCHAR* Damaged:{TEXT("Count: int32  (DAMAGED"),TEXT("Label: int32  (DAMAGED"),TEXT("stored type 'Item'"),TEXT("repair:")})
+            Test.TestTrue(FString::Printf(TEXT("The preview shows: %s"),Damaged),Listed.Contains(Damaged));
+        const FString Repaired=UTurboMCPEditToolset::EditTurboMCPStructFields(Path,
+            TEXT("Count: int, default=5, category=Item, Label: string, default=Ready, category=Item")); Test.AddInfo(Repaired);
+        Test.TestTrue(TEXT("The repair changes the struct"),Repaired.StartsWith(TEXT("changed:")));
+        Test.TestFalse(TEXT("No damage remains after the repair"),Repaired.Contains(TEXT("(DAMAGED")));
+        const FStructVariableDescription* Count=Field(TEXT("Count"));
+        const FStructVariableDescription* Label=Field(TEXT("Label"));
+        if (!Test.TestNotNull(TEXT("Count stays"),Count) || !Test.TestNotNull(TEXT("Label stays"),Label)) return;
+        Test.TestEqual(TEXT("Count type is back"),Count->Category,UEdGraphSchema_K2::PC_Int);
+        Test.TestEqual(TEXT("Count default is back"),Count->DefaultValue,FString(TEXT("5")));
+        Test.TestEqual(TEXT("Count category is metadata"),Count->MetaData.FindRef(TEXT("Category")),FString(TEXT("Item")));
+        Test.TestEqual(TEXT("Label type is back"),Label->Category,UEdGraphSchema_K2::PC_String);
+        Test.TestEqual(TEXT("Label default is back"),Label->DefaultValue,FString(TEXT("Ready")));
+        Test.TestTrue(TEXT("Both fields compile"),!Count->bInvalidMember && !Label->bInvalidMember && Struct->Status==UDSS_UpToDate);
+    }
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructQualityTest,
     "TurboMCP.Struct.Quality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -82,7 +128,12 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Undo keeps the default"),CountDefault(),FString(TEXT("5")));
     TestTrue(TEXT("Default set before the rejected edit"),Edit(TEXT("Count: int, default=7")).StartsWith(TEXT("changed:")));
     const FString RejectedDefault=Edit(TEXT("Count: int, default=not_an_integer"));
-    TestTrue(TEXT("Rejected default reports partial"),RejectedDefault.StartsWith(TEXT("partial:")));
+    TestTrue(TEXT("Rejected default is refused before the edit"),RejectedDefault.StartsWith(TEXT("error:")) && RejectedDefault.Contains(TEXT("invalid default")));
+    TestTrue(TEXT("Preview refuses the same default"),UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path,TEXT("Count: default=not_an_integer")).Contains(TEXT("invalid default")));
+    TestTrue(TEXT("String default set"),Edit(TEXT("Label: default=Hello")).StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("A change of letter case is accepted"),Edit(TEXT("Label: default=HELLO")).StartsWith(TEXT("changed:")));
+    for (const auto& D:FStructureEditorUtils::GetVarDesc(Struct)) if(D.FriendlyName==TEXT("Label")) TestTrue(TEXT("The new letter case is stored"),D.DefaultValue.Equals(TEXT("HELLO"),ESearchCase::CaseSensitive));
+    TestTrue(TEXT("Rejected default has a code after the checkout report"),TurboMCPRefusal::FromToolAnswer(RejectedDefault,false)==ETurboMCPRefusal::InvalidArgument);
     // F04: the refused text must not replace the stored default.
     TestEqual(TEXT("Rejected default keeps the stored default"),CountDefault(),FString(TEXT("7")));
     // A new struct takes the category the same way.
@@ -96,8 +147,10 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("New field type"),Amount.Category,UEdGraphSchema_K2::PC_Int);
         TestEqual(TEXT("New field default"),Amount.DefaultValue,FString(TEXT("3")));
     }
+    CheckCategoryDamageRepair(*this,Path+TEXT("_Damaged"),Name+TEXT("_Damaged"));
     const FString InvalidNew=UTurboMCPEditToolset::EditTurboMCPStructNew(Path+TEXT("_InvalidDefault"),TEXT("Count: int, default=not_an_integer")); AddInfo(InvalidNew);
-    TestTrue(TEXT("Rejected new default reports partial"),InvalidNew.StartsWith(TEXT("partial:")));
+    TestTrue(TEXT("Rejected new default creates no struct"),InvalidNew.StartsWith(TEXT("error:")) && !FindObject<UUserDefinedStruct>(nullptr,*(Path+TEXT("_InvalidDefault.")+Name+TEXT("_InvalidDefault"))));
+    TestTrue(TEXT("Rejected new default has a code"),TurboMCPRefusal::FromToolAnswer(InvalidNew,false)==ETurboMCPRefusal::InvalidArgument);
     UPackage* DependentPackage = CreatePackage(*(Path + TEXT("_Dependent")));
     UBlueprint* Dependent = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), DependentPackage,
         TEXT("BP_StructDependent"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -135,5 +188,87 @@ bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No implicit save"),FPackageName::DoesPackageExist(Path));
     return true;
 }
-#endif
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructFieldTypeTest,
+    "TurboMCP.Struct.FieldTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_FieldTypes_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
+        TEXT("Weight: float, default=5, Old: double, default=2.5, Count: int, default=3, Actor: object</Script/Engine.Actor>")).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* Struct = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT(".") + Name));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
+    auto Field = [&](const TCHAR* FieldName)
+    {
+        const FStructVariableDescription* Found = FStructureEditorUtils::GetVarDesc(Struct).FindByPredicate(
+            [&](const FStructVariableDescription& D) { return D.FriendlyName == FieldName; });
+        return Found ? *Found : FStructVariableDescription();
+    };
+    // The engine writes a real default with six decimals, so compare the value and not the text.
+    auto Number = [&](const TCHAR* FieldName) { return FCString::Atod(*Field(FieldName).DefaultValue); };
+    auto Edit = [&](const TCHAR* Changes)
+    {
+        // The preview and the edit resolve types with one parser, so they accept and refuse the same input.
+        const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path, Changes); AddInfo(Preview);
+        const FString Result = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Result);
+        TestEqual(FString::Printf(TEXT("Preview and edit agree: %s"), Changes), Preview.StartsWith(TEXT("preview:")), Result.StartsWith(TEXT("changed:")));
+        return Result;
+    };
+    const FEdGraphPinType Single = Field(TEXT("Weight")).ToPinType();
+    TestEqual(TEXT("float creates single precision"), Single.PinSubCategory, UEdGraphSchema_K2::PC_Float);
+    Edit(TEXT("Weight: float, tooltip=Kg"));
+    TestTrue(TEXT("The same type text keeps the pin type"), Field(TEXT("Weight")).ToPinType() == Single);
+    TestEqual(TEXT("The same type text keeps the default"), Number(TEXT("Weight")), 5.0);
+    TestEqual(TEXT("Tooltip"), Field(TEXT("Weight")).ToolTip, FString(TEXT("Kg")));
+    // An older version stored float as double. An edit that names no type must not change such a field.
+    const FEdGraphPinType Double = Field(TEXT("Old")).ToPinType();
+    TestEqual(TEXT("double creates double precision"), Double.PinSubCategory, UEdGraphSchema_K2::PC_Double);
+    Edit(TEXT("Old: tooltip=Metres, category=Size"));
+    TestTrue(TEXT("An edit without a type keeps the pin type"), Field(TEXT("Old")).ToPinType() == Double);
+    TestEqual(TEXT("An edit without a type keeps the default"), Number(TEXT("Old")), 2.5);
+    TestEqual(TEXT("An edit without a type applies its options"), Field(TEXT("Old")).ToolTip, FString(TEXT("Metres")));
+    TestTrue(TEXT("A precision change is reported"), Edit(TEXT("Old: float")).Contains(TEXT("(default 2.500000 kept)")));
+    TestTrue(TEXT("A named float changes the precision"), Field(TEXT("Old")).ToPinType() == Single);
+    TestEqual(TEXT("A precision change keeps the default"), Number(TEXT("Old")), 2.5);
+    TestTrue(TEXT("A cleared default is reported"), Edit(TEXT("Count: string")).Contains(TEXT("clears the default 3")));
+    // Creation accepts these types, so a change and an addition accept them too.
+    for (const TCHAR* Type : {TEXT("softobject</Script/Engine.Actor>"), TEXT("class</Script/Engine.Actor>"), TEXT("softclass</Script/Engine.Actor>"), TEXT("timerhandle")})
+    {
+        FEdGraphPinType Expected; FString Why;
+        TestTrue(TEXT("Type resolves"), FTurboMCPTypeParser::Resolve(Type, Expected, Why));
+        Edit(*FString::Printf(TEXT("Actor: %s"), Type));
+        TestTrue(FString::Printf(TEXT("Changed to %s"), Type), Field(TEXT("Actor")).ToPinType() == Expected);
+    }
+    Edit(TEXT("Added: softobject</Script/Engine.Actor>"));
+    TestEqual(TEXT("Added soft reference"), Field(TEXT("Added")).Category, UEdGraphSchema_K2::PC_SoftObject);
+    // A refused type stops the call before the first change.
+    TestFalse(TEXT("Recursive change refused"), Edit(*FString::Printf(TEXT("Early: int, Actor: %s"), *Struct->GetPathName())).StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("Nothing changed before the refusal"), Field(TEXT("Early")).FriendlyName.IsEmpty());
+    TestFalse(TEXT("A new field needs a type"), Edit(TEXT("NoType: tooltip=x")).StartsWith(TEXT("changed:")));
+
+    // Another struct that contains this struct is a reader, so a removal needs force.
+    const FString OuterPath = Path + TEXT("_Outer");
+    TestTrue(TEXT("Outer struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(OuterPath,
+        FString::Printf(TEXT("Inner: %s"), *Struct->GetPathName())).StartsWith(TEXT("changed:")));
+    if (UPackage* OuterPackage = FindPackage(nullptr, *OuterPath)) OuterPackage->SetDirtyFlag(false);
+    const FString NestedRemoval = Edit(TEXT("remove:Weight"));
+    TestTrue(TEXT("The outer struct is reported"), !NestedRemoval.StartsWith(TEXT("changed:")) && NestedRemoval.Contains(OuterPath));
+    TestFalse(TEXT("The field stays without force"), Field(TEXT("Weight")).FriendlyName.IsEmpty());
+
+    // A plan that became stale: the first change succeeds, the second change does not find its field.
+    FTurboMCPStruct::FPlanFields Plan;
+    FString Error;
+    TestTrue(TEXT("Stale plan is made"), FTurboMCPStruct::PlanFieldEdits(Path, TEXT("Weight: default=9, remove:Added, force=1"), Plan, Error));
+    AddInfo(Error);
+    FStructureEditorUtils::RemoveVariable(Struct, Field(TEXT("Added")).VarGuid);
+    ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+    ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+    const FString Stale = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Stale);
+    TestTrue(TEXT("The failure has a code and a rollback state"), Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
+    TestTrue(TEXT("The complete edit is rolled back"), Stale.StartsWith(TEXT("unchanged:")) && Stale.Contains(TEXT("rolled back")));
+    TestEqual(TEXT("The earlier change is taken back"), Number(TEXT("Weight")), 5.0);
+    return true;
+}
+#endif
