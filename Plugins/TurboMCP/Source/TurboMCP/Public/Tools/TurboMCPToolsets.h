@@ -617,7 +617,7 @@ public:
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or unresolved input is refused.
 	 * @param GraphName Required exact graph name, e.g. EventGraph. Empty or unresolved names are refused; use the Blueprint reader to list graphs.
 	 * @param AlignmentTolerance Optional finite vertical pin-offset tolerance in graph units, 0..1024; default 64. Use 8 for stricter alignment review. Does not suppress overlaps or backward-wire findings. Values outside the range are refused.
-     * @param Scope Required string: pass an empty string for the whole graph, or node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height in graph units. The tool schema requires this field even for the whole graph. Box/region scopes include intersecting node rectangles, excluding edge-only contact. A finding is included if any involved node is selected, including links to outside nodes. Measurement still covers the graph.
+     * @param Scope Optional. Empty selects the whole graph; otherwise node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height in graph units. Box/region scopes include intersecting node rectangles, excluding edge-only contact. A finding is included if any involved node is selected, including links to outside nodes. Measurement still covers the graph.
      * @param Offset Optional zero-based matched-finding offset, default 0. Use nextOffset from the response; -1 means complete. Pages are live; restart at 0 after edits.
      * @param Limit Optional maximum whole findings per page, 1..120, default 120. Defect candidates appear before intended handoffs; overlaps lead the defect candidates. Text-budget limits never split a finding. Use targeted capture separately for visual review.
 	 */
@@ -630,9 +630,9 @@ public:
 	 * @param Asset Required Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or unresolved input is refused.
 	 * @param GraphName Required exact graph name, e.g. EventGraph. The same graph is measured and captured; empty or unresolved names are refused.
 	 * @param AlignmentTolerance Optional finite vertical pin-offset tolerance in graph units, 0..1024; default 64. Use 8 for stricter review. Affects alignment findings, not capture framing, overlaps or backward-wire findings.
-	 * @param Scope Required string in the tool schema: pass an empty string for the whole graph, node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height. A box captures its current rectangle; a node captures the resolved node. Invalid or ambiguous scopes refuse before capture. Report findings remain paged by LookTurboMCPLayoutReport defaults; use that tool for further pages.
+	 * @param Scope Optional. Empty selects the whole graph; otherwise node:<reader ID or unique hex key>, box:<comment ID>, or region:x,y,width,height. A box captures its current rectangle; a node captures the resolved node. Invalid or ambiguous scopes refuse before capture. Report findings remain paged by LookTurboMCPLayoutReport defaults; use that tool for further pages.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString LookTurboMCPLayoutDoneCheck(const FString& Asset,const FString& GraphName,double AlignmentTolerance = 64.0,const FString& Scope = TEXT(""));
 
 	/**
@@ -680,7 +680,7 @@ public:
      * @param Size Pixel dimensions as WxH or W,H, e.g. 1280x720. Empty defaults to 1280x720. Each dimension must contain digits only and be 1..4096; surrounding whitespace is accepted. Fractions, signs and oversized values are refused before construction.
      * @param Execution Per-call consent: allow permits project code; empty or deny refuses before loading. Other values are refused. Defaults to deny; effects are not sandboxed or reversible.
      */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"))
 	static FString LookTurboMCPWidgetPreview(
 		const FString& Widget,
 		const FString& SampleValuesJson = TEXT(""),
@@ -696,14 +696,13 @@ public:
 	 * resolution and successful capture do not prove readability or graph correctness.
 	 * Requires a rendered editor. May load assets and change editor view, focus or selection.
 	 * Does not explicitly compile or save assets; editor callbacks may run. No automatic undo.
-	 * All five string arguments are required. Pass empty strings for unused arguments.
 	 * @param Asset Asset path or unique name. Required for graph and asset-editor captures. Empty for viewport; optional for screen.
 	 * @param GraphName Exact graph name for graph modes. Asset-editor optionally accepts an editor kind; empty auto-detects. Empty for viewport; ignored by screen.
 	 * @param Mode Case-insensitive. Graph modes: graph (default), node, box, region, selection, neighbours, box-neighbours. Other modes: screen, asset-editor, viewport. Diagnostics: debug-window, rhi-state, select-nodes (changes selection). Screen draws the active Slate window; with no active window it draws the editor main window, then the front visible window, and the answer names the rule. Viewport captures one in-process PIE client; inspect after normal game ticks.
 	 * @param Target Node ID for node/neighbours; zero-based comment index from LookTurboMCPLayoutReport for box/box-neighbours; x,y,width,height for region (finite, within +/-10000000, positive dimensions). Asset-editor: empty keeps the view, fit frames a Material graph. Viewport: pie captures the whole game layer of the single PIE world and names each local player; an exact token from ReadTurboMCPPlayInputState(Target=list) captures that client, or only that player's area in split screen. select-nodes takes comma-separated node keys. Otherwise empty.
 	 * @param Size Graph/node/box/region: WxH or W,H, each 1..4096 pixels; empty means 1600x900. Selection/neighbours/box-neighbours: integer hop count 0..4096, empty means 0; image dimensions are automatic, not set by this number. Screen/asset-editor ignore Size. Viewport requires empty Size and uses native pixels up to a 4096-pixel edge. Diagnostics accept dimensions except rhi-state, which ignores Size.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", Asset = "", GraphName = ""))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", Asset = "", GraphName = ""))
 	static FString LookTurboMCPCapture(
 		const FString& Asset,
 		const FString& GraphName,
