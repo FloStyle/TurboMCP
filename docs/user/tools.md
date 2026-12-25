@@ -374,7 +374,7 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 | Something else changed a setting between two TurboMCP changes | That value becomes the original value. The restore returns to it. |
 | A setting changed after TurboMCP set it | TurboMCP does not restore it. The report names the current, the TurboMCP and the original value. |
 
-Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
+Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore also gives a CVar the priority that it had before the change, so later project writes work again. A scalability group (`sg.*`) stays at console priority, and the answer says so.
 
 ### Play targets
 

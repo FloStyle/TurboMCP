@@ -49,7 +49,7 @@ struct FChange
 {
     EChangeKind Kind = EChangeKind::CVar;
     FString Name, Original, Applied;
-    // The CVar priority before the change. Set cannot lower a priority, so the report names it.
+    // The CVar priority before the change. A restore gives it back.
     EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor;
 };
 static TArray<FChange> Changes;
@@ -155,11 +155,20 @@ FString RestoreOne(const FChange& Change, UWorld* World)
         if (!Variable || Variable->TestFlags(ECVF_Unregistered)) return TEXT("not restored: ") + Label + TEXT(" is no longer registered.");
         const FString Current = Variable->GetString();
         if (!Current.Equals(Change.Applied, ESearchCase::CaseSensitive)) return Skipped(Current);
-        // Console priority matches the change, so the engine accepts the value back.
-        Variable->Set(*Change.Original, ECVF_SetByConsole);
+        // Set cannot lower a priority. A value left at Console priority blocks each later write of the project.
+        // Unset runs no change callback for a scalability group, so its dependent variables would keep their values.
+        if (Change.OriginalSetBy != ECVF_SetByConsole && !Variable->TestFlags(ECVF_ScalabilityGroup))
+            Variable->Unset(ECVF_SetByConsole);
+        // A change callback can unregister the variable.
         IConsoleVariable* After = IConsoleManager::Get().FindConsoleVariable(*Change.Name);
+        // The history does not hold a value that code wrote without Set.
+        if (After && ((After->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole || !After->GetString().Equals(Change.Original, ESearchCase::CaseSensitive)))
+        {
+            After->Set(*Change.Original, ECVF_SetByConsole);
+            After = IConsoleManager::Get().FindConsoleVariable(*Change.Name);
+        }
         const FString Actual = After ? After->GetString() : FString(TEXT("unregistered"));
-        const bool bPriorityKept = Change.OriginalSetBy != ECVF_SetByConsole;
+        const bool bPriorityKept = After && Change.OriginalSetBy != ECVF_SetByConsole && (After->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
         return FString::Printf(TEXT("%s: %s %s -> %s; actual %s%s%s"), Actual.Equals(Change.Original, ESearchCase::CaseSensitive) ? TEXT("restored") : TEXT("restore not verified"),
             *Label, *Change.Applied, *Change.Original, *Actual,
             bPriorityKept ? TEXT("; the priority stays Console (it was ") : TEXT(""),
