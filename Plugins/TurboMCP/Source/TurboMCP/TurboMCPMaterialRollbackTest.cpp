@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "MaterialShared.h"
@@ -19,6 +20,8 @@
 #include "TurboMCPMaterialBlocks.h"
 #include "TurboMCPMaterialLabelsPromote.h"
 #include "TurboMCPMaterialTidy.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPTransactionGuard.h"
 #include "Engine/Texture2D.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
@@ -65,7 +68,8 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
                 FString Error, Note;
                 if (!FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error)) return Error;
                 Plan.KeysBefore.Add(TEXT("missing-expression"));
-                return FTurboMCPMaterialBlocks::Apply(Plan, Note);
+                const FString Answer = FTurboMCPMaterialBlocks::Apply(Plan, Note);
+                return Answer + Note;
             }},
         {TEXT("LabelPromote"), [](const FString& Asset) { return UTurboMCPPreviewToolset::PreviewTurboMCPMaterialLabelPromote(Asset); },
             [](const FString& Asset) { return UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset); },
@@ -178,9 +182,35 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
             TestEqual(Label + TEXT(": the preview changes nothing"), State(), Before);
             TestTrue(Label + TEXT(": the preview does not compile"), Material->StateId == CompiledState);
 
+            // In the undo capture of a host, no undo of the tool can run. The answer must not report a restored material.
+            {
+                const TStrongObjectPtr<UTransBuffer> Capture(NewObject<UTransBuffer>(GetTransientPackage()));
+                Capture->Initialize(1024 * 1024);
+                FString Captured;
+                {
+                    TurboMCPTransactionGuard::FScopedHostCapture Mark(Capture.Get());
+                    const TUniquePtr<UE::AsyncFunctionResult::ICaptureStep> Step = UE::AsyncFunctionResult::BeginCaptureStep(Capture.Get());
+                    Captured = Tool.Fail(Asset);
+                    TestTrue(Label + TEXT(": the failure in a capture notes the host undo"), Mark.IsHostUndoNoted());
+                }
+                AddInfo(Label + TEXT(" failure in a host capture: ") + Captured.Left(1200));
+                TestTrue(Label + TEXT(": the failure in a capture names the host undo"),
+                    Captured.StartsWith(TEXT("FAILED")) && Captured.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::LeftToHost)));
+                TestTrue(Label + TEXT(": the failure in a capture does not report a restored material"),
+                    Captured.Contains(TEXT("NOT the same as before")) && !Captured.Contains(TEXT("DEFECT IN THIS TOOL")));
+                {
+                    TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture.Get());
+                    TestTrue(Label + TEXT(": the host undo runs"), Capture->Undo(false));
+                }
+                Package->SetDirtyFlag(bDirty);
+                TestEqual(Label + TEXT(": the host undo gives the material back"), State(), Before);
+            }
+
             const FString Failed = Tool.Fail(Asset);
             AddInfo(Label + TEXT(" failure: ") + Failed.Left(1200));
             TestTrue(Label + TEXT(": the injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
+            TestTrue(Label + TEXT(": the failure reports the undo and the comparison"),
+                Failed.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::Undone)) && Failed.Contains(TEXT("are the same as before the edit")));
             TestEqual(Label + TEXT(": the failed edit gives the material back"), State(), Before);
             if (State() != Before) continue;
 
@@ -294,6 +324,15 @@ bool FTurboMCPMaterialDeletedNodeUndoTest::RunTest(const FString& Parameters)
     if (!TestEqual(TEXT("Undo and garbage collection keep each deleted node and link"), State(), Before)) return false;
 
     if (!TestTrue(TEXT("The second plan succeeds"), FTurboMCPMaterialBlocks::Plan(Asset, Plan, Error))) { AddError(Error); return false; }
+    {
+        // A failure before the first change: there is nothing to undo, and the answer says so without an error.
+        FTurboMCPMaterialBlocks::FPlan Early = Plan;
+        Early.Merges[0].KeepKey = TEXT("missing-expression");
+        const FString Answer = FTurboMCPMaterialBlocks::Apply(Early, Note);
+        AddInfo(Answer + Note);
+        TestTrue(TEXT("A failure before a change reports that there was nothing to undo"), Answer.StartsWith(TEXT("FAILED"))
+            && Note.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::NothingToUndo)) && Note.Contains(TEXT("are the same as before the edit")));
+    }
     Plan.KeysBefore.Add(TEXT("missing-expression"));
     const FString Failed = FTurboMCPMaterialBlocks::Apply(Plan, Note);
     TestTrue(TEXT("The injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
@@ -314,7 +353,7 @@ bool FTurboMCPMaterialOpenEditorTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("Asset editor subsystem"), Editors)) return false;
     UTexture2D* Original = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
     UTexture2D* Replacement = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"));
-    if (!TestNotNull(TEXT("Original texture"), Original) || !TestNotNull(TEXT("Replacement texture"), Replacement)) return false;
+    if (Original == nullptr || Replacement == nullptr) { AddError(TEXT("The engine textures are missing")); return false; }
     if (!TestTrue(TEXT("Both textures use the color sampler"), Original->SRGB && Replacement->SRGB)) return false;
 
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialOpenEditor_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));

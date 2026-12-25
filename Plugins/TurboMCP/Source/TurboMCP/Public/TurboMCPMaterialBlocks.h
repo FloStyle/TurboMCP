@@ -182,7 +182,7 @@ public:
 
     /** Apply the current plan after rechecking connections and layout.
      * Compiles before and after a nonempty edit; does not save.
-     * OutRollbackNote reports identity checks after attempted undo, not full restoration.
+     * OutRollbackNote is empty after a complete edit. After a failure it is the line of `UndoFailedEdit`.
      */
 	static FString Apply(const FPlan& InPlan, FString& OutRollbackNote);
 };

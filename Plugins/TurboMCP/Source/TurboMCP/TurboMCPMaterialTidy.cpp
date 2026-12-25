@@ -7,7 +7,6 @@
 
 #include "TurboMCPMaterialTidy.h"
 
-#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
@@ -513,8 +512,12 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 
 	const FString WiringBefore = FTurboMCPMaterial::ConnectionSnapshot(Current, false);
 
-	// Group geometry edits in a transaction; failure paths request undo without certifying restoration.
+	// Group geometry edits in a transaction; a failed edit is undone and compared.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialTidy", "TurboMCP: tidy a material"), nullptr);
+	auto Failed = [&InPlan](const FString& InReason)
+	{
+		return InReason + FTurboMCPMaterial::UndoFailedEdit(InPlan.Asset, InPlan.ConnectionSnapshot);
+	};
 
 	int32 Moved = 0;
 	int32 BoxesWritten = 0;
@@ -653,27 +656,24 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 
 	if (!bReadBack)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
+		return Failed(FString::Printf(
 			TEXT("FAILED: the material could not be read back after the layout (%s), so its wiring ")
-			TEXT("could NOT be verified and undo was requested; restoration was not verified. Inspect the material before retrying or saving."), *ReadError);
+			TEXT("could NOT be verified and the edit was submitted for undo; see the rollback check below."), *ReadError));
 	}
 
     if (FTurboMCPMaterial::ConnectionSnapshot(ReadAfter, false) != WiringBefore)
     {
-        FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return TEXT("FAILED: expression identities, labels or connections changed during layout. Undo was requested but restoration was not verified. Inspect the material before saving.");
+        return Failed(TEXT("FAILED: expression identities, labels or connections changed during layout. The edit was submitted for undo; see the rollback check below."));
     }
 
 	if (!bSameSet)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the layout changed the SET OF EXPRESSIONS, so undo was requested; restoration was not verified. Inspect the material before retrying or saving. ")
+		return Failed(FString::Printf(
+			TEXT("FAILED: the layout changed the SET OF EXPRESSIONS, so the edit was submitted for undo; see the rollback check below. ")
 			TEXT("%d lost (%s), %d gained (%s). A layout moves geometry; it does not add or remove ")
 			TEXT("expressions, and a difference here means the compiled result cannot be trusted."),
 			Lost.Num(), Lost.Num() > 0 ? *Lost[0] : TEXT("none"),
-			Gained.Num(), Gained.Num() > 0 ? *Gained[0] : TEXT("none"));
+			Gained.Num(), Gained.Num() > 0 ? *Gained[0] : TEXT("none")));
 	}
 
 	Out += FString::Printf(TEXT("\n%d expression(s) moved, %d comment box(es) written"),

@@ -226,14 +226,14 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
     {
         UTexture* Actual = nullptr;
         if (Instance->GetTextureParameterValue(Override.Parameter, Actual) && Actual == Override.Texture) continue;
-        const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        if (bUndone && Instance->TextureParameterValues == Original)
+        const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
+        if ((Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo) && Instance->TextureParameterValues == Original)
         {
             Instance->GetOutermost()->SetDirtyFlag(bWasDirty);
-            return FString::Printf(TEXT("error: texture override '%s' did not read back as requested; the owned undo restored the previous overrides; rollback=complete; nothing was saved."), *Override.Name);
+            return FString::Printf(TEXT("error: texture override '%s' did not read back as requested; %s; the previous overrides are in place; rollback=complete; nothing was saved."), *Override.Name, FTurboMCPRollback::Describe(Undo));
         }
-        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: texture override '%s' did not read back as requested and the rollback %s; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
-            *Override.Name, bUndone ? TEXT("did not restore the previous overrides") : TEXT("could not run")), ETurboMCPResultRollback::Failed);
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: texture override '%s' did not read back as requested; %s; the previous overrides are not confirmed; changes may remain; rollback=failed; inspect the instance before saving or retrying."),
+            *Override.Name, FTurboMCPRollback::Describe(Undo)), ETurboMCPResultRollback::Failed);
     }
 
 	FTurboMCPMaterialInstance::FResult Result;

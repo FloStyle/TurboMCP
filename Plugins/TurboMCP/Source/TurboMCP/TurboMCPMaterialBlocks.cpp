@@ -7,7 +7,6 @@
 
 #include "TurboMCPMaterialBlocks.h"
 
-#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
@@ -23,6 +22,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Misc/Guid.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
@@ -749,121 +749,6 @@ namespace
 		return !OutReaderKey.IsEmpty()
 			&& FDefaultValueHelper::ParseInt(InRef.Mid(Hash + 1), OutInputIndex);
 	}
-
-	struct FRollbackMeasurement
-	{
-		FRollbackMeasurement(const FTurboMCPMaterialBlocks::FPlan& InPlan, FString* InOutNote,
-			bool bInMaterialRegistered, const bool& bInRolledBack)
-			: Plan(InPlan), OutNote(InOutNote),
-			  bMaterialRegistered(bInMaterialRegistered), bRolledBack(bInRolledBack)
-		{
-		}
-
-		~FRollbackMeasurement()
-		{
-			// NOTHING TO DO ON A SUCCESSFUL PASS: the material is then MEANT to hold the new state.
-			if (OutNote == nullptr || !bRolledBack)
-			{
-				return;
-			}
-
-			FTurboMCPRollback::EndAndUndoActiveTransaction();
-
-			FTurboMCPMaterial::FPlan Reread;
-			FString RereadError;
-			if (!FTurboMCPMaterial::Plan(Plan.Asset, FTurboMCPMaterial::ERead::Blocks, FString(),
-					/*bInIncludeInstanceOverrides=*/false, Reread, RereadError))
-			{
-				// AN UNVERIFIED ROLLBACK IS SAID TO BE UNVERIFIED. Reporting success here would be the
-				// nineteen-claims-with-nothing-behind-them defect this measurement exists to remove.
-				*OutNote = FString::Printf(
-					TEXT("\nROLLBACK NOT VERIFIED: the material could not be re-read after the cancel (%s), so ")
-					TEXT("nothing here says whether it came back."), *RereadError);
-				return;
-			}
-
-			TSet<FString> Now;
-			for (const UMaterialExpression* Expression : Reread.Expressions)
-			{
-				if (Expression != nullptr)
-				{
-					Now.Add(FTurboMCPMaterial::KeyOf(Expression));
-				}
-			}
-
-			TArray<FString> Missing;
-			for (const FString& Key : Plan.KeysBefore)
-			{
-				if (!Now.Contains(Key))
-				{
-					Missing.Add(Key);
-				}
-			}
-			TArray<FString> Extra;
-			for (const FString& Key : Now)
-			{
-				if (!Plan.KeysBefore.Contains(Key))
-				{
-					Extra.Add(Key);
-				}
-			}
-
-			if (Missing.Num() == 0 && Extra.Num() == 0)
-			{
-				*OutNote = FString::Printf(
-					TEXT("\nROLLBACK IDENTITY CHECK: the material holds the %d expression(s) the plan read. ")
-					TEXT("Links, values, layout and other state were not verified; inspect before saving or retrying."), Plan.KeysBefore.Num());
-				return;
-			}
-
-			int32 RawLength = 0;
-			int32 RawLive = 0;
-			int32 RawHoldsMissing = 0;
-			if (Plan.Material != nullptr)
-			{
-				const auto& RawExpressions = Plan.Material->GetExpressionCollection().Expressions;
-				RawLength = RawExpressions.Num();
-				for (const UMaterialExpression* Expression : RawExpressions)
-				{
-					if (Expression == nullptr)
-					{
-						continue;
-					}
-					++RawLive;
-					if (Missing.Num() > 0 && FTurboMCPMaterial::KeyOf(Expression) == Missing[0])
-					{
-						++RawHoldsMissing;
-					}
-				}
-			}
-
-			*OutNote = FString::Printf(
-				TEXT("\n*** THE ROLLBACK DID NOT RESTORE THE MATERIAL: %d of the %d expression(s) the plan ")
-				TEXT("read are gone, and %d are present that it did not read. THIS IS A DEFECT IN THIS TOOL ")
-				TEXT("AND NOT A CLEAN ROLLBACK. First named: %s")
-				TEXT("\n    THE RAW COLLECTION IS %d ENTRIES LONG, OF WHICH %d ARE LIVE, AND IT %s THE FIRST ")
-				TEXT("MISSING KEY. %s")
-				TEXT("\n    AND THE MATERIAL'S OWN `Modify()` ANSWERED %s BEFORE ANY MUTATION, so the ")
-				TEXT("collection was %sTHE TRANSACTION'S BUFFER."),
-				Missing.Num(), Plan.KeysBefore.Num(), Extra.Num(),
-				Missing.Num() > 0 ? *Missing[0] : *Extra[0],
-				RawLength, RawLive, RawHoldsMissing > 0 ? TEXT("holds") : TEXT("does not hold"),
-				RawHoldsMissing > 0
-					? TEXT("So the array came back WITH the node, and something is hiding it from the reader - look for state that is not a serialized property.")
-					: (RawLength > RawLive
-						? TEXT("So the array came back and the slot is EMPTY: the node was removed from the collection AND destroyed, and a destroyed object is not something a property snapshot can put back.")
-						: TEXT("So the array itself did not come back: the removal was never in the transaction's buffer.")),
-				bMaterialRegistered ? TEXT("YES") : TEXT("NO"),
-				bMaterialRegistered ? TEXT("") : TEXT("NEVER IN "));
-		}
-
-		const FTurboMCPMaterialBlocks::FPlan& Plan;
-		FString* OutNote;
-		bool bMaterialRegistered;
-		/** SET BY THE FAILING PATH BEFORE IT RETURNS. The transaction is no longer the signal: nothing cancels
-		 * it any more, because `Cancel()` is what made the "rollback" a no-op. */
-		const bool& bRolledBack;
-	};
 }
 
 FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollbackNote)
@@ -903,15 +788,22 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	const TArray<FString> CompileErrorsBefore =
 		FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
-	// Group graph changes in one transaction; rollback checks expression identities only.
+	// Group graph changes in one transaction; a failed edit is undone and compared.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialBlocks",
 		"TurboMCP: make labels follow blocks"), nullptr);
 
 	UMaterial* const Material = InPlan.Material;
 
-	const bool bMaterialRegistered = Material->Modify();
+	Material->Modify();
 
-	FRollbackMeasurement Rollback(InPlan, &OutRollbackNote, bMaterialRegistered, bOutRolledBack);
+	// This scope ends before the transaction does, so the undo finds the transaction open.
+	ON_SCOPE_EXIT
+	{
+		if (bOutRolledBack)
+		{
+			OutRollbackNote = FTurboMCPMaterial::UndoFailedEdit(InPlan.Asset, InPlan.ConnectionSnapshot);
+		}
+	};
 
 	// THE MATERIAL IS RE-READ BEFORE ANYTHING IS TOUCHED, which is what makes this an edit of the CURRENT
 	// graph rather than of the one the plan was built from.
