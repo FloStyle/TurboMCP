@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "EdGraphNode_Comment.h"
 #include "K2Node_Knot.h"
+#include "K2Node_Self.h"
 #include "Misc/AutomationTest.h"
 #include "TurboMCPComment.h"
 #include "TurboMCPGraphTestFixture.h"
@@ -100,8 +101,8 @@ bool FTurboMCPTidyBoxMembersTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("Links"), bLinked);
 	const UEdGraphNode_Comment* Growing = AddBox(F, FIntRect(0, 0, 500, 800));
-	const UEdGraphNode_Comment* Neighbour = AddBox(F, FIntRect(600, 100, 950, 400));
-	Place(F.AddEvent(TEXT("Other")), 650, 200);
+	const UEdGraphNode_Comment* Neighbour = AddBox(F, FIntRect(600, 400, 950, 750));
+	Place(F.AddEvent(TEXT("Other")), 650, 500);
 	const auto Members = [Growing, Neighbour]
 	{
 		TArray<FString> All, One;
@@ -155,16 +156,16 @@ bool FTurboMCPTidyStatusTest::RunTest(const FString&)
 	{
 		FTurboMCPGraphTestFixture F(TEXT("BP_TidyStatus"));
 		UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
-		UK2Node_VariableGet* Names = F.AddGetter(TEXT("Names"));
-		UK2Node_MacroInstance* First = F.AddStockMacro(TEXT("ForEachLoop"));
-		UK2Node_MacroInstance* Second = F.AddStockMacro(TEXT("ForEachLoop"));
-		if (!TestNotNull(TEXT("First loop"), First) || !TestNotNull(TEXT("Second loop"), Second)) return false;
+		// A getter of a member variable has a hidden target pin, so the tidy never copies it. A Self node has one pin.
+		UK2Node_Self* Self = F.Add<UK2Node_Self>([](UK2Node_Self*) {});
+		UK2Node_CallFunction* First = F.AddCall(UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"));
+		UK2Node_CallFunction* Second = F.AddCall(UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"));
 		Place(Event, 0, 0);
-		Place(Names, 0, 900);
+		Place(Self, 0, 900);
 		Place(First, 1500, 500);
 		Place(Second, 4000, 100);
-		TestTrue(TEXT("Links"), F.Link(Event, TEXT("then"), First, TEXT("Exec")) && F.Link(First, TEXT("Completed"), Second, TEXT("Exec"))
-			&& F.Link(Names, TEXT("Names"), First, TEXT("Array")) && (!bSharedGetter || F.Link(Names, TEXT("Names"), Second, TEXT("Array"))));
+		TestTrue(TEXT("Links"), F.Link(Event, TEXT("then"), First, TEXT("execute")) && F.Link(First, TEXT("then"), Second, TEXT("execute"))
+			&& F.Link(Self, TEXT("self"), First, TEXT("Object")) && (!bSharedGetter || F.Link(Self, TEXT("self"), Second, TEXT("Object"))));
 		const int32 Nodes = F.Graph->Nodes.Num();
 		F.Blueprint->Status = BS_UpToDate;
 		const FString Edit = Tidy(F, TEXT("rows"));
