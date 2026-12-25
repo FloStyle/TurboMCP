@@ -168,6 +168,8 @@ namespace FTurboMCPDataTableRows
 	 * Refuses when a planned row appeared, disappeared or changed after the plan. Call Apply in the same call as
 	 * Plan: the plan does not keep the objects that its values name.
 	 * When no row changes, the report starts with `unchanged:` and no transaction is created.
+	 * A failure after the first write undoes the edit. The return value is then the complete answer of the tool: it
+	 * names each field that differs and what the undo did. In an undo capture of the host, the host must undo the edit.
 	 */
 	FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport);
 }

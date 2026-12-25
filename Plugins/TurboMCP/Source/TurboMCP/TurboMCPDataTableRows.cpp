@@ -24,6 +24,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPRollback.h"
 
 namespace FTurboMCPDataTableRows
 {
@@ -804,10 +805,9 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         OutReport = FString::Printf(TEXT("unchanged: the table already holds the requested result in its %d row(s); no transaction created; save=not_requested"), RowsBefore);
         return FString();
     }
-    auto RowStateRestored = [&]()
+    auto RowsRestored = [&]()
     {
         if (Table->GetRowStruct() != Struct
-            || Table->GetOutermost()->IsDirty() != bDirtyBefore
             || Table->GetRowMap().Num() != RowsBeforeEdit.Num()) return false;
         for (const TPair<FName, FString>& Pair : RowsBeforeEdit)
         {
@@ -823,15 +823,6 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!OwnedId.IsValid())
         return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edit could not acquire an owned undo record"));
-    auto RollbackRows = [&]()
-    {
-        // Finalize this scope exactly once. Never adopt another edit's record.
-        Transaction.Reset();
-        const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-        const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-        return Buffer->ActiveCount == 0 && Record && Record->GetId() == OwnedId
-            && GEditor->UndoTransaction(false);
-    };
 	Table->Modify();
 
 	// Each row with new values is written once, in place when it exists. Each row that existed and ends absent is removed once.
@@ -956,20 +947,26 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		TEXT("\nread back from the table:%s"),
 		Written, Removed, RowsBefore, Table->GetRowMap().Num(), *ReadBack);
 
-	// A failure undoes the whole request, so the report of the partial write is replaced.
+	// A failure undoes the whole request, so the report of the partial write is not in the answer.
 	Failures.Append(VerificationFailures);
 	if (Failures.Num() > 0)
 	{
-        const bool bUndone = RollbackRows();
-        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-        const bool bRestored = bUndone && RowStateRestored();
-        OutReport = bRestored
-            ? TEXT("rollback=row_state_verified; row names, exported values, row struct and package dirty state match the baseline; external callback effects are not verified; save=not_requested")
-            : (bUndone
-                ? TEXT("rollback=undo_applied; restoration=not_verified; partial changes may remain; inspect before retrying")
-                : TEXT("rollback=failed; partial changes may remain; inspect before retrying"));
-        return FString::Printf(TEXT("%s: %s"), bRestored ? TEXT("unchanged") : TEXT("partial"),
-            *FString::Join(Failures, TEXT("; ")));
+		OutReport.Reset();
+		const FString Cause = FString::Join(Failures, TEXT("; "));
+		// The undo needs an ended transaction. The scope ends it one time.
+		Transaction.Reset();
+		const ETurboMCPUndo Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
+		const TCHAR* const UndoText = FTurboMCPRollback::Describe(Undo);
+		const bool bEnded = Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
+		if (bEnded && RowsRestored())
+		{
+			Table->GetOutermost()->SetDirtyFlag(bDirtyBefore);
+			return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("unchanged: %s\n\nrollback=complete; %s; the row names, the exported values and the dirty flag ")
+				TEXT("are as before the edit; effects of editor callbacks outside the table are not verified; save=not_requested"), *Cause, UndoText), ETurboMCPResultRollback::Complete);
+		}
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: %s\n\nrollback=not_confirmed; %s%s; save=not_requested"), *Cause, UndoText,
+			bEnded ? TEXT(", but the rows before the edit are not back. Inspect the table before retrying") : TEXT("")),
+			Undo == ETurboMCPUndo::LeftToHost ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed);
 	}
 
 	TArray<FName> TouchedRows;
