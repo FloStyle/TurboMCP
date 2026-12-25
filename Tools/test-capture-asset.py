@@ -313,7 +313,7 @@ def main():
 
     # AND THE GUARD ON THAT CHECK: the exact string the break test produced must read as
     # NOT a refusal, or the check above could not have caught it.
-    # FAILS ON: `reads_as_refusal` being weakened into a "contains error:" test, which is
+    # FAILS ON: `refused` being weakened into a "contains error:" test, which is
     # the shape the defect had.
     check("a banner followed by an error line does NOT read as a refusal",
           not refused(
