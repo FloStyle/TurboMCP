@@ -35,14 +35,16 @@
 namespace
 {
     // Successful setters may normalize literals (for example 2 to 2.000000).
-    // A false return is also valid when the exact default is already present.
-    void ApplyFieldDefault(UUserDefinedStruct* Struct, const FGuid& Guid,
+    // The engine setter also returns false when the exact default is already present.
+    // Returns false when the engine rejected the default.
+    bool ApplyFieldDefault(UUserDefinedStruct* Struct, const FGuid& Guid,
         const FTurboMCPStruct::FField& Field, TArray<FString>& Failures)
     {
-        if (FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default)) return;
+        if (FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default)) return true;
         const FStructVariableDescription* Observed = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid);
-        if (!Observed || Observed->DefaultValue != Field.Default)
-            Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
+        if (Observed && Observed->DefaultValue == Field.Default) return true;
+        Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
+        return false;
     }
     // The `Category` member of a field description is its pin type. The display category is metadata, as in C++.
     FString FieldCategory(const UUserDefinedStruct* Struct, const FGuid& Guid)
@@ -1618,6 +1620,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	int32 Moved = 0;
 	int32 Removed = 0;
 	TArray<FString> Vanished;
+	int32 RejectedDefaults = 0;
 
 	for (const FFieldChange& Change : InPlan.Changes)
 	{
@@ -1689,7 +1692,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			{
 				if (!Change.Field.Default.IsEmpty())
 				{
-					ApplyFieldDefault(Struct, Guid, Change.Field, Vanished);
+					if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 				}
 				if (!Change.Field.Tooltip.IsEmpty())
 				{
@@ -1756,7 +1759,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 
 			if (!Change.Field.Default.IsEmpty())
 			{
-				ApplyFieldDefault(Struct, Guid, Change.Field, Vanished);
+				if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 			}
 			if (!Change.Field.Tooltip.IsEmpty())
 			{
@@ -1817,7 +1820,8 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			SeenNames.Add(Field.Name);
 		}
 
-		OutPartial = ETurboMCPRefusal::VerifyFailed;
+		// `EditTurboMCPStructNew` gives the same code for a rejected default.
+		OutPartial = Vanished.Num() == RejectedDefaults ? ETurboMCPRefusal::InvalidArgument : ETurboMCPRefusal::VerifyFailed;
 		return FString::Printf(
 			TEXT("partial: these field operations could not be completed: %s. ")
 			TEXT("Observed fields: %s. Completed operation counts: %d added, %d changed, %d moved, %d removed. ")
