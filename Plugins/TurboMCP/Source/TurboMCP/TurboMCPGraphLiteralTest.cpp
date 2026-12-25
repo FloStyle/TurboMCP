@@ -293,4 +293,31 @@ bool FTurboMCPAppendReplacedLinkTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The new link replaces the old one"), F.Linked(Old, TEXT("ReturnValue"), Move, TEXT("NewLocation")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAppendAmbiguousTypeTest, "TurboMCP.GraphLinks.AppendAmbiguousType",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPAppendAmbiguousTypeTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("AppendAmbiguousType"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CallFunction* Move = F.AddCall(AActor::StaticClass(), TEXT("K2_SetActorLocation"));
+	const FString Type = TEXT("Function|/Script/Engine.Actor:GetActorForwardVector");
+	const FString One = FString::Printf(TEXT("(\"%s\"\n)\n"), *Type);
+	const FString Link = Form(F, Move, FString::Printf(TEXT(" NewLocation (-> %s:ReturnValue)"), *Type));
+	const FString Before = F.State();
+	const FString Refused = AppendPreview(F, One + One + Link);
+	AddInfo(Refused);
+	TestTrue(TEXT("A link to one of two nodes of a type is refused"), Refused.Contains(TEXT("matches more than one new node of this text (2)")) && Refused.Contains(TEXT("; label Name")));
+	TestTrue(TEXT("Edit refuses also"), Append(F, One + One + Link).Contains(TEXT("matches more than one new node of this text (2)")));
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	TestTrue(TEXT("A type with one new node is accepted"), Append(F, One + Link).StartsWith(TEXT("changed:")));
+	// The first form names the type that it has itself, so the link comes from the second one.
+	const FString Print = TEXT("Function|/Script/Engine.KismetSystemLibrary:PrintString");
+	const UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	const FString Chain = Append(F, FString::Printf(TEXT("(\"%s\"\n execute (-> %s:then)\n)\n(\"%s\"\n execute (-> %s:then)\n)\n"), *Print, *Print, *Print, *F.Id(Event)));
+	AddInfo(Chain);
+	TestTrue(TEXT("A form can name the one other form of its type"), Chain.StartsWith(TEXT("changed:")));
+	return !HasAnyErrors();
+}
 #endif
