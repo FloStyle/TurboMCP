@@ -1126,7 +1126,7 @@ public:
 	/** Inspect repeated computed outputs, stable input-array counts and stock loop indexes in a Blueprint function; candidates and exclusions are advisory. Preview does not edit, compile or save. Edit supports stable scalar arithmetic at entry, explicitly selected immutable input-array counts at entry and scalar indexes at LoopBody after dominance, Completed, reference and lifetime checks; a clean compile baseline is required.
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
      * @param Asset Required Blueprint asset path or unique asset name, for example /Game/Blueprints/BP_Player; surrounding whitespace is trimmed and empty is refused. Prefer a full path to avoid ambiguity.
-     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. Pass empty to select the first function graph in the Blueprint's stored order; the result names the selected graph. Prefer an explicit name.
+     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. An empty name is refused, and the answer lists the function graphs.
      * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -2144,7 +2144,7 @@ public:
 		const FString& Inputs = TEXT(""), const FString& Outputs = TEXT(""));
 
 	/**
-	 * Delete a function graph and all its nodes without repairing callers or bindings; no full compile, save or dedicated undo transaction, and editor callbacks may close asset editors and regenerate the skeleton.
+	 * Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save. One editor undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton.
 	 * Requires an idle editor outside PIE. Does not repair callers or bindings. Removing the graph does not guarantee its name is immediately reusable; inspect the result before recreating it.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
 	 * @param Name Required function graph name, for example ComputeScore; case-insensitive with surrounding whitespace trimmed. Empty or ambiguous names are refused; no default. A missing name returns unchanged and lists available functions.
@@ -2271,7 +2271,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	/** Promote reviewed scalar arithmetic or explicitly selected immutable input-array counts at entry, and selected stable stock loop indexes at LoopBody, retaining original calculations. Replans live state, compiles and verifies links; does not save. Requires a clean compile baseline and a single assignment continuation. Any selected excluded candidate refuses the whole edit. Unproven array-element, reference, latent or reentrant lifetimes are refused. Failure attempts owned undo but does not claim verified restoration.
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
      * @param Asset Required Blueprint asset path or unique asset name, for example /Game/Blueprints/BP_Player; surrounding whitespace is trimmed and empty is refused. Prefer a full path to avoid ambiguity.
-     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. Pass empty to select the first function graph in the Blueprint's stored order; the result names the selected graph. Prefer an explicit name.
+     * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. An empty name is refused, and the answer lists the function graphs.
      * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
