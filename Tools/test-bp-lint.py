@@ -135,6 +135,12 @@ def denominator(text, check_name):
     return int(match.group(1)), int(match.group(2))
 
 
+def findings_of(text, check_name):
+    """The finding lines of one check: the lines `  [severity] ...` up to the header of the next check."""
+    block = text.split("\n%s: looked at " % check_name, 1)[-1].split("\n\n", 1)[0]
+    return re.findall(r"^  \[\w+\] .*$", block, re.MULTILINE)
+
+
 def node_key_from_finding(text, check_name, graph_name=None):
     """
     The first node key reported under one check, optionally restricted to ONE GRAPH, or None.
@@ -207,9 +213,9 @@ def main():
         check("%s reports a denominator" % name, pair is not None,
               "no 'looked at N' line for %s in:\n%s" % (name, text[:400]))
         if pair is not None:
-            # ZERO IS A LEGAL DENOMINATOR AND SO IS A LARGE ONE; what is NOT legal is a missing number.
-            # The assertion is therefore that it parsed, not that it is any particular value.
-            check("%s reports a finding count beside it" % name, pair[1] >= 0)
+            printed = len(findings_of(text, name))
+            check("%s prints as many findings as it counts" % name, pair[1] == printed,
+                  "counted %d, printed %d" % (pair[1], printed))
 
     print()
     print("=== a check named ALONE returns only that check (T-QUAL-1's last clause) ===")
@@ -276,11 +282,9 @@ def main():
               "the lint declared %d key(s) the reader does not print: %s"
               % (len(declared - seen), sorted(declared - seen)[:6]))
 
-        # AND THE COUNT IS COMPARED RATHER THAN THE FIRST KEY, because "the first finding resolves" would pass
-        # on a report where every LATER finding named a node that does not exist.
-        check("the dead node count in '%s' is the size of that set" % MESSY_GRAPH,
-              len(declared) > 0,
-              "the lint declared no keys in that graph")
+        check("the lint reports each dead node of '%s' once" % MESSY_GRAPH,
+              len(declared) == messy_findings,
+              "%d key(s) in %d finding(s)" % (len(declared), messy_findings))
 
     print()
     print("=== the fix for a dead node NAMES THE EXISTING TOOL rather than describing one ===")

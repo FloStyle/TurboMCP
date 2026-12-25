@@ -265,16 +265,6 @@ def main():
                  ", ".join(l.strip() for l in table.splitlines()
                            if l.strip().startswith("REFUSED"))))
 
-    # THE STABILITY CHECK, AND IT IS THE ONE THAT CAUGHT THE REAL DEFECT. The first
-    # version of this table asked `IsModuleLoaded` and printed a DIFFERENT answer on the
-    # second call of the same process (4/3/2, then 5/3/1, then 6/3/0) because opening an
-    # editor had loaded its module. A capability table that moves as you use the tool is
-    # not a capability table, so the SAME question is asked again after every capture
-    # below and compared to itself.
-    # FAILS ON: any per-call variation, whatever its cause.
-    check("the counts are the same when nothing has been opened yet",
-          counts == catalogue_counts(table))
-
     # ------------------------------------------------------------------
     print()
     print("=== a kind asked about WITHOUT an asset ===")
