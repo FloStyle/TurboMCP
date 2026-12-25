@@ -109,6 +109,150 @@ namespace
 	};
 }
 
+namespace
+{
+	/** The budget of the early end session: far more than the session gets. */
+	constexpr double EarlyEndBudgetSeconds = 120.0;
+
+	/** R05T: the editor drops the start. The report states that no world ran and gives no play time. */
+	class FPlayCheckDroppedStartCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FPlayCheckDroppedStartCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+			, StartTime(FPlatformTime::Seconds())
+		{
+		}
+
+		virtual bool Update() override
+		{
+			const FString Report = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT(""), TEXT(""));
+			// Far below the 60 second deadline: the dropped request itself must end the watch.
+			if (Report.StartsWith(TEXT("pending:")) && FPlatformTime::Seconds() - StartTime < 20.0)
+			{
+				return false;
+			}
+			Test->AddInfo(Report);
+			Test->TestTrue(TEXT("a dropped start reports that no world ran"),
+				Report.Contains(TEXT("NEVER REACHED A RUNNING WORLD: the editor dropped the request")));
+			Test->TestFalse(TEXT("a dropped start reports no play time"), Report.Contains(TEXT("played for")));
+			Test->TestFalse(TEXT("a dropped start reports no clean window"), Report.Contains(TEXT("No warnings or errors")));
+			Test->TestFalse(TEXT("a dropped start leaves no watch"), TurboMCPPlayCheck::IsWatching());
+			TurboMCPPlayCheck::Shutdown();
+			return true;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		double StartTime = 0.0;
+	};
+
+	/** R06T: another caller ends the session early. The report gives the time between the engine witnesses. */
+	class FPlayCheckEarlyEndCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FPlayCheckEarlyEndCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+			, RequestTime(FPlatformTime::Seconds())
+		{
+			StartHandle = FEditorDelegates::PostPIEStarted.AddLambda(
+				[this](const bool) { WorldStart = FPlatformTime::Seconds(); });
+			EndHandle = FEditorDelegates::EndPIE.AddLambda(
+				[this](const bool) { WorldEnd = FPlatformTime::Seconds(); });
+		}
+
+		virtual ~FPlayCheckEarlyEndCommand() override
+		{
+			FEditorDelegates::PostPIEStarted.Remove(StartHandle);
+			FEditorDelegates::EndPIE.Remove(EndHandle);
+		}
+
+		virtual bool Update() override
+		{
+			const double Now = FPlatformTime::Seconds();
+			if (Now - RequestTime > PlayCheckTimeoutSeconds)
+			{
+				Test->AddError(TEXT("the early end session did not finish"));
+				TurboMCPPlayCheck::Shutdown();
+				return true;
+			}
+			if (WorldEnd <= 0.0)
+			{
+				if (WorldStart > 0.0 && Now - WorldStart >= PlayCheckBudgetSeconds)
+				{
+					GEditor->RequestEndPlayMap();
+				}
+				return false;
+			}
+			const FString Report = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT(""), TEXT(""));
+			if (Report.StartsWith(TEXT("pending:")))
+			{
+				return false;
+			}
+			const double Reported = FPlatformTime::Seconds();
+			Test->AddInfo(Report);
+			Test->TestTrue(TEXT("the report says that the session ended before its budget"),
+				Report.Contains(TEXT("The session ended before the 120.0 second budget, and this tool did not stop it")));
+			FString Before;
+			FString After;
+			const double Played = Report.Split(TEXT("played for "), &Before, &After) ? FCString::Atod(*After) : -1.0;
+			// The report prints one decimal, so each limit gets the rounding error.
+			Test->TestTrue(TEXT("the play time is not shorter than the time between the start and end witnesses"),
+				Played >= WorldEnd - WorldStart - 0.06);
+			Test->TestTrue(TEXT("the play time is not longer than the time from the start witness to the report"),
+				Played <= Reported - WorldStart + 0.06);
+			Test->TestFalse(TEXT("an early end leaves no watch"), TurboMCPPlayCheck::IsWatching());
+			return true;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		FDelegateHandle StartHandle;
+		FDelegateHandle EndHandle;
+		double RequestTime = 0.0;
+		double WorldStart = 0.0;
+		double WorldEnd = 0.0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckStartEndTest, "TurboMCP.Workflow.PlayCheckStartEnd",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPlayCheckStartEndTest::RunTest(const FString&)
+{
+	if (GEditor == nullptr || GEditor->IsPlaySessionInProgress() || TurboMCPPlayCheck::IsWatching())
+	{
+		AddError(TEXT("a play session or a play check watch already exists; this test owns only its own session"));
+		return false;
+	}
+
+	// R07T: a package that loads but holds no world is refused before the request.
+	const FString NotMap = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("5"), TEXT("/Game/Tests/BP_NodeTest"));
+	AddInfo(NotMap);
+	TestTrue(TEXT("a package without a world is refused"),
+		NotMap.StartsWith(TEXT("error:")) && NotMap.Contains(TEXT("/Game/Tests/BP_NodeTest is not a map")));
+	TestFalse(TEXT("the refusal queues no session"), GEditor->IsPlaySessionInProgress());
+	TestFalse(TEXT("the refusal starts no watch"), TurboMCPPlayCheck::IsWatching());
+
+	const FString Start = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("5"), TEXT("/Game/Tests/TurboMCPTestMap"));
+	if (!TestTrue(TEXT("a map is accepted"), Start.StartsWith(TEXT("pending:"))))
+	{
+		AddError(Start);
+		return false;
+	}
+	// The engine makes the same call when it refuses a start.
+	GEditor->CancelRequestPlaySession();
+	ADD_LATENT_AUTOMATION_COMMAND(FPlayCheckDroppedStartCommand(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		const FString Second = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(
+			FString::Printf(TEXT("%.1f"), EarlyEndBudgetSeconds), TEXT(""));
+		TestTrue(TEXT("a dropped start does not block the next session"), Second.StartsWith(TEXT("pending:")));
+		ADD_LATENT_AUTOMATION_COMMAND(FPlayCheckEarlyEndCommand(this));
+		return true;
+	}));
+	return true;
+}
+
 // Issue #61: module shutdown removes the ticker, the start delegate and the log device of a watch.
 // The session request is cancelled before the next tick, so no play world starts.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckShutdownTest, "TurboMCP.Diagnostics.PlayCheckShutdown",

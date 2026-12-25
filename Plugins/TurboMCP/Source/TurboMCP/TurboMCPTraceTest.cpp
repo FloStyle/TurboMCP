@@ -19,10 +19,17 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_Composite.h"
+#include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_IfThenElse.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/Package.h"
+#include "UObject/Script.h"
+#include "UObject/Stack.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace
 {
@@ -149,6 +156,103 @@ bool FTurboMCPTraceSubscriptionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("shutdown drops every armed point"),
 		RunTraceAction(TEXT("status"), FString()).Contains(TEXT("\n0 armed point(s)")));
 
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTurboMCPTraceAttributionTest,
+	"TurboMCP.Trace.Attribution",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPTraceAttributionTest::RunTest(const FString& Parameters)
+{
+	TurboMCPTrace::Shutdown();
+	ON_SCOPE_EXIT { TurboMCPTrace::Shutdown(); };
+
+	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/TraceAttribution_") + Suffix));
+	ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
+	TStrongObjectPtr<UBlueprint> Blueprint(FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), Package,
+		*(TEXT("BP_TraceAttribution_") + Suffix), BPTYPE_Normal, UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass()));
+	if (!TestNotNull(TEXT("fixture Blueprint"), Blueprint.Get()))
+	{
+		return false;
+	}
+	UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint.Get(), TEXT("TraceGraph"), UEdGraph::StaticClass(),
+		UEdGraphSchema_K2::StaticClass());
+	Blueprint->UbergraphPages.Add(Graph);
+
+	const auto Place = [Graph](UEdGraphNode* Node)
+	{
+		Graph->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->PostPlacedNewNode();
+		Node->AllocateDefaultPins();
+	};
+	UK2Node_CustomEvent* Event = NewObject<UK2Node_CustomEvent>(Graph);
+	Event->CustomFunctionName = TEXT("TraceRun");
+	Place(Event);
+	UK2Node_IfThenElse* Branch = NewObject<UK2Node_IfThenElse>(Graph);
+	Place(Branch);
+	UK2Node_CallFunction* Calls[2] = {};
+	for (UK2Node_CallFunction*& Call : Calls)
+	{
+		Call = NewObject<UK2Node_CallFunction>(Graph);
+		Call->FunctionReference.SetExternalMember(
+			GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, LogString), UKismetSystemLibrary::StaticClass());
+		Place(Call);
+	}
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	Branch->GetConditionPin()->DefaultValue = TEXT("true");
+	TestTrue(TEXT("the fixture is wired"),
+		Schema->TryCreateConnection(Event->FindPinChecked(UEdGraphSchema_K2::PN_Then), Branch->GetExecPin())
+		&& Schema->TryCreateConnection(Branch->GetThenPin(), Calls[0]->GetExecPin())
+		&& Schema->TryCreateConnection(Branch->GetElsePin(), Calls[1]->GetExecPin()));
+	FKismetEditorUtilities::CompileBlueprint(Blueprint.Get(), EBlueprintCompileOptions::SkipGarbageCollection);
+	UFunction* Function = Blueprint->GeneratedClass != nullptr
+		? Blueprint->GeneratedClass->FindFunctionByName(TEXT("TraceRun")) : nullptr;
+	if (!TestTrue(TEXT("the fixture compiles"), Blueprint->Status == BS_UpToDate) || !TestNotNull(TEXT("the event function"), Function))
+	{
+		return false;
+	}
+
+	const FString RunId = TurboMCPNodeId::MakeForNode(Calls[0], /*bLongForm=*/true);
+	const FString SkippedId = TurboMCPNodeId::MakeForNode(Calls[1], /*bLongForm=*/true);
+	const FString Armed = RunTraceAction(TEXT("arm"), RunId + TEXT(",") + SkippedId);
+	TestTrue(TEXT("both nodes of one function arm"), Armed.StartsWith(TEXT("armed: added 2 point(s)")));
+
+	// R03T: the two calls run the same function, so only the instruction location tells them apart.
+	TStrongObjectPtr<UObject> Object(NewObject<UObject>(GetTransientPackage(), Blueprint->GeneratedClass));
+	constexpr int32 Runs = 3;
+	for (int32 Run = 0; Run < Runs; ++Run)
+	{
+		Object->ProcessEvent(Function, nullptr);
+	}
+	const FString Status = TurboMCPTrace::Status();
+	AddInfo(Status);
+	TestTrue(TEXT("the executed node has one hit for each run"),
+		Status.Contains(RunId + FString::Printf(TEXT(" : %d hit(s)"), Runs)));
+	TestTrue(TEXT("the node of the other branch has no hit"), Status.Contains(SkippedId + TEXT(" : 0 hit(s)")));
+	TestEqual(TEXT("no hit belongs to another node"), TurboMCPTrace::HitCount(), Runs);
+	TestTrue(TEXT("every event of the fixture maps to a node"),
+		Status.Contains(TEXT("\n  0 tracepoint event(s) mapped to no graph node")));
+
+	// R04T: a native frame has no script, so its tracepoint names no node. It is counted, not dropped.
+	RunTraceAction(TEXT("clear"), FString());
+	RunTraceAction(TEXT("arm"), RunId);
+	UFunction* Native = UKismetSystemLibrary::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, LogString));
+	FFrame Frame(Object.Get(), Native, nullptr);
+	FBlueprintCoreDelegates::ThrowScriptException(Object.Get(), Frame,
+		FBlueprintExceptionInfo(EBlueprintExceptionType::Tracepoint));
+	const FString Unmapped = TurboMCPTrace::Status();
+	AddInfo(Unmapped);
+	TestTrue(TEXT("an event without a node is counted"),
+		Unmapped.Contains(TEXT("\n  1 tracepoint event(s) mapped to no graph node")));
+	TestTrue(TEXT("an event without a node gives no hit"), Unmapped.Contains(RunId + TEXT(" : 0 hit(s)")));
+	TestTrue(TEXT("the status does not claim that the node did not run"),
+		Unmapped.Contains(TEXT("This does not prove the nodes did not execute")));
 	return !HasAnyErrors();
 }
 

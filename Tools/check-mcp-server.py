@@ -356,7 +356,8 @@ def main():
         return 1
 
     print("FAIL  the server answered but lists no TurboMCP toolset, of %d served." % len(entries))
-    print("      The plugin is not registered. Check the editor Output Log for:")
+    print("      The plugin is not registered. It is off until the user enables it in")
+    print("      Editor Preferences > Plugins > TurboMCP. Check also the editor Output Log for:")
     print("        LogTurboMCP: Warning: Toolset '...' did not register.")
     return 1
 

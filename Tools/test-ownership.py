@@ -21,9 +21,8 @@ WHY THIS SUITE EXISTS
 
     Every assertion reads a JSON object the module's own caller prints, so nothing is inferred from prose.
 
-    E05's failure path is ALSO measured end to end against the real build script:
-    `build.ps1 -ExpectArtifact <a path that does not exist>` must exit 1. That is the strongest claim here,
-    because it is the actual gate deciding.
+    E05's failure path is ALSO measured end to end: the real `build.ps1` runs against a stub engine whose
+    Build.bat exits 0 without the artifact, and must exit 1.
 
 CASES
     E01  a foreign editor in a mocked inventory   -> NOT owned, and a name alone proves nothing
@@ -42,9 +41,10 @@ import subprocess
 import sys
 import tempfile
 
+from execution_runtime import canonical
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODULE = ROOT / "Tools" / "ownership.ps1"
-BUILD = ROOT / "Tools" / "build.ps1"
 PWSH = shutil.which("pwsh") or shutil.which("powershell")
 
 failures = []
@@ -173,6 +173,35 @@ def remove_mount(link):
         os.rmdir(str(link))
     else:
         os.unlink(str(link))
+
+
+def build_with_stub(root, artifact):
+    """Run the real build.ps1 against a stub engine whose Build.bat exits 0. Returns (exit, output, provenance)."""
+    repo, engine = root / "repo", root / "engine"
+    (repo / "Tools").mkdir(parents=True)
+    (repo / "TestProject").mkdir()
+    for name in ("build.ps1", "common.ps1", "ownership.ps1", "execution_runtime.py"):
+        shutil.copyfile(str(ROOT / "Tools" / name), str(repo / "Tools" / name))
+    (repo / "TestProject" / "TurboMCPTest.uproject").write_text("{}", encoding="utf-8")
+    (repo / "engine.lock.json").write_text('{"version": "5.9.0"}', encoding="utf-8")
+    batch = engine / "Engine" / "Build" / "BatchFiles"
+    batch.mkdir(parents=True)
+    (batch.parent / "Build.version").write_text(
+        '{"MajorVersion": 5, "MinorVersion": 9, "PatchVersion": 0}', encoding="utf-8")
+    output = repo / "TestProject" / "Binaries" / "Win64" / "UnrealEditor-TurboMCP.dll"
+    if artifact:
+        output.parent.mkdir(parents=True)
+    make = 'echo MZ> "%s"\n' % output if artifact else ""
+    (batch / "Build.bat").write_text("@echo off\n%sexit /b 0\n" % make, encoding="utf-8")
+    context = root / "context.json"
+    context.write_text(json.dumps({"repo": canonical(repo), "engine": canonical(engine),
+                                   "pid": os.getpid(), "token": "stub"}), encoding="utf-8")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("TURBOMCP_")}
+    env.update(TURBOMCP_EXECUTION_CONTEXT=str(context), TURBOMCP_EXECUTION_TOKEN="stub")
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(repo / "Tools" / "build.ps1"), "-Engine", str(engine), "-NoStop"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, cwd=str(repo), env=env)
+    return done.returncode, done.stdout + done.stderr, repo / ".agent" / "build-provenance.json"
 
 
 def main():
@@ -413,21 +442,14 @@ def main():
                field(payload, "Ok") is True and field(payload, "NoOpCandidate") is True,
                json.dumps({k: field(payload, k) for k in ("Ok", "NoOpCandidate")}))
 
-        # --- E05, second half: the real build script's failure path, end to end -------------------------
-        if "--with-engine-build" in sys.argv:
-            provenance = work / "provenance.json"
-            done = subprocess.run(
-                [PWSH, "-NoProfile", "-File", str(BUILD), "-Engine", "C:/UnrealEngine", "-NoStop",
-                 "-ExpectArtifact", str(work / "no-such.dll"), "-ProvenancePath", str(provenance)],
-                capture_output=True, text=True, timeout=1800, cwd=str(ROOT))
-            record("E05 build.ps1 FAILS when the expected artifact is absent", done.returncode == 1,
-                   "exit %d" % done.returncode)
-            record("E05 the failure says the build succeeded but the artifact is missing",
-                   "the build succeeded but the expected artifact does not exist" in (done.stdout or ""),
-                   (done.stdout or "").strip().splitlines()[-1][:150])
-            record("E05 provenance is written even on that failure", provenance.is_file())
-        else:
-            record("E05 build.ps1 missing-artifact failure", True, "not requested; use --with-engine-build for the separate build integration case")
+        # --- E05, second half: the real build script with a build that reports success -------------------
+        code, out, provenance = build_with_stub(work / "stub-build", artifact=False)
+        record("E05 build.ps1 fails when the build succeeds without the artifact", code == 1, "exit %d" % code)
+        record("E05 the failure names the missing artifact",
+               "the build succeeded but the expected artifact does not exist" in out, out.strip()[-150:])
+        record("E05 the provenance of that failure is written", provenance.is_file())
+        code, out, provenance = build_with_stub(work / "stub-build-good", artifact=True)
+        record("E05 build.ps1 passes when the build makes the artifact", code == 0, out.strip()[-150:])
 
         # --- E04, third half: the token-in-URL advice is gone and cannot come back ----------------------
         code, out = ps_json(            "$t = @(Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT); Write-Output ('DETECT:' + $t.Count)",
@@ -456,7 +478,7 @@ def main():
         print("RESULT: FAIL ({0} check(s))".format(len(failures)))
         return 1
     print("RESULT: PASS (a foreign editor is never owned, the lease is exclusive, a foreign mount is refused, "
-          "and missing artifacts are rejected; real build case requires explicit opt-in)")
+          "and a build without its artifact fails)")
     return 0
 
 

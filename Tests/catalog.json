@@ -793,6 +793,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-mcp-agreement",
+      "path": "Tools/test-mcp-agreement.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "mapped_pending"
+    },
+    {
       "id": "test-mcp-media-runtime",
       "path": "Tools/test-mcp-media-runtime.py",
       "tier": "engine",

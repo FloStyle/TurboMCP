@@ -132,7 +132,8 @@ class StructuredAnswer:
         the compatibility method while the structured method decoded it correctly, which is the kind of split
         personality this contract exists to remove.
         """
-        return tmcp_result.body_of(self.unwrapped_text())
+        text = self.unwrapped_text()
+        return text if self.result is None else tmcp_result.body_of(text)
 
     def text(self):
         """Every block joined, which is what a reader sees."""
@@ -358,12 +359,11 @@ class Session:
         Raises:
             UnknownOutcomeError: when a mutating tool's response was lost. The request was not repeated.
         """
-        blocks, _ = fetch_blocks(self, toolset, tool, args, mutates)
-        answer = StructuredAnswer(blocks, None, tool=tool, toolset=toolset)
-        text = answer.unwrapped_text()
-        if answer.is_error:
-            return "!! isError: " + text
-        answer.result = tmcp_result.parse_answer(text)
+        blocks, is_error = fetch_blocks(self, toolset, tool, args, mutates)
+        answer = StructuredAnswer(blocks, None, is_error, tool=tool, toolset=toolset)
+        if not is_turbomcp_toolset(toolset):
+            return answer.unwrapped_text()
+        answer.result = tmcp_result.parse_answer(answer.unwrapped_text())
         return answer.body
 
     def connect(self):
@@ -417,6 +417,15 @@ def fetch_blocks(session, toolset, tool, args=None, mutates=None):
     """
     blocks, is_error, _media = fetch_content(session, toolset, tool, args, mutates)
     return blocks, is_error
+
+
+def is_turbomcp_toolset(toolset):
+    """Whether TurboMCP serves this toolset.
+
+    Only a TurboMCP tool can state a TurboMCP outcome. A native tool can return asset text that ends with a
+    copied result line, so its text is never read as metadata.
+    """
+    return str(toolset).startswith("TurboMCP.")
 
 
 def split_content(result):
@@ -502,11 +511,12 @@ def call_structured(session, toolset, tool, args=None, mutates=None, requires_re
     it when it knows better.
     """
     if requires_result is None:
-        requires_result = str(toolset).startswith("TurboMCP.")
+        requires_result = is_turbomcp_toolset(toolset)
     blocks, is_error, media = fetch_content(session, toolset, tool, args, mutates)
     answer = StructuredAnswer(blocks, None, is_error, tool=tool, toolset=toolset, media=media)
     text = answer.unwrapped_text()
-    answer.result = tmcp_result.parse_answer(text)
+    if requires_result or is_turbomcp_toolset(toolset):
+        answer.result = tmcp_result.parse_answer(text)
     if requires_result and answer.result is None:
         raise tmcp_result.ResultProtocolError(
             "the TurboMCP tool '%s' answered without a %s line, so its outcome cannot be established. Its "
@@ -594,7 +604,9 @@ def main():
             if answer.result.outcome not in ("read", "planned", "unchanged", "changed"):
                 print("; outcome %s (code %s) -> exit %d"
                       % (answer.result.outcome, answer.result.code, answer.result.suggest_exit_code()))
-        elif not args.no_error_check and re.search(r"(^|\n)\s*(error|!!)", text or ""):
+        elif not args.no_error_check and (answer.is_error or re.search(r"(^|\n)\s*(error|!!)", text or "")):
+            # The server flags a call that it refused before the tool ran, for example during a play session
+            # or a modal dialog. That text has no fixed first word, so the flag decides first.
             # A NATIVE tool carries no metadata, so its text is all the evidence there is. This is the
             # documented limitation ARC02 records rather than a gap to be closed by pretending the text is
             # metadata: engine-native tools keep their separate adapter.

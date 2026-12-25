@@ -198,6 +198,14 @@ bool FTurboMCPWidgetTree::Collect(UBaseWidgetBlueprint* InWidgetBlueprint,
 
 	TSet<const UWidget*> Visited;
 	TArray<FPendingWidget> Stack;
+	// A widget that fills a named slot of its parent class keeps that content on the tree, outside the root.
+	// The stack returns the last entry first, so the root goes in last.
+	TArray<FName> InheritedSlots;
+	Tree->GetSlotNames(InheritedSlots);
+	for (int32 Index = InheritedSlots.Num() - 1; Index >= 0; --Index)
+	{
+		Stack.Add({ Tree->GetContentForSlot(InheritedSlots[Index]), 0, InheritedSlots[Index] });
+	}
 	if (Tree->RootWidget != nullptr)
 	{
 		Stack.Add({ Tree->RootWidget, 0, NAME_None });

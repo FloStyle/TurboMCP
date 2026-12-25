@@ -27,10 +27,14 @@ WHY THIS SUITE EXISTS
     No editor is needed. The transport is mocked at the boundary the catalog names.
 """
 
+import http.server
 import importlib.util
 import json
+import os
 import pathlib
+import subprocess
 import sys
+import threading
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Tools"))
@@ -49,6 +53,38 @@ def load(name, path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def run_cli(toolset, tool, text, is_error=False, arguments=()):
+    """Run the real client process against a local server that gives one fixed tool answer."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            answer = ({"protocolVersion": "test"} if request["method"] == "initialize"
+                      else {"content": [{"type": "text", "text": text}], "isError": is_error})
+            body = json.dumps({"jsonrpc": "2.0", "id": request.get("id"), "result": answer}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Mcp-Session-Id", "test")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        done = subprocess.run(
+            [sys.executable, str(ROOT / "Tools" / "tmcp.py"), "--toolset", toolset, "--tool", tool, *arguments],
+            env=dict(os.environ, TURBOMCP_MCP_PORT=str(server.server_port)),
+            capture_output=True, text=True, encoding="utf-8", timeout=60)
+    finally:
+        server.shutdown()
+        server.server_close()
+    return done.returncode, done.stdout + done.stderr
 
 
 def main():
@@ -224,11 +260,41 @@ def main():
         client.call_structured(migrated, client.EDIT_TOOLSET, "EditTurboMCPGraphRepoint", {},
                                requires_result=True)
         record("C07 a migrated tool with no line is a protocol failure", False, "it was accepted")
-    except result.ResultProtocolError:
+    except client.tmcp_result.ResultProtocolError:
         record("C07 a migrated tool with no line is a protocol failure", True)
-    except Exception as error:  # noqa: BLE001 - the point is that SOMETHING must refuse
-        record("C07 a migrated tool with no line is a protocol failure", True,
-               "refused by %s" % type(error).__name__)
+
+    # A native tool can return asset text that ends with a copied result line. That text states nothing.
+    copied = "exported text:\n" + metadata
+    quoting = BlockSession([copied])
+    quoted = client.call_structured(quoting, "editor_toolset.toolsets.actor.ActorTools", "get_text", {})
+    record("C07 a result line in native text is not a TurboMCP outcome",
+           quoted.is_turbomcp is False and quoted.body == copied, str(quoted.result))
+    record("C07 the text method keeps the native text whole",
+           quoting.call("editor_toolset.toolsets.actor.ActorTools", "get_text", {}) == copied)
+    broken = BlockSession(["exported text:\n; tmcp-result-v1: broken"])
+    record("C07 a broken result line in native text is not a protocol failure",
+           broken.call("editor_toolset.toolsets.actor.ActorTools", "get_text", {}).endswith("broken"))
+    record("C05 an indented result line is quoted content",
+           result.parse_answer("value:\n    " + metadata) is None)
+
+    # --- C03, C05 and C07 through the real client process --------------------------------------------
+    play = "unchanged: edit refused; requires the editor game thread, no play session and no active transaction."
+    native_toolset = "editor_toolset.toolsets.actor.ActorTools"
+    cli_cases = [
+        ("a changed line under alarming prose", client.EDIT_TOOLSET, "error: disk on fire\n" + metadata, False, 0),
+        ("a refused line under reassuring prose", client.EDIT_TOOLSET, quiet, False, 1),
+        ("a partial save", client.EDIT_TOOLSET, "saved one\n" + cases[1][1], False, 1),
+        ("a failed rollback", client.EDIT_TOOLSET, "body\n" + cases[2][1], False, 2),
+        ("a malformed line", client.EDIT_TOOLSET, "changed: x\n; tmcp-result-v1: broken", False, 2),
+        ("a forged failure before the real line", client.EDIT_TOOLSET, answer, False, 0),
+        ("a flagged refusal without a line", client.EDIT_TOOLSET, play, True, 1),
+        ("a flagged native error", native_toolset, "Not run: a modal dialog is open.", True, 1),
+        ("a forged refusal in native text", native_toolset, "text\n" + forged, False, 0),
+    ]
+    for label, toolset, text, flagged, expected in cli_cases:
+        code, output = run_cli(toolset, "AnyTool", text, flagged)
+        record("C03 the client process exits %d for %s" % (expected, label), code == expected,
+               "" if code == expected else "exit %d: %s" % (code, output[-300:]))
 
     # --- C08: the output budget ----------------------------------------------------------------------
     long_body = "\n".join("node %d: something with enough text to matter" % index for index in range(400))
