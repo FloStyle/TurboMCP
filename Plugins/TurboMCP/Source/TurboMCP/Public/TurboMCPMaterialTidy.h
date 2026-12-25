@@ -23,7 +23,7 @@ class UMaterialFunctionInterface;
  * Preview loads a Material without editing it. Apply uses a transaction and checks the expression
  * identities and the wiring. Neither compiles, because a layout changes no compiler input.
  * Those checks do not prove identical rendered output or guaranteed rollback.
- * Node bounds are estimates; existing boxes outside planned column edges are preserved.
+ * Node bounds are estimates. A box that Tidy did not write is never changed, but it can lose its expressions.
  */
 class FTurboMCPMaterialTidy
 {
@@ -117,6 +117,12 @@ public:
 
 		/** The text the box carries, which NAMES the expressions it holds. */
 		FString Text;
+
+		/** The box of an earlier Tidy to resize and rename. Null when a new box is needed. */
+		UMaterialExpressionComment* ReusedBox = nullptr;
+
+		/** True when a titled box already has the planned rectangle, so nothing is written for this block. */
+		bool bBoxInPlace = false;
 	};
 
 	/** The plan: what would change, or what did. */
@@ -151,6 +157,9 @@ public:
 
 		/** The comment boxes that already existed, so a report can say what it kept. */
 		int32 ExistingBoxes = 0;
+
+		/** One line for each box that stays in place while expressions move out of it. */
+		TArray<FString> BoxesLosingMembers;
 
 		/** True when the engine substituted a size for at least one expression. */
 		bool bUsedFallbackGeometry = false;
