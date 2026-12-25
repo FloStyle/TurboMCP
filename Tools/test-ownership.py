@@ -313,6 +313,11 @@ def main():
         record("E01 the -Project=<path> form is also recognised",
                field(payload, "Owned") is True, out.strip()[-120:])
 
+        spaced = work / "My Projects" / "TurboMCPTest.uproject"
+        _owns_rc, out = owns('"%s" "%s" -unattended' % (editor_exe, spaced), editor_exe, spaced, engine)
+        record("E01 the quoted project path that start-editor.ps1 passes can hold a space",
+               field(last_json(out), "Owned") is True, out.strip()[-120:])
+
         _owns_rc, out = owns(theirs, editor_exe, repo_project, engine)
         payload = last_json(out)
         record("E01 a FOREIGN editor is NOT owned", field(payload, "Owned") is False,

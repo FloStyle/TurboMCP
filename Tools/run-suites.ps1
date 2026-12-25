@@ -147,7 +147,7 @@ function Invoke-SuiteProcess {
     Remove-Item $outFile, $errFile -Force -ErrorAction SilentlyContinue
 
     $proc = Start-Process -FilePath $exe `
-        -ArgumentList (Join-Path $base "$SuiteName.py") `
+        -ArgumentList ('"{0}"' -f (Join-Path $base "$SuiteName.py")) `
         -WorkingDirectory $base -NoNewWindow -PassThru `
         -RedirectStandardOutput $outFile -RedirectStandardError $errFile
     # Windows PowerShell 5.1 reports no ExitCode unless the process handle was opened before the exit.
