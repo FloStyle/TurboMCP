@@ -10,12 +10,14 @@
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/TimelineTemplate.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Knot.h"
 #include "K2Node_Self.h"
+#include "K2Node_Timeline.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -88,6 +90,13 @@ bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
     Place(Self, 0, 200);
     UK2Node_CreateDelegate* const Delegate = NewObject<UK2Node_CreateDelegate>(Graph, NAME_None, RF_Transactional);
     Place(Delegate, 500, 200);
+    // The timeline template is not in the graph, but the removal of its node deletes it.
+    UTimelineTemplate* const Template = FBlueprintEditorUtils::AddNewTimeline(Blueprint, TEXT("FadeTimeline"));
+    if (!TestNotNull(TEXT("The timeline exists"), Template)) return false;
+    UK2Node_Timeline* const Timeline = NewObject<UK2Node_Timeline>(Graph, NAME_None, RF_Transactional);
+    Timeline->TimelineName = TEXT("FadeTimeline");
+    Timeline->TimelineGuid = Template->TimelineGuid;
+    Place(Timeline, 1100, 700);
     UK2Node_CallFunction* const DelegateTimer = MakeCall(TEXT("K2_SetTimerDelegate"), 1700, 0);
 
     TestTrue(TEXT("The new event links to the reroute"), Schema->TryCreateConnection(Event->FindPinChecked(UK2Node_Event::DelegateOutputName), Knot->GetInputPin()));
@@ -119,6 +128,7 @@ bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
     const TArray<FCase> Cases = {
         {TEXT("GraphConnect"), [&] { return UTurboMCPEditToolset::EditTurboMCPGraphConnect(Asset, GraphName, Id(First), TEXT("then"), Id(Third), TEXT("execute")); }},
         {TEXT("GraphRemove"), [&] { return UTurboMCPEditToolset::EditTurboMCPGraphRemove(Asset, GraphName, RemoveNodes, RemoveLinks); }},
+        {TEXT("GraphRemove of a timeline"), [&] { return UTurboMCPEditToolset::EditTurboMCPGraphRemove(Asset, GraphName, FString::Printf(TEXT("[\"%s\"]"), *Id(Timeline)), TEXT("[]")); }},
         {TEXT("GraphSplitValue"), [&] { return UTurboMCPEditToolset::EditTurboMCPGraphSplitValue(Asset, GraphName, Id(Literal)); }},
         {TEXT("GraphSequence"), [&] { return UTurboMCPEditToolset::EditTurboMCPGraphSequence(Asset, GraphName, Groups, true); }},
         {TEXT("BindFunction"), [&] { return UTurboMCPEditToolset::EditTurboMCPBindFunction(Asset, GraphName, Id(FreeTimer), TEXT("Delegate"), TEXT("FirstHandler"), TEXT(""), TEXT("")); }},
@@ -152,6 +162,7 @@ bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
                 && Answer.Contains(TEXT("\nunchanged: rollback=complete; ")) && Answer.Contains(TEXT("\"rollback\": \"complete\"")));
             const bool bEqual = Before.Matches(Difference);
             TestTrue(Label + TEXT("the full Blueprint is equal. ") + Difference, bEqual);
+            TestTrue(Label + TEXT("the timeline is back"), IsValid(Template) && Blueprint->Timelines.Contains(Template) && Template->GetOuter() == Blueprint->GeneratedClass);
             TestEqual(Label + TEXT("the node count is equal"), Graph->Nodes.Num(), NodesBefore);
             TestEqual(Label + TEXT("the dirty flag is equal"), Package->IsDirty(), bDirty);
             TestFalse(Label + TEXT("no transaction stays open"), GEditor->IsTransactionActive());

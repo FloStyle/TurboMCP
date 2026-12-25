@@ -5,7 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "TurboMCPRollback.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UBlueprint;
 class UEdGraph;
@@ -18,19 +18,24 @@ enum class ETurboMCPRefusal : uint8;
  * It does not compare state that the engine writes again from other source state during each undo: transient
  * properties, the delegate signature in the pins of events and reroutes, the function GUID of a Create Event node,
  * and the generated variables of the Blueprint. The names and links that give this state are compared.
- * The strong references keep a deleted node available for the comparison after the undo.
- * Do not run a full compile of the Blueprint while a snapshot exists: the engine asserts when the compiler
- * replaces an object with a strong reference.
+ * The references are weak, so a full compile can run while a snapshot exists: the engine asserts when the garbage
+ * collector destroys an object that has a strong reference. The undo record keeps a deleted node alive.
  */
 struct FTurboMCPSourceSnapshot
 {
 	/**
-	 * Captures the Blueprint object and the objects in `Graph`. Without `Graph` it captures all objects in the
-	 * Blueprint. Take the snapshot before the first `Modify`.
+	 * Captures the Blueprint object, its timelines and the objects in `Graph`. Without `Graph` it captures all objects
+	 * in the Blueprint. Take the snapshot before the first `Modify`.
 	 */
 	explicit FTurboMCPSourceSnapshot(UBlueprint* Blueprint, UEdGraph* Graph = nullptr);
 
-	/** Compares the captured objects with their state now. `OutDifference` names the first one that differs. */
+	/** Captures all objects in each Blueprint, for an edit that also changes the callers or the child Blueprints. */
+	explicit FTurboMCPSourceSnapshot(TConstArrayView<UBlueprint*> Blueprints);
+
+	/**
+	 * Compares the captured objects with their state now: serialized data, name, outer and the transient flag.
+	 * `OutDifference` names the first one that differs.
+	 */
 	bool Matches(FString& OutDifference) const;
 
 	/**
@@ -59,15 +64,29 @@ struct FTurboMCPSourceSnapshot
 	static bool bFailNextEditForTest;
 	static bool TakeTestFailure(FString& OutCause);
 
-	bool IsDirtyBefore() const { return bDirtyBefore; }
+	/** The dirty flag of the first Blueprint before the edit. */
+	bool IsDirtyBefore() const { return Packages[0].bDirty; }
+
+	/** Set by a caller that ran a full compile after the snapshot. The status text then does not deny the compile. */
+	bool bCompileRan = false;
 
 private:
 	struct FEntry
 	{
-		TStrongObjectPtr<UObject> Object;
+		TWeakObjectPtr<UObject> Object;
 		TArray<uint8> Bytes;
+		FName Name;
+		/** For a comparison only: the object can be gone. */
+		const UObject* Outer = nullptr;
+		bool bTransient = false;
 	};
+	struct FPackageState
+	{
+		TWeakObjectPtr<UPackage> Package;
+		bool bDirty = false;
+	};
+	void Capture(UBlueprint* Blueprint, UEdGraph* Graph);
+
 	TArray<FEntry> Entries;
-	TStrongObjectPtr<UPackage> Package;
-	bool bDirtyBefore = false;
+	TArray<FPackageState, TInlineAllocator<1>> Packages;
 };
