@@ -9,7 +9,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "EdGraph/EdGraph.h"
@@ -1044,7 +1044,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         }
     if (!Placed)
     {
-        Error=TEXT("partial: Function extracted, but the bounded placement search found no clear position for the replacement call in the original selection region. Nothing saved. Undo or arrange the call before continuing.");
+        Error=TurboMCPFail(ETurboMCPRefusal::VerifyFailed,TEXT("partial: Function extracted, but the bounded placement search found no clear position for the replacement call in the original selection region. Nothing saved. Undo or arrange the call before continuing."),ETurboMCPResultRollback::NotSupported);
         return false;
     }
     Source->NotifyGraphChanged();
@@ -1184,6 +1184,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		}
 	}
 
+	const FTurboMCPSourceSnapshot Snapshot(TargetBlueprint, TargetGraph);
 	// ---- ONE TRANSACTION, as the spec requires, so a refusal anywhere leaves the graph as it was --------
 	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphCopy", "TurboMCP copy a graph block"), nullptr);
     UTransBuffer* CopyBuffer = Cast<UTransBuffer>(GEditor->Trans);
@@ -1198,14 +1199,8 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
     }
     auto RollbackCopy = [&]()
     {
-        UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-        const FGuid OwnedId = CopyUndoId;
         Transaction.Reset();
-        const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
-        const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-        const bool bUndone = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-        return bUndone;
+        return Snapshot.FailureStatus(FTurboMCPRollback::UndoEndedTransaction(CopyUndoId));
     };
 	TargetBlueprint->Modify();
 	TargetGraph->Modify();
@@ -1236,11 +1231,8 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		{
 			// THE PLAN SAID THIS WOULD WORK AND IT DID NOT. Rolling back and saying so is the spec's rule:
 			// a failed creation is a FAILURE rather than a success with a note.
-			const bool Restored = RollbackCopy();
-			OutError = FString::Printf(
-				TEXT("the plan accepted '%s' but the graph refused to copy it at apply time."),
-				*Source->GetClass()->GetName());
-            OutError += Restored ? TEXT(" partial: undo completed; restoration is unverified. Inspect the target graph before retrying; save=not_requested") : TEXT(" partial: rollback was not completed. Inspect and restore the target graph before retrying; save=not_requested");
+			OutError = FString::Printf(TEXT("the plan accepted '%s' but the graph refused to copy it at apply time.\n"),
+				*Source->GetClass()->GetName()) + RollbackCopy();
 			return false;
 		}
 
@@ -1251,9 +1243,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 
 		if (!PreserveCopyDefaults(Source, Made, true))
 		{
-			const bool Restored = RollbackCopy();
-			OutError = Restored ? TEXT("partial: copied pin identity/type/defaults could not be preserved; undo completed but restoration is unverified; inspect the target graph before retrying")
-				: TEXT("partial: copied pin preservation failed; rollback=not_confirmed");
+			OutError = TEXT("copied pin identity/type/defaults could not be preserved\n") + RollbackCopy();
 			return false;
 		}
 
@@ -1363,9 +1353,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 
 	if (!bDefaultsPreserved || LeftUnconnected || TargetGraph->Nodes.Num() != InPlan.TargetNodeCountBefore + Selected.Num())
     {
-        const bool Restored = RollbackCopy();
-        OutError = Restored ? TEXT("partial: graph copy could not preserve defaults/planned links/node count; undo completed but restoration is unverified; inspect the target graph before retrying")
-                            : TEXT("partial: graph copy failed; rollback=not_confirmed; inspect before retrying");
+        OutError = TEXT("graph copy could not preserve defaults/planned links/node count\n") + RollbackCopy();
         return false;
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(TargetBlueprint);

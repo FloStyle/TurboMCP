@@ -106,7 +106,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			Event->DestroyNode();
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 			if (Graph->Nodes.Contains(Event))
-				return TEXT("partial: event override remains after removal; inspect the asset or undo before retrying");
+				return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: event override remains after removal; inspect the asset or undo before retrying"), ETurboMCPResultRollback::NotSupported);
 
 			FString Out = FString::Printf(
 				TEXT("changed: removed the override of '%s' from %s"),
@@ -153,7 +153,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			Graph->Modify();
 			UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
 			if (Blueprint->FunctionGraphs.Contains(Graph))
-				return TEXT("partial: override graph remains after removal; inspect the asset or undo before retrying");
+				return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: override graph remains after removal; inspect the asset or undo before retrying"), ETurboMCPResultRollback::NotSupported);
 
 			FString Out = FString::Printf(
 				TEXT("changed: removed the function override '%s' from %s"),

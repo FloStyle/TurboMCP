@@ -160,8 +160,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditLoadTest,
 bool FTurboMCPWidgetTreeEditLoadTest::RunTest(const FString& Parameters)
 {
 	// A scan tool loads the asset for the whole session. The next play session uses that object.
-	// Both scans pass LOAD_DisableCompileOnLoad. StaticLoadObject drops this flag for a full object path in 5.9.0
-	// (ResolveName2), so the load compiles. This test fails when an engine version starts to apply the flag.
+	// So the load must compile the asset: a scan must never pass LOAD_DisableCompileOnLoad.
 	for (const bool bInventory : {true, false})
 	{
 		const FString Case = bInventory ? TEXT("inventory: ") : TEXT("node search: ");

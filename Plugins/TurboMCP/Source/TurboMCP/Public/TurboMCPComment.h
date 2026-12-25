@@ -33,16 +33,9 @@ class UEdGraphNode_Comment;
  * a box drawn around two nodes reported `holds 0 node(s)`, which would have made "list every box with
  * nothing inside" call every box in every asset empty.
  *
- * So the RULE is reproduced rather than the cache read, from
- * `SGraphNodeComment::IsNodeUnderComment`, which is `FSlateRect::IsRectangleContained` in graph
- * space - and a box's rectangle starts `TitleBarHeight` BELOW its position, because the title bar's
- * own strip sits above it.
- *
- * THIS COMMENT USED TO SAY THE OPPOSITE, and it is corrected here because it is the first thing a
- * reader of the layout code sees. Anyone implementing a pass that moves nodes into or out of boxes
- * must use `MembersOf` below, which is this same rule, rather than `GetNodesUnderComment` or a
- * freshly written overlap test: three copies of a membership rule agree only until one of them is
- * changed.
+ * So the tool uses the rule of `SGraphNodeComment::IsNodeUnderComment`: the rectangle of the box
+ * fully contains the rectangle of the node. Nested comment boxes are not listed. The editor also
+ * moves them with the box.
  *
  * `fit` and `list empty boxes` therefore mean what the editor means by them.
  */
@@ -50,15 +43,11 @@ class FTurboMCPComment
 {
 public:
 	/**
-	 * The nodes a box encloses, by the editor's own geometric rule.
+	 * The nodes in a box for the layout passes (tidy, backward wires, insertion). They share this one copy.
 	 *
-	 * PUBLIC SO THE LAYOUT PASSES SHARE ONE COPY. `P/E-GRAPH-TIDY` has to move nodes in and out of
-	 * boxes and `P/E-GRAPH-FIX-BACKWARD` must never move a box, so both need this rule. It was in an
-	 * anonymous namespace, which meant the only ways to reuse it were to copy it or to duplicate the
-	 * bug the copy would eventually differ by.
-	 *
-	 * `InComment`'s own graph is used, and comments nested inside other comments are NOT members,
-	 * because the engine treats nesting as its own relationship rather than as membership.
+	 * The rule is the containment rule of the editor, but a node in the top `TitleBarHeight` units is not a
+	 * member. The layout passes reserve that strip for the title, so they do not own a node in it.
+	 * Nested comment boxes are not listed. The editor also moves them with the box.
 	 */
 	static void MembersOf(UEdGraphNode_Comment* InComment, TArray<FString>& OutMembers);
 	/** The operation the caller asked for. */
