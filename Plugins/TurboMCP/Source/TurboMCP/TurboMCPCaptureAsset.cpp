@@ -52,39 +52,27 @@ namespace
 	constexpr int32 AssetMaxEdge = 4096;
 
 	/**
-	 * `FApp::CanEverRender()` and the `-nullrhi` flag are the two signals this plugin has
-	 * for "is there a rendered pixel to read at all".
-	 *
-	 * SAID PLAINLY BECAUSE IT IS A LIMIT: this is NOT the engine's own flag. The engine
-	 * decides at `LaunchEngineLoop.cpp:3343`, which tests `GUsingNullRHI`
-	 * (`RHIGlobals.h:894`) and installs the Slate NULL renderer at `:3345-3347`. THAT
-	 * SYMBOL DOES NOT LINK FROM THIS PLUGIN - `TurboMCP.Build.cs` does not list the `RHI`
-	 * module and `RenderCore` does not re-export it - so the decision is taken from
-	 * `App.h:405`'s own parse of the command line plus `App.h:400-408`. This is the same
-	 * pair `TurboMCPCaptureSelector::RenderScreen` uses, kept here rather than shared so
-	 * that neither file's refusal text can drift from the line that decides it.
+	 * `GUsingNullRHI` is the flag that the engine reads to install the Slate null renderer. This is the same
+	 * decision as in `TurboMCPCaptureSelector::RenderScreen`.
 	 */
 	bool bCanRenderHere(FString& OutWhyNot)
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))
+		if (GUsingNullRHI)
 		{
-			OutWhyNot = TEXT("-nullrhi is on the command line, so LaunchEngineLoop.cpp:3343 ")
-				TEXT("installed the Slate NULL renderer at :3345-3347 and there is no ")
-				TEXT("rendered pixel to read. Start the editor WITHOUT -nullrhi.");
+			OutWhyNot = TEXT("the engine uses the null RHI, so there is no rendered pixel to read. ")
+				TEXT("Start the editor WITHOUT -nullrhi.");
 			return false;
 		}
 		if (!FApp::CanEverRender())
 		{
-			OutWhyNot = TEXT("FApp::CanEverRender() is false (App.h:400-408), so this ")
-				TEXT("process has no renderer and no pixel would be read. A commandlet is ")
-				TEXT("the usual cause.");
+			OutWhyNot = TEXT("FApp::CanEverRender() is false, so this process has no renderer and no ")
+				TEXT("pixel would be read. A commandlet is the usual cause.");
 			return false;
 		}
 		if (!FSlateApplication::IsInitialized())
 		{
 			OutWhyNot = TEXT("Slate is not initialized in this process, so no editor tab ")
-				TEXT("widget exists to render. LaunchEngineLoop.cpp:3343 initializes Slate ")
-				TEXT("only when !IsRunningCommandlet().");
+				TEXT("widget exists to render. A commandlet is the usual cause.");
 			return false;
 		}
 		return true;

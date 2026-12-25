@@ -32,7 +32,7 @@ ASSET = "BP_NodeTest"
 # Earlier versions picked any event that happened to be free. That made the suite CONSUME A FINITE
 # RESOURCE: each run overrode one more event out of the 23 BP_NodeTest can override, and after four
 # runs there was nothing left and the suite failed on its own work. It also made the shared test
-# asset drift further from what build-test-graph.py builds, which is what broke two OTHER suites
+# asset drift further from the committed state, which is what broke two OTHER suites
 # that had pinned counts.
 #
 # So this suite owns one event. It overrides it, checks the behaviour, and then removes its own
@@ -299,7 +299,7 @@ def main():
     print()
     print("=== the suite gives the event back ===")
     # TWO REASONS, AND BOTH MATTER. The suite is re-runnable only if it leaves the asset as it
-    # found it, and the shared test asset must not drift from what build-test-graph.py builds,
+    # found it, and the shared test asset must not drift from the committed state,
     # because other suites count things on it. The first version of this suite consumed one
     # override per run, ran the asset out of free events, and broke two unrelated suites that had
     # pinned counts.
