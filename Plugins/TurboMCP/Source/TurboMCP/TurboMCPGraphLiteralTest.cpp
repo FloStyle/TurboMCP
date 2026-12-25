@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "EdGraphNode_Comment.h"
 #include "K2Node_MakeArray.h"
 #include "K2Node_Select.h"
 #include "K2Node_SpawnActorFromClass.h"
@@ -341,6 +342,29 @@ bool FTurboMCPPinDefaultLostLinkTest::RunTest(const FString& Parameters)
 	AddInfo(Other);
 	TestFalse(TEXT("The engine removes a link that does not fit"), F.Linked(Spawn, TEXT("ReturnValue"), Read, TEXT("self")));
 	TestTrue(TEXT("The answer names the lost link"), Other.StartsWith(TEXT("changed:")) && Other.Contains(TEXT("warning: the new value removed the link")) && Other.Contains(F.Id(Read)));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAppendInCommentTest, "TurboMCP.GraphLinks.AppendInCommentBox",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPAppendInCommentTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("AppendInCommentBox"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UEdGraphNode_Comment* Box = F.Add<UEdGraphNode_Comment>([](UEdGraphNode_Comment*) {});
+	Box->NodePosX = -400;
+	Box->NodePosY = -1200;
+	Box->NodeWidth = 3000;
+	Box->NodeHeight = 2400;
+	const FString Added = Append(F, FString::Printf(TEXT("(\"Function|/Script/Engine.KismetSystemLibrary:PrintString\"\n execute (-> %s:then)\n)\n"), *F.Id(Event)));
+	AddInfo(Added);
+	if (!TestTrue(TEXT("Append in a comment box"), Added.StartsWith(TEXT("changed:")))) return false;
+	const UEdGraphPin* Then = Event->FindPin(TEXT("then"));
+	const UEdGraphNode* New = Then->LinkedTo.Num() == 1 ? Then->LinkedTo[0]->GetOwningNode() : nullptr;
+	TestTrue(TEXT("The new node is in the box"), New != nullptr && New->NodePosX > Box->NodePosX && New->NodePosX < Box->NodePosX + Box->NodeWidth
+		&& New->NodePosY > Box->NodePosY && New->NodePosY < Box->NodePosY + Box->NodeHeight);
 	return !HasAnyErrors();
 }
 #endif
