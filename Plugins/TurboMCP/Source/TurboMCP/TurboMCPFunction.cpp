@@ -326,6 +326,14 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 		return Snapshot.FailureAnswer(Code, Cause, FTurboMCPRollback::EndAndUndo());
 	};
 	Blueprint->Modify();
+	TArray<FCallLink> PreviousLinks;
+	TArray<UK2Node_CallFunction*> RefreshedCalls;
+	CaptureCallLinks(Blueprint, Wanted, PreviousLinks, RefreshedCalls);
+	// The engine completes the function reference of an existing call when the function appears, and does not record it.
+	for (UK2Node_CallFunction* Call : RefreshedCalls)
+	{
+		Call->Modify();
+	}
 	UEdGraph* Graph = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, Wanted);
 	if (Graph == nullptr)
 	{
@@ -401,15 +409,11 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 		}
 	}
 
-	TArray<FCallLink> PreviousLinks;
-	TArray<UK2Node_CallFunction*> RefreshedCalls;
-	CaptureCallLinks(Blueprint, Wanted, PreviousLinks, RefreshedCalls);
 	// Publish the completed signature before refreshing only its self-call sites.
     // Unrelated graphs and external same-named calls must not be reconstructed.
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
     for (UK2Node_CallFunction* Call : RefreshedCalls)
     {
-        Call->Modify();
         if (const UEdGraphSchema* Schema = Call->GetGraph()->GetSchema())
             Schema->ReconstructNode(*Call, true);
     }
