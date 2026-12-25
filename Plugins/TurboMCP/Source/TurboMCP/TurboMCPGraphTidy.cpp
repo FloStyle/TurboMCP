@@ -2973,7 +2973,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     {
         TSet<int32> Pending;
         for (int32 I = 0; I < OutPlan.Nodes.Num(); ++I)
-            if (!OutPlan.Nodes[I].bIsComment
+            if (!OutPlan.Nodes[I].bIsComment && !KeptReroutes.Contains(I)
                 && OwnerOfNode[I] == INDEX_NONE && OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[I].Key)) Pending.Add(I);
         while (!Pending.IsEmpty())
         {
@@ -3138,7 +3138,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
         for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
         {
             FNode& Moving = OutPlan.Nodes[NodeIndex];
-            if (Moving.bIsPure || Moving.bIsComment || OwnerOfNode[NodeIndex] != INDEX_NONE
+            if (Moving.bIsPure || Moving.bIsComment || KeptReroutes.Contains(NodeIndex) || OwnerOfNode[NodeIndex] != INDEX_NONE
                 || !OutPlan.SelectedNodeKeys.Contains(Moving.Key)) continue;
             const FWire* Incoming = nullptr;
             int32 IncomingCount = 0;

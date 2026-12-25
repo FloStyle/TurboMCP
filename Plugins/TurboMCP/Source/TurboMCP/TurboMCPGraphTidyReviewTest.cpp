@@ -41,6 +41,7 @@ bool FTurboMCPTidyBoxedFeedbackTest::RunTest(const FString&)
 	struct FCase { const TCHAR* Name; const TCHAR* Mode; FIntRect Box; };
 	const FCase Cases[] = {
 		{TEXT("rows, small box"), TEXT("rows"), FIntRect(600, 600, 1500, 800)},
+		{TEXT("rows, box around one reroute"), TEXT("rows"), FIntRect(1200, 600, 1500, 800)},
 		{TEXT("rows, box around the loop"), TEXT("rows"), FIntRect(-100, -100, 2700, 900)},
 		{TEXT("blocks, small box"), TEXT("blocks"), FIntRect(600, 600, 1500, 800)}};
 	for (const FCase& Case : Cases)
