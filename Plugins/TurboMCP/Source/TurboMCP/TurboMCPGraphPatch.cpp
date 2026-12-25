@@ -83,23 +83,6 @@ namespace
         return Matches == 1 ? Graph : nullptr;
     }
 
-	/** The node in the graph whose long-form key is this, or null. */
-	UEdGraphNode* NodeByKey(UEdGraph* InGraph, const FString& InKey)
-	{
-		if (InGraph == nullptr || InKey.IsEmpty())
-		{
-			return nullptr;
-		}
-		for (UEdGraphNode* Node : InGraph->Nodes)
-		{
-			if (Node != nullptr && TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true) == InKey)
-			{
-				return Node;
-			}
-		}
-		return nullptr;
-	}
-
 	/** The one non-orphaned pin with this name and direction, matched case-sensitively as the format prints it. */
 	UEdGraphPin* PinOf(UEdGraphNode* InNode, const FString& InName, EEdGraphPinDirection InDirection)
 	{
@@ -440,7 +423,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 
 		// THE PLAN ALREADY REFUSED A FORM NAMING AN ID THE GRAPH DOES NOT HAVE, so reaching here means the id
 		// resolved. It is re-looked-up rather than trusted because the node pointer is needed below.
-		UEdGraphNode* Node = NodeByKey(Graph, Form.ExistingNodeId);
+		UEdGraphNode* Node = TurboMCPGraphScratch::Find(Graph, Form.ExistingNodeId);
 		if (Node == nullptr)
 		{
 			OutPlan.Refusals.Add(FString::Printf(
