@@ -227,6 +227,9 @@ sys.exit(0)
                "manifest total: %s" % ((manifest or {}).get("total")))
 
         code, out, manifest = run_runner(fake, "test-fake-pass,test-fake-nosuchsuite", log_root=logs)
+        for request in ("all", None):
+            refused, _, _ = run_runner(fake, request, log_root=logs)
+            record("H03 a request for all suites is refused: %s" % request, refused == 2, "exit %d" % refused)
         record("H03 valid plus unknown refused", code == 2, "exit %d" % code)
         record("H03 valid plus unknown refused before execution",
                manifest is None or manifest.get("total") in (0, None),

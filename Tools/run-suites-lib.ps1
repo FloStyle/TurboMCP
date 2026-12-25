@@ -214,10 +214,6 @@ function Resolve-TurboMCPSuiteSelection {
         }
     }
 
-    if ($expanded.Count -eq 1 -and $expanded[0] -eq 'all') {
-        return [pscustomobject]@{ Ok = $true; Selected = @($Available); Reason = '' }
-    }
-
     $unknown = @($expanded | Where-Object { -not $availableSet.ContainsKey($_) })
     if ($unknown.Count -gt 0) {
         $known = (@($Available | Sort-Object) -join ', ')
@@ -226,8 +222,6 @@ function Resolve-TurboMCPSuiteSelection {
         return [pscustomobject]@{ Ok = $false; Selected = @(); Reason = $reason }
     }
 
-    # Declaration order: the caller's order is stable, and a caller that wants the canonical pass order
-    # asks for `all`.
     $ordered = @()
     foreach ($name in $expanded) {
         if ($availableSet.ContainsKey($name) -and ($ordered -notcontains $name)) { $ordered += $name }
