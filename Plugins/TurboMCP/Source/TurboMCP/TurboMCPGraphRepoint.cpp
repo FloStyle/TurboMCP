@@ -172,8 +172,8 @@ FString FTurboMCPGraphRepoint::RenderPreview(const FPlan& P) {
  * MEASURED, and it is the defect this rewrite removes: `Apply()` opened one transaction and then called
  * `ApplyCore()`, which ALSO resolved the asset and called `Modify()` - so the operation had two entry paths
  * with their own transactions, and the failure path called `FTurboMCPRollback::EndAndUndoActiveTransaction()`
- * on a transaction the caller owned. One public edit is now one transaction, one resolve, one compile
- * (ARC03's sequence), and the transaction is ended in exactly one place.
+ * on a transaction the caller owned. One public edit is now one transaction and one resolve, and the
+ * transaction is ended in exactly one place.
  *
  * The outcome is set as a named value rather than left for a caller to infer from the report's prose: `Failed`
  * means the original state was restored, `OutcomeUnknown` means it could not be verified, and `Unchanged` means
@@ -184,11 +184,10 @@ namespace
 	/**
 	 * Restores a package's dirty flag on the way out unless the edit committed.
 	 *
-	 * ARC05 requires a refused edit to leave the package in its initial state, and the compile baseline that
-	 * ARC04 requires marks the blueprint structurally modified before any mutation is attempted. Without this
-	 * guard, a refused repoint left the asset dirty, so a caller's "nothing changed" was true for the graph and
-	 * false for the package. Restoring a flag is not a substitute for verified structural rollback: it runs
-	 * only on the paths that never committed a transaction, and the structural rollback is checked separately.
+	 * ARC05 requires a refused edit to leave the package in its initial state. Without this guard, a refused
+	 * repoint left the asset dirty, so a caller's "nothing changed" was true for the graph and false for the
+	 * package. Restoring a flag is not a substitute for verified structural rollback: it runs only on the paths
+	 * that never committed a transaction, and the structural rollback is checked separately.
 	 */
 	struct FDirtyFlagGuard
 	{

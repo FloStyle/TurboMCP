@@ -1154,7 +1154,6 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
         OutReport.ReplaceInline(*Pair.Value, *Pair.Key, ESearchCase::CaseSensitive);
         OutError.ReplaceInline(*Pair.Value, *Pair.Key, ESearchCase::CaseSensitive);
     }
-    OutError.ReplaceInline(TEXT("rollback=complete"), TEXT("scratch_discarded"));
     if (OutReport.StartsWith(TEXT("changed:"))) OutReport = TEXT("would change:") + OutReport.Mid(8);
     if (!Accepted) OutError = TEXT("append preflight refused; live graph unchanged: ") + OutError;
     else OutReport = TEXT("scratch execution accepted; new node IDs below are provisional, not live IDs\n") + OutReport;

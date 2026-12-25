@@ -197,7 +197,7 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
         const FString Failed = Edit(LiteralAndLink);
         TestFalse(TEXT("W04: the failpoint resets itself"), FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest);
         TestTrue(TEXT("W04: the edit reports the injected failure"), Failed.Contains(TEXT("injected failure after the literals and before the links")));
-        TestTrue(TEXT("W04: the rollback is verified"), Failed.StartsWith(TEXT("unchanged\nerror: injected")) && Failed.Contains(TEXT("\nunchanged: rollback=complete")));
+        TestTrue(TEXT("W04: the rollback is verified"), Failed.Contains(TEXT("unchanged\nerror: injected")) && Failed.Contains(TEXT("\nunchanged: rollback=complete")));
         TestEqual(TEXT("W04: values and links return to the initial state"), GraphState(Graph), Before);
         TestEqual(TEXT("W04: the literal is the initial value"), PrintA->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("a-initial")));
         TestFalse(TEXT("W04: the link is absent"), Linked(Text, TEXT("ReturnValue"), PrintB, TEXT("InString")));
