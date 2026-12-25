@@ -18,6 +18,7 @@
 #include "EditorAssetLibrary.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "HAL/FileManager.h"
@@ -170,6 +171,34 @@ namespace
 	{
 		const UPackage* Package = FindPackage(nullptr, *InPackagePath);
 		return Package != nullptr && Package->IsDirty();
+	}
+
+	/**
+	 * Why a save refuses this object before its checkout and its write, or empty. `OutCode` is set only with a reason.
+	 * A null object gives no reason, because only a loaded object can show that it is not an asset.
+	 */
+	FString SaveTargetRefusal(const FTurboMCPAssetResolver::FResolved& Target, UObject* Asset, bool bWithoutThumbnail,
+		ETurboMCPRefusal& OutCode)
+	{
+		UPackage* const Package = Asset != nullptr ? Asset->GetPackage() : nullptr;
+		// A direct package save writes a level to a `.uasset` file beside its `.umap` file and clears the dirty flag.
+		// The level changes are then lost without a message. The editor save selects the correct file.
+		if (bWithoutThumbnail
+			&& (Target.AssetClass == UWorld::StaticClass()->GetPathName()
+				|| (Package != nullptr && (Package->ContainsMap() || UWorld::FindWorldInPackage(Package) != nullptr
+					|| UWorld::FollowWorldRedirectorInPackage(Package) != nullptr))))
+		{
+			OutCode = ETurboMCPRefusal::UnsupportedKind;
+			return TEXT("its package holds a level, and this tool cannot write a level. Save it with EditTurboMCPSave.");
+		}
+		// The save sets the public and standalone flags on its object. An inner object must not get these flags.
+		if (Asset != nullptr && (Asset->HasAnyFlags(RF_ClassDefaultObject)
+			|| (Asset->GetOuter() != Package && Asset->GetExternalPackage() == nullptr)))
+		{
+			OutCode = ETurboMCPRefusal::InvalidArgument;
+			return FString::Printf(TEXT("it is an object inside an asset, not an asset. Save its asset %s."), *Package->GetName());
+		}
+		return FString();
 	}
 }
 
@@ -485,8 +514,17 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 
     // Report checkout separately from persistence. Providers may not support
     // locking, and a checkout result alone proves neither a write nor a lock.
+	// A refused target gets no checkout. An unloaded target is refused here only when the registry knows its class.
+	TArray<FString> CheckoutParts = Parts;
+	CheckoutParts.RemoveAll([bWithoutThumbnail](const FString& Part)
+	{
+		FTurboMCPAssetResolver::FResolved Target;
+		ETurboMCPRefusal Code = ETurboMCPRefusal::None;
+		return FTurboMCPAssetResolver::Resolve(Part, Target).IsEmpty()
+			&& !SaveTargetRefusal(Target, FindObject<UObject>(nullptr, *Target.ObjectPath), bWithoutThumbnail, Code).IsEmpty();
+	});
 	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
-		FTurboMCPSourceControlWrite::Plan(Parts),
+		FTurboMCPSourceControlWrite::Plan(CheckoutParts),
 		bWithoutThumbnail ? TEXT("EditTurboMCPSaveWithoutThumbnail") : TEXT("EditTurboMCPSave"));
 
 	// Warnings raised during the saves are counted and attributed, never pasted.
@@ -498,6 +536,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	int32 FailedCount = 0;
 	// An asset refused before its write is not a failed save: its file is known to be unchanged.
 	int32 RefusedCount = 0;
+	ETurboMCPRefusal FirstRefusal = ETurboMCPRefusal::None;
 	FString Lines;
 	FString Errors;
 
@@ -526,15 +565,26 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 		// The asset object is needed for the save call, so it is loaded when it
 		// is not already in memory. Asset loading may run engine load callbacks.
 		UObject* AssetObject = FindObject<UObject>(nullptr, *Resolved.ObjectPath);
-		if (AssetObject == nullptr)
+		ETurboMCPRefusal TargetRefusal = ETurboMCPRefusal::None;
+		FString TargetReason = SaveTargetRefusal(Resolved, AssetObject, bWithoutThumbnail, TargetRefusal);
+		if (AssetObject == nullptr && TargetReason.IsEmpty())
 		{
 			AssetObject = LoadObject<UObject>(nullptr, *Resolved.ObjectPath);
+			if (AssetObject == nullptr)
+			{
+				Errors += FString::Printf(
+					TEXT("\nerror: %s could not be loaded for saving."), *Resolved.ObjectPath);
+				++FailedCount;
+				continue;
+			}
+			TargetReason = SaveTargetRefusal(Resolved, AssetObject, bWithoutThumbnail, TargetRefusal);
 		}
-		if (AssetObject == nullptr)
+		if (!TargetReason.IsEmpty())
 		{
-			Errors += FString::Printf(
-				TEXT("\nerror: %s could not be loaded for saving."), *Resolved.ObjectPath);
-			++FailedCount;
+			Errors += FString::Printf(TEXT("\nerror: %s was not saved: %s The save was not attempted, so no file changed."),
+				*Resolved.ObjectPath, *TargetReason);
+			FirstRefusal = FirstRefusal == ETurboMCPRefusal::None ? TargetRefusal : FirstRefusal;
+			++RefusedCount;
 			continue;
 		}
 
@@ -562,6 +612,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
                 TEXT("Check out the asset with EditTurboMCPVcsCheckout, then save again. ")
                 TEXT("For a file outside source control, clear its read-only attribute."),
                 *Resolved.ObjectPath, *FPaths::ConvertRelativePathToFull(ExistingPackageFile));
+            FirstRefusal = FirstRefusal == ETurboMCPRefusal::None ? ETurboMCPRefusal::ReadOnlyFile : FirstRefusal;
             ++RefusedCount;
             continue;
         }
@@ -720,7 +771,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 
 	if (SavedCount == 0 && FailedCount == 0)
 	{
-		return TurboMCPRefuse(ETurboMCPRefusal::ReadOnlyFile, Result);
+		return TurboMCPRefuse(FirstRefusal, Result);
 	}
 	return Result;
 }

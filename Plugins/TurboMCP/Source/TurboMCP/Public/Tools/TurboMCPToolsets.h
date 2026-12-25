@@ -1971,6 +1971,7 @@ public:
 	/**
 	 * Write named asset packages directly to disk without refreshing thumbnails; does not explicitly compile.
 	 * Skips the editor thumbnail draw, but package serialization still runs engine and asset save callbacks. This is not a sandbox or an undoable graph edit. Existing thumbnails may remain stale. Mounted package filenames must resolve successfully.
+	 * Refuses a level and each other package that holds a map before its checkout and its write: save a level with EditTurboMCPSave. An object inside an asset is refused too.
 	 * Refuses during play, simulation or an active editor transaction. A refusal does not undo earlier edits or queue a save. Stop play and inspect ReadTurboMCPDirtyList before compiling and saving wanted changes. Saves each asset separately with one retry on failure; earlier writes are not rolled back. Source-control checkout results are reported, not a guarantee that a lock was acquired. An asset whose package file is still read-only after the checkout is refused before its write. A failed save returns the engine save message.
 	 * @param Assets Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest. Empty lists and lists over 25 entries are refused. Explicitly saves even packages whose dirty flag is clear.
 	 */
