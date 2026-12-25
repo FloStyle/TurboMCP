@@ -274,6 +274,7 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -365,6 +366,7 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
         && Result.Contains(TEXT("rollback=undo_applied")));
     TestTrue(TEXT("Restoration verified independently"), Result.StartsWith(TEXT("unchanged")) && Result.Contains(TEXT("restoration=source_state_and_dirty_flag_verified")));
     TestFalse(TEXT("Original clean flag restored"), Package->IsDirty());
+    TestFalse(TEXT("The failed batch saved no package"), FPackageName::DoesPackageExist(PackageName));
     TestFalse(TEXT("No active transaction remains"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Original nodes retained"), Graph->Nodes.Num(), 4);
     UEdGraphPin* Input = Consumer->FindPinChecked(TEXT("execute"));
