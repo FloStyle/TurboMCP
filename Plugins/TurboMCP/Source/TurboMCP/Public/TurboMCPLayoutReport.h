@@ -24,18 +24,9 @@ class UEdGraphPin;
  * Pure measurement: it reads a graph and computes facts about where its nodes and
  * wires are. It never moves anything, which is what `P3` requires of a Look tool.
  *
- * WHY PIN POSITIONS ARE COMPUTED RATHER THAN READ
- * -----------------------------------------------
- * `04_FORMATS.md` and `03_TOOLS.md` call total wire length "the main layout
- * measure", and a wire's length is the distance between the two pins it joins.
- * The engine has no pin-position API on `UEdGraphNode`: the only one is
- * `SGraphPanel::GetBoundsForNode`, which needs a live graph widget and therefore
- * cannot be used from a tool call.
- *
- * So pin positions are computed from the node's rectangle and its pin order, and
- * this is stated in the result rather than hidden. The measure is consistent and
- * comparable, which is what a layout measure is for: a tidy graph scores lower than
- * a tangled one of the same size. It is not pixel exact.
+ * Pin positions are computed from the rectangle of the node and the order of its pins, because
+ * `UEdGraphNode` has no pin position. The result of the report says so. The positions are not pixel exact,
+ * but they are consistent, so the wire lengths of two layouts of a graph can be compared.
  */
 class FTurboMCPLayoutReport
 {
@@ -55,7 +46,8 @@ public:
 	/** One thing worth telling the caller about. */
 	struct FFinding
 	{
-		/** `backward-exec`, `backward-data`, `overlap`, `getter-place`, `stray`, `disconnected` */
+		/** `backward-exec`, `backward-data`, `exec-not-straight`, `pin-not-level`, `overlap`, `wire-crossings`,
+		 * `getter-place`, `stray`, `disconnected`, `empty-event-entry`, `sparse-comment-box`, `cross-box-wires` */
 		FString Kind;
 
 		/** A review candidate is a defect unless a specific layout rule proves an intended handoff. */

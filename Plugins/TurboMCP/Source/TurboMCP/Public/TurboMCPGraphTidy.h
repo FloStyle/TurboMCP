@@ -149,7 +149,7 @@ public:
 		int32 TargetNodeIndex = INDEX_NONE;
 	};
 
-	/** A variable getter or self reference copied for one consumer, with what is needed to undo it. */
+	/** A copied variable getter or self reference, or a new getter of a function input, for one consumer. It has the data to undo it. */
 	struct FGetterCopy
 	{
 		/** Made by `Apply`, and null until then: `Plan` records WHERE a copy would go, not the copy. */
@@ -291,10 +291,6 @@ public:
     /** Try a rightward arrangement of independent section components. Retains the original plan on failure. */
     static bool TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, double Gap, double VerticalGap = 100.0);
 
-    /** Build bounded orthogonal route candidates from measured knot geometry.
-     * This only fills WireRoutes; it does not change live links or authorize an edit.
-     * Preview/apply integration must consume exactly these positions before enabling it.
-     */
     /** Measure a transient knot, restore source geometry, then plan routes. No live edits. */
     static bool PrepareOrthogonalRoutes(FPlan& Plan, double Clearance, FString& Error);
 
@@ -303,6 +299,8 @@ public:
     static bool MeasureRerouteGeometry(const FPlan& Plan, double Clearance, FVector2D& OutKnotSize,
         FVector2D& OutInputOffset, FVector2D& OutOutputOffset, FString& Error);
 
+    /** Fills WireRoutes with bounded orthogonal route candidates for a measured knot. It does not change live links.
+     * The preview and the edit must use these positions. Returns false with Error when no route can be planned. */
     static bool PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& KnotSize,
         const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error);
 

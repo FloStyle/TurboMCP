@@ -479,14 +479,14 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 	UEdGraph* SourceGraphObject = FindGraph(SourceBlueprint, InSourceGraph);
 	if (SourceGraphObject == nullptr)
 	{
-		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
+		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
 			*InSourceGraph, *SourceResolved.PackagePath);
 		return false;
 	}
 	UEdGraph* TargetGraphObject = FindGraph(TargetBlueprint, InTargetGraph);
 	if (TargetGraphObject == nullptr)
 	{
-		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
+		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
 			*InTargetGraph, *TargetResolved.PackagePath);
 		return false;
 	}
@@ -988,7 +988,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	UEdGraph* Graph = FindGraph(Blueprint, InGraphName);
 	if (Graph == nullptr)
 	{
-		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"), *InGraphName, *Resolved.PackagePath);
+		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"), *InGraphName, *Resolved.PackagePath);
 		return false;
 	}
 
