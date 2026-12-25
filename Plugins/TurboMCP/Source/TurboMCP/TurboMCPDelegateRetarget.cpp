@@ -5,6 +5,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPResult.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "EdGraphSchema_K2.h"
@@ -85,19 +86,20 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
     if (!Edit) return TEXT("unchanged\npreview: retarget existing Create Event\n")+Report+TEXT("\nIdentity, position, object input and delegate consumers are preserved. No compile or save.");
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if (!Buffer || !GEditor->CanTransact()) return Refuse(TEXT("Undo is unavailable."));
+    const FTurboMCPSourceSnapshot Snapshot(BP,Graph);
     auto Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","DelegateRetarget","TurboMCP retarget Create Event"), nullptr);
     // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
     if (!Tx->IsOutstanding() || Buffer->ActiveCount!=TurboMCPTransactionGuard::OwnedTransactionDepth() || Buffer->UndoBuffer.IsEmpty()) return Refuse(TEXT("Could not acquire an owned undo transaction."));
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     const FString LiveBefore=Structure(Graph);
     BP->Modify();Graph->Modify();for (UEdGraphNode* Item:Graph->Nodes) if (Item) Item->Modify();
-    if (!SelectFunction(Node,FunctionName,Error) || Structure(Graph)!=LiveBefore)
+    bool bRetargeted=SelectFunction(Node,FunctionName,Error);
+    if (bRetargeted && Structure(Graph)!=LiveBefore)
+    {Error=TEXT("The retarget changed the graph structure or a default.");bRetargeted=false;}
+    if (!bRetargeted || FTurboMCPSourceSnapshot::TakeTestFailure(Error))
     {
-        Tx.Reset();const int32 Index=Buffer->GetQueueLength()-Buffer->GetUndoCount()-1;
-        const FTransaction* Record=Index>=0?Buffer->GetTransaction(Index):nullptr;
-        const bool Undone=Record && Record->GetId()==Owned && GEditor->UndoTransaction(false);
-        if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
-        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString(TEXT("partial\nretarget verification failed; rollback="))+(Undone?TEXT("applied; restoration unverified"):TEXT("failed"))+TEXT("\n")+Error+TEXT("\nInspect the asset before retrying. No compile or save."), ETurboMCPResultRollback::Failed);
+        Tx.Reset();
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed,Error,FTurboMCPRollback::UndoEndedTransaction(Owned));
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);Graph->NotifyGraphChanged();
     return TEXT("changed\n")+Report+TEXT("\nExisting node and connections preserved; undo is one transaction. This changes a delegate value, not runtime registration. Compile and save explicitly after review.");
