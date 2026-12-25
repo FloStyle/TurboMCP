@@ -15,6 +15,11 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphDead"), (EDIT_TOOLS
         raise RuntimeError("Cleanup help is unavailable, incomplete or over budget")
     if toolset == EDIT_TOOLSET and ("one undo transaction" not in help_text or "does not compile or save" not in help_text):
         raise RuntimeError("Cleanup help omits edit effects")
+# The native test calls the planner, so this call covers the arguments of the edit tool itself.
+refusal = session.call(EDIT_TOOLSET, "EditTurboMCPGraphDead", {"asset": "/Game/Tests/BP_NodeTest", "graphName": "NoSuchGraph"})
+print(refusal)
+if not refusal.startswith("error:") or "NoSuchGraph" not in refusal:
+    raise RuntimeError("Cleanup did not refuse an unknown graph by name")
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
 print(raw)

@@ -161,7 +161,8 @@ def check_target(runner, request, suite):
             tmcp_paths.find_engine()
             check("find_engine refuses the compatibility engine for the baseline", False)
         except RuntimeError as error:
-            check("find_engine refuses the compatibility engine for the baseline", lock["version"] in str(error))
+            check("find_engine refuses the compatibility engine for the baseline",
+                  str(error).startswith("no installed engine is version %s," % lock["version"]))
         # Suites call find_engine() without arguments. The runner's target variable selects the version.
         os.environ["TURBOMCP_ENGINE_TARGET"] = "compatibility"
         check("find_engine() follows the runner's compatibility target",

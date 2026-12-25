@@ -94,6 +94,18 @@ def main():
     check("matches at least the test enum", "TA11_TestEnum" in typed)
 
     print()
+    print("=== search in a folder, with and without its subfolders ===")
+    for query, recursive, path, expected in (
+            (ASSET, False, asset_object, True),
+            ("BP_TestAlpha", True, "/Game/Tests/Kit/BP_TestAlpha.BP_TestAlpha", True),
+            ("BP_TestAlpha", False, "/Game/Tests/Kit/BP_TestAlpha.BP_TestAlpha", False)):
+        scoped = s.call(READ_TOOLSET, "ReadTurboMCPAssetSearch",
+                        {"query": query, "path": "/Game/Tests", "recursive": recursive})
+        print(scoped)
+        check("a search for %s with recursive=%s %s it" % (query, recursive, "finds" if expected else "omits"),
+              not scoped.startswith("error:") and (path in scoped) == expected)
+
+    print()
     print("=== search matching nothing, and P1's rule ===")
     miss = s.call(READ_TOOLSET, "ReadTurboMCPAssetSearch", {"query": "zzzznotathing"})
     print(miss)

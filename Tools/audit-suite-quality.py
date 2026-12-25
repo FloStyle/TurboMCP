@@ -55,6 +55,13 @@ def failure_signals(text):
                 signals.append('assert-method')
             if name == 'exit' and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value not in (None, 0, False):
                 signals.append('explicit-exit')
+            # The shared report parser raises when the native test did not pass.
+            if isinstance(node.func, ast.Subscript) and getattr(node.func.slice, 'value', None) == 'parse_run_tests_report':
+                signals.append('native-report')
+            # An entry point that only starts another suite fails with that suite.
+            if name == 'run_path' and any(word.arg == 'run_name' and getattr(word.value, 'value', None) == '__main__'
+                                          for word in node.keywords):
+                signals.append('delegated')
         for field, value in ast.iter_fields(node):
             if isinstance(value, list):
                 for child in value:
@@ -140,7 +147,8 @@ def audit(path):
         # report on what was sanitised away. ***
         if "check(" not in raw:
             continue
-        if re.search(r"in\s+str\(", raw):
+        # A phrase with a letter inside `str(...)` is a label, so only a value without a literal is a candidate.
+        if re.search(r"in\s+str\(", raw) and not re.search(r"[\"'][^\"']*[A-Za-z][^\"']*[\"']\s+(?:not\s+)?in\s+str\(", raw):
             numeric_checks += 1
             continue
         # *** A BARE DIGIT IS THE DANGEROUS SHAPE; A LABELLED PHRASE IS NOT. ***
@@ -165,8 +173,10 @@ def audit(path):
     for index in range(len(lines) - 3):
         window = "".join(lines[index:index + 4])
         stripped = strip_strings(window)
-        assignment = re.search(r"(\w+)\s*=\s*\[?[\"']?[\w.]+[\"']?\]?\s*\n\s*.*?check\([^,]+,\s*(\w+)", stripped)
-        if assignment and assignment.group(1) == assignment.group(2):
+        # An assignment that is deeper than the check is in a branch, so the check can see another value.
+        assignment = re.search(r"(?m)^([ \t]*)(\w+)\s*=\s*\[?[\"']?[\w.]+[\"']?\]?\s*\n(?:.*\n)*?([ \t]*)check\([^,]+,\s*(\w+)",
+                               stripped)
+        if assignment and assignment.group(2) == assignment.group(4) and assignment.group(1) == assignment.group(3):
             findings.append(("TAUTOLOGY", index + 1,
                              "%s is asserted after being assigned in the same block" % assignment.group(1)))
 
