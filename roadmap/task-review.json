@@ -1016,11 +1016,6 @@
       "path": "todo/71e2e86a.md",
       "source_refs": [
         {
-          "path": "Tools/make-tools-doc.py",
-          "line": null,
-          "sha256": "3093f41fed9704295acce3a6c8e32d78846c9b7438f0b87305e9ccb6d1dbe20c"
-        },
-        {
           "path": "Tools/checks/check-fails-on.py",
           "line": null,
           "sha256": "f51443499fcbaaeb01308b7111d54a0bbada1471d8526cb9a7720836e4fb81e0"
@@ -2854,11 +2849,6 @@
           "sha256": "57a475ed80798c0b59dfb52a80132eafe44d6b013308c9dfd8e57ba47fe8e943"
         },
         {
-          "path": "Tools/make-tools-doc.py",
-          "line": null,
-          "sha256": "3093f41fed9704295acce3a6c8e32d78846c9b7438f0b87305e9ccb6d1dbe20c"
-        },
-        {
           "path": "README.md",
           "line": null,
           "sha256": "a345ecb2d395050663f63855dc7f37cce59f71a877b0a4215043aaef3d705ef7"
@@ -3008,7 +2998,7 @@
       "path": "todo/roadmap-r15.md",
       "source_refs": [
         {
-          "path": "Tools/ci/validate.yml",
+          "path": ".github/workflows/validate.yml",
           "line": null,
           "sha256": "918e9ac5ffc42e83d149eb75530dbe56aecb9571bc0ddd6f45e8face7b5b5bde"
         },

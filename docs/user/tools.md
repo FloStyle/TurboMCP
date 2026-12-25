@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Installation](installation.md)
 
-Generated from plugin declarations. For validation and compatibility limits, see [project status](../status.md).
+`Tools/test-tool-parameters.py` checks the parameters on this page against the plugin declarations. For validation and compatibility limits, see [project status](../status.md).
 
 - [UTurboMCPReadToolset](#uturbomcpreadtoolset)
 - [UTurboMCPLookToolset](#uturbomcplooktoolset)
