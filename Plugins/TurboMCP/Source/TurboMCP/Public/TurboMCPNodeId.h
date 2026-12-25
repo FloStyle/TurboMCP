@@ -128,6 +128,16 @@ namespace TurboMCPNodeId
 	int32 FindNodesByKey(const UEdGraph* InGraph, const FString& InKey,
 		TArray<UEdGraphNode*>& OutMatches);
 
+	/** Removes the quotes that `Make` puts around a graph name. A name without quotes is returned unchanged. */
+	FString UnquoteName(const FString& InName);
+
+	/**
+	 * Splits a list of node IDs or graph names on `,` or `|` into trimmed, non-empty parts.
+	 *
+	 * A separator inside double quotes is part of the name. The parts keep their quotes.
+	 */
+	TArray<FString> SplitList(const FString& InRaw);
+
 	/**
 	 * The shortest key length that is unique for this node inside its graph.
 	 *
@@ -138,26 +148,18 @@ namespace TurboMCPNodeId
 	int32 UniqueKeyDigits(const UEdGraph* InGraph, const FGuid& InGuid);
 
 	/**
-	 * The graph inside a Blueprint whose name matches, case insensitively.
+	 * The one graph of a Blueprint with this name, case insensitively, or null.
 	 *
-	 * Blueprints hold several graph kinds: the event graph, function graphs,
-	 * macro graphs and the like. They are all searched, because an ID names a
-	 * graph and not a kind of graph.
+	 * All graph kinds are searched, also collapsed and interface graphs. Null means that no graph or that
+	 * more than one graph has the name. Use the overload with the count to tell these two cases apart.
 	 */
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName);
 
 	/**
-	 * The same resolution, and it also reports how many graphs matched.
+	 * The first graph with this name, and the number of graphs that have it.
 	 *
-	 * *** WHY THIS EXISTS: A NAME IS NOT AN IDENTITY. *** `FindGraphByName` returns the FIRST matching graph and
-	 * never counts the rest, and a node id is `...:GraphName:<hash>` - the graph NAME ONLY. So when a blueprint
-	 * holds two graphs of the same name in different arrays, a tool can resolve one while the reader shows the
-	 * other and the report names the same `name:hash` for either. That is the ARC06 family: identity that cannot
-	 * be verified across calls.
-	 *
-	 * `OutMatchCount > 1` means the name is AMBIGUOUS. A MUTATING caller must REFUSE and name the candidates
-	 * rather than guess; a READER should report the count and stay available. The returned graph is still the
-	 * first match, so this overload changes nothing by itself - it only makes the ambiguity observable.
+	 * A node ID holds only the graph name, so two graphs with one name make it ambiguous. A caller that
+	 * changes the asset MUST refuse when `OutMatchCount` is greater than 1.
 	 */
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName, int32& OutMatchCount);
 
