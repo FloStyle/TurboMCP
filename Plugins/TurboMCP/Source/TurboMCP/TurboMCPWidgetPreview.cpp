@@ -145,6 +145,12 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 			TEXT("error: %s has no generated class, so it cannot be instantiated. ")
 			TEXT("Compile the Widget Blueprint first."), *Resolved.ObjectPath);
 	}
+	if (WidgetClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return FString::Printf(
+			TEXT("error: %s is abstract (Generate Abstract Class), and only a concrete Widget Blueprint ")
+			TEXT("can be previewed. Preview a child Widget Blueprint."), *Resolved.ObjectPath);
+	}
 
 	// The instance is transient and named so it is recognisable in the log if it ever
 	// leaks. Anything captured during the whole call is reported.

@@ -482,4 +482,19 @@ bool FTurboMCPWidgetTreeEditNoClearTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The value stays"), Card->Required == Value);
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditAbstractTest,
+	"TurboMCP.WidgetTreeEdit.AbstractPreview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditAbstractTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+	Fixture.BP->bGenerateAbstractClass = true;
+	Fixture.Compile();
+	// An engine ensure in this call is an error of this test.
+	const FString Answer = UTurboMCPLookToolset::LookTurboMCPWidgetPreview(Fixture.Asset, TEXT(""), TEXT(""), TEXT("640x240"), TEXT("allow"));
+	TestTrue(TEXT("The abstract widget is refused with the reason: ") + Answer, Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("is abstract")));
+	return !HasAnyErrors();
+}
 #endif
