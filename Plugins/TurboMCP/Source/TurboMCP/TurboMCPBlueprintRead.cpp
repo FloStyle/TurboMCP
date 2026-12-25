@@ -391,13 +391,21 @@ FTurboMCPBlueprintRead::FVariableDefault FTurboMCPBlueprintRead::DescribeVariabl
 	}
 	else
 	{
-		Property->ExportTextItem_Direct(Result.Value, Address, nullptr, nullptr, PPF_None);
+		// The export omits a struct member that equals the given default, and an import keeps the struct default for it.
+		// Without a default, the export omits each member with a zero value, so a copied text can give another struct.
+		const FDefaultConstructedPropertyElement TypeDefault(Property);
+		Property->ExportTextItem_Direct(Result.Value, Address, TypeDefault.GetObjAddress(), nullptr, PPF_None);
 	}
 	Result.Status = Soft && Result.Value.IsEmpty() ? TEXT("unset class default")
 		: InBlueprint->IsUpToDate() ? TEXT("current class default")
 		: InBlueprint->Status == BS_Dirty ? TEXT("class default of the last compile; the Blueprint changed after it")
 		: InBlueprint->Status == BS_Error ? TEXT("class default; the last compile failed")
 		: TEXT("class default; the compile state is not known");
+	const FStructProperty* Struct = CastField<FStructProperty>(Property);
+	if (Struct && Struct->Struct && !(Struct->Struct->StructFlags & STRUCT_Atomic))
+	{
+		Result.Status += TEXT("; a member that is not shown has the struct default");
+	}
 	constexpr int32 MaxValueChars = 512;
 	if (Result.Value.Len() > MaxValueChars)
 	{
