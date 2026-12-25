@@ -1,0 +1,206 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPUndoTestFixture.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "BlueprintEditorLibrary.h"
+#include "GameFramework/Actor.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_Event.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "UObject/Interface.h"
+
+namespace TurboMCPUndoMemberTest
+{
+	using FTools = UTurboMCPEditToolset;
+	using FPreviews = UTurboMCPPreviewToolset;
+
+	UEdGraph* FunctionNamed(UBlueprint* Blueprint, const TCHAR* Name)
+	{
+		const TObjectPtr<UEdGraph>* const Found = Blueprint->FunctionGraphs.FindByPredicate([Name](const UEdGraph* Graph) { return Graph->GetName() == Name; });
+		return Found ? Found->Get() : nullptr;
+	}
+
+	void AddSelfCall(UEdGraph* Graph, const TCHAR* Function)
+	{
+		FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Graph, 300, [Function](UK2Node_CallFunction* Node)
+		{
+			Node->FunctionReference.SetSelfMember(Function);
+		});
+	}
+
+	/** Gives the event a body, so the undo of its removal must also restore a link. */
+	bool GiveBody(UBlueprint* Blueprint, const TCHAR* EventName)
+	{
+		TArray<UK2Node_Event*> Events;
+		FBlueprintEditorUtils::GetAllNodesOfClass(Blueprint, Events);
+		UK2Node_Event* const* const Event = Events.FindByPredicate([EventName](const UK2Node_Event* Node) { return Node->GetFunctionName() == EventName; });
+		if (!Event) return false;
+		UK2Node_CallFunction* const Print = FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>((*Event)->GetGraph(), 400, [](UK2Node_CallFunction* Node)
+		{
+			Node->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+		});
+		return GetDefault<UEdGraphSchema_K2>()->TryCreateConnection((*Event)->FindPinChecked(UEdGraphSchema_K2::PN_Then), Print->GetExecPin());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoMemberTest, "TurboMCP.Undo.Members",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoMemberTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Owner = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_MemberOwner"));
+	if (!Owner) return false;
+	const FEdGraphPinType Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+	FBlueprintEditorUtils::AddMemberVariable(Owner, TEXT("Unused"), Integer, TEXT("3"));
+	FBlueprintEditorUtils::AddMemberVariable(Owner, TEXT("Score"), Integer, TEXT("7"));
+	UEdGraph* const Compute = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("Compute"));
+	UEdGraph* const Refresh = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("Refresh"));
+	if (!TestNotNull(TEXT("First function"), Compute) || !TestNotNull(TEXT("Second function"), Refresh)) return false;
+	FBlueprintEditorUtils::AddLocalVariable(Owner, Compute, TEXT("LocalUsed"), Integer, TEXT("5"));
+	FBlueprintEditorUtils::AddLocalVariable(Owner, Compute, TEXT("LocalUnused"), Integer, TEXT("5"));
+	TArray<UK2Node_FunctionEntry*> Entries;
+	Compute->GetNodesOfClass(Entries);
+	if (!TestTrue(TEXT("The function has two locals"), Entries.Num() == 1 && Entries[0]->LocalVariables.Num() == 2)) return false;
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+	const FGuid LocalGuid = Entries[0]->LocalVariables[0].VarGuid;
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_VariableGet>(Compute, 200, [LocalGuid](UK2Node_VariableGet* Node)
+	{
+		Node->VariableReference.SetLocalMember(TEXT("LocalUsed"), TEXT("Compute"), LocalGuid);
+	});
+	AddSelfCall(Owner->UbergraphPages[0], TEXT("Refresh"));
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+
+	UBlueprint* const Child = Fixture.NewBlueprint(Owner->GeneratedClass, TEXT("BP_MemberChild"));
+	if (!Child) return false;
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_VariableGet>(Child->UbergraphPages[0], 100, [](UK2Node_VariableGet* Node)
+	{
+		Node->VariableReference.SetSelfMember(TEXT("Score"));
+	});
+	FKismetEditorUtilities::CompileBlueprint(Child);
+	if (!TestTrue(TEXT("The fixtures compile"), Owner->Status != BS_Error && Child->Status != BS_Error)) return false;
+
+	const FString Asset = Owner->GetPathName();
+	const FTurboMCPUndoTestFixture::FCapture Source = FTurboMCPUndoTestFixture::SourceOf({Owner, Child});
+	Fixture.ProveWithFailure(TEXT("VarsAdd"), Source, [&] { return FTools::EditTurboMCPVarsAdd(Asset,
+		TEXT("Health: float default=100 category=Stats, Label: string private=true, Speed: float exposeOnSpawn=true instanceEditable=true")); }, Asset);
+	Fixture.Prove(TEXT("VariableRemove"), Source, [&] { return FTools::EditTurboMCPVariableRemove(Asset, TEXT("Unused"),
+		Fixture.Token(FPreviews::PreviewTurboMCPVariableRemove(Asset, TEXT("Unused")))); });
+	// The rename also changes the getter in the child package.
+	Fixture.Prove(TEXT("VariableRename"), Source, [&] { return FTools::EditTurboMCPVariableRename(Asset, TEXT("Score"), TEXT("Points"),
+		Fixture.Token(FPreviews::PreviewTurboMCPVariableRename(Asset, TEXT("Score"), TEXT("Points")))); });
+	Fixture.ProveWithFailure(TEXT("LocalVariableAdd"), Source, [&] { return FTools::EditTurboMCPLocalVariableAdd(Asset, TEXT("Compute"), TEXT("LocalNew"), TEXT("int"), TEXT("9")); }, Asset);
+	Fixture.Prove(TEXT("LocalVariableRemove"), Source, [&] { return FTools::EditTurboMCPLocalVariableRemove(Asset, TEXT("Compute"), TEXT("LocalUnused"),
+		Fixture.Token(FPreviews::PreviewTurboMCPLocalVariableRemove(Asset, TEXT("Compute"), TEXT("LocalUnused")))); }, Asset);
+	Fixture.Prove(TEXT("LocalVariableRename"), Source, [&] { return FTools::EditTurboMCPLocalVariableRename(Asset, TEXT("Compute"), TEXT("LocalUsed"), TEXT("LocalRenamed"),
+		Fixture.Token(FPreviews::PreviewTurboMCPLocalVariableRename(Asset, TEXT("Compute"), TEXT("LocalUsed"), TEXT("LocalRenamed")))); }, Asset);
+	Fixture.Prove(TEXT("FunctionFlags"), Source, [&] { return FTools::EditTurboMCPFunctionFlags(Asset, TEXT("Compute"), TEXT("true"), TEXT("true")); }, Asset);
+	Fixture.ProveWithFailure(TEXT("DispatcherAdd"), Source, [&] { return FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("OnScored"), TEXT("Value:int,Label:string")); }, Asset);
+	Fixture.ProveWithFailure(TEXT("FunctionAdd"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Measure"), TEXT("Value:int"), TEXT("Result:bool")); }, Asset);
+	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh")); }, Asset);
+	// A call node without its function exists after this removal, so the add must refresh that node.
+	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"));
+	TestTrue(TEXT("The function of the call is absent: ") + Removed, Removed.StartsWith(TEXT("changed")) && !FunctionNamed(Owner, TEXT("Refresh")));
+	Fixture.ProveWithFailure(TEXT("FunctionAdd for an existing call"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Refresh")); }, Asset);
+	TestTrue(TEXT("The removal can be undone after the add was undone"), GEditor->UndoTransaction() && FunctionNamed(Owner, TEXT("Refresh")) == Refresh);
+
+	for (UBlueprint* const Blueprint : {Owner, Child})
+	{
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		TestTrue(Blueprint->GetName() + TEXT(" compiles after the undo steps"), Blueprint->Status != BS_Error);
+	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoContractTest, "TurboMCP.Undo.Contracts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Interfaces, member merges and overrides: the engine creates graphs in the target for each of them.
+bool FTurboMCPUndoContractTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoMemberTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Interface = Fixture.NewBlueprint(UInterface::StaticClass(), TEXT("BPI_Contract"), BPTYPE_Interface);
+	UBlueprint* const Owner = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_ContractOwner"));
+	if (!Interface || !Owner) return false;
+	const FString Asset = Owner->GetPathName();
+	const FEdGraphPinType Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+
+	// A function with an output needs a graph; a function without one becomes an event.
+	UEdGraph* const ReadState = UBlueprintEditorLibrary::AddFunctionGraph(Interface, TEXT("ReadState"));
+	UBlueprintEditorLibrary::AddFunctionGraph(Interface, TEXT("Notify"));
+	TArray<UK2Node_FunctionEntry*> Entries;
+	ReadState->GetNodesOfClass(Entries);
+	if (!TestEqual(TEXT("One declaration entry"), Entries.Num(), 1)) return false;
+	FBlueprintEditorUtils::FindOrCreateFunctionResultNode(Entries[0])->CreateUserDefinedPin(TEXT("State"), Integer, EGPD_Input, false);
+	FKismetEditorUtilities::CompileBlueprint(Interface);
+
+	const FTurboMCPUndoTestFixture::FCapture OwnerSource = FTurboMCPUndoTestFixture::SourceOf({Owner});
+	const FString InterfacePath = Interface->GetPathName();
+	auto AddInterface = [&] { return FTools::EditTurboMCPInterfaceAdd(Asset, InterfacePath); };
+	Fixture.ProveWithFailure(TEXT("InterfaceAdd"), OwnerSource, AddInterface, Asset);
+	const FString Added = AddInterface();
+	const FString Implemented = FTools::EditTurboMCPOverrideAdd(Asset, TEXT("Notify"));
+	TestTrue(TEXT("The interface event has a body: ") + Implemented, Added.StartsWith(TEXT("edited")) && GiveBody(Owner, TEXT("Notify")));
+	Fixture.ProveWithFailure(TEXT("InterfaceRemove"), OwnerSource, [&]
+	{
+		return FTools::EditTurboMCPInterfaceRemove(Asset, InterfacePath,
+			Fixture.Token(FPreviews::PreviewTurboMCPInterfaceRemove(Asset, InterfacePath), TEXT("\nconfirmation: ")));
+	}, Asset);
+
+	// The parent function has an output, so its override is a graph and not an event.
+	FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Total"), TEXT("Value:int"), TEXT("Sum:int"));
+	FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float default=4"));
+	FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("OnFetched"), TEXT("Value:int"));
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_CustomEvent>(Owner->UbergraphPages[0], 800, [](UK2Node_CustomEvent* Node)
+	{
+		Node->CustomFunctionName = TEXT("Announce");
+	});
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+	if (!TestTrue(TEXT("The owner compiles"), Owner->Status != BS_Error)) return false;
+
+	UBlueprint* const Target = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_MergeTarget"));
+	UBlueprint* const Child = Fixture.NewBlueprint(Owner->GeneratedClass, TEXT("BP_ContractChild"));
+	if (!Target || !Child) return false;
+	const FString TargetAsset = Target->GetPathName(), ChildAsset = Child->GetPathName();
+	Fixture.ProveWithFailure(TEXT("MergeMembers"), FTurboMCPUndoTestFixture::SourceOf({Owner, Target}),
+		[&] { return FTools::EditTurboMCPMergeMembers(Asset, TargetAsset); }, TargetAsset);
+
+	// The number of undo steps of the engine calls without the transaction of the tool (R8c question Q1).
+	const FTurboMCPUndoTestFixture::FCapture ChildSource = FTurboMCPUndoTestFixture::SourceOf({Child});
+	const int32 StepsBefore = Fixture.Steps();
+	UBlueprintEditorLibrary::AddFunctionOverride(Child, TEXT("Total"));
+	const int32 FunctionSteps = Fixture.Steps() - StepsBefore;
+	UBlueprintEditorLibrary::AddEventOverride(Child, TEXT("ReceiveDestroyed"), FIntPoint(0, 0));
+	const int32 EventSteps = Fixture.Steps() - StepsBefore - FunctionSteps;
+	AddInfo(FString::Printf(TEXT("engine undo steps: function override=%d; event override=%d"), FunctionSteps, EventSteps));
+	while (Fixture.Steps() > StepsBefore && GEditor->UndoTransaction())
+	{
+	}
+	const TPair<const TCHAR*, const TCHAR*> Overrides[] = {{TEXT("Total"), TEXT("function")}, {TEXT("ReceiveDestroyed"), TEXT("event")}};
+	for (const TPair<const TCHAR*, const TCHAR*>& Override : Overrides)
+	{
+		auto Add = [&] { return FTools::EditTurboMCPOverrideAdd(ChildAsset, Override.Key); };
+		Fixture.ProveWithFailure(*FString::Printf(TEXT("OverrideAdd %s"), Override.Value), ChildSource, Add, ChildAsset);
+		TestTrue(TEXT("The override exists for the removal"), Add().StartsWith(TEXT("changed")));
+	}
+	TestTrue(TEXT("The event override has a body"), GiveBody(Child, TEXT("ReceiveDestroyed")));
+	for (const TPair<const TCHAR*, const TCHAR*>& Override : Overrides)
+	{
+		Fixture.ProveWithFailure(*FString::Printf(TEXT("OverrideRemove %s"), Override.Value), ChildSource,
+			[&] { return FTools::EditTurboMCPOverrideRemove(ChildAsset, Override.Key); }, ChildAsset);
+	}
+
+	for (UBlueprint* const Blueprint : {Owner, Target, Child})
+	{
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		TestTrue(Blueprint->GetName() + TEXT(" compiles after the undo steps"), Blueprint->Status != BS_Error);
+	}
+	return !HasAnyErrors();
+}
+#endif
