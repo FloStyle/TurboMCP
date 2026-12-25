@@ -436,7 +436,8 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("graphName"), GraphName}, {TEXT("text"), Text}}, Capture.Get());
 		FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = false;
 		AddInfo(TEXT("a4: ") + Out.Text.Left(600));
-		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: injected failure after the literals and before the links")));
+		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: rollback=not_confirmed"))
+			&& Out.Text.Contains(TEXT("injected failure after the literals and before the links")));
 		TestTrue(TEXT("a4: the recorder adds the host undo line to the answer"),
 			Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
 		TestEqual(TEXT("a4: the failed patch left its literal for the host"), Source->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("patch-failed")));

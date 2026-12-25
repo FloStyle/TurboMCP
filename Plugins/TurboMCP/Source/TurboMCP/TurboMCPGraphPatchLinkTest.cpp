@@ -197,12 +197,32 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
         const FString Failed = Edit(LiteralAndLink);
         TestFalse(TEXT("W04: the failpoint resets itself"), FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest);
         TestTrue(TEXT("W04: the edit reports the injected failure"), Failed.Contains(TEXT("injected failure after the literals and before the links")));
-        TestTrue(TEXT("W04: the rollback is verified"), Failed.Contains(TEXT("unchanged: injected")) && Failed.Contains(TEXT("rollback=complete")));
+        TestTrue(TEXT("W04: the rollback is verified"), Failed.StartsWith(TEXT("unchanged\nerror: injected")) && Failed.Contains(TEXT("\nunchanged: rollback=complete")));
         TestEqual(TEXT("W04: values and links return to the initial state"), GraphState(Graph), Before);
         TestEqual(TEXT("W04: the literal is the initial value"), PrintA->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("a-initial")));
         TestFalse(TEXT("W04: the link is absent"), Linked(Text, TEXT("ReturnValue"), PrintB, TEXT("InString")));
         TestFalse(TEXT("W04: the dirty state is restored"), Package->IsDirty());
         TestEqual(TEXT("W04: the undo history has no new entry"), UndoCount(), Queue);
+    }
+
+    // A failure before the first change leaves no undo record. The answer must not report an unfinished rollback.
+    {
+        FTurboMCPGraphPatch::FPlan Plan;
+        FString Report, Error;
+        if (TestTrue(TEXT("No change: the break plans"), FTurboMCPGraphPatch::Plan(Asset, GraphName, Unlink(AId, TEXT("then"), BId, TEXT("execute")), Plan, Error))
+            && TestEqual(TEXT("No change: the plan has one break"), Plan.Breaks.Num(), 1))
+        {
+            const FString Before = GraphState(Graph);
+            const int32 Queue = UndoCount();
+            Plan.Breaks[0].Link.FromPin = TEXT("MissingPinForPatchTest");
+            TestFalse(TEXT("No change: the edit fails"), FTurboMCPGraphPatch::Apply(Plan, Report, Error));
+            AddInfo(Error);
+            TestTrue(TEXT("No change: the answer is unchanged with the cause"), Error.StartsWith(TEXT("unchanged\nerror: line 1: an end of the link")));
+            TestTrue(TEXT("No change: the rollback is complete"), Error.Contains(TEXT("rollback=complete")) && Error.Contains(TEXT("\"rollback\": \"complete\"")));
+            TestEqual(TEXT("No change: the graph is unchanged"), GraphState(Graph), Before);
+            TestFalse(TEXT("No change: the dirty state is unchanged"), Package->IsDirty());
+            TestEqual(TEXT("No change: the undo history has no new entry"), UndoCount(), Queue);
+        }
     }
 
     // The same patch applied, then a break and a literal on the freed pin in one patch.
