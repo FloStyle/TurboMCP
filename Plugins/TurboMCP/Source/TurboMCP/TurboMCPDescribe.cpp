@@ -10,12 +10,6 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
-namespace
-{
-	/** How many signature parameters are printed per function. */
-	constexpr int32 MaxSignatureParams = 24;
-}
-
 FString TurboMCPDescribe::VariableFlags(const FBPVariableDescription& InVariable)
 {
 	TArray<FString> Flags;
@@ -49,30 +43,18 @@ FString TurboMCPDescribe::FunctionParameters(const UFunction* InFunction)
 	TArray<FString> Ins;
 	TArray<FString> Outs;
 
-	int32 Shown = 0;
 	for (TFieldIterator<FProperty> It(InFunction); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
 	{
-		if (Shown >= MaxSignatureParams)
-		{
-			break;
-		}
-		++Shown;
-
 		const FProperty* Property = *It;
 		// Match K2Node_CallFunction pin direction. Reference parameters are inputs
 		// even when reflection also sets OutParm (including const-reference inputs).
 		const bool bIsInput = !Property->HasAnyPropertyFlags(CPF_ReturnParm)
 			&& (!Property->HasAnyPropertyFlags(CPF_OutParm) || Property->HasAnyPropertyFlags(CPF_ReferenceParm));
-		if (!bIsInput)
-		{
-			Outs.Add(FString::Printf(TEXT("%s %s"),
-				*Property->GetCPPType(), *Property->GetName()));
-		}
-		else
-		{
-			Ins.Add(FString::Printf(TEXT("%s %s"),
-				*Property->GetCPPType(), *Property->GetName()));
-		}
+		// The element types of a container are only in the extended text.
+		FString ElementTypes;
+		FString Type = Property->GetCPPType(&ElementTypes);
+		Type += ElementTypes;
+		(bIsInput ? Ins : Outs).Add(FString::Printf(TEXT("%s %s"), *Type, *Property->GetName()));
 	}
 
 	FString Out = FString::Printf(TEXT("(%s)"), *FString::Join(Ins, TEXT(", ")));
