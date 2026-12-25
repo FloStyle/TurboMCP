@@ -18,12 +18,14 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_IfThenElse.h"
+#include "K2Node_Knot.h"
 #include "K2Node_LoadAsset.h"
 #include "K2Node_MultiGate.h"
 #include "K2Node_SwitchInteger.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -320,6 +322,10 @@ bool FTurboMCPCollapseNodesTest::RunTest(const FString&)
 	UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
 	F.Link(Event, ThenPin, SetA, ExecPin);
 	{
+		const FString Preview = F.Preview({F.Call(UKismetSystemLibrary::StaticClass(), TEXT("IsSplitScreen"))});
+		TestTrue(TEXT("A call of a deprecated function is accepted: ") + Preview, Preview.StartsWith(TEXT("would change")));
+	}
+	{
 		UK2Node_LoadAsset* Load = F.Add<UK2Node_LoadAsset>();
 		F.Link(SetA, ThenPin, Load, ExecPin);
 		F.TestRefused(TEXT("Async Load Asset"), {Load}, FCollapseFixture::Ids({Load})[0]);
@@ -494,6 +500,16 @@ bool FTurboMCPCollapseReadsTest::RunTest(const FString&)
 	F.Link(GetA, TEXT("A"), F.Result, TEXT("Out"));
 	const FString Late = F.Preview({GetA, SetB});
 	TestEqual(TEXT("The preview has a warning for a value that leaves: ") + Late, Warnings(Late), 1);
+
+	// The output of an execution node is a stored value. A reroute does not change that.
+	UK2Node_Knot* Knot = F.Add<UK2Node_Knot>();
+	F.Link(SetA, TEXT("Output_Get"), Knot, TEXT("InputPin"));
+	F.Link(Knot, TEXT("OutputPin"), F.Result, TEXT("Out"));
+	TestEqual(TEXT("A stored value has no warning"), Warnings(F.Preview({SetA, Knot, GetA, SetB})), 0);
+	UK2Node_Knot* Reader = F.Add<UK2Node_Knot>();
+	F.Link(GetA, TEXT("A"), Reader, TEXT("InputPin"));
+	F.Link(Reader, TEXT("OutputPin"), SetB, TEXT("B"));
+	TestEqual(TEXT("A getter behind a reroute has the warning"), Warnings(F.Preview({SetA, SetB})), 1);
 	const FString Edit = F.Edit({SetA, SetB});
 	TestTrue(TEXT("The edit has the warning: ") + Edit, Edit.StartsWith(TEXT("changed:")) && Warnings(Edit) == 1);
 	return true;

@@ -100,6 +100,7 @@ bool FTurboMCPTidyBoxMembersTest::RunTest(const FString&)
 	};
 	const FString Before = Members();
 	const FString Edit = Tidy(F, TEXT("rows"));
+	TestTrue(TEXT("The refusal names the box: ") + Edit, Edit.Contains(TEXT("would grow around unrelated")));
 	TestEqual(TEXT("Each box keeps its members: ") + Edit, Members(), Before);
 	return true;
 }
