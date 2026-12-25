@@ -154,11 +154,11 @@ bool FTurboMCPLongNamesTest::RunTest(const FString& Parameters)
 {
     FTurboMCPNameValues Values;
     FString Error;
-    auto Import = [&](const TCHAR* Field, const FString& Text)
+    auto Import = [&](const TCHAR* Field, const FString& Text, int32 PortFlags = PPF_None)
     {
         Values = FTurboMCPNameValues();
         const FProperty* Property = FindFProperty<FProperty>(FTurboMCPNameValues::StaticStruct(), Field);
-        return Property && TurboMCPDataAssetValues::ImportValue(Property, Text, Property->ContainerPtrToValuePtr<void>(&Values), nullptr, Error);
+        return Property && TurboMCPDataAssetValues::ImportValue(Property, Text, Property->ContainerPtrToValuePtr<void>(&Values), nullptr, Error, PortFlags);
     };
     const FString Long = FString::ChrN(TurboMCPNameLength::MaxLength + 1, TEXT('a'));
     // The commas are part of the quoted name, so they do not make the name shorter.
@@ -185,9 +185,10 @@ bool FTurboMCPLongNamesTest::RunTest(const FString& Parameters)
         if (!TestTrue(Name + TEXT(": the refusal gives the limit"), Error.Contains(TurboMCPNameLength::Limit()))) AddInfo(Error);
     }
     TestTrue(TEXT("The longest name is accepted"), Import(TEXT("Tag"), Long.LeftChop(1)) && Values.Tag.ToString() == Long.LeftChop(1));
-    TestTrue(TEXT("A short optional name is accepted"), Import(TEXT("Maybe"), TEXT("(b)")) && Values.Maybe == FName(TEXT("b")));
+    // Outside a list, the engine reads a name or a text to the end, with its quotes and parentheses.
+    TestTrue(TEXT("A short optional name is accepted"), Import(TEXT("Maybe"), TEXT("(b)"), PPF_Delimited) && Values.Maybe == FName(TEXT("b")));
     TestTrue(TEXT("Long string text is accepted"), Import(TEXT("Label"), Long) && Values.Label == Long);
-    TestTrue(TEXT("Long display text is accepted"), Import(TEXT("Title"), TEXT("\"") + Long + TEXT("\"")) && Values.Title.ToString() == Long);
+    TestTrue(TEXT("Long display text is accepted"), Import(TEXT("Title"), TEXT("\"") + Long + TEXT("\""), PPF_Delimited) && Values.Title.ToString() == Long);
     if (!TestTrue(TEXT("A long string in an instanced struct is accepted"), Import(TEXT("Any"), Instance + TEXT("(Label=\"") + Long + TEXT("\")")))) AddInfo(Error);
     const FTurboMCPNameValues* Inner = Values.Any.GetPtr<FTurboMCPNameValues>();
     TestTrue(TEXT("The instanced struct holds the string"), Inner && Inner->Label == Long);
