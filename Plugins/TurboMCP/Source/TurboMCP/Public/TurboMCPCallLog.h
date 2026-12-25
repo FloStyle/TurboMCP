@@ -76,16 +76,15 @@ public:
 		FString Toolset;
 		FString Tool;
 
-		/** The arguments, when they are known. Empty for an engine tool. */
+		/** The start of the arguments, when they are known. Empty for an engine tool. */
 		FString Arguments;
 
-		/** The outcome or the error text. Empty on a start record. */
+		/** The start of the outcome or of the error text. Empty on a start record. */
 		FString Result;
 
 		/** Milliseconds the call took. Zero on a start record. */
 		double DurationMs = 0.0;
 
-		/** Characters in the result. Zero on a start record. */
 		/** A size that was never measured. *** NOT ZERO: 0 IS A MEASUREMENT - "the result was empty" - AND AN UNMEASURED SIZE
 	 * THAT READS AS 0 MAKES AN EMPTY RESULT AND AN UNKNOWN ONE INDISTINGUISHABLE. The engine's event carries no result
 	 * text at all, so every agent-side call arrives with no size to report. *** */
@@ -110,9 +109,10 @@ public:
 	 * IS STATED SO THAT A READER DOES NOT HAVE TO KNOW THE SENTINEL'S VALUE TO TRUST THE MARK. *** */
 	bool IsLarge() const { return ResultChars != NotMeasured && ResultChars >= LargeCallChars; }
 
+		/** Characters in the full result. `NotMeasured` on a start record. */
 		int32 ResultChars = NotMeasured;
 
-		/** The token estimate for the result. Zero on a start record. */
+		/** The token estimate for the full result. `NotMeasured` on a start record. */
 		int32 TokenEstimate = NotMeasured;
 
 		/** True when the call reported an error. */
@@ -178,15 +178,14 @@ public:
 	/**
 	 * Whether logging is on.
 	 *
-	 * Read from the editor settings, where the panel's checkbox stores it. It STARTS OFF, which
-	 * `03_TOOLS.md` requires: a log nobody asked for should not silently accumulate.
+	 * Read from the editor settings, where the panel's checkbox stores it. The setting is on by default.
 	 */
 	bool IsEnabled() const;
 
 	/** Turns logging on or off AND persists the choice in the editor settings. */
 	void SetEnabled(bool bInEnabled);
 
-	/** Writes a record. Does nothing when logging is off. */
+	/** Writes a record to memory and to the file. When logging is off, only the observer gets the record. */
 	void Write(const FEntry& InEntry);
 
 	/** A coherent copy of entries and revision under one lock. */

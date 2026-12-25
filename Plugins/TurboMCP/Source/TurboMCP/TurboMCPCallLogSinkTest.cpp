@@ -276,6 +276,27 @@ bool FTurboMCPCallLogSinkTest::RunTest(const FString&)
 	TestTrue(TEXT("Later rotations retain the prior loss diagnostic"),
 		Log->RenderDiskStatus().Contains(TEXT("previous backups lost during failed rotation: 1")));
 
+	// A long argument text is cut in memory, and its hash still reads the full text.
+	FTurboMCPCallLog& SessionLog = FTurboMCPCallLog::Get();
+	if (TestTrue(TEXT("The test project records calls"), SessionLog.IsEnabled()))
+	{
+		const FString LongArguments = TEXT("{\"asset\":\"BP_Long\",\"text\":\"") + FString::ChrN(100000, TEXT('x')) + TEXT("\"}");
+		FTurboMCPCallLog::FScopedCall(TEXT("SyntheticToolset"), TEXT("long-arguments"), LongArguments).Finish(TEXT("ok"), false);
+		int32 Found = 0;
+		for (const FCallLogEntry& Entry : SessionLog.GetEntries())
+		{
+			if (Entry.Tool == TEXT("long-arguments"))
+			{
+				++Found;
+				TestTrue(TEXT("The record keeps the start of the arguments"),
+					Entry.Arguments.StartsWith(TEXT("{\"asset\":\"BP_Long\"")) && Entry.Arguments.Len() < 4100);
+				TestTrue(TEXT("The end record hashes the full arguments"),
+					Entry.Phase == TEXT("start") || Entry.ArgumentsHash == FTurboMCPCallLog::HashArguments(LongArguments));
+			}
+		}
+		TestTrue(TEXT("Both records are in memory"), Found >= 2);
+	}
+
 	// A historic partial record is kept for inspection instead of accepting a
 	// new record that would join its bytes to the incomplete line.
 	const FString PartialPath = FPaths::Combine(Root, TEXT("partial.jsonl"));
