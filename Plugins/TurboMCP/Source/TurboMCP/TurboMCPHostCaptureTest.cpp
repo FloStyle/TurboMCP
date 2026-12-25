@@ -736,6 +736,18 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TEXT("written: 1 row(s) set"), NoPreparation, [&]() { return Table->GetTableAsString(); });
 	}
 
+	// (e) A reload would reset the capture buffer, so a revert is refused before it reads the confirmation.
+	{
+		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+		const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPAssetRevert"),
+			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("confirm"), TEXT("DISCARD")}}, Capture.Get());
+		AddInfo(TEXT("e: ") + Out.Text.Left(400));
+		TestTrue(TEXT("e: the revert is refused in the host capture"), Out.Text.Contains(TEXT("inside the undo capture of the host"))
+			&& Out.Text.Contains(TEXT("no reload was attempted")));
+		TestTrue(TEXT("e: the asset is not reloaded"), FindObject<UBlueprint>(nullptr, *Asset) == Blueprint);
+		CheckEditorUntouched(TEXT("e"));
+	}
+
 	CheckEditorUntouched(TEXT("end"));
 	return !HasAnyErrors();
 }
