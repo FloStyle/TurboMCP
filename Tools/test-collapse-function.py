@@ -9,7 +9,8 @@ session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 for name in ("TurboMCP.Workflow.CollapseFunction", "TurboMCP.Workflow.CollapseFlow",
              "TurboMCP.Workflow.CollapseCycle", "TurboMCP.Workflow.CollapseNodes",
-             "TurboMCP.Workflow.CollapseUndo", "TurboMCP.Workflow.CopyMembers"):
+             "TurboMCP.Workflow.CollapseUndo", "TurboMCP.Workflow.CopyMembers",
+             "TurboMCP.Workflow.CollapseFailure"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     support["parse_run_tests_report"](raw, name)

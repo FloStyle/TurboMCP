@@ -173,6 +173,11 @@ public:
 	 */
 	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError);
 
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Makes the next collapse fail after its last write, so that a test can examine the rollback. Game thread only. */
+	static bool bFailNextCollapseForTest;
+#endif
+
 	/** Renders a plan for a Preview, which prints the same refusals an Edit would act on. */
 	static FString RenderPreview(const FPlan& InPlan);
 };
