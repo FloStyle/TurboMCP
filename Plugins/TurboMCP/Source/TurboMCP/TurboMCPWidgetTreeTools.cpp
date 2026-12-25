@@ -73,6 +73,28 @@ const FObjectPropertyBase* FindBindWidgetProperty(const UWidgetBlueprint* Bluepr
     return Property && Property->PropertyClass && FWidgetBlueprintEditorUtils::IsBindWidgetProperty(Property, bOutOptional) ? Property : nullptr;
 }
 
+/**
+ * An undo and a rollback of an add leave the widget object in the tree object, outside the designer tree.
+ * That object keeps the name, so a new object with this name is not possible until this function moves it.
+ */
+UWidget* FindDetachedWidget(UWidgetTree* Tree, FName Name)
+{
+    UWidget* Widget = FindObjectFast<UWidget>(Tree, Name);
+    return Widget && Tree->FindWidget(Name) != Widget ? Widget : nullptr;
+}
+
+void ReleaseWidgetName(UWidgetTree* Tree, FName Name)
+{
+    if (UWidget* Detached = FindDetachedWidget(Tree, Name))
+        Detached->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+}
+
+/** True when an object other than a detached widget has this name in the tree object. */
+bool IsTreeNameUsed(UWidgetTree* Tree, FName Name)
+{
+    return StaticFindObjectFast(UObject::StaticClass(), Tree, Name) && !FindDetachedWidget(Tree, Name);
+}
+
 /** Refuses a widget class that the BindWidget property cannot hold. */
 FString RefuseBindWidgetClass(const FObjectPropertyBase* Property, const UClass* WidgetClass)
 {
@@ -140,7 +162,7 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     bool bOptional = false;
     const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, FName(*Name), bOptional);
     // The validator reports an inherited BindWidget property as a used name, but the widget must have this name.
-    if (Blueprint->WidgetTree->FindWidget(FName(*Name)) || (!BindWidget && Validator.IsValid(Name) != EValidatorResult::Ok))
+    if (IsTreeNameUsed(Blueprint->WidgetTree, FName(*Name)) || (!BindWidget && Validator.IsValid(Name) != EValidatorResult::Ok))
         return TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier. Nothing changed.");
     if (BindWidget && !Target->IsA(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Target->GetClass());
     // The stock operation updates designer bindings, navigation, desired focus and graph references, and
@@ -148,6 +170,7 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRename", "Rename designer widget"), nullptr);
     const FName OldFName = Target->GetFName();
     const bool bWasDirty = Blueprint->GetPackage()->IsDirty();
+    ReleaseWidgetName(Blueprint->WidgetTree, FName(*Name));
     // The stock operation stops at the first slot binding of an animation and never records the animation.
     // Rename every animation binding first, so that the structural refresh sees the final names.
     RenameAnimationBindings(Blueprint, OldFName, FName(*Name));
@@ -299,7 +322,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     const FObjectPropertyBase* BindWidget = FindBindWidgetProperty(Blueprint, FName(*NewName), bOptional);
     // The validator reports an inherited BindWidget property as a used name, but the widget must have this name.
     if ((!BindWidget && Validator.IsValid(NewName) != EValidatorResult::Ok) ||
-        StaticFindObject(UObject::StaticClass(), Blueprint->WidgetTree, *NewName))
+        IsTreeNameUsed(Blueprint->WidgetTree, FName(*NewName)))
         return TEXT("error: Name conflicts with a widget, Blueprint member, reserved name or tree object. Choose an unused identifier. Nothing changed.");
     UClass* Class = nullptr;
     const FString ClassInput = WidgetClass.TrimStartAndEnd();
@@ -357,6 +380,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     }
     // The stock palette path creates a designer template, not a live PIE widget.
     // Native constructors/palette hooks may run before the transaction below begins.
+    ReleaseWidgetName(Blueprint->WidgetTree, FName(*NewName));
     UWidget* Created = Blueprint->WidgetTree->ConstructWidget<UWidget>(Class, FName(*NewName));
     if (Created) Created->CreatedFromPalette();
     if (!Created)

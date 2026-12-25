@@ -306,4 +306,37 @@ bool FTurboMCPWidgetTreeEditBindWidgetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The renamed widget compiles"), Fixture.IsCompiled());
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditAddAgainTest,
+	"TurboMCP.WidgetTreeEdit.AddAfterUndo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPWidgetTreeEditAddAgainTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetTreeEditTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.BP)) return false;
+	Fixture.Place<UTextBlock>(TEXT("Label"), true);
+	Fixture.Compile();
+	const FString Text = TEXT("/Script/UMG.TextBlock");
+	auto Add = [&](const TCHAR* Class) { return UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Fixture.Asset, Fixture.Root->GetName(), Class, TEXT("Title")); };
+	auto AddAndUndo = [&]()
+	{
+		const FString Added = Add(*Text);
+		TestTrue(TEXT("The add succeeds: ") + Added, Added.StartsWith(TEXT("edited:")));
+		const FString Undone = Fixture.Undo();
+		TestTrue(TEXT("The undo succeeds: ") + Undone, Undone.StartsWith(TEXT("changed:")) && Fixture.Find(TEXT("Title")) == nullptr);
+	};
+	AddAndUndo();
+	const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPWidgetAdd(Fixture.Asset, Fixture.Root->GetName(), Text, TEXT("Title"));
+	TestTrue(TEXT("The preview reports a free name: ") + Preview, Preview.StartsWith(TEXT("preview:")));
+	const FString Again = Add(TEXT("/Script/UMG.Button"));
+	TestTrue(TEXT("The second add succeeds: ") + Again, Again.StartsWith(TEXT("edited:")));
+	TestTrue(TEXT("The second add has its own class"), Cast<UButton>(Fixture.Find(TEXT("Title"))) != nullptr);
+	TestTrue(TEXT("The name is used now"), Add(*Text).StartsWith(TEXT("error: Name conflicts")));
+	const FString Undone = Fixture.Undo();
+	TestTrue(TEXT("The second add is undone: ") + Undone, Undone.StartsWith(TEXT("changed:")));
+	// A rename onto the name of the detached object is a fatal engine error without the release of the name.
+	const FString Renamed = UTurboMCPEditToolset::EditTurboMCPWidgetRename(Fixture.Asset, TEXT("Label"), TEXT("Title"));
+	TestTrue(TEXT("The rename to the free name succeeds: ") + Renamed, Renamed.StartsWith(TEXT("edited:")));
+	return !HasAnyErrors();
+}
 #endif
