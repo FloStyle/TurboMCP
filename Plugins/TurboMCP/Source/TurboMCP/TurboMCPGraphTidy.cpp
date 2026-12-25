@@ -4176,6 +4176,7 @@ namespace
    return nullptr;
   };
   // The capture writer keeps the newest images within the MaxCaptureFiles setting.
+  TSet<FString> CallFiles;
   const FString Stem=FPaths::MakeValidFileName(Blueprint->GetName()+TEXT("_")+Original->GetName()+TEXT("_tidy"));
   Result=TEXT("Native graph previews (transient copy; no live asset changes):");
   for(int32 Side=0;Side<2;++Side)
@@ -4279,7 +4280,7 @@ namespace
     for(FColor& Pixel:Pixels) Pixel.A=255;
     TArray64<uint8> Png; FImageUtils::PNGCompressImageArray(2048,1536,Pixels,Png);
     FString Path,WriteError;
-    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
+    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError,&CallFiles)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
     Result+=TEXT("\n")+Suffix.RightChop(1)+TEXT(": ")+Path;
     return true;
    };

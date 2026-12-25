@@ -11,10 +11,12 @@ The owner decided on 2026-12-19 that TurboMCP 2.0.0 is a major version whose onl
 | Engine | State from 2.0.0 |
 | --- | --- |
 | Unreal 5.9.0 source build, commit 3eff67728f3a | Pinned in `engine.lock.json`. The build and test evidence is in [the 2.0.0 record](release-2.0.0.md). |
-| Unreal 5.8.4 | Not verified. The 5.8.4 branches of the version adapters (`TURBOMCP_UE59_OR_LATER`) stay in the source as unverified code. Their removal is follow-up work. |
+| Unreal 5.8.4 | Not supported. The 5.8 branches of the version adapters are removed. `TurboMCP.Build.cs` stops the build on an engine older than 5.9 and names the engine version. |
 | Installed (Launcher) 5.9.0 | Not verified. |
 
 TurboMCP 1.0.0 stays the released version for Unreal 5.8.4. See [the 1.0.0 record](release-1.0.0.md).
+
+The plugin calls the 5.9 API directly. `Public/TurboMCPEngineCompat.h` and the macro `TURBOMCP_UE59_OR_LATER` are removed. `Public/TurboMCPWidgetOps.h` keeps `RenameWidget` and `ToggleWidgetAsVariable`: these two functions need the instance of `UWidgetBlueprintEditorSubsystem`, which can be null, for example in a commandlet. The two functions make that check in one place. `Tools/test-engine-compat.py` checks that no version branch returns.
 
 `engine.lock.json` names no compatibility target. `python Tools/execute-tests.py --engine-target compatibility` therefore refuses, and names the missing entry. A later change can add a `compatibility_target` entry for the next engine under test.
 
@@ -59,7 +61,7 @@ The branch `codex/ue59-preparation` joins all the 5.9 branches for one build and
 | 5.9 compile | Done on 2026-12-02. The candidate branch `codex/ue59-preparation` compiles and links on 5.9.0-preview-2. 5.9 marks `FWidgetBlueprintOperationUtils` as deprecated, which gives 106 warnings in 18 files. |
 | 5.9 runtime tests | Not done. |
 
-The adapters are in `Public/TurboMCPEngineCompat.h`. The macro `TURBOMCP_UE59_OR_LATER` selects the 5.9 code. `Tools/test-engine-compat.py` makes sure that the adapters stay in place.
+At that date the adapters were in `Public/TurboMCPEngineCompat.h`. The macro `TURBOMCP_UE59_OR_LATER` selected the 5.9 code.
 
 5.9 finds a toolset by name in `IsBakedParamNullable` and asserts that the toolset has a manifest entry. The call recorder replaces each TurboMCP toolset with a wrapper, so the wrapper gives the manifest entry of the inner toolset. Without this, the editor stops on the first tool call that converts an object reference. On 5.9 the wrapper also gives the `IsValid` and `AnswersUnattributedCalls` results of the inner toolset.
 

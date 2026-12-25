@@ -360,7 +360,7 @@ ETurboMCPMutationOutcome FTurboMCPMutationTransaction::Restore(TFunctionRef<bool
 
 	// *** A CANCELED TRANSACTION RECORD IS NOT RESTORATION (ARC03, X-152). *** `UTransBuffer::Cancel` broadcasts,
 	// pops the record and restores the redo list; it calls no `Apply()` and touches no object
-	// (`EditorTransaction.cpp`, the same on 5.8.4 and 5.9). The revert is an undo of the owned record, and an
+	// (`EditorTransaction.cpp`, measured on 5.9). The revert is an undo of the owned record, and an
 	// undo reads only finalized records, so the transaction ends first. Only the outermost level can finalize it:
 	// nested inside other work, ending this level reverts nothing, and the outcome stays unknown.
 	UTransBuffer* Buffer = GEditor != nullptr ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;

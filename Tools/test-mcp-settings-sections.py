@@ -1,12 +1,7 @@
-"""Static guard: MCP server settings are written for Unreal 5.8.4 and 5.9.
+"""Static guard: MCP server settings are written to the section that Unreal 5.9 reads.
 
-Unreal 5.9 moves UModelContextProtocolSettings from module ModelContextProtocolEngine
-to module ModelContextProtocol. The class path, and so the ini section name, changes.
-Each engine reads only its own section. If a file writes only the old section, 5.9
-ignores the port and auto-start values and shows no error.
-
-This test makes sure that every place that writes the old section also writes the
-new section with the same keys and values.
+UModelContextProtocolSettings is in module ModelContextProtocol. The engine ignores another
+section name, for example the ModelContextProtocolEngine name of Unreal 5.8, and shows no error.
 
 It also checks the MCP port of the test runner. The runner editor serves MCP on
 RUNNER_MCP_PORT, so the polls of other MCP clients on port 8000 cannot reach it.
@@ -93,19 +88,16 @@ def main():
     for path in FILES:
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(ROOT).as_posix()
-        old = section_values(text, OLD)
         new = section_values(text, NEW)
-        check("%s writes the 5.8.4 section" % rel, old is not None)
-        check("%s writes the 5.9 section" % rel, new is not None)
-        check("%s writes the same MCP values in both sections" % rel,
-              old is not None and old == new and "ServerPortNumber" in old)
+        check("%s writes the section that the engine reads" % rel, new is not None)
+        check("%s does not write the section that the engine ignores" % rel, OLD not in text)
         check("%s keeps the default port for users" % rel,
               new is not None and new.get("ServerPortNumber") == str(tmcp_paths.DEFAULT_MCP_PORT))
     check_runner_port()
     if failures:
         print("FAIL: %d check(s)" % len(failures))
         return 1
-    print("PASS: MCP settings are written for both engine versions")
+    print("PASS: MCP settings are written to the section that the engine reads")
     return 0
 
 
