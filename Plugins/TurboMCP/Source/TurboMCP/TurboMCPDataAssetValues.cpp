@@ -529,18 +529,18 @@ private:
         }
         if (!Numeric && !CastField<FStrProperty>(Property) && !CastField<FTextProperty>(Property) && !CastField<FStructProperty>(Property)
             && !CastField<FOptionalProperty>(Property) && Text.Len() >= NAME_SIZE)
-            return Refuse(FString::Printf(TEXT("has %d characters or more."), NAME_SIZE));
+            return Refuse(FString::Printf(TEXT("is invalid: a name has fewer than %d characters."), NAME_SIZE));
 
         FValue Scratch(Property);
         FImportMessages Messages;
         const TCHAR* End = Property->ImportText_Direct(*Text, Scratch.Get(), Owner, PortFlags, &Messages);
-        if (!Messages.Text.IsEmpty()) return Refuse(TEXT("is not accepted. The engine reports: ") + Messages.Text);
+        if (!Messages.Text.IsEmpty()) return Refuse(TEXT("is invalid. The engine reports: ") + Messages.Text);
         if (!End)
             return Refuse(CastField<FTextProperty>(Property) ? FString(TEXT("is not a text value. Put plain text in double quotes."))
                 : FString::Printf(TEXT("is not a valid %s value."), *Property->GetCPPType()));
         // IsFloatLiteral read the complete text. The engine stops before an exponent but uses the exponent.
         if (!(Numeric && Numeric->IsFloatingPoint()) && !FString(End).TrimStartAndEnd().IsEmpty())
-            return Refuse(FString::Printf(TEXT("has text after the value: '%s'. Put a value with spaces in double quotes."), *FString(End).Left(40)));
+            return Refuse(FString::Printf(TEXT("is invalid: the text '%s' comes after the value. Put a value with spaces in double quotes."), *FString(End).Left(40)));
         if (!IsFinite(Property, Scratch.Get())) return Refuse(TEXT("is outside the range of the type."));
         if (Numeric && Numeric->IsInteger())
         {
