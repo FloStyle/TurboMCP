@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/UnrealString.h"
 
@@ -164,7 +165,7 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
     if (!Blockers.IsEmpty())
     {
         Blockers.Sort();
-        return FString::Printf(TEXT("unchanged: Widget removal refused. Resolve these references before retrying:\n%s\nNothing was removed. Checks cover this Blueprint, not external assets or dynamic string lookups."), *FString::Join(Blockers, TEXT("\n")));
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: Widget removal refused. Resolve these references before retrying:\n%s\nNothing was removed. Checks cover this Blueprint, not external assets or dynamic string lookups."), *FString::Join(Blockers, TEXT("\n"))));
     }
     const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified."), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", ")));
     if (!bApply)
@@ -172,7 +173,7 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
     // The engine owns the undo transaction, tree detachment and structural refresh.
     // All supported reference checks above run before that destructive operation.
     FText Failure;
-    if (!TurboMCPWidgetOps::RemoveWidget(Blueprint, Target, Failure))
+    if (!UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure))
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
     for (const FName Name : Names)
         if (Blueprint->WidgetTree->FindWidget(Name))
@@ -227,7 +228,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!ParentWidget)
         return TEXT("error: Parent must name an existing designer panel. Use ReadTurboMCPWidgetTree. Empty does not select the root. Nothing changed.");
     FText Failure;
-    if (!TurboMCPWidgetOps::CanAddToParent(Blueprint, ParentWidget, Failure))
+    if (!UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, ParentWidget, Failure))
         return TEXT("error: Parent cannot accept a child: ") + Failure.ToString() + TEXT(" Nothing changed.");
     FKismetNameValidator Validator(Blueprint);
     if (Validator.IsValid(NewName) != EValidatorResult::Ok ||
@@ -300,7 +301,7 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     // One outer transaction: the stock add operation nests inside it, so one undo removes the widget
     // together with its slot field values.
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetAdd", "Add designer widget"), nullptr);
-    if (!TurboMCPWidgetOps::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
+    if (!UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Created, ParentWidget, -1, Failure))
         return TEXT("error: Unreal did not confirm widget attachment: ") + Failure.ToString() + TEXT(" Inspect the tree before retrying; no save was requested.");
     if (Blueprint->WidgetTree->FindWidget(FName(*NewName)) != Created || Created->GetParent() != ParentWidget)
         return TEXT("partial: Widget attachment could not be verified. Inspect ReadTurboMCPWidgetTree before retrying. No save was requested.");

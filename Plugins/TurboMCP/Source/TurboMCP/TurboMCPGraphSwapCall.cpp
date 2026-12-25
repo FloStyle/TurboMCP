@@ -3,6 +3,7 @@
 
 #include "TurboMCPGraphSwapCall.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
@@ -479,7 +480,7 @@ FString FTurboMCPGraphSwapCall::RenderPreview(const FPlan& InPlan)
 	{
 		Out += TEXT("\nrefused:");
 		for (const FString& Refusal : InPlan.Refusals) Out += FString::Printf(TEXT("\n- %s"), *Refusal);
-		return Out;
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(InPlan.Refusals, TEXT("\n"))), Out);
 	}
 	Out += FString::Printf(TEXT("\nold: %s (%s, %s)\nreplacement: %s (%s)\nlinks to migrate: %d\nkeepOld: %s"),
 		*InPlan.OldNodeId, *InPlan.OldClass, *InPlan.OldTitle, *InPlan.ReplacementTypeId, *InPlan.NewClass,

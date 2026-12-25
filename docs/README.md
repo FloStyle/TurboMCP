@@ -39,6 +39,7 @@ Start with [Contributing](../CONTRIBUTING.md), then [workspace setup](workspace.
 | [Repository design](repository-design.md) | Where do source, fixtures and local files belong? |
 | [Audit findings](audit/findings.md) | What gaps have been identified? |
 | [Capability inventory](audit/capabilities.md) | Where is each declared tool implemented and referenced by tests? |
+| [Editor log cost](audit/editor-log-cost.md) | What does the log device cost for each log line? |
 | [Technical decisions](audit/technical-decisions.md) | Which implementation choices need attention? |
 
 Architecture and design describe required behavior. The audit and acceptance evidence establish what the current implementation actually does.

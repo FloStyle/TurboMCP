@@ -17,7 +17,7 @@ from execution_runtime import canonical, require_context, run_owned
 import engine_distribution
 from plugin_identity import (check_installed_discovery, consumer_observations, ordinary,
                              verify_consumer_listener, verify_consumer_process)
-from tmcp import DESCRIBE_TOOLSET, DESCRIBE_TOOLSETS, EDIT_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, StructuredAnswer, describe_toolset
+from tmcp import DESCRIBE_TOOLSETS, EDIT_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session, StructuredAnswer, describe_toolset
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -413,12 +413,6 @@ IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, {name}, "{name}");
 bEnableTurboMCP=True
 bEnableCallLog=False
 
-[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]
-bAutoStartServer=True
-bEnableToolSearch=True
-ServerPortNumber=8000
-ServerUrlPath=/mcp
-
 [/Script/ModelContextProtocol.ModelContextProtocolSettings]
 bAutoStartServer=True
 bEnableToolSearch=True
@@ -572,7 +566,7 @@ def project_metadata_outputs(data, project, engine, build_id):
 def metadata_version(makefile, metadata):
     """Return the -Version of the stock WriteMetadata action for this target metadata.
 
-    The version changes between engine releases (2 on 5.8, 4 on 5.9), and the
+    The version changes between engine releases (4 on 5.9), and the
     metadata mode refuses any other value. The UBT makefile holds the action.
     """
     ordinary(makefile)
@@ -846,7 +840,7 @@ def smoke(session, content, evidence):
         raise ValueError('Installed MCP server did not establish a session')
     listed = session.rpc('tools/list')
     names = {row['name'] for row in listed['tools']}
-    if not {'list_toolsets', 'call_tool'}.issubset(names) or not names & {DESCRIBE_TOOLSET, DESCRIBE_TOOLSETS}:
+    if not {'list_toolsets', 'call_tool', DESCRIBE_TOOLSETS}.issubset(names):
         raise ValueError('Installed MCP server did not advertise expected discovery tools')
     listed = call_text(session, 'list_toolsets', {})
     registered = re.findall(r'^- ([^:\r\n]+)', listed, re.M)

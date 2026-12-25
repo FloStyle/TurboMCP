@@ -18,11 +18,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SBorder.h"
-// The panel owns FTurboMCPPanelToolRunner by value, and that runner owns
-// TStrongObjectPtr<UToolCallAsyncResultString>. The defining UCLASS header must
-// be complete before the panel header is instantiated; the forward declaration
-// in TurboMCPPanelToolRunner.h is intentionally not enough for TStrongObjectPtr.
-#include "TurboMCPEngineCompat.h"
 #include "Panel/STurboMCPPanel.h"
 #include "Templates/UniquePtr.h"
 #include "TurboMCPCallLog.h"
