@@ -5,7 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Editor.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -22,7 +22,7 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
 {
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetSlotAdd_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
-    UWidgetBlueprint* Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_SlotAdd"), BPTYPE_Normal,
+    UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_SlotAdd"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UOverlay::StaticClass());
     if (!Blueprint || !Blueprint->WidgetTree || !Blueprint->WidgetTree->RootWidget)
     {

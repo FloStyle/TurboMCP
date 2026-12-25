@@ -3,7 +3,7 @@
 
 #include "TurboMCPDataAssetValues.h"
 #include "Misc/OutputDevice.h"
-#include "Misc/SecureHash.h"
+#include "TurboMCPHash.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
@@ -32,8 +32,7 @@ FString Revision(UObject* Asset)
             }
         }
     }
-    const FTCHARToUTF8 Utf8(*Text);
-    return FMD5::HashBytes(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+    return TurboMCPHash::Md5(Text);
 }
 
 FValue::FValue(const FProperty* InProperty, const void* Source) : Property(InProperty)

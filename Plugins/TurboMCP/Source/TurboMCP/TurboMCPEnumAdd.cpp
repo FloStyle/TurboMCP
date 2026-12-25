@@ -7,6 +7,7 @@
 
 #include "TurboMCPEnumAdd.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/UnrealString.h"
@@ -196,7 +197,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	// Enum editor utilities open their own transactions and invoke change callbacks.
 	// Do not nest asset creation inside a caller-owned transaction or a play session.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: enum creation requires an idle editor outside PIE and active transactions; no asset was created; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: enum creation requires an idle editor outside PIE and active transactions; no asset was created; save=not_requested"));
 	const FString ObjectPath = FString::Printf(TEXT("%s.%s"),
 		*InPlan.PackagePath, *InPlan.AssetName);
 
@@ -205,9 +206,9 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	if (FindObject<UObject>(nullptr, *ObjectPath) != nullptr
 		|| FPackageName::DoesPackageExist(InPlan.PackagePath))
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
 			TEXT("unchanged: %s already exists, so it was not touched. Pick another path, ")
-			TEXT("using a different asset name."), *InPlan.PackagePath);
+			TEXT("using a different asset name."), *InPlan.PackagePath));
 	}
 
 	UPackage* Package = CreatePackage(*InPlan.PackagePath);

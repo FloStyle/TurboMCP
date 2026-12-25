@@ -14,7 +14,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/Package.h"
 
-// Issue #64, item 3: member and local names ignore letter case. Two declarations that differ only in
+// Member and local names ignore letter case. Two declarations that differ only in
 // letter case are refused with a hint that names both.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeIdMemberNameCaseTest, "TurboMCP.NodeId.MemberNameCase",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -28,6 +28,7 @@ bool FTurboMCPNodeIdMemberNameCaseTest::RunTest(const FString& Parameters)
     FEdGraphPinType Type;
     Type.PinCategory = UEdGraphSchema_K2::PC_Int;
     FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("Health"), Type, TEXT("5"));
+    FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("Stamina"), Type, TEXT("7"));
     UEdGraph* Function = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("CaseFunction"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
     FBlueprintEditorUtils::AddFunctionGraph<UClass>(BP, Function, /*bIsUserCreated=*/true, nullptr);
     TArray<UK2Node_FunctionEntry*> Entries;
@@ -38,6 +39,10 @@ bool FTurboMCPNodeIdMemberNameCaseTest::RunTest(const FString& Parameters)
     Local.VarGuid = FGuid::NewGuid();
     Local.VarType = Type;
     Entries[0]->LocalVariables.Add(Local);
+    FBPVariableDescription Extra = Local;
+    Extra.VarName = TEXT("Extra");
+    Extra.VarGuid = FGuid::NewGuid();
+    Entries[0]->LocalVariables.Add(Extra);
     FKismetEditorUtilities::CompileBlueprint(BP);
     const FString Asset = BP->GetPathName();
     const FString FunctionName = Function->GetName();
@@ -55,6 +60,37 @@ bool FTurboMCPNodeIdMemberNameCaseTest::RunTest(const FString& Parameters)
     ExpectFound(TEXT("PreviewTurboMCPVariableFlags"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableFlags(Asset, TEXT("health"), TEXT("true"), TEXT(""), TEXT("")));
     ExpectFound(TEXT("PreviewTurboMCPLocalVariableRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRemove(Asset, FunctionName, TEXT("count")));
     ExpectFound(TEXT("PreviewTurboMCPLocalVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("COUNT"), TEXT("Total")));
+
+    // A token holds the declared name, so the edit can use another letter case than the preview.
+    auto TokenOf = [&](const FString& Preview)
+    {
+        FString Before, After, Token, Rest;
+        TestTrue(TEXT("The preview gives a token"), Preview.Split(TEXT("confirm: "), &Before, &After));
+        return After.Split(TEXT("\n"), &Token, &Rest) ? Token : After;
+    };
+    auto ExpectEdited = [&](const TCHAR* Tool, const FString& Result, const TCHAR* Declared)
+    {
+        AddInfo(FString::Printf(TEXT("%s: %s"), Tool, *Result.Left(400)));
+        TestTrue(FString::Printf(TEXT("%s accepts the token and prints the declared name"), Tool),
+            Result.StartsWith(TEXT("edited:")) && Result.Contains(Declared, ESearchCase::CaseSensitive));
+    };
+    const FString LowerFunction = FunctionName.ToLower();
+    ExpectEdited(TEXT("EditTurboMCPLocalVariableRename"), UTurboMCPEditToolset::EditTurboMCPLocalVariableRename(Asset, LowerFunction, TEXT("extra"), TEXT("Total"),
+        TokenOf(UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("EXTRA"), TEXT("Total")))), TEXT("CaseFunction.Extra to Total"));
+    ExpectEdited(TEXT("EditTurboMCPLocalVariableRemove"), UTurboMCPEditToolset::EditTurboMCPLocalVariableRemove(Asset, LowerFunction, TEXT("total"),
+        TokenOf(UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRemove(Asset, FunctionName, TEXT("TOTAL")))), TEXT("CaseFunction.Total"));
+    ExpectEdited(TEXT("EditTurboMCPVariableRemove"), UTurboMCPEditToolset::EditTurboMCPVariableRemove(Asset, TEXT("STAMINA"),
+        TokenOf(UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Asset, TEXT("stamina")))), TEXT("Stamina"));
+
+    // The token of one non-ASCII name is not valid for another one of the same length.
+    const FString FirstName = FString::Printf(TEXT("%c%c"), TCHAR(0x00E9), TCHAR(0x00E0));
+    const FString SecondName = FString::Printf(TEXT("%c%c"), TCHAR(0x00E8), TCHAR(0x00F9));
+    auto ExpectStale = [&](const TCHAR* Tool, const FString& Result)
+    { TestTrue(FString::Printf(TEXT("%s refuses the token of another non-ASCII name: %s"), Tool, *Result.Left(200)), Result.Contains(TEXT("Confirmation is missing or stale"))); };
+    ExpectStale(TEXT("EditTurboMCPVariableRename"), UTurboMCPEditToolset::EditTurboMCPVariableRename(Asset, TEXT("Health"), SecondName,
+        TokenOf(UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("Health"), FirstName))));
+    ExpectStale(TEXT("EditTurboMCPLocalVariableRename"), UTurboMCPEditToolset::EditTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("Count"), SecondName,
+        TokenOf(UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("Count"), FirstName))));
 
     // Two declarations that differ only in letter case: every tool refuses and names both spellings.
     FBPVariableDescription Twin = BP->NewVariables[0];

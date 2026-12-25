@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphDead.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -516,7 +517,7 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
 {
 	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
 		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: dead-node removal requires an idle editor outside PIE and active transactions.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: dead-node removal requires an idle editor outside PIE and active transactions."));
 
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
@@ -553,7 +554,7 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
     FPlan Current;
     FString Error;
     if (!Plan(InPlan.Asset, InPlan.GraphName, Current, Error))
-        return TEXT("unchanged: could not revalidate removal candidates. ") + Error;
+        return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: could not revalidate removal candidates. ") + Error);
     auto CandidateKeys = [](const FPlan& PlanToRead)
     {
         TArray<FString> Keys;
@@ -564,7 +565,7 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
     };
     const TArray<FString> Keys = CandidateKeys(InPlan);
     if (Keys != CandidateKeys(Current) || Keys.IsEmpty())
-        return TEXT("unchanged: removal candidates changed. Read and preview the graph again.");
+        return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: removal candidates changed. Read and preview the graph again."));
     TArray<UEdGraphNode*> NodesToRemove;
     for (const FString& Key : Keys)
     {
@@ -572,11 +573,11 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
         for (UEdGraphNode* Node : Graph->Nodes)
         {
             if (!Node || !KeyOf(Node).Equals(Key, ESearchCase::IgnoreCase)) continue;
-            if (Match) return TEXT("unchanged: a node identity is ambiguous. No nodes were removed.");
+            if (Match) return TurboMCPRefuse(ETurboMCPRefusal::AmbiguousId, TEXT("unchanged: a node identity is ambiguous. No nodes were removed."));
             Match = Node;
         }
         if (!Match || IsEntryNode(Match) || Cast<UEdGraphNode_Comment>(Match))
-            return TEXT("unchanged: a candidate is missing or protected. No nodes were removed.");
+            return TurboMCPRefuse(Match ? ETurboMCPRefusal::UnsafeScope : ETurboMCPRefusal::NotFound, TEXT("unchanged: a candidate is missing or protected. No nodes were removed."));
         NodesToRemove.Add(Match);
     }
     const int32 Before = Graph->Nodes.Num();

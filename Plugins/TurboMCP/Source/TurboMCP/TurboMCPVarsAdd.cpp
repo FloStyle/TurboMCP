@@ -7,6 +7,7 @@
 
 #include "TurboMCPVarsAdd.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "KismetCompilerMisc.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Serialization/ArchiveUObject.h"
@@ -751,8 +752,8 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 {
     // Stock AddMemberVariable performs structural compilation; never put it inside rollback scope.
     if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: variable creation requires an idle editor outside a transaction; structural compilation cannot be rolled back safely");
-    if (InPlan.Variables.IsEmpty()) return TEXT("unchanged: no variables requested");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: variable creation requires an idle editor outside a transaction; structural compilation cannot be rolled back safely"));
+    if (InPlan.Variables.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: no variables requested"));
 
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
@@ -801,9 +802,9 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 	if (Clashes.Num() > 0)
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
 			TEXT("unchanged: %d name(s) are invalid or already used, so nothing was added: %s"),
-			Clashes.Num(), *FString::Join(Clashes, TEXT(", ")));
+			Clashes.Num(), *FString::Join(Clashes, TEXT(", "))));
 	}
 
     int32 Added = 0;
@@ -816,8 +817,8 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
     {
         const FVar& Variable = InPlan.Variables[Index];
         if (!FBlueprintEditorUtils::AddMemberVariable(Blueprint, FName(*Variable.Name), ResolvedTypes[Index], Variable.Default))
-            return FString::Printf(TEXT("%s: engine refused variable '%s'; added=%d; rollback=not_attempted; structural compilation may have run; inspect before retrying"),
-                Added ? TEXT("partial") : TEXT("unchanged"), *Variable.Name, Added);
+            return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("%s: engine refused variable '%s'; added=%d; rollback=not_attempted; structural compilation may have run; inspect before retrying"),
+                Added ? TEXT("partial") : TEXT("unchanged"), *Variable.Name, Added), ETurboMCPResultRollback::NotSupported);
         ++Added;
     }
 

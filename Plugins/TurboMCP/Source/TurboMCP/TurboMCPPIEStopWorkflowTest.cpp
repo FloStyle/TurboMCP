@@ -111,8 +111,7 @@ public:
         if (!Pending->IsReady()) return false;
         auto Result = Pending->Get(); Pending.Reset();
         Record(Result.HasError() ? TEXT("Stock stop error: ") + Result.GetError() : TEXT("Stock stop result: ") + Result.GetValue());
-        // NOV04-37: Unreal 5.8 replaced the stop result with the teardown script error. On 5.9.0 the
-        // registry stops its script error capture after the synchronous call, so both cases keep the result.
+        // The registry stops its script error capture after the synchronous call, so a teardown script error does not replace the result.
         Test->TestFalse(Case == 0 ? TEXT("Clean control has no stock tool error") : TEXT("Teardown script error does not replace the stock stop result"), Result.HasError());
         Test->TestEqual(TEXT("Shutdown event observed for each stop"), ShutdownEvents, Case + 1);
         const bool Running = GEditor->IsPlaySessionInProgress();

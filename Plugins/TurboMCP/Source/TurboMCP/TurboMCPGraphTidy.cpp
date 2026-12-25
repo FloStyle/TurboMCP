@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphTidy.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPCaptureFiles.h"
 #include "Misc/Paths.h"
@@ -4417,6 +4418,7 @@ namespace
    return nullptr;
   };
   // The capture writer keeps the newest images within the MaxCaptureFiles setting.
+  TSet<FString> CallFiles;
   const FString Stem=FPaths::MakeValidFileName(Blueprint->GetName()+TEXT("_")+Original->GetName()+TEXT("_tidy"));
   Result=TEXT("Native graph previews (transient copy; no live asset changes):");
   for(int32 Side=0;Side<2;++Side)
@@ -4520,7 +4522,7 @@ namespace
     for(FColor& Pixel:Pixels) Pixel.A=255;
     TArray64<uint8> Png; FImageUtils::PNGCompressImageArray(2048,1536,Pixels,Png);
     FString Path,WriteError;
-    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
+    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError,&CallFiles)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
     Result+=TEXT("\n")+Suffix.RightChop(1)+TEXT(": ")+Path;
     return true;
    };
@@ -4940,7 +4942,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 {
 
 	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions"));
 	// A GRAPH IS NEEDED TO CREATE ANYTHING, and the plan carries the live nodes rather than the graph,
 	// so it is taken from the first node that has one.
 	UEdGraph* Graph = nullptr;
@@ -4958,8 +4960,8 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	FString PlannedHandoffReason;
 	if (!InPlan.bForce && FindScopedLoopBodyRegression(InPlan, 1, PlannedHandoffReason))
-		return TEXT("unchanged: ") + PlannedHandoffReason
-			+ TEXT(". No node moved and no link changed. Expand the selection and preview again, or use Force to accept this row tradeoff within the other safety limits.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: ") + PlannedHandoffReason
+			+ TEXT(". No node moved and no link changed. Expand the selection and preview again, or use Force to accept this row tradeoff within the other safety limits."));
 
 	// -----------------------------------------------------------------------------------------
 	// NOTHING IS WRITTEN UNTIL THE MEASURE IS IN. The planned positions are VALUES in the plan, the
@@ -4989,12 +4991,12 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		if (!Copy.OriginalValuePin || !Graph->Nodes.Contains(Copy.Original) || !CanReadValuePin(Copy.Original, Copy.OriginalValuePin) || !bConsumerLive
 			|| !Copy.OriginalValuePin->LinkedTo.Contains(Copy.ConsumerPin)
 			|| !Copy.ConsumerPin->LinkedTo.Contains(Copy.OriginalValuePin))
-			return TEXT("unchanged: getter split plan is stale; preview again before applying");
+			return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: getter split plan is stale; preview again before applying"));
 	}
 	const bool bWasDirtyBefore = Graph->GetOutermost()->IsDirty();
 	const int32 NodesBefore = Graph->Nodes.Num();
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphTidy", "TurboMCP tidy graph"), nullptr);
-    if (!Transaction.IsOutstanding()) return TEXT("unchanged: could not open tidy undo transaction");
+    if (!Transaction.IsOutstanding()) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: could not open tidy undo transaction"));
     if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph)) Blueprint->Modify();
     Graph->Modify();
     // Capture both ends of rewired links as well as moved nodes and comments.
@@ -5251,7 +5253,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
         else if (CopyFailure.IsEmpty()) Out += TEXT(" ") + TidyRecoveryGuidance(InPlan.SelectedNodeKeys.Num() > 0);
         const auto CrossBoxRestored = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
         Out += FString::Printf(TEXT(" Cross-box estimated length before %.1f; after rollback %.1f; connections %d -> %d."), CrossBoxBefore.Length, CrossBoxRestored.Length, CrossBoxBefore.Count, CrossBoxRestored.Count);
-		return Out;
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, bRollbackComplete ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
 	}
 
 	// -----------------------------------------------------------------------------------------

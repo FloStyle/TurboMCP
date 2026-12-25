@@ -170,7 +170,7 @@ bool TestCopyScopeRefusals(FAutomationTestBase& Test, UBlueprint* Blueprint)
     CheckRefusal(TEXT("Cross-function local getter"), {Id(Getter)}, LocalReason);
     CheckRefusal(TEXT("Cross-function local setter"), {Id(Setter)}, LocalReason);
     CheckRefusal(TEXT("Mixed Format Text and member getter"), {MemberId, Id(Format)},
-        TEXT("requires structural Blueprint changes. Leave it out of the selection, recreate it in the destination, and reconnect its pins with GraphConnect."));
+        TEXT("requires structural Blueprint changes. Leave it out of the selection, recreate it in the destination, and reconnect its pins with EditTurboMCPGraphConnect."));
 
     FTurboMCPGraphStructure::FPlan Plan;
     FString Error;

@@ -16,7 +16,6 @@
 #include "Serialization/JsonWriter.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
-#include "Misc/SecureHash.h"
 #include "UObject/Package.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -37,6 +36,7 @@
 
 #include "Logging.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPHash.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPBlueprintRead.h"
 #include "K2Node_FunctionEntry.h"
@@ -732,7 +732,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     FString Fingerprint = EffectiveScope + TEXT("|") + Asset + TEXT("|") + Words + TEXT("|") + GraphName
         + TEXT("|") + MatchMode + TEXT("|") + NodeClass + FString::Printf(TEXT("|%d|%d|%d"), IncludeLiterals, Recursive, CountOnly);
     for (const FAssetData& Candidate : Candidates) Fingerprint += TEXT("|") + Candidate.GetObjectPathString();
-    const FString Revision = FMD5::HashAnsiString(*Fingerprint);
+    const FString Revision = TurboMCPHash::Md5(Fingerprint);
     int32 AssetIndex = 0, NodeIndex = 0;
     int64 MatchedBefore = 0, SkippedBefore = 0;
     if (!Cursor.IsEmpty() && Cursor != TEXT("first"))
@@ -931,7 +931,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeContext(const FString& Asset,const
     int32 Matches=0; UEdGraph* Graph=Blueprint?TurboMCPNodeId::FindGraphByName(Blueprint,GraphSelector,Matches):nullptr;
     if(!Blueprint) return FString::Printf(TEXT("error: could not load %s as a Blueprint. Select a Blueprint asset and retry."), *Resolved.ObjectPath);
     if(!Graph || Matches!=1) return FString::Printf(TEXT("error: graph '%s' must resolve uniquely in %s. Available graphs: %s. Use an exact unique graph name."), *GraphSelector, *Resolved.ObjectPath, *ListGraphNames(Blueprint));
-    // A bare key is scoped by the resolved graph; a qualified ID must name that graph.
+    // The resolved graph is the scope of a bare key. A qualified ID must name that graph.
     FString NodeError;
     UEdGraphNode* Selected=TurboMCPNodeId::SelectNode(Graph,NodeId,NodeError);
     if(!Selected) return TEXT("error: ")+NodeError;
