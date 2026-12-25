@@ -212,9 +212,6 @@ UNCLASSIFIED_REFUSAL_TEXTS = {
 }
 TEXT_LITERALS = re.compile(r'TEXT\("(?:[^"\\]|\\.)*"\)(?:\s*TEXT\("(?:[^"\\]|\\.)*"\))*')
 TEXT_PART = re.compile(r'TEXT\("((?:[^"\\]|\\.)*)"\)')
-#: Files that still have such an identifier in a user text. Remove a file from the list when its text is corrected.
-SPECIFICATION_NAME_FILES = {"TurboMCPCaptureSelector.cpp", "TurboMCPGraphFixBackward.cpp", "TurboMCPGraphTidy.cpp",
-                            "TurboMCPMaterial.cpp"}
 FORMAT = re.compile(r"%[-+ 0-9.]*[sdcfiu]")
 
 
@@ -428,7 +425,7 @@ class RefusalTextTests(unittest.TestCase):
             for match in TEXT_LITERALS.finditer(code):
                 if identifier.search("".join(TEXT_PART.findall(match.group(0)))):
                     found.add(path.name)
-        self.assertEqual(sorted(found - SPECIFICATION_NAME_FILES), [])
+        self.assertEqual(sorted(found), [])
 
     def test_representative_answers(self):
         cases = (
