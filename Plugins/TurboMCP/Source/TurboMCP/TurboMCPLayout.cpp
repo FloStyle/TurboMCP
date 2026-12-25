@@ -142,7 +142,7 @@ FString UTurboMCPLookToolset::LookTurboMCPLayoutReport(
                     *TurboMCPNodeId::MakeForNode(Input->GetOwningNodeUnchecked()), *Input->PinName.ToString())});
             }
     Wires.Sort([](const FWireDetail& A, const FWireDetail& B) { return A.Length != B.Length ? A.Length > B.Length : A.Text < B.Text; });
-    Out += TEXT("\nlongest scoped wires (up to 10; measured straight pin-to-pin distances, not curves):");
+    Out += TEXT("\nlongest scoped wires (up to 10; computed straight pin-to-pin distances, not curves):");
     int32 WiresShown = 0;
     for (const auto& Wire : Wires)
     {

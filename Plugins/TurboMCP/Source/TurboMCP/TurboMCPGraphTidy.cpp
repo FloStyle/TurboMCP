@@ -1212,8 +1212,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 		return false;
 	}
 
-	// A plan moves nodes, so it must start from Slate-measured outlines. This actively opens and
-	// lays out the graph when needed, but only the postcondition below permits planning.
+	// Measures a transient copy of the graph. The authored graph does not change.
 	TMap<const UEdGraphNode*, FVector2D> MeasuredSizes;
 	if (!EnsureMeasuredNodeOutlines(Context.Blueprint, Graph, MeasuredSizes, OutError))
 	{
@@ -4967,14 +4966,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 			+ TEXT(". No node moved and no link changed. Expand the selection and preview again, or use Force to accept this row tradeoff within the other safety limits."));
 
 	// -----------------------------------------------------------------------------------------
-	// NOTHING IS WRITTEN UNTIL THE MEASURE IS IN. The planned positions are VALUES in the plan, the
-	// wire length was measured on them in `Plan`, and this function only touches the graph when the
-	// result is shorter. THE ORDINARY ROLLBACK IS THEREFORE THAT NO WRITE EVER HAPPENED, which is the
-	// strongest form and the reason the plan carries values rather than pointers.
-	//
-	// The exceptions are the getter copies, which must exist before the measure because they change the
-	// wire set. They are created first, measured, and destroyed again if the result is not better - with
-	// the links they replaced restored.
+	// Writes the planned positions, measures the result, and rolls back when the result is not better.
 	// -----------------------------------------------------------------------------------------
 
     const auto CrossBoxBefore = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
@@ -5337,7 +5329,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	if (GettersSplit > 0)
 	{
-		Lines.Add(FString::Printf(TEXT("split %d variable getter(s), one copy per extra consumer, placed beside the node that reads it."), GettersSplit));
+		Lines.Add(FString::Printf(TEXT("split %d variable getter(s) or function input(s), one copy per extra consumer, placed beside the node that reads it."), GettersSplit));
 	}
 	Lines.Add(TEXT("geometry: every node had a Slate-measured size; no estimate was used."));
 	if (RoutingKnots.IsEmpty()) Lines.Add(TEXT("No reroute nodes were added."));
