@@ -336,6 +336,37 @@ def main():
         record("E01 an editor from a different engine path is NOT owned",
                field(payload, "Owned") is False, str(field(payload, "Reason", ""))[:140])
 
+        # --- E01: a foreign editor blocks a stop only when it holds a shared resource ---------------------
+        body_stop = (
+            "$c = Get-TurboMCPForeignEditorConflict -CommandLine $env:TMCPARG_COMMANDLINE "
+            "-ExecutablePath $env:TMCPARG_EXE -Project $env:TMCPARG_PROJECT -Engine $env:TMCPARG_ENGINE_ROOT; "
+            "$owned = @(); if ($env:TMCPARG_OWNED) { $owned = @([pscustomobject]@{Id=1}) }; "
+            "$d = Get-TurboMCPStopDecision -Owned $owned -Foreign @([pscustomobject]@{Id=42;Conflict=$c}); "
+            "@{Permitted=$d.Permitted;Reason=$d.Reason;Conflict=$c} | ConvertTo-Json -Compress")
+        elsewhere = work / "OtherEngine" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
+        for label, commandline, exe, owned, permitted in (
+                ("another project on another engine", '"%s" "%s"' % (elsewhere, foreign_project), elsewhere, "", True),
+                ("another project on this engine", theirs, editor_exe, "", False),
+                ("this project on another engine", '"%s" %s' % (elsewhere, repo_project), elsewhere, "", False),
+                ("an unreadable command line", "", elsewhere, "", False),
+                ("no project on the command line", '"%s"' % elsewhere, elsewhere, "", False),
+                ("a relative project path", '"%s" -Project=TurboMCPTest.uproject' % elsewhere, elsewhere, "", False),
+                ("another project on this engine, with an owned editor", theirs, editor_exe, "1", True)):
+            _rc, out = ps_json(body_stop, {"commandline": commandline, "exe": str(exe), "owned": owned,
+                                           "project": str(repo_project), "engine_root": str(engine)})
+            payload = last_json(out)
+            record("E01 stop decision for %s: %s" % (label, "permitted" if permitted else "refused"),
+                   field(payload, "Permitted") is permitted
+                   and (permitted or "pid 42" in str(field(payload, "Reason"))), out.strip()[-200:])
+
+        # No argument of the real launcher overrides that decision.
+        launcher = subprocess.run([PWSH, "-NoProfile", "-File", str(ROOT / "Tools" / "start-editor.ps1"),
+                                   "-Stop", "-StopForeignEditors"], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120)
+        record("E01 start-editor.ps1 has no flag that stops a foreign editor",
+               launcher.returncode != 0 and "RESULT: PASS" not in launcher.stdout
+               and "StopForeignEditors" in launcher.stderr, launcher.stderr.strip()[:120])
+
         # --- E02: the lease is exclusive ---------------------------------------------------------------
         body_lease = (
             "New-TurboMCPLease -RepoRoot $env:TMCPARG_REPO -OwnerId $env:TMCPARG_OWNER "
