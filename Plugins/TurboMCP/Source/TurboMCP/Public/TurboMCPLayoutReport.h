@@ -125,6 +125,9 @@ public:
 	 */
 	static FVector2D PinPosition(const UEdGraphPin* InPin);
 
+	/** The input pins that the wires of an output pin reach after their reroutes. */
+	static TArray<const UEdGraphPin*> TargetsThroughReroutes(const UEdGraphPin& InOutput);
+
 	/** The distance between two linked pins. */
 	static double WireLength(const UEdGraphPin* InPin);
 };

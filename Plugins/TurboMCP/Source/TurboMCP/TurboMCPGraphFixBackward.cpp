@@ -209,45 +209,6 @@ namespace
 	 * ever disagree, the check goes red rather than the disagreement surviving unread.
 	 */
 
-	/**
-	 * The logical pin at the far end of a link, seen THROUGH any knots.
-	 *
-	 * WHY THIS EXISTS, AND IT IS A MEASURED LESSON FROM THE KNOT PASS. A wire routed through a knot is
-	 * two stubs, and measuring each stub measures a route that no caller thinks of as the wire. The
-	 * knot pass made exactly this mistake: it placed a knot correctly, measured `7 -> 7` because it was
-	 * counting stubs instead of the logical route, and ROLLED BACK a pass that had worked. A measure
-	 * that cannot see its own improvement is worse than no measure.
-	 */
-	UEdGraphPin* ThroughKnots(UEdGraphPin* InPin, int32 InDepth = 0)
-	{
-		if (InPin == nullptr || InDepth > 8)
-		{
-			return InPin;
-		}
-
-		UEdGraphNode* Owner = InPin->GetOwningNodeUnchecked();
-		if (!IsKnot(Owner))
-		{
-			return InPin;
-		}
-
-		// A knot has exactly one input and one output, but the arrays are read defensively because the
-		// pins of a knot built headlessly are empty until something allocates them.
-		for (UEdGraphPin* Next : InPin->LinkedTo)
-		{
-			if (Next == nullptr)
-			{
-				continue;
-			}
-			UEdGraphPin* Far = ThroughKnots(Next, InDepth + 1);
-			if (Far != nullptr && Far != InPin)
-			{
-				return Far;
-			}
-		}
-		return InPin;
-	}
-
 	/** Every key in a plan, so a lookup by key is not a linear scan per node. */
 	struct FIndex
 	{
@@ -796,16 +757,10 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				continue;
 			}
 
-			for (UEdGraphPin* Link : Pin->LinkedTo)
+			for (const UEdGraphPin* Far : FTurboMCPLayoutReport::TargetsThroughReroutes(*Pin))
 			{
-				if (Link == nullptr)
-				{
-					continue;
-				}
-
-				UEdGraphPin* Far = ThroughKnots(Link);
-				UEdGraphNode* FarOwner = Far != nullptr ? Far->GetOwningNodeUnchecked() : nullptr;
-				if (FarOwner == nullptr || IsComment(FarOwner) || IsKnot(FarOwner))
+				const UEdGraphNode* FarOwner = Far->GetOwningNodeUnchecked();
+				if (FarOwner == nullptr || FTurboMCPGraphTidy::IsControlFeedbackInput(Far))
 				{
 					continue;
 				}
@@ -1436,11 +1391,10 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			{
 				continue;
 			}
-			for (UEdGraphPin* Link : Pin->LinkedTo)
+			for (const UEdGraphPin* Far : FTurboMCPLayoutReport::TargetsThroughReroutes(*Pin))
 			{
-				UEdGraphPin* Far = ThroughKnots(Link);
-				UEdGraphNode* FarOwner = Far != nullptr ? Far->GetOwningNodeUnchecked() : nullptr;
-				if (FarOwner == nullptr || IsComment(FarOwner) || IsKnot(FarOwner))
+				const UEdGraphNode* FarOwner = Far->GetOwningNodeUnchecked();
+				if (FarOwner == nullptr)
 				{
 					continue;
 				}
