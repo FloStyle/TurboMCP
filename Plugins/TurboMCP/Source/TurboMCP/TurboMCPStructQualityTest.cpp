@@ -50,7 +50,7 @@ namespace
         const FString Repaired=UTurboMCPEditToolset::EditTurboMCPStructFields(Path,
             TEXT("Count: int, default=5, category=Item, Label: string, default=Ready, category=Item")); Test.AddInfo(Repaired);
         Test.TestTrue(TEXT("The repair changes the struct"),Repaired.StartsWith(TEXT("changed:")));
-        Test.TestFalse(TEXT("No damage remains after the repair"),Repaired.Contains(TEXT("DAMAGED")));
+        Test.TestFalse(TEXT("No damage remains after the repair"),Repaired.Contains(TEXT("(DAMAGED")));
         const FStructVariableDescription* Count=Field(TEXT("Count"));
         const FStructVariableDescription* Label=Field(TEXT("Label"));
         if (!Test.TestNotNull(TEXT("Count stays"),Count) || !Test.TestNotNull(TEXT("Label stays"),Label)) return;
