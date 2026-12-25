@@ -340,32 +340,59 @@ FTurboMCPBlueprintRead::FVariableDefault FTurboMCPBlueprintRead::DescribeVariabl
 	const UBlueprint* InBlueprint, const FBPVariableDescription& InVariable)
 {
 	const FName& Category = InVariable.VarType.PinCategory;
-	const bool bSoft = Category == UEdGraphSchema_K2::PC_SoftObject
-		|| Category == UEdGraphSchema_K2::PC_SoftClass;
-	if (!bSoft)
+	if (Category == UEdGraphSchema_K2::PC_MCDelegate)
 	{
-		return {InVariable.DefaultValue,
-			InVariable.DefaultValue.IsEmpty() ? TEXT("type default (declaration)") : TEXT("declaration")};
+		return {FString(), TEXT("event dispatcher; no default")};
 	}
 
-	// Read the existing generated default only. Creating a CDO or compiling a Blueprint
-	// during inspection would change editor state and could hide the reported value.
-	UClass* Class = InBlueprint ? InBlueprint->GeneratedClass : nullptr;
+	// A full compile moves each default to the class default object and empties the declaration, so the
+	// class is the first source. Creating a CDO or compiling a Blueprint during inspection would change
+	// editor state and could hide the reported value.
+	const UClass* Class = InBlueprint ? InBlueprint->GeneratedClass : nullptr;
 	const UObject* Defaults = Class ? Class->GetDefaultObject(false) : nullptr;
-	const FSoftObjectProperty* Property = Class
-		? FindFProperty<FSoftObjectProperty>(Class, InVariable.VarName) : nullptr;
-	if (Defaults && Property)
+	const FProperty* Property = Defaults ? FindFProperty<FProperty>(Class, InVariable.VarName) : nullptr;
+	const TCHAR* Gap = !Defaults ? TEXT("the Blueprint has no compiled class")
+		: !Property ? TEXT("the compiled class does not have this variable") : nullptr;
+	FEdGraphPinType CompiledType;
+	if (Property && GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Property, CompiledType))
 	{
-		const void* Address = Property->ContainerPtrToValuePtr<void>(Defaults);
-		const FString Path = Property->GetPropertyValue(Address).ToSoftObjectPath().ToString();
-		return {Path,
-			Path.IsEmpty() ? TEXT("unset class default") : TEXT("current class default")};
+		const bool bValueType = Category == UEdGraphSchema_K2::PC_Struct || Category == UEdGraphSchema_K2::PC_Byte;
+		if (CompiledType.PinCategory != Category || CompiledType.ContainerType != InVariable.VarType.ContainerType
+			|| (bValueType && CompiledType.PinSubCategoryObject != InVariable.VarType.PinSubCategoryObject))
+		{
+			Gap = TEXT("the compiled class has another type for this variable");
+		}
 	}
-	if (!InVariable.DefaultValue.IsEmpty())
+	if (Gap)
 	{
-		return {InVariable.DefaultValue, TEXT("declaration only; class default unavailable")};
+		return {InVariable.DefaultValue, FString::Printf(TEXT("%sclass default unavailable; %s"),
+			InVariable.DefaultValue.IsEmpty() ? TEXT("") : TEXT("declaration only; "), Gap)};
 	}
-	return {FString(), TEXT("class default unavailable")};
+
+	FVariableDefault Result;
+	Result.bFromClass = true;
+	const void* Address = Property->ContainerPtrToValuePtr<void>(Defaults);
+	const FSoftObjectProperty* Soft = CastField<FSoftObjectProperty>(Property);
+	if (Soft)
+	{
+		Result.Value = Soft->GetPropertyValue(Address).ToSoftObjectPath().ToString();
+	}
+	else
+	{
+		Property->ExportTextItem_Direct(Result.Value, Address, nullptr, nullptr, PPF_None);
+	}
+	Result.Status = Soft && Result.Value.IsEmpty() ? TEXT("unset class default")
+		: InBlueprint->IsUpToDate() ? TEXT("current class default")
+		: InBlueprint->Status == BS_Dirty ? TEXT("class default of the last compile; the Blueprint changed after it")
+		: InBlueprint->Status == BS_Error ? TEXT("class default; the last compile failed")
+		: TEXT("class default; the compile state is not known");
+	constexpr int32 MaxValueChars = 512;
+	if (Result.Value.Len() > MaxValueChars)
+	{
+		Result.Status += FString::Printf(TEXT("; first %d of %d characters"), MaxValueChars, Result.Value.Len());
+		Result.Value.LeftInline(MaxValueChars);
+	}
+	return Result;
 }
 
 FString FTurboMCPBlueprintRead::RenderVariables(const UBlueprint* InBlueprint, const TArray<UEdGraph*>* InGraphs)
@@ -408,12 +435,12 @@ FString FTurboMCPBlueprintRead::RenderVariables(const UBlueprint* InBlueprint, c
 		Out += FString::Printf(TEXT("\n      category: %s"), *Category);
 
 		const FVariableDefault Default = DescribeVariableDefault(InBlueprint, Variable);
-		const FString DisplayValue = Default.Value.IsEmpty()
-			? (Default.Status == TEXT("unset class default") ? TEXT("(unset)")
-				: (Default.Status == TEXT("class default unavailable") ? TEXT("(unavailable)") : TEXT("(type default)")))
-			: Default.Value;
+		const FString DisplayValue = !Default.Value.IsEmpty() ? Default.Value
+			: Default.Status == TEXT("unset class default") ? TEXT("(unset)")
+			: Default.bFromClass ? TEXT("(empty)")
+			: Variable.VarType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate ? TEXT("(none)") : TEXT("(unavailable)");
 		Out += FString::Printf(TEXT("\n      default: %s (%s)"), *DisplayValue, *Default.Status);
-		if (Default.Status == TEXT("current class default")
+		if (Default.bFromClass
 			&& !Variable.DefaultValue.IsEmpty() && Variable.DefaultValue != Default.Value)
 		{
 			Out += FString::Printf(TEXT("\n      declaration default: %s"), *Variable.DefaultValue);

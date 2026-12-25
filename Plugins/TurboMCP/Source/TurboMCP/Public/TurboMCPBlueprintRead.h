@@ -178,9 +178,16 @@ public:
 	{
 		FString Value;
 		FString Status;
+		/** True when Value comes from the class default object. An empty Value is then a real value. */
+		bool bFromClass = false;
 	};
 
-	/** Shared text/JSON description of a declared or effective member default. */
+	/**
+	 * Shared text/JSON description of a member default: the class default object first, then the declaration.
+	 *
+	 * Status names the source, and says when the class is missing, out of date or has another type.
+	 * The function never compiles and never creates a class default object.
+	 */
 	static FVariableDefault DescribeVariableDefault(const UBlueprint* InBlueprint,
 		const struct FBPVariableDescription& InVariable);
 
