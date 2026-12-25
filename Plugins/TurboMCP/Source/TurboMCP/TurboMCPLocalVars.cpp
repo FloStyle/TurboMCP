@@ -1292,6 +1292,8 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     for (const bool bAfterCompile : { false, true })
     {
         const FString Label = bAfterCompile ? TEXT("Failure after the compile: ") : TEXT("Failure before the compile: ");
+        // The promotion refuses a Blueprint that is not compiled, and the undo of the first failure leaves it so.
+        if (!Compile()) return false;
         const bool bDirty = bAfterCompile;
         Blueprint->GetOutermost()->SetDirtyFlag(bDirty);
         const FTurboMCPSourceSnapshot BeforeFailure(Blueprint);
