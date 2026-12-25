@@ -28,6 +28,7 @@
 #include "ScopedTransaction.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -100,6 +101,72 @@ namespace
 		}
 		return Index == Fields.Num() ? Out : FString();
 	}
+
+	/**
+	 * What a rolled back struct edit must leave as it was outside the struct itself.
+	 *
+	 * Each compile of a user struct marks the packages of its dependents. The undo gives data tables their rows, and
+	 * a Blueprint keeps its values until its next compile. Another user struct stores the default of its member as
+	 * text. The compile writes this text again without a record, so the undo does not restore it.
+	 */
+	struct FDependentState
+	{
+		struct FOuterStruct
+		{
+			TWeakObjectPtr<UUserDefinedStruct> Struct;
+			FString State;
+			TArray<FString> Defaults;
+		};
+		TSet<TObjectKey<UPackage>> Dirty;
+		TArray<FOuterStruct> OuterStructs;
+
+		explicit FDependentState(const UUserDefinedStruct* Edited)
+		{
+			for (TObjectIterator<UPackage> It; It; ++It)
+				if (It->IsDirty()) Dirty.Add(*It);
+			for (TObjectIterator<UUserDefinedStruct> It; It; ++It)
+			{
+				if (*It == Edited || !It->IsAsset() || It->EditorData == nullptr) continue;
+				const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(*It);
+				const bool bHasUserStruct = Fields.ContainsByPredicate([](const FStructVariableDescription& Field)
+				{
+					return Cast<UUserDefinedStruct>(Field.SubCategoryObject.Get()) || Cast<UUserDefinedStruct>(Field.PinValueType.TerminalSubCategoryObject.Get());
+				});
+				if (!bHasUserStruct) continue;
+				FOuterStruct& Outer = OuterStructs.AddDefaulted_GetRef();
+				Outer.Struct = *It;
+				Outer.State = StateOf(*It);
+				Outer.Defaults.Reserve(Fields.Num());
+				for (const FStructVariableDescription& Field : Fields) Outer.Defaults.Add(Field.DefaultValue);
+			}
+		}
+
+		/** Call after the undo. Makes clean the packages that only this edit marked. Returns the structs that stay different. */
+		FString Restore() const
+		{
+			for (const FOuterStruct& Outer : OuterStructs)
+			{
+				UUserDefinedStruct* const Struct = Outer.Struct.Get();
+				if (Struct == nullptr || StateOf(Struct) == Outer.State) continue;
+				TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
+				if (Fields.Num() != Outer.Defaults.Num()) continue;
+				for (int32 Index = 0; Index < Fields.Num(); ++Index) Fields[Index].DefaultValue = Outer.Defaults[Index];
+				FStructureEditorUtils::OnStructureChanged(Struct);
+			}
+			FString Different;
+			TSet<const UPackage*> Keep;
+			for (const FOuterStruct& Outer : OuterStructs)
+			{
+				const UUserDefinedStruct* const Struct = Outer.Struct.Get();
+				if (Struct == nullptr || StateOf(Struct) == Outer.State) continue;
+				Keep.Add(Struct->GetPackage());
+				Different += TEXT(" ") + Struct->GetPathName();
+			}
+			for (TObjectIterator<UPackage> It; It; ++It)
+				if (It->IsDirty() && !Dirty.Contains(*It) && !Keep.Contains(*It)) It->SetDirtyFlag(false);
+			return Different;
+		}
+	};
 
 	/** Trims, so every comparison below is against a trimmed string. */
 	FString Trim(const FString& In)
@@ -1414,7 +1481,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
-	const bool bWasDirty = Struct->GetOutermost()->IsDirty();
+	const FDependentState Dependents(Struct);
 	const FString StateBefore = StateOf(Struct);
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
 	// The engine records the struct one time, with the change reason of that moment, and the undo compiles with this
@@ -1433,7 +1500,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			OutRollback = ETurboMCPResultRollback::Failed;
 			return TEXT("partial: the undo ran, but the fields of the struct are not the same as before. Do not save the struct. Reload it from disk. Cause: ") + Reason;
 		}
-		Struct->GetOutermost()->SetDirtyFlag(bWasDirty);
+		if (const FString Different = Dependents.Restore(); !Different.IsEmpty())
+		{
+			OutRollback = ETurboMCPResultRollback::Failed;
+			return FString::Printf(TEXT("partial: the struct is the same as before, but these structs that contain it are not:%s. ")
+				TEXT("Do not save them. Reload them from disk. Cause: %s"), *Different, *Reason);
+		}
 		return TEXT("unchanged: the complete edit was rolled back; save=not_requested. Cause: ") + Reason;
 	};
 
