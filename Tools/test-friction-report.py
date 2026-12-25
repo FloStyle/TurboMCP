@@ -207,6 +207,7 @@ UNCLASSIFIED_REFUSAL_TEXTS = {
     " %d thing(s) this pass will not do": "the result line has the code of the first refusal",
     " Play check was refused. %s": "the reason is a run-time value",
     " destination box: ": "the reason is a run-time value",
+    " %s was not saved: %s The save was not attempted, so no file changed.": "the result line has the code of the first refusal",
     " the target asset does not have %d member(s) these nodes need, so NOTHING is copied:":
         "a later line of a preview that has a result line",
 }
@@ -262,9 +263,9 @@ NO_OP_TEXTS = (
 UNCODED_SITES = {
     ("TurboMCPCallRecorder.cpp", "unchanged: "): "the recorder passes the code to Finish",
     ("TurboMCPDataTableRows.cpp", "unchanged"): "the tool adds the restoration report, then the result line",
-    ("TurboMCPGraphAppend.cpp", "unchanged: insertion graph geometry"): "a part of an `error:` answer",
     ("TurboMCPGraphRepoint.cpp", "unchanged: %d refusal(s)."): "the tool writes the result line",
     ("TurboMCPGraphStructure.cpp", "unchanged: "): "a run-time reason of CopyNodeRefusal in an `error:` answer",
+    ("TurboMCPSourceSnapshot.cpp", "unchanged: rollback=complete"): "a part of an `error:` answer",
 }
 ANY_LITERAL = re.compile(r'TEXT\(\s*(?:"(?:[^"\\]|\\.)*"\s*)+\)(?:\s*TEXT\(\s*(?:"(?:[^"\\]|\\.)*"\s*)+\))*')
 CODE_NOISE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)\'', re.S)
@@ -388,7 +389,7 @@ class UnchangedSiteTests(unittest.TestCase):
 #: `partial:` answers whose code the scan cannot see at the site: (file, start of the text) and the reason.
 UNCODED_PARTIALS = {
     ("TurboMCPDataTableRows.cpp", "partial"): "the tool adds the restoration report, then the result line",
-    ("TurboMCPGraphAppend.cpp", "partial: undo "): "a part of an `error:` answer",
+    ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
     ("TurboMCPStruct.cpp", "partial: these field operations"): "the tool adds the checkout report, then the result line",
     ("TurboMCPStruct.cpp", "partial: requested settings"): "the tool adds the checkout report, then the result line",
 }
