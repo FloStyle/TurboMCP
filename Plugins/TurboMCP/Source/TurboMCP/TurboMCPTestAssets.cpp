@@ -27,8 +27,9 @@ namespace
 		TArray<UObject*> Result;
 		ForEachObjectWithPackage(Package, [&Result](UObject* Object)
 		{
-			// The play start also compiles a Blueprint without the asset flags.
-			if (IsValid(Object) && (Object->IsAsset() || Object->IsA<UBlueprint>()))
+			// The play start also compiles a Blueprint without the asset flags. The class of a released Blueprint stays an
+			// asset until the next collection, but nothing compiles it.
+			if (IsValid(Object) && !Object->IsA<UClass>() && (Object->IsAsset() || Object->IsA<UBlueprint>()))
 			{
 				Result.Add(Object);
 			}
@@ -114,13 +115,18 @@ FTurboMCPTestAssets::~FTurboMCPTestAssets()
 	UAssetEditorSubsystem* const Editors = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
 	for (UPackage* Package : NewPackages())
 	{
+		FString Filename;
+		const bool bSaved = FPackageName::DoesPackageExist(Package->GetName(), &Filename);
 		for (UObject* Asset : LiveAssets(Package))
 		{
 			if (Editors != nullptr)
 			{
 				Editors->CloseAllEditorsForAsset(Asset);
 			}
-			FAssetRegistryModule::AssetDeleted(Asset);
+			if (!bSaved)
+			{
+				FAssetRegistryModule::AssetDeleted(Asset);
+			}
 			Asset->ClearFlags(RF_Public | RF_Standalone);
 			// The play start skips garbage. Every other asset goes with the next collection, because a property can
 			// still use a struct as its type, and a level needs its own teardown.
@@ -131,9 +137,10 @@ FTurboMCPTestAssets::~FTurboMCPTestAssets()
 			}
 		}
 		Package->SetDirtyFlag(false); // A disposable fixture.
-		FString Filename;
-		if (FPackageName::DoesPackageExist(Package->GetName(), &Filename))
+		if (bSaved)
 		{
+			// The directory watcher removes the asset from the registry. An earlier AssetDeleted makes the late event of
+			// the save log a warning.
 			ResetLoaders(Package);
 			IFileManager::Get().Delete(*Filename, false, true, true);
 		}

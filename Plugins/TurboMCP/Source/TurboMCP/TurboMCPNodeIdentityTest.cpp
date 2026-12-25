@@ -149,12 +149,13 @@ bool FTurboMCPNodeIdentityTest::RunTest(const FString& Parameters)
     TurboMCPReportScope::FSelection Scope;
     TestTrue(TEXT("A box scope finds the box"), TurboMCPReportScope::Resolve(Outer, TEXT("box:abcdef"), Scope, SelectError) && Scope.Nodes.Contains(Second));
     TestFalse(TEXT("A node scope stays ambiguous"), TurboMCPReportScope::Resolve(Outer, TEXT("node:abcdef"), Scope, SelectError));
-    // Room for the move inside the box.
-    Second->NodePosY -= 100; Second->NodeWidth += 400; Second->NodeHeight += 300;
+    // The move takes an unboxed node only, so the box moves away from the node.
+    Second->NodePosX = Composite->NodePosX + 1000; Second->NodePosY = Composite->NodePosY - 200;
+    Second->NodeWidth = 1000; Second->NodeHeight = 800;
     const FString Moved = UTurboMCPPreviewToolset::PreviewTurboMCPGraphGroupMove(Asset, Outer->GetName(),
-        {TurboMCPNodeId::MakeForNode(Composite, true)}, 16, 0, TEXT("abcdef"));
+        {TurboMCPNodeId::MakeForNode(Composite, true)}, 1216, 0, TEXT("abcdef"));
     AddInfo(Moved);
-    TestTrue(TEXT("The destination box is found"), Moved.StartsWith(TEXT("preview: ")));
+    TestTrue(TEXT("The destination box is found: ") + Moved, Moved.StartsWith(TEXT("preview: ")));
     FTurboMCPGraphAppend::FCommentGrowth Growth;
     FString GrowthError;
     TestTrue(TEXT("The insertion container is found"), FTurboMCPGraphAppend::PlanInsertionComment(Outer, TEXT("abcdef"), {}, {}, Growth, GrowthError));

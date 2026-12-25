@@ -39,8 +39,8 @@ bool FTurboMCPEditNodeKeysTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Qualified positions control"),Positions(Full).StartsWith(TEXT("unchanged")));
     TestTrue(TEXT("Unique key copy preview"),Copy(Key).StartsWith(TEXT("would change")));
     TestTrue(TEXT("Qualified copy preview control"),Copy(Full).StartsWith(TEXT("would change")));
-    TestTrue(TEXT("Unique key tidy resolves"),Tidy(Key).StartsWith(TEXT("preview:")));
-    TestTrue(TEXT("Qualified tidy control resolves"),Tidy(Full).StartsWith(TEXT("preview:")));
+    TestTrue(TEXT("Unique key tidy resolves"),Tidy(Key).StartsWith(TEXT("ALREADY TIDY:")));
+    TestTrue(TEXT("Qualified tidy control resolves"),Tidy(Full).StartsWith(TEXT("ALREADY TIDY:")));
     TestTrue(TEXT("Unique key removal preview resolves"),Remove(Key).Contains(TEXT("preview (transient graph)")));
     TestTrue(TEXT("Qualified removal preview control"),Remove(Full).Contains(TEXT("preview (transient graph)")));
     B->NodeGuid=FGuid(0xAABBCC22,4,5,6);
