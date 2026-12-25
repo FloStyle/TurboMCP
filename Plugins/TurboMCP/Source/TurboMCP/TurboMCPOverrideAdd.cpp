@@ -21,6 +21,9 @@
 #include "TurboMCPDescribe.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "ScopedTransaction.h"
 #include "Editor.h"
 
 namespace
@@ -228,7 +231,7 @@ FString FTurboMCPOverrideAdd::RenderPreview(const FPlan& InPlan)
 	}
 
 	Out += TEXT("\n; Preview loads and inspects the Blueprint; it does not create the override, compile or save.");
-	Out += TEXT("\n; Edit may regenerate the skeleton and run editor callbacks; it uses engine-managed undo and does not perform a full compile or save.");
+	Out += TEXT("\n; Edit may regenerate the skeleton and run editor callbacks; it does not perform a full compile or save. One editor undo removes the override.");
 	return Out;
 }
 
@@ -259,6 +262,10 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 			*InPlan.ResolvedName.ToString(), *Existing->GetName()));
 	}
 
+	const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+	// The engine opens its own transaction, which has no TurboMCP context. The outer one makes one step that AssetUndo accepts.
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "AddOverride", "TurboMCP add override"), nullptr);
+	Blueprint->Modify();
 	FString Created;
 	FString Kind;
 
@@ -270,9 +277,8 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 
 		if (Node == nullptr)
 		{
-			return FString::Printf(
-				TEXT("error: the editor returned no event node for '%s'. Asset state was not verified or rolled back; inspect it with ReadTurboMCPOverrides before retrying."),
-				*InPlan.ResolvedName.ToString());
+			return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("the editor returned no event node for '%s'."),
+				*InPlan.ResolvedName.ToString()), FTurboMCPRollback::EndAndUndo());
 		}
 
 		Kind = TEXT("event");
@@ -286,14 +292,17 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 
 		if (Graph == nullptr)
 		{
-			return FString::Printf(
-				TEXT("error: the editor returned no function graph for '%s'. Asset state was not verified or rolled back; inspect it with ReadTurboMCPOverrides before retrying."),
-				*InPlan.ResolvedName.ToString());
+			return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("the editor returned no function graph for '%s'."),
+				*InPlan.ResolvedName.ToString()), FTurboMCPRollback::EndAndUndo());
 		}
 
 		Kind = TEXT("function");
 		Created = FString::Printf(TEXT("graph '%s'"), *Graph->GetName());
 	}
+
+	FString Failure;
+	if (FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+		return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 
 	// Verify registration through the editor list independently of the creation return value.
 	bool bNowImplemented = false;
@@ -326,7 +335,7 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 	}
 
 	Out += TEXT("\nThe override has no user-authored body. Connect the intended behavior, inspect parent-call requirements, and tidy the affected nodes before compiling. Creation does not prove runtime behavior.");
-	Out += TEXT("\n; The change is in memory and is not saved. Review it, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
+	Out += TEXT("\n; The change is in memory and is not saved. One editor undo removes the override. Review it, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
 
 	return Out;
 }
