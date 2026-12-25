@@ -131,6 +131,14 @@ public:
 	 */
 	static TArray<FString> BaselineCompileErrors(UMaterial* InMaterial);
 
+	/**
+	 * Why an edit of this material or material instance must not start while its asset editor is open.
+	 *
+	 * The editor holds its own copy and writes that copy over the asset later, so the edit would be lost
+	 * without a message. Empty when no editor has the asset open.
+	 */
+	static FString OpenEditorRefusal(const UObject* InAsset);
+
 	/** `R-MAT-LABELS`. */
 	static FString RenderLabels(const FPlan& InPlan);
 

@@ -451,6 +451,10 @@ FString FTurboMCPMaterialTidy::RenderPreview(const FPlan& InPlan)
 
 	Out += TEXT("\n; Preview loads the material but does not compile, apply layout or save. ")
 		TEXT("It does not prove identical rendered output.");
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		Out += TEXT("\n; The edit is refused at this time: ") + Open;
+	}
 	return Out;
 }
 
@@ -473,6 +477,11 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
 		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing changed.");
+
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
+	}
 
 	const FString WiringBefore = ConnectionSnapshot(Current, false);
 	const TArray<FString> CompileErrorsBefore = FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);

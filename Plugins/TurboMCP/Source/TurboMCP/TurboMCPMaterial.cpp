@@ -9,6 +9,7 @@
 #include "TurboMCPMaterialInstance.h"
 
 #include "Containers/UnrealString.h"
+#include "Editor.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComment.h"
@@ -27,6 +28,7 @@
 #include "SceneTypes.h"
 #include "Misc/Guid.h"
 #include "StaticParameterSet.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -697,6 +699,18 @@ TArray<FString> FTurboMCPMaterial::BaselineCompileErrors(UMaterial* InMaterial)
 	// The authored state is the same. Without this, the undo of the edit gives back a dirty package.
 	if (!bDirtyBefore) Package->SetDirtyFlag(false);
 	return Errors;
+}
+
+FString FTurboMCPMaterial::OpenEditorRefusal(const UObject* InAsset)
+{
+	UAssetEditorSubsystem* const Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	// The engine takes a mutable pointer and only compares it here.
+	IAssetEditorInstance* const Open = Editors && InAsset
+		? Editors->FindEditorForAsset(const_cast<UObject*>(InAsset), /*bFocusIfOpen=*/false) : nullptr;
+	return Open == nullptr ? FString() : FString::Printf(
+		TEXT("%s is open in the %s. That editor holds its own copy, and its next change, apply or save overwrites ")
+		TEXT("this edit. Apply or save the changes there, close the asset editor, then call again."),
+		*InAsset->GetPathName(), *Open->GetEditorName().ToString());
 }
 
 bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,

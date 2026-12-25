@@ -12,12 +12,15 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionReroute.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPMaterialBlocks.h"
 #include "TurboMCPMaterialLabelsPromote.h"
 #include "TurboMCPMaterialTidy.h"
+#include "Engine/Texture2D.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -296,6 +299,107 @@ bool FTurboMCPMaterialDeletedNodeUndoTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The injected failure is reported"), Failed.StartsWith(TEXT("FAILED")));
     CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
     TestEqual(TEXT("A failed edit and garbage collection keep each deleted node and link"), State(), Before);
+    return !HasAnyErrors();
+}
+
+// A material editor and an instance editor hold their own copy and write it over the asset later. Each edit must refuse
+// while the editor is open, and must work after the editor closes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialOpenEditorTest,
+    "TurboMCP.Material.OpenEditorRefusal",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPMaterialOpenEditorTest::RunTest(const FString& Parameters)
+{
+    UAssetEditorSubsystem* Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+    if (!TestNotNull(TEXT("Asset editor subsystem"), Editors)) return false;
+    UTexture2D* Original = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+    UTexture2D* Replacement = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"));
+    if (!TestNotNull(TEXT("Original texture"), Original) || !TestNotNull(TEXT("Replacement texture"), Replacement)) return false;
+    if (!TestTrue(TEXT("Both textures use the color sampler"), Original->SRGB && Replacement->SRGB)) return false;
+
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialOpenEditor_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_OpenEditor"), RF_Public | RF_Standalone | RF_Transactional);
+    UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Package, TEXT("MI_OpenEditor"), RF_Public | RF_Standalone | RF_Transactional);
+    ON_SCOPE_EXIT
+    {
+        for (UObject* Asset : {static_cast<UObject*>(Instance), static_cast<UObject*>(Material)})
+        {
+            Editors->CloseAllEditorsForAsset(Asset);
+            Asset->ClearFlags(RF_Public | RF_Standalone);
+            Asset->MarkAsGarbage();
+        }
+        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+        Package->MarkAsGarbage();
+    };
+    Material->MaterialDomain = MD_UI;
+    FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
+    auto Add = [&](UMaterialExpression* Expression, int32 X)
+    {
+        Expression->Material = Material;
+        Expression->MaterialExpressionGuid = FGuid::NewGuid();
+        Expression->MaterialExpressionEditorX = X;
+        Collection.AddExpression(Expression);
+    };
+    auto* Sample = NewObject<UMaterialExpressionTextureSampleParameter2D>(Material, NAME_None, RF_Transactional);
+    Sample->ParameterName = TEXT("Surface");
+    Sample->Texture = Original;
+    Sample->SamplerType = SAMPLERTYPE_Color;
+    Add(Sample, 0);
+    UMaterialExpressionAdd* Readers[2];
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        auto* Box = NewObject<UMaterialExpressionComment>(Material, NAME_None, RF_Transactional);
+        Box->Material = Material;
+        Box->MaterialExpressionEditorX = 400 + Index * 700; Box->MaterialExpressionEditorY = -100;
+        Box->SizeX = 600; Box->SizeY = 600;
+        Collection.AddComment(Box);
+        Readers[Index] = NewObject<UMaterialExpressionAdd>(Material, NAME_None, RF_Transactional);
+        Add(Readers[Index], Box->MaterialExpressionEditorX + 50);
+        Readers[Index]->A.Connect(0, Sample);
+    }
+    Readers[1]->B.Connect(0, Readers[0]);
+    Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Readers[1]);
+    Material->PostEditChange();
+    Instance->SetParentEditorOnly(Material);
+    Instance->PostEditChange();
+
+    const FString Asset = Material->GetPathName();
+    const TPair<const TCHAR*, TFunction<FString(bool)>> Tools[] = {
+        {TEXT("Tidy"), [&](bool bEdit) { return bEdit ? UTurboMCPEditToolset::EditTurboMCPMaterialTidy(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialTidy(Asset); }},
+        {TEXT("Blocks"), [&](bool bEdit) { return bEdit ? UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialBlocks(Asset); }},
+        {TEXT("LabelPromote"), [&](bool bEdit) { return bEdit ? UTurboMCPEditToolset::EditTurboMCPMaterialLabelPromote(Asset) : UTurboMCPPreviewToolset::PreviewTurboMCPMaterialLabelPromote(Asset); }}};
+    const TArray<FString> Assignment = {TEXT("Surface = ") + Replacement->GetPathName()};
+    const FString Notice = TEXT("close the asset editor");
+    auto State = [&]()
+    {
+        return FString::Printf(TEXT("nodes=%d x=%d a=%s overrides=%d"), Material->GetExpressions().Num(), Readers[0]->MaterialExpressionEditorX,
+            *GetNameSafe(Readers[0]->A.Expression), Instance->TextureParameterValues.Num());
+    };
+    const FString Before = State();
+    for (const auto& Tool : Tools)
+        TestFalse(FString(Tool.Key) + TEXT(": no notice while no editor is open"), Tool.Value(false).Contains(Notice));
+
+    if (!TestTrue(TEXT("The material editor opens"), Editors->OpenEditorForAsset(Material) && Editors->FindEditorForAsset(Material, false))) return false;
+    for (const auto& Tool : Tools)
+    {
+        const FString Planned = Tool.Value(false);
+        TestTrue(FString(Tool.Key) + TEXT(": the preview still works and gives the notice"), Planned.StartsWith(TEXT("preview:")) && Planned.Contains(Notice));
+        const FString Edit = Tool.Value(true);
+        AddInfo(Edit);
+        TestTrue(FString(Tool.Key) + TEXT(": the edit refuses and names the editor"), Edit.StartsWith(TEXT("error:")) && Edit.Contains(Notice) && Edit.Contains(TEXT("MaterialEditor")));
+        TestEqual(FString(Tool.Key) + TEXT(": the refused edit changes nothing"), State(), Before);
+    }
+    Editors->CloseAllEditorsForAsset(Material);
+
+    if (!TestTrue(TEXT("The instance editor opens"), Editors->OpenEditorForAsset(Instance) && Editors->FindEditorForAsset(Instance, false))) return false;
+    const FString Refused = UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Instance->GetPathName(), Assignment);
+    AddInfo(Refused);
+    TestTrue(TEXT("The instance edit refuses and names the editor"), Refused.StartsWith(TEXT("error:")) && Refused.Contains(Notice) && Refused.Contains(TEXT("MaterialInstanceEditor")));
+    TestEqual(TEXT("The refused instance edit changes nothing"), State(), Before);
+    Editors->CloseAllEditorsForAsset(Instance);
+
+    TestTrue(TEXT("The instance edit works after the editor closes"), UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(Instance->GetPathName(), Assignment).StartsWith(TEXT("changed:")));
+    TestTrue(TEXT("The material edit works after the editor closes"), Tools[1].Value(true).StartsWith(TEXT("changed:")));
     return !HasAnyErrors();
 }
 #endif

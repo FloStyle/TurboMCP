@@ -15,6 +15,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialInstance.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPToolError.h"
@@ -207,6 +208,8 @@ FString UTurboMCPEditToolset::EditTurboMCPMaterialInstanceSet(const FString& Ass
     }
     if (Pending.IsEmpty())
         return FString::Printf(TEXT("unchanged: %s already stores all %d requested texture override(s); no compile or save was requested."), *Resolved.ObjectPath, Planned.Num());
+    if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(Instance); !Open.IsEmpty())
+        return TEXT("error: ") + Open + TEXT(" Nothing was written.");
     const int32 ChangedCount = Pending.Num();
     // The copy is the rollback reference: an undo return value does not prove restoration.
     const TArray<FTextureParameterValue> Original = Instance->TextureParameterValues;
