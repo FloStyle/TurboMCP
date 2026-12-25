@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPGraphFixBackward.h"
+#include "Algo/Count.h"
 #include "TurboMCPTransactionGuard.h"
 #include "K2Node_ExecutionSequence.h"
 #include "TurboMCPGraphTidy.h"
@@ -40,15 +41,6 @@
 namespace
 {
 	/**
-	 * `RowTolerance`: how far two top edges may differ and still count as ONE ROW.
-	 *
-	 * A band rather than equality, because hand-laid graphs and the engine's own arrange tool both leave
-	 * rows a few units out. The tolerance is only how a row is RECOGNISED, so an already-aligned pair is
-	 * not needlessly rewritten; a planned move sets the Y EXACTLY equal, which is what T-LAY-9 asks for.
-	 */
-	constexpr double RowTolerance = 8.0;
-
-	/**
 	 * `HorizontalNodeGap`: the clearance left to the right of a node when placing the next one.
 	 *
 	 * Taken from `P/E-GRAPH-TIDY`'s own constant rather than chosen again, so the two passes place a
@@ -79,27 +71,11 @@ namespace
 	 */
 	constexpr int32 MaxPureChain = 8;
 
-    // Retained for legacy summary fields. Planning now requires measured bounds.
-
-	constexpr double FallbackNodeExtent = 48.0;
-
-	/**
-	 * THE PLANNED EXTENT OF A NODE: what it was measured at, or the documented fallback.
-	 *
-	 * ONE PLACE, because the fallback has to be chosen identically by the spacer, the overlap guard and
-	 * the measure. It was four separate copies of `X.Width` before, and the BEFORE/AFTER distinction
-	 * above is exactly what those copies got wrong.
-	 *
-	 * `FNode::Width` itself STAYS RAW so that the before-measurement is the same quantity
-	 * `L-LAYOUT-REPORT` reports; this is the accessor for "how big will this node be once written".
-	 */
-	double PlannedExtent(double InMeasured, double InFallback = FallbackNodeExtent)
-	{
-		return InMeasured > 0.0 ? InMeasured : InFallback;
-	}
-
 	/** How many refusals the preview prints before it caps (`P6`). */
 	constexpr int32 MaxListedRefusals = 20;
+
+	/** How many moves the preview prints before it caps. */
+	constexpr int32 MaxListedMoves = 60;
 
 	/** How many keys a capped list NAMES. The count printed beside it is the total, and the report
 	 *  says when the two differ - a capped list printed as though it were complete is a wrong count. */
@@ -193,60 +169,6 @@ namespace
         Out.Graph = Graph;
         return true;
     }
-
-	/**
-	 * WHERE A PIN IS, COMPUTED FROM POSITIONS THIS PASS OWNS.
-	 *
-	 * `FTurboMCPLayoutReport::PinPosition` cannot be called on a PLANNED layout, because it reads
-	 * `NodePosX`/`NodePosY` off the live node and this pass measures a layout it has not written yet -
-	 * and `RenderPreview` must not write anything. So the arithmetic is mirrored here, line for line:
-	 * the output edge is `NodePosX + NodeWidth`, the input edge is `NodePosX`, and the row is
-	 * `NodePosY + PinRowSpacing * (index + 1)` with the index counted PER DIRECTION.
-	 *
-	 * THE DUPLICATION IS DELIBERATE AND IT IS CHECKED. A copied formula is exactly the thing this
-	 * project keeps getting bitten by, so `Tools/test-graph-fix-backward.py` cross-checks the resulting
-	 * wire length against `L-LAYOUT-REPORT`'s own number on a graph the pass has not touched. If the two
-	 * ever disagree, the check goes red rather than the disagreement surviving unread.
-	 */
-
-	/**
-	 * The logical pin at the far end of a link, seen THROUGH any knots.
-	 *
-	 * WHY THIS EXISTS, AND IT IS A MEASURED LESSON FROM THE KNOT PASS. A wire routed through a knot is
-	 * two stubs, and measuring each stub measures a route that no caller thinks of as the wire. The
-	 * knot pass made exactly this mistake: it placed a knot correctly, measured `7 -> 7` because it was
-	 * counting stubs instead of the logical route, and ROLLED BACK a pass that had worked. A measure
-	 * that cannot see its own improvement is worse than no measure.
-	 */
-	UEdGraphPin* ThroughKnots(UEdGraphPin* InPin, int32 InDepth = 0)
-	{
-		if (InPin == nullptr || InDepth > 8)
-		{
-			return InPin;
-		}
-
-		UEdGraphNode* Owner = InPin->GetOwningNodeUnchecked();
-		if (!IsKnot(Owner))
-		{
-			return InPin;
-		}
-
-		// A knot has exactly one input and one output, but the arrays are read defensively because the
-		// pins of a knot built headlessly are empty until something allocates them.
-		for (UEdGraphPin* Next : InPin->LinkedTo)
-		{
-			if (Next == nullptr)
-			{
-				continue;
-			}
-			UEdGraphPin* Far = ThroughKnots(Next, InDepth + 1);
-			if (Far != nullptr && Far != InPin)
-			{
-				return Far;
-			}
-		}
-		return InPin;
-	}
 
 	/** Every key in a plan, so a lookup by key is not a linear scan per node. */
 	struct FIndex
@@ -379,34 +301,17 @@ namespace
 			UEdGraphNode* const* Found = ByKey.Find(InKey);
 			return Found != nullptr ? *Found : nullptr;
 		}
-
-		/** The node that owns a pin, or null. Used where a link has to be traced back to a node. */
-		bool IsOwnedBy(const UEdGraphNode* InNode, const UEdGraphNode* InOwner) const
-		{
-			return InNode != nullptr && InNode == InOwner;
-		}
 	};
 
 
-	/**
-	 * The planned rectangle of a node, which every guard is decided against.
-	 *
-	 * THE FALLBACK BELONGS HERE, because this rectangle describes the PLANNED layout and a planned node
-	 * has no measured size until it is written. Every guard that overlaps or spaces nodes reads this, so
-	 * without the substitution a node would be a point and two nodes could be "adjacent" while occupying
-	 * the same place.
-	 *
-	 * The substitution is NOT made in `FNode::Width`, which stays raw so that the BEFORE measurement is
-	 * the same quantity `L-LAYOUT-REPORT` reports. See `PlannedWireLength` for why that distinction is
-	 * load-bearing rather than a detail.
-	 */
+	/** The planned rectangle of a node, which every guard is decided against. */
 	FTurboMCPLayoutReport::FRect PlannedRect(const FTurboMCPGraphFixBackward::FNode& InNode)
 	{
 		FTurboMCPLayoutReport::FRect Rect;
 		Rect.MinX = InNode.PlannedX;
 		Rect.MinY = InNode.PlannedY;
-		Rect.MaxX = InNode.PlannedX + PlannedExtent(InNode.Width);
-		Rect.MaxY = InNode.PlannedY + PlannedExtent(InNode.Height);
+		Rect.MaxX = InNode.PlannedX + InNode.Width;
+		Rect.MaxY = InNode.PlannedY + InNode.Height;
 		return Rect;
 	}
 
@@ -452,8 +357,7 @@ namespace
 	 * the measure would then be comparing something other than the planned layout - which is worse than
 	 * an honest refusal, because the number would look authoritative.
 	 *
-	 * `InBoxRects` is indexed by the node's own `BoxIndex`; a node in no box has no constraint and may
-	 * move anywhere, subject to the overlap guard.
+	 * A node in no box may move anywhere outside the boxes, subject to the overlap guard.
 	 */
 	bool MoveStaysInsideItsBox(const FTurboMCPGraphFixBackward::FNode& InMoved,
 		const TArray<FTurboMCPLayoutReport::FRect>& InBoxRects)
@@ -476,8 +380,7 @@ namespace
 	/** Records a move on the plan AND applies it to the planned position, so the next rule sees it. */
 	void CommitMove(FTurboMCPGraphFixBackward::FPlan& InOutPlan,
 		TArray<FTurboMCPGraphFixBackward::FNode>& InOutNodes, int32 InNodeIndex,
-		const FString& InRule, double InToX, double InToY, const FString& InReason,
-		bool bInPushed)
+		const FString& InRule, double InToX, double InToY, const FString& InReason)
 	{
 		if (!InOutNodes.IsValidIndex(InNodeIndex))
 		{
@@ -494,28 +397,38 @@ namespace
 		Move.FromY = Node.Y;
 		Move.ToX = InToX;
 		Move.ToY = InToY;
-		Move.bPushed = bInPushed;
 		Move.Reason = InReason;
 
 		InOutPlan.Moves.Add(Move);
 
 		Node.PlannedX = InToX;
 		Node.PlannedY = InToY;
-
-		++InOutPlan.NodesMoved;
-		if (bInPushed)
-		{
-			++InOutPlan.PushedMoved;
-		}
 	}
 
 	/** Appends a refusal, capped so a large graph cannot produce an unbounded answer (`P6`). */
 	void AddRefusal(FTurboMCPGraphFixBackward::FPlan& InOutPlan, const FString& InRefusal)
 	{
+		++InOutPlan.RefusalCount;
 		if (InOutPlan.Refusals.Num() < MaxListedRefusals)
 		{
 			InOutPlan.Refusals.Add(InRefusal);
 		}
+	}
+
+	/** The refusals of a plan with their total, or an empty text. */
+	FString RenderRefusals(const FTurboMCPGraphFixBackward::FPlan& InPlan)
+	{
+		if (InPlan.RefusalCount == 0) return FString();
+		FString Out = FString::Printf(TEXT("\n    refused (%d):"), InPlan.RefusalCount);
+		for (const FString& Refusal : InPlan.Refusals)
+		{
+			Out += FString::Printf(TEXT("\n      %s"), *Refusal);
+		}
+		if (InPlan.RefusalCount > InPlan.Refusals.Num())
+		{
+			Out += FString::Printf(TEXT("\n      (%d more not listed)"), InPlan.RefusalCount - InPlan.Refusals.Num());
+		}
+		return Out;
 	}
 }
 
@@ -593,11 +506,6 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		Read.ClassName = Node->GetClass()->GetName();
 		Read.X = static_cast<double>(Node->NodePosX);
 		Read.Y = static_cast<double>(Node->NodePosY);
-		// MEASURED IS WHAT THE ENGINE SAID; WIDTH IS WHAT THIS PASS WILL USE. The pair is kept separate
-		// because the before-measurement must agree with `L-LAYOUT-REPORT`, which reads `NodeWidth` raw,
-		// while the layout guards need a node to have AREA. See `FNode::MeasuredWidth`.
-		Read.MeasuredWidth = static_cast<double>(Node->NodeWidth);
-		Read.MeasuredHeight = static_cast<double>(Node->NodeHeight);
         const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(Node);
         Read.Width = Size.X;
         Read.Height = Size.Y;
@@ -646,134 +554,22 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 
 	const FIndex Index = BuildIndex(Nodes);
 
-	// ---- 2. READ THE BOXES, AND RESOLVE NESTING GEOMETRICALLY --------------------------------
-	//
-	// MEMBERSHIP IS THE EDITOR'S OWN RULE, and there is exactly ONE copy of it in this plugin:
-	// `FTurboMCPComment::MembersOf`, promoted to public for this reuse. The engine's own
-	// `GetNodesUnderComment` returns a CACHE filled from RENDERED widgets and is EMPTY headlessly, so it
-	// cannot be used here. Two copies of a membership rule agree until one of them is changed.
-	//
-	// The parent is resolved GEOMETRICALLY rather than from `NodeDepth` (`D-LAY-3`): a stored field can
-	// disagree with geometry, and geometry cannot disagree with itself.
+	// ---- 2. READ THE BOXES -------------------------------------------------------------------
 	TArray<FTurboMCPLayoutReport::FRect> BoxRects;
+	for (const UEdGraphNode* Node : Graph->Nodes)
 	{
-		for (UEdGraphNode* Node : Graph->Nodes)
-		{
-			UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
-			if (Comment == nullptr)
-			{
-				continue;
-			}
-
-			FBox Box;
-			Box.Key = KeyOf(Comment);
-			Box.Text = Comment->GetNodeTitle(ENodeTitleType::ListView).ToString();
-			Box.Depth = Comment->CommentDepth;
-
-			// EXACTLY ONE COPY OF THE MEMBERSHIP RULE IS CALLED HERE. The keys it answers are turned back
-			// into indices rather than compared geometrically a second time.
-			TArray<FString> MemberKeys;
-			FTurboMCPComment::MembersOf(Comment, MemberKeys);
-			for (const FString& MemberKey : MemberKeys)
-			{
-				const int32 MemberIndex = IndexOfKey(Index, MemberKey);
-				if (MemberIndex != INDEX_NONE && !Nodes[MemberIndex].bIsComment)
-				{
-					Box.MemberIndices.Add(MemberIndex);
-				}
-			}
-
-			FTurboMCPLayoutReport::FRect Rect;
-			Rect.MinX = static_cast<double>(Comment->NodePosX);
-			Rect.MinY = static_cast<double>(Comment->NodePosY) + FTurboMCPComment::TitleBarHeight;
-			Rect.MaxX = static_cast<double>(Comment->NodePosX + Comment->NodeWidth);
-			Rect.MaxY = static_cast<double>(Comment->NodePosY + Comment->NodeHeight);
-
-			BoxRects.Add(Rect);
-			OutPlan.Boxes.Add(MoveTemp(Box));
-		}
-
-		// THE TIGHTEST BOX WINS (`D-LAY-2`). Geometry alone says a node inside INNER is inside OUTER too,
-		// so the choice is made on AREA: the smallest box containing the node is the most specific
-		// statement about it, and the most specific statement should win. A tie is broken by the later
-		// box so the answer is deterministic rather than dependent on iteration order.
-		for (FNode& Node : Nodes)
-		{
-			if (Node.bIsComment)
-			{
-				continue;
-			}
-
-			// The rectangle comes from the node itself, read once here rather than searched for: the
-			// node list was built in the same order as `Graph->Nodes`, but the KEY is what identifies a
-			// node, so the rectangle is read from the same source the read loop used.
-			FTurboMCPLayoutReport::FRect NodeRect;
-			if (UEdGraphNode* Self = Cache.Find(Node.Key))
-			{
-				NodeRect = RectOf(Self);
-			}
-
-			double BestArea = TNumericLimits<double>::Max();
-			for (int32 BoxIndex = 0; BoxIndex < BoxRects.Num(); ++BoxIndex)
-			{
-				const FTurboMCPLayoutReport::FRect& Box = BoxRects[BoxIndex];
-				const bool bInside = NodeRect.MinX >= Box.MinX && NodeRect.MaxX <= Box.MaxX
-					&& NodeRect.MinY >= Box.MinY && NodeRect.MaxY <= Box.MaxY;
-				if (!bInside)
-				{
-					continue;
-				}
-				const double Area = (Box.MaxX - Box.MinX) * (Box.MaxY - Box.MinY);
-				if (Area <= BestArea)
-				{
-					BestArea = Area;
-					Node.BoxIndex = BoxIndex;
-				}
-			}
-		}
-
-		for (int32 BoxIndex = 0; BoxIndex < OutPlan.Boxes.Num(); ++BoxIndex)
-		{
-			const FTurboMCPLayoutReport::FRect& Inner = BoxRects[BoxIndex];
-			double BestArea = TNumericLimits<double>::Max();
-			for (int32 OtherIndex = 0; OtherIndex < BoxRects.Num(); ++OtherIndex)
-			{
-				if (OtherIndex == BoxIndex)
-				{
-					continue;
-				}
-				const FTurboMCPLayoutReport::FRect& Outer = BoxRects[OtherIndex];
-				const bool bContains = Inner.MinX >= Outer.MinX && Inner.MaxX <= Outer.MaxX
-					&& Inner.MinY >= Outer.MinY && Inner.MaxY <= Outer.MaxY;
-				if (!bContains)
-				{
-					continue;
-				}
-				const double Area = (Outer.MaxX - Outer.MinX) * (Outer.MaxY - Outer.MinY);
-				if (Area < BestArea)
-				{
-					BestArea = Area;
-					OutPlan.Boxes[BoxIndex].ParentIndex = OtherIndex;
-				}
-			}
-		}
+		if (!IsComment(Node)) continue;
+		FTurboMCPLayoutReport::FRect& Rect = BoxRects.AddDefaulted_GetRef();
+		Rect.MinX = Node->NodePosX;
+		Rect.MinY = Node->NodePosY + FTurboMCPComment::TitleBarHeight;
+		Rect.MaxX = Node->NodePosX + Node->NodeWidth;
+		Rect.MaxY = Node->NodePosY + Node->NodeHeight;
 	}
+	OutPlan.BoxCount = BoxRects.Num();
 
 	// ---- 3. THE MEASURE, TAKEN BEFORE ANYTHING IS PLANNED -------------------------------------
 	//
-	// Both numbers come from the SAME function, so they are comparable. The definition is the report's:
-	// straight distance between linked pin positions, with a route through a knot measured as the one
-	// logical wire it is.
-	// BEFORE AND AFTER MUST USE THE SAME GEOMETRY, OR THE COMPARISON IS MEANINGLESS - and getting this
-	// wrong made the pass believe it had IMPROVED A GRAPH WHERE NOTHING NEEDED REPAIRING, which would
-	// have rewritten a good graph for no reason. Measured on SaneProbe, with the two call sites
-	// disagreeing:
-	//
-	//     before 402 (fallback extent)  vs  after 450 (raw width)  ->  "changed:" on a clean graph
-	//
-	// Both now use the fallback extent, so both describe the SAME graph and the only thing that differs
-	// is where the nodes are. `RenderPreview` states which geometry it used: when the engine has measured
-	// every node the fallback is never applied and the number is exactly `L-LAYOUT-REPORT`'s.
+	// One function gives both numbers, so they are comparable. Each segment of a rerouted wire counts.
 	OutPlan.WireLengthBefore = PlannedWireLength(Graph, Nodes, Index);
 
 	// ---- 4. R1: AN EXEC WIRE THAT RUNS BACKWARD -----------------------------------------------
@@ -796,16 +592,10 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				continue;
 			}
 
-			for (UEdGraphPin* Link : Pin->LinkedTo)
+			for (const UEdGraphPin* Far : FTurboMCPLayoutReport::TargetsThroughReroutes(*Pin))
 			{
-				if (Link == nullptr)
-				{
-					continue;
-				}
-
-				UEdGraphPin* Far = ThroughKnots(Link);
-				UEdGraphNode* FarOwner = Far != nullptr ? Far->GetOwningNodeUnchecked() : nullptr;
-				if (FarOwner == nullptr || IsComment(FarOwner) || IsKnot(FarOwner))
+				const UEdGraphNode* FarOwner = Far->GetOwningNodeUnchecked();
+				if (FarOwner == nullptr || FTurboMCPGraphTidy::IsControlFeedbackInput(Far))
 				{
 					continue;
 				}
@@ -831,7 +621,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				const FNode& Source = Nodes[SourceIndex];
 				FNode& Target = Nodes[TargetIndex];
 
-				const double ToX = Source.PlannedX + PlannedExtent(Source.Width) + HorizontalNodeGap;
+				const double ToX = Source.PlannedX + Source.Width + HorizontalNodeGap;
 				const double ToY = Source.PlannedY;
 
 				// A move that changes nothing is not a move. This is what makes the "already correct"
@@ -950,123 +740,14 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
                 {
                     const FNode& Pure = Nodes[Entry.Key];
                     CommitMove(OutPlan, Nodes, Entry.Key, TEXT("R1-pure"), Pure.PlannedX, Pure.PlannedY,
-                        TEXT("exclusive upstream producer carried with its consumer"), false);
+                        TEXT("exclusive upstream producer carried with its consumer"));
                     ++OutPlan.PureMoved;
                 }
 
 				CommitMove(OutPlan, Nodes, TargetIndex, TEXT("R1"), ToX, ToY,
 					FString::Printf(TEXT("it is fed by an exec wire from %s that runs backward"),
-						*Source.Key), /*bInPushed=*/false);
+						*Source.Key));
 			}
-		}
-	}
-
-	// ---- 5. R1's push: later nodes in the same row are moved along ----------------------------
-	//
-	// PROCESSED RIGHT TO LEFT, and that ordering IS the termination proof: each node's new X is computed
-	// from a position that is already final, so no node can push a node that has already been placed.
-	// The bound is the number of nodes in the row and the pass ASSERTS it rather than trusting it.
-	{
-		for (int32 MoveIndex = OutPlan.Moves.Num() - 1; MoveIndex >= 0; --MoveIndex)
-		{
-			if (OutPlan.Moves[MoveIndex].Rule != TEXT("R1"))
-			{
-				continue;
-			}
-
-			const FMove Moved = OutPlan.Moves[MoveIndex];
-			const int32 MovedIndex = IndexOfKey(Index, Moved.Key);
-			if (MovedIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			// The pushed set is built from the PLANNED positions, and the moved node's own planned
-			// rectangle is the obstacle.
-			const FTurboMCPLayoutReport::FRect Obstacle = PlannedRect(Nodes[MovedIndex]);
-
-			TArray<int32> Pushed;
-			for (int32 CandidateIndex = 0; CandidateIndex < Nodes.Num(); ++CandidateIndex)
-			{
-				const FNode& Candidate = Nodes[CandidateIndex];
-				if (Candidate.bIsComment || Candidate.bIsKnot || Candidate.bIsGetter
-					|| CandidateIndex == MovedIndex)
-				{
-					continue;
-				}
-				// Rule 1 of the pushed set: the same row, within tolerance.
-				if (FMath::Abs(Candidate.PlannedY - Obstacle.MinY) > RowTolerance)
-				{
-					continue;
-				}
-				// Rule 2: at or to the right of where the moved node WAS.
-				if (Candidate.X < Moved.FromX)
-				{
-					continue;
-				}
-				// Rule 3: it would overlap the planned obstacle.
-				if (!RectsOverlap(PlannedRect(Candidate), Obstacle))
-				{
-					continue;
-				}
-				Pushed.Add(CandidateIndex);
-			}
-
-			// DESCENDING by X, so the rightmost is placed first and each later one is computed from a
-			// position already fixed.
-			Pushed.Sort([&Nodes](const int32 A, const int32 B)
-			{
-				return Nodes[A].PlannedX > Nodes[B].PlannedX;
-			});
-
-			int32 PushDepth = 0;
-			for (const int32 CandidateIndex : Pushed)
-			{
-				FNode& Candidate = Nodes[CandidateIndex];
-
-				// WHICH NEIGHBOUR IT IS PUSHED PAST is the nearest already-placed node to its left in the
-				// row - which, after the sort, is the obstacle itself for the first, and the previous
-				// pushed node for the rest. That is what makes the sequence strictly increasing.
-				int32 LeftNeighbour = MovedIndex;
-				for (const int32 OtherIndex : Pushed)
-				{
-					if (OtherIndex == CandidateIndex)
-					{
-						continue;
-					}
-					if (Nodes[OtherIndex].PlannedX < Candidate.PlannedX
-						&& Nodes[OtherIndex].PlannedX > Nodes[LeftNeighbour].PlannedX)
-					{
-						LeftNeighbour = OtherIndex;
-					}
-				}
-
-				const FTurboMCPLayoutReport::FRect LeftRect = PlannedRect(Nodes[LeftNeighbour]);
-				const double ToX = LeftRect.MaxX + HorizontalNodeGap;
-
-				const double OldX = Candidate.PlannedX;
-				Candidate.PlannedX = ToX;
-
-				FString Blocker;
-				if (!MoveStaysInsideItsBox(Candidate, BoxRects)
-					|| !PlannedRectIsClear(Nodes, Candidate, Blocker))
-				{
-					Candidate.PlannedX = OldX;
-					AddRefusal(OutPlan, FString::Printf(
-						TEXT("%s: it would have been pushed along by %s but could not be placed (%s). "
-							"The push was refused rather than left overlapping."),
-						*Candidate.Key, *Moved.Key,
-						Blocker.IsEmpty() ? TEXT("it would change comment membership") : *Blocker));
-					continue;
-				}
-
-				++PushDepth;
-				CommitMove(OutPlan, Nodes, CandidateIndex, TEXT("R1-push"), ToX, Candidate.PlannedY,
-					FString::Printf(TEXT("pushed along by %s, which moved into its row"), *Moved.Key),
-					/*bInPushed=*/true);
-			}
-
-			OutPlan.MaxPushDepth = FMath::Max(OutPlan.MaxPushDepth, PushDepth);
 		}
 	}
 
@@ -1161,7 +842,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			if (Pin && Pin->Direction == EGPD_Input && !Pin->bHidden) ++StackIndex;
 		}
 
-		const double ToX = Consumer.PlannedX - PlannedExtent(Getter.Width) - GetterGap;
+		const double ToX = Consumer.PlannedX - Getter.Width - GetterGap;
 		const double ToY = Consumer.PlannedY + PinRowSpacing * StackIndex;
 
 		if (FMath::IsNearlyEqual(Getter.PlannedX, ToX, 0.01)
@@ -1198,8 +879,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 
 		++OutPlan.GettersMoved;
 		CommitMove(OutPlan, Nodes, GetterIndex, TEXT("R2"), ToX, ToY,
-			FString::Printf(TEXT("it sits under %s, the node that reads it"), *Consumer.Key),
-			/*bInPushed=*/false);
+			FString::Printf(TEXT("it sits under %s, the node that reads it"), *Consumer.Key));
 	}
 
 	// ---- 7. R3: a lone node parked at the origin ----------------------------------------------
@@ -1291,7 +971,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		++OutPlan.StraysFound;
 
 		const FNode& Target = Nodes[NearestIndex];
-		const double ToX = Target.PlannedX - PlannedExtent(Stray.Width) - HorizontalNodeGap;
+		const double ToX = Target.PlannedX - Stray.Width - HorizontalNodeGap;
 		const double ToY = Target.PlannedY;
 
 		if (FMath::IsNearlyEqual(Stray.PlannedX, ToX, 0.01)
@@ -1329,21 +1009,23 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		++OutPlan.StraysMoved;
 		CommitMove(OutPlan, Nodes, StrayIndex, TEXT("R3"), ToX, ToY,
 			FString::Printf(TEXT("it sits at the origin and its nearest link is %.0f units away"),
-				NearestDistance), /*bInPushed=*/false);
+				NearestDistance));
 	}
 
-    // Measurement was required before planning; reuse that geometry for pin alignment.
+    // Only a node that a rule moved is aligned. The caller did not ask to change the other nodes.
+    TSet<FString> MovedKeys;
+    for (const FMove& Move : OutPlan.Moves) MovedKeys.Add(Move.Key);
     // Alignment is conservative: preserve X, membership and collision guards.
     // Process exec from left to right, then pure producers from right to left.
     TArray<UEdGraphNode*> AlignNodes;
-    for (UEdGraphNode* N : Graph->Nodes) if (N && !N->IsA<UEdGraphNode_Comment>()) AlignNodes.Add(N);
+    for (UEdGraphNode* N : Graph->Nodes) if (N && MovedKeys.Contains(KeyOf(N))) AlignNodes.Add(N);
     AlignNodes.Sort([](const UEdGraphNode& A,const UEdGraphNode& B) { return A.NodePosX < B.NodePosX; });
     for (int32 Kind=0; Kind<2; ++Kind)
     for (int32 Step=0; Step<AlignNodes.Num(); ++Step)
     {
         UEdGraphNode* Live=AlignNodes[Kind?AlignNodes.Num()-1-Step:Step];
         const int32 I=IndexOfKey(Index,KeyOf(Live));
-        if (!Nodes.IsValidIndex(I) || Nodes[I].bUnreachable || Nodes[I].bIsKnot || Nodes[I].bIsPure != bool(Kind)) continue;
+        if (!Nodes.IsValidIndex(I) || Nodes[I].bIsPure != bool(Kind)) continue;
         FNode& N=Nodes[I]; const UEdGraphPin* Own=nullptr; const UEdGraphPin* Peer=nullptr;
         for (const UEdGraphPin* P : Live->Pins)
         {
@@ -1369,12 +1051,11 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
         N.PlannedY=ToY; FString Blocker;
         if (!MoveStaysInsideItsBox(N,BoxRects) || !PlannedRectIsClear(Nodes,N,Blocker))
         { N.PlannedY=OldY; AddRefusal(OutPlan,N.Key+TEXT(": pin alignment blocked by box or collision; kept previous placement")); continue; }
-        CommitMove(OutPlan,Nodes,I,TEXT("alignment"),N.PlannedX,ToY,TEXT("align first connected pins without moving box corners"),false);
+        CommitMove(OutPlan,Nodes,I,TEXT("alignment"),N.PlannedX,ToY,TEXT("align first connected pins without moving box corners"));
     }
 
 	// ---- 8. THE MEASURE ON THE PLANNED POSITIONS, AND THE ROLL-BACK DECISION ------------------
-	// AFTER is the layout AS PLANNED, whose nodes have no measured size until they are written, so the documented fallback applies.
-		OutPlan.WireLengthAfter = PlannedWireLength(Graph, Nodes, Index);
+	OutPlan.WireLengthAfter = PlannedWireLength(Graph, Nodes, Index);
 
 	// ALREADY CORRECT: the plan matches the graph as read, so there is nothing to write. Without this,
 	// a pass on a good graph would write identical numbers and honestly report `changed:`, which reads
@@ -1436,11 +1117,10 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			{
 				continue;
 			}
-			for (UEdGraphPin* Link : Pin->LinkedTo)
+			for (const UEdGraphPin* Far : FTurboMCPLayoutReport::TargetsThroughReroutes(*Pin))
 			{
-				UEdGraphPin* Far = ThroughKnots(Link);
-				UEdGraphNode* FarOwner = Far != nullptr ? Far->GetOwningNodeUnchecked() : nullptr;
-				if (FarOwner == nullptr || IsComment(FarOwner) || IsKnot(FarOwner))
+				const UEdGraphNode* FarOwner = Far->GetOwningNodeUnchecked();
+				if (FarOwner == nullptr)
 				{
 					continue;
 				}
@@ -1497,17 +1177,16 @@ FString FTurboMCPGraphFixBackward::RenderPreview(const FPlan& InPlan)
 
 	// WHAT EACH RULE FOUND, INCLUDING THE RULES THAT FOUND NOTHING. A caller must be able to tell "no bad
 	// spot exists" from "the rule did not run".
-	const int32 R1Moved = InPlan.Moves.FilterByPredicate([](const FMove& Move) { return Move.Rule == TEXT("R1"); }).Num();
+	const int32 R1Moved = Algo::CountIf(InPlan.Moves, [](const FMove& Move) { return Move.Rule == TEXT("R1"); });
 	Out += FString::Printf(
-		TEXT("\n    R1 backward exec wires: %d found, %d consumer(s) would move, %d pushed along "
-			 "(longest push chain %d)"),
-		InPlan.BackwardExecFound, R1Moved, InPlan.PushedMoved, InPlan.MaxPushDepth);
+		TEXT("\n    R1 backward exec wires: %d found, %d consumer(s) would move"),
+		InPlan.BackwardExecFound, R1Moved);
 	Out += FString::Printf(TEXT("\n    R1 pure nodes carried with their consumer: %d"), InPlan.PureMoved);
 	Out += FString::Printf(TEXT("\n    R2 backward getters: %d found, %d would move"),
 		InPlan.BackwardGettersFound, InPlan.GettersMoved);
 	Out += FString::Printf(TEXT("\n    R3 lone nodes at the origin: %d found, %d would move"),
 		InPlan.StraysFound, InPlan.StraysMoved);
-	Out += FString::Printf(TEXT("\n    boxes: %d seen, 0 moved, 0 resized"), InPlan.Boxes.Num());
+	Out += FString::Printf(TEXT("\n    boxes: %d seen, 0 moved, 0 resized"), InPlan.BoxCount);
 
 	// THE DELIBERATE SHORTFALL, STATED. `P1` prefers an honest count to a silent omission, and a caller
 	// who was not told would reasonably assume every backward wire had been repaired.
@@ -1531,36 +1210,21 @@ FString FTurboMCPGraphFixBackward::RenderPreview(const FPlan& InPlan)
 		}
 	}
 
-	if (InPlan.Refusals.Num() > 0)
-	{
-		Out += FString::Printf(TEXT("\n    refused (%d):"), InPlan.Refusals.Num());
-		for (const FString& Refusal : InPlan.Refusals)
-		{
-			Out += FString::Printf(TEXT("\n      %s"), *Refusal);
-		}
-	}
+	Out += RenderRefusals(InPlan);
 
 	if (InPlan.Moves.Num() > 0)
 	{
 		Out += TEXT("\n    the moves, in the order they would be applied:");
-		for (const FMove& Move : InPlan.Moves)
+		for (const FMove& Move : MakeArrayView(InPlan.Moves).Left(MaxListedMoves))
 		{
 			Out += FString::Printf(TEXT("\n      %-9s %s %s (%.0f,%.0f) -> (%.0f,%.0f)  %s"),
 				*Move.Rule, *Move.Key, *Move.ClassName, Move.FromX, Move.FromY, Move.ToX, Move.ToY,
 				*Move.Reason);
 		}
-	}
-
-	// WHICH GEOMETRY THE NUMBERS WERE BUILT FROM. A pass may not silently substitute a size: a caller
-	// comparing this number with another tool's has to know whether the rectangles were measured.
-	if (InPlan.bUsedFallbackSizes)
-	{
-		Out += FString::Printf(
-			TEXT("\n    ; NOTE: at least one node has no MEASURED size, because NodeWidth and NodeHeight "
-				 "are written only when Slate draws a node. Those nodes were given a %.0f-unit square "
-				 "centred on their position, so this measurement is CONSERVATIVE rather than exact. Open "
-				 "the graph in the editor and run it again for the measured sizes."),
-			FallbackNodeExtent);
+		if (InPlan.Moves.Num() > MaxListedMoves)
+		{
+			Out += FString::Printf(TEXT("\n      (%d more moves not listed)"), InPlan.Moves.Num() - MaxListedMoves);
+		}
 	}
 
 	Out += TEXT("\n    ; the preview changes NOTHING. Call the edit to write it.");
@@ -1570,7 +1234,7 @@ FString FTurboMCPGraphFixBackward::RenderPreview(const FPlan& InPlan)
 FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 {
 	// THE DECISION WAS MADE IN `Plan`, AND THIS IS THE ONLY PLACE THAT HONOURS IT. A plan that would not
-	// improve the graph writes NOTHING AT ALL - and there is no rollback code path, because nothing was
+	// improve the graph writes NOTHING AT ALL - and there is no undo step, because nothing was
 	// done before the decision. That is what creating nothing buys: no node to destroy, no link to break,
 	// no box to move back.
 	if (!InPlan.bWouldApply)
@@ -1579,12 +1243,12 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 		{
 			return FString::Printf(
 				TEXT("unchanged: no supported safe movement planned in %s of %s. Inspect the preview for remaining findings and refusals. Estimated wire length %.0f -> %.0f"),
-				*InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireLengthAfter);
+				*InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireLengthAfter) + RenderRefusals(InPlan);
 		}
 
 		return FString::Printf(
 			TEXT("unchanged: %s would be no better (wire length %.0f -> %.0f), so NOTHING was written and the graph is exactly as it was."),
-			*InPlan.GraphName, InPlan.WireLengthBefore, InPlan.WireLengthAfter);
+			*InPlan.GraphName, InPlan.WireLengthBefore, InPlan.WireLengthAfter) + RenderRefusals(InPlan);
 	}
 
 	// RESOLVE THE GRAPH AGAIN. `Plan`'s work is done and the graph is looked up fresh for the write, so a
@@ -1690,22 +1354,11 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 		Read.Key = KeyOf(Node);
 		Read.X = static_cast<double>(Node->NodePosX);
 		Read.Y = static_cast<double>(Node->NodePosY);
-		// RAW, for the same reason as the plan-building pass: these nodes are read back to RE-MEASURE the
-		// graph as it exists after the rollback, so the number must be the quantity the report reports.
-		// The measured pair is kept for the measure and `Width`/`Height` carry the planned extent.
-		Read.MeasuredWidth = static_cast<double>(Node->NodeWidth);
-		Read.MeasuredHeight = static_cast<double>(Node->NodeHeight);
-		Read.Width = PlannedExtent(Read.MeasuredWidth);
-		Read.Height = PlannedExtent(Read.MeasuredHeight);
-		Read.bSizeFallback = Read.MeasuredWidth <= 0.0 || Read.MeasuredHeight <= 0.0;
 		Read.PlannedX = Read.X;
 		Read.PlannedY = Read.Y;
 		LiveNodes.Add(MoveTemp(Read));
 	}
 	const FIndex LiveIndex = BuildIndex(LiveNodes);
-	// THE ROLLBACK CHECK RE-MEASURES THE GRAPH AFTER THE UNDO, so it must use the SAME geometry as
-	// BEFORE - the fallback extent - or it would compare a number with a differently-measured number and
-	// report a rollback that failed when it worked, or one that worked when it failed.
 	const double ReMeasured = PlannedWireLength(Graph, LiveNodes, LiveIndex);
 
 	FString Out = FString::Printf(
@@ -1726,13 +1379,12 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 	Out += FString::Printf(TEXT("\n    remaining straight-segment crossings: %d%s (approximate, not rendered splines)"), RemainingLayout.WireCrossings, RemainingLayout.bCrossingsCapped ? TEXT("; capped at 2048 wires") : TEXT(""));
 	Out += TEXT("\n    scope: backward-wire repair only; not a whole-graph readability verdict.");
 
-	Out += FString::Printf(TEXT("\n    moved %d node(s), of which %d were pushed along"),
-		Written, InPlan.PushedMoved);
+	Out += FString::Printf(TEXT("\n    moved %d node(s)"), Written);
 	Out += FString::Printf(TEXT("\n    getters moved left of their consumer: %d"), InPlan.GettersMoved);
 	Out += FString::Printf(TEXT("\n    pure nodes carried with their consumer: %d"), InPlan.PureMoved);
 	Out += FString::Printf(TEXT("\n    lone nodes brought next to what they link to: %d"),
 		InPlan.StraysMoved);
-	Out += FString::Printf(TEXT("\n    boxes: %d seen, 0 moved, 0 resized"), InPlan.Boxes.Num());
+	Out += FString::Printf(TEXT("\n    boxes: %d seen, 0 moved, 0 resized"), InPlan.BoxCount);
 
 	if (InPlan.UncoveredDataWiresTotal > 0)
 	{
@@ -1740,6 +1392,8 @@ FString FTurboMCPGraphFixBackward::Apply(const FPlan& InPlan)
 			TEXT("\n    left alone: %d backward DATA wire(s) that stay backward in the layout that the edit writes"),
 			InPlan.UncoveredDataWiresTotal);
 	}
+
+	Out += RenderRefusals(InPlan);
 
 	// THE RE-MEASURE IS REPORTED BESIDE THE PLANNED ONE, and a mismatch is a WARNING rather than a
 	// silence, because it means a planned position did not survive the write.

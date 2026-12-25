@@ -4,13 +4,13 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
-#include "TurboMCPResult.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_MakeArray.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_CommutativeAssociativeBinaryOperator.h"
+#include "K2Node_PromotableOperator.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Misc/ScopeExit.h"
@@ -26,6 +26,13 @@ int32 OperandCount(UEdGraphNode* Node)
         int32 Count=0;
         for (const UEdGraphPin* Pin:Node->Pins) if (Pin && Pin->Direction==EGPD_Output && Pin->PinType.PinCategory==UEdGraphSchema_K2::PC_Exec) ++Count;
         return Count;
+    }
+    if (const auto* Promotable=Cast<UK2Node_PromotableOperator>(Node))
+    {
+        int32 Count=0;
+        for (const UEdGraphPin* Pin:Node->Pins) if (Pin && Pin->Direction==EGPD_Input && !Pin->ParentPin && Pin->PinName!=UEdGraphSchema_K2::PN_Self) ++Count;
+        // A comparison such as Equal has the same class, but it takes no more inputs. The count tells it from a full operator.
+        return Promotable->CanAddPin() || Count>3 ? Count : INDEX_NONE;
     }
     return INDEX_NONE;
 }
@@ -58,11 +65,12 @@ bool Grow(UBlueprint* BP,UEdGraphNode* Node,int32 Desired,FString& Added)
         if (auto* Array=Cast<UK2Node_MakeArray>(Node)) Array->AddInputPin();
         else if (auto* Sequence=Cast<UK2Node_ExecutionSequence>(Node)) Sequence->AddInputPin();
         else if (auto* Operator=Cast<UK2Node_CommutativeAssociativeBinaryOperator>(Node)) Operator->AddInputPin();
+        else if (auto* Promotable=Cast<UK2Node_PromotableOperator>(Node)) Promotable->AddInputPin();
         if (OperandCount(Node)!=Previous+1) return false;
     }
     for (const FPinBefore& Original:Before)
         if (!Node->Pins.Contains(Original.Pin) || Original.Pin->PinName!=Original.Name || Original.Pin->PinType!=Original.Type
-            || Original.Pin->DefaultValue!=Original.Default || Original.Pin->DefaultObject!=Original.Object
+            || !Original.Pin->DefaultValue.Equals(Original.Default, ESearchCase::CaseSensitive) || Original.Pin->DefaultObject!=Original.Object
             || !Original.Pin->DefaultTextValue.EqualTo(Original.Text) || Original.Pin->LinkedTo!=Original.Links) return false;
     TArray<FString> Names;
     for (UEdGraphPin* Pin:Node->Pins)
@@ -90,7 +98,7 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     UEdGraphNode* Node=TurboMCPGraphScratch::Find(Graph,NodeId,NodeError);
     if (!Node) return TEXT("unchanged\nrefused: ")+NodeError;
     const int32 Current=OperandCount(Node);
-    if (Current==INDEX_NONE) return TEXT("unchanged\nrefused: only Make Array, Sequence and associative operator nodes support this tool.");
+    if (Current==INDEX_NONE) return TEXT("unchanged\nrefused: only Make Array, Sequence and operator nodes with an Add Pin button (for example Add, Multiply, AND) support this tool.");
     if (Desired<Current) return TEXT("unchanged\nrefused: shrinking pins is not supported; existing links and values are preserved.");
     if (Desired==Current) return TEXT("unchanged\nThe node already has the requested pin count. No compile or save.");
     TurboMCPGraphScratch::FCopy Copy;
@@ -101,13 +109,12 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     const FString Report=FString::Printf(TEXT("pin count: %d -> %d\nadded pins: %s\nSequence counts output branches; arrays/operators count inputs. Existing pins, links and values are preserved. Compile separately before saving; no compile or save was requested."),Current,Desired,*Added);
     if (!Edit) return TEXT("unchanged\npreview (transient graph)\n")+Report;
     if (!GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo is unavailable.");
+    const FTurboMCPSourceSnapshot Snapshot(BP,Graph);
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP grow node pins")), nullptr);
     BP->Modify(); Graph->Modify(); Node->Modify();
     if (!Grow(BP,Node,Desired,Added))
     {
-        const bool Undone=FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return Undone?TEXT("error: pin growth failed; undo requested. Inspect the graph before retrying; restoration is not verified."):TurboMCPFail(ETurboMCPRefusal::EngineError,
-            TEXT("partial: pin growth failed and undo failed. Inspect the graph; do not save blindly."), ETurboMCPResultRollback::Failed);
+        return TEXT("error: pin growth failed\n")+Snapshot.FailureStatus(FTurboMCPRollback::EndAndUndo());
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
     Graph->NotifyGraphChanged();
