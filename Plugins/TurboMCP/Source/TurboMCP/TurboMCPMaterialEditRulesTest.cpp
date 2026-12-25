@@ -6,6 +6,7 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
+#include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -110,6 +111,34 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         for (const FString& Answer : {UTurboMCPReadToolset::ReadTurboMCPMaterialLoad(Asset, false, 0),
                 UTurboMCPReadToolset::ReadTurboMCPMaterialBlocks(Asset, 0), UTurboMCPReadToolset::ReadTurboMCPMaterialLabels(Asset)})
             TestTrue(TEXT("Collapsed graph: the reader reports it"), Answer.Contains(TEXT("1 collapsed graph(s)")));
+    }
+
+    // One input is part of a new label and of a reroute removal: the edit must succeed and remove the reroute.
+    {
+        FFixture Fixture;
+        Fixture.AddBox(-50, -50, 1200, 800, TEXT("Producer"));
+        Fixture.AddBox(1300, -50, 800, 800, TEXT("Consumer"));
+        auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(0, 0);
+        Value->ParameterName = TEXT("Channels");
+        auto* Reroute = Fixture.Add<UMaterialExpressionReroute>(400, 0);
+        Reroute->Input.Connect(1, Value);
+        auto* Near = Fixture.Add<UMaterialExpressionAdd>(700, 0);
+        Near->A.Connect(0, Reroute);
+        auto* Far = Fixture.Add<UMaterialExpressionAdd>(1500, 0);
+        Far->A.Connect(1, Value);
+        Far->B.Connect(0, Near);
+        const FString Asset = Fixture.Finish(Far);
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+        AddInfo(Edit);
+        TestTrue(TEXT("Label and reroute removal on one input succeed"), Edit.StartsWith(TEXT("changed:")));
+        TestFalse(TEXT("The reroute is gone"), Fixture.Material->GetExpressions().ContainsByPredicate(
+            [](const UMaterialExpression* Expression) { return Expression && Expression->IsA<UMaterialExpressionReroute>(); }));
+        for (const UMaterialExpressionAdd* Reader : {Near, Far})
+        {
+            const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reader->A.Expression);
+            TestTrue(TEXT("Each reader gets the original value through the label"),
+                Usage && Usage->Declaration && Usage->Declaration->Input.Expression == Value && Usage->Declaration->Input.OutputIndex == 1);
+        }
     }
 
     return !HasAnyErrors();
