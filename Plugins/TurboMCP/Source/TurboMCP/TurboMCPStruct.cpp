@@ -881,7 +881,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	}
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes. ")
-		TEXT("A new asset has no undo step; use EditTurboMCPAssetDelete to remove it.");
+		TEXT("A new asset has no undo step. EditTurboMCPAssetDelete can remove it only after a save.");
 
 	return OptionFailures.IsEmpty() ? Out
 		: TurboMCPFail(ETurboMCPRefusal::InvalidArgument, Out, ETurboMCPResultRollback::NotSupported);

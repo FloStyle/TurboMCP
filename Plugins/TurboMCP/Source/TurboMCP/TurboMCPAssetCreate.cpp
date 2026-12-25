@@ -124,7 +124,7 @@ FString CreateBlueprintAsset(bool Apply, const FString& ParentClass, const FStri
         + TEXT("\ngenerated class: ") + Blueprint->GeneratedClass->GetPathName()
         + TEXT("\ncompile status: ") + CompileState(Blueprint)
         + TEXT("\nUnsaved changes: ") + (Package->IsDirty() ? TEXT("yes") : TEXT("no"))
-        + TEXT(". No disk save was requested; creation undo is not guaranteed. Inspect the Blueprint before saving; do not automatically retry creation.");
+        + TEXT(". No disk save was requested; the new asset has no undo step. Inspect the Blueprint before saving; do not automatically retry creation.");
 }
 
 FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FString& PackagePath)

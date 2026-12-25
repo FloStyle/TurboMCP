@@ -339,7 +339,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		Out += FString::Printf(TEXT("\ndisplay names set: %d"), ShownAs);
 	}
 	Out += TEXT("\nThe asset is loaded but not saved; inspect the result before calling EditTurboMCPSave. ");
-	Out += TEXT("Unsaved changes will be lost when the editor closes. A new asset has no undo step; use EditTurboMCPAssetDelete to remove it.");
+	Out += TEXT("Unsaved changes will be lost when the editor closes. A new asset has no undo step. EditTurboMCPAssetDelete can remove it only after a save.");
 
 	return bVerified ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }
