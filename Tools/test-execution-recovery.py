@@ -133,6 +133,14 @@ with ResourceLocks(root/'locks',['shared-engine']):
         self.assertEqual(copy.read_bytes(),b'later work')
         self.assertEqual((self.content/'fixture').read_bytes(),b'original')
 
+    @unittest.skipUnless(os.name=='nt','Windows process query')
+    def test_recovery_ignores_a_reused_owner_process_id(self):
+        snapshot(self.repo,self.run)
+        with self.assertRaisesRegex(RuntimeError,'owner PID is alive'):self.recover(os.getpid(),'--execute')
+        # The live process then started after the run wrote its record, so it is another process.
+        os.utime(self.run/'owner.json',(0,1_000_000_000))
+        self.assertIn('RECOVERED',self.recover(os.getpid(),'--execute'))
+
     def test_completed_recovery_cannot_overwrite_later_work(self):
         snapshot(self.repo,self.run)
         restore(self.repo,self.run)

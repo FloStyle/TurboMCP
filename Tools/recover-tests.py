@@ -33,9 +33,11 @@ def main():
     # A run before the runner port records no port: its editor used the default port.
     port=int(owner.get('mcp_port',DEFAULT_MCP_PORT))
     with ResourceLocks(locks,['repo:'+canonical(ROOT),'engine:'+engine,'port:%d'%port]):
-        env=dict(os.environ,TMCP_RECOVERY_PID=str(int(owner['pid'])))
+        env=dict(os.environ,TMCP_RECOVERY_PID=str(int(owner['pid'])),TMCP_RECOVERY_RECORD=str(run/'owner.json'),
+                 TMCP_RECOVERY_MODULE=str(Path(__file__).with_name('ownership.ps1')))
         result=subprocess.run(['pwsh','-NoProfile','-Command',
-            "if(Get-Process -Id ([int]$env:TMCP_RECOVERY_PID) -ErrorAction SilentlyContinue){exit 9}"],env=env,timeout=20)
+            "$ErrorActionPreference='Stop'; . $env:TMCP_RECOVERY_MODULE; if(Test-TurboMCPRecordedProcessAlive "
+            "-ProcessId ([int]$env:TMCP_RECOVERY_PID) -RecordPath $env:TMCP_RECOVERY_RECORD){exit 9}"],env=env,timeout=60)
         if result.returncode:raise RuntimeError('Recorded owner PID is alive; recovery refused')
         preflight(engine,port)
         lease=ROOT/'.agent/turbo-mcp-lease.json'

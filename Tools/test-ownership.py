@@ -408,6 +408,18 @@ def main():
                    and field(payload, "McpPort") == 8000 and bool(field(payload, "FixtureDir")),
                    json.dumps({k: field(payload, k) for k in ("Project", "Engine", "McpPort")})[:150])
 
+        # A reused process id: the live process is this test, which is no editor.
+        held = json.loads(staged.read_text(encoding="utf-8"))
+        held["EditorPid"] = os.getpid()
+        staged.write_text(json.dumps(held), encoding="utf-8")
+        code, out = take_lease("owner-B", repo_project)
+        record("E03 a live process that the lease recorded blocks a second owner",
+               '"State":"held-by-editor"' in out, out.strip()[-200:])
+        os.utime(staged, (0, 1000000000))
+        code, out = take_lease("owner-B", repo_project)
+        record("E03 a process that started after the lease does not hold it",
+               '"Ok":true' in out, out.strip()[-200:])
+
         staged.write_text("this is not json", encoding="utf-8")
         code, out = ps_json(            "Get-TurboMCPLeaseConflict -RepoRoot $env:TMCPARG_REPO -OwnerId 'owner-C' -Project $env:TMCPARG_PROJECT "
             "| ConvertTo-Json -Compress",
