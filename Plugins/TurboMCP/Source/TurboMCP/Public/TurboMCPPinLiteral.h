@@ -46,12 +46,14 @@ inline FString SplitPinIssue(const UEdGraphPin& Pin)
  *
  * @return False with a reason when the pin is split, when the schema refuses the value, or when a hard reference
  *         names an object that does not load. The engine alone turns that path into an empty reference.
+ * @param bKeepTextIdentity Keeps the namespace of a localized text exactly as the literal gives it.
  */
-inline bool Parse(const UEdGraphSchema_K2& Schema, const UEdGraphPin& Pin, const FString& Literal, FValue& Out, FString& OutError)
+inline bool Parse(const UEdGraphSchema_K2& Schema, const UEdGraphPin& Pin, const FString& Literal, FValue& Out, FString& OutError,
+	bool bKeepTextIdentity = false)
 {
 	OutError = SplitPinIssue(Pin);
 	if (!OutError.IsEmpty()) return false;
-	Schema.GetPinDefaultValuesFromString(Pin.PinType, Pin.GetOwningNode(), Literal, Out.String, Out.Object, Out.Text, false);
+	Schema.GetPinDefaultValuesFromString(Pin.PinType, Pin.GetOwningNode(), Literal, Out.String, Out.Object, Out.Text, bKeepTextIdentity);
 	const FName Category = Pin.PinType.PinCategory;
 	const bool bHardReference = Category == UEdGraphSchema_K2::PC_Object || Category == UEdGraphSchema_K2::PC_Class
 		|| Category == UEdGraphSchema_K2::PC_Interface;
