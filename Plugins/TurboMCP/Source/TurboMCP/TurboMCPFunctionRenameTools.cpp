@@ -108,7 +108,7 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     }
     // The engine renames override graphs only. An event keeps the old name, and the next compile of the child fails.
     if(!ChildEvents.IsEmpty())
-        return TEXT("error: Child Blueprints implement this function as an event, and the rename cannot update an event node. Convert each event to a function in the editor, or rename the function there and place the event again. Nothing renamed.")+ChildEvents;
+        return TEXT("error: A child Blueprint overrides this function with an event node, and the rename cannot update this node. Convert each event to a function in the editor, or rename the function there and place the event again. Nothing renamed.")+ChildEvents;
     Affected.Sort([](const UBlueprint& A,const UBlueprint& B){return A.GetPathName()<B.GetPathName();});
     FString Summary=FString::Printf(TEXT("\nfunction: %s:%s -> %s\ndirect candidate packages inspected: %d\nnon-Blueprint assets skipped: %d\ncall nodes: %d\ndelegate nodes: %d"),*Owner->GetPathName(),*Function,*NewName,Scan.PackagesInspected,Scan.NonBlueprintAssetsSkipped,Calls.Num(),Delegates.Num());
     for(UBlueprint* BP:Affected) Summary+=TEXT("\naffected asset: ")+BP->GetPathName();
