@@ -16,7 +16,9 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/DataTable.h"
 #include "Sound/SoundBase.h"
+#include "UObject/StructOnScope.h"
 #include "TurboMCPStruct.h"
 #include "TurboMCPTypeParser.h"
 #include "Misc/ScopeExit.h"
@@ -296,6 +298,91 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestTrue(TEXT("The failure has a code and a rollback state"), Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
     TestTrue(TEXT("The complete edit is rolled back"), Stale.StartsWith(TEXT("unchanged:")) && Stale.Contains(TEXT("rolled back")));
     TestEqual(TEXT("The earlier change is taken back"), Number(TEXT("Weight")), 5.0);
+    return true;
+}
+
+// The compile of a struct marks each loaded dependent. A complete rollback must leave the dependents and their dirty
+// flags as they were.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructRollbackDependentsTest,
+    "TurboMCP.Struct.RollbackDependents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_Dependents_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
+    {
+        TestTrue(TEXT("Struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path + Suffix, Fields).StartsWith(TEXT("changed:")));
+        return FindObject<UUserDefinedStruct>(nullptr, *(Path + Suffix + TEXT(".") + Name + Suffix));
+    };
+    UUserDefinedStruct* Struct = MakeStruct(TEXT(""), TEXT("Weight: float, default=5, Count: int, default=3, Gone: int"));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    UUserDefinedStruct* Outer = MakeStruct(TEXT("_Outer"), TEXT("Inner: ") + Struct->GetPathName());
+    if (!TestNotNull(TEXT("Outer struct exists"), Outer)) return false;
+    auto Member = [Struct](const TCHAR* Friendly) { return FStructureEditorUtils::GetPropertyByFriendlyName(Struct, Friendly); };
+    // The outer struct has its own default for the inner struct.
+    const FString InnerDefault = FString::Printf(TEXT("(%s=42.000000,%s=11,%s=0)"), *Member(TEXT("Weight"))->GetName(), *Member(TEXT("Count"))->GetName(), *Member(TEXT("Gone"))->GetName());
+    TestTrue(TEXT("Outer default is set"), FStructureEditorUtils::ChangeVariableDefaultValue(Outer, FStructureEditorUtils::GetVarDesc(Outer)[0].VarGuid, InnerDefault));
+
+    auto MakeBlueprint = [&](const TCHAR* Suffix)
+    {
+        UBlueprint* Result = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), CreatePackage(*(Path + Suffix)),
+            TEXT("BP_StructDependent"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+        FEdGraphPinType StructType;
+        StructType.PinCategory = UEdGraphSchema_K2::PC_Struct; StructType.PinSubCategoryObject = Struct;
+        FBlueprintEditorUtils::AddMemberVariable(Result, TEXT("Settings"), StructType, InnerDefault);
+        FKismetEditorUtilities::CompileBlueprint(Result);
+        return Result;
+    };
+    UBlueprint* Clean = MakeBlueprint(TEXT("_Clean"));
+    UBlueprint* Changed = MakeBlueprint(TEXT("_Changed"));
+    UDataTable* Table = NewObject<UDataTable>(CreatePackage(*(Path + TEXT("_Table"))), TEXT("DT_StructDependent"), RF_Public | RF_Standalone | RF_Transactional);
+    Table->RowStruct = Struct;
+    {
+        FStructOnScope Row(Struct);
+        *Member(TEXT("Weight"))->ContainerPtrToValuePtr<float>(Row.GetStructMemory()) = 42.f;
+        Table->AddRow(TEXT("First"), Row.GetStructMemory(), Struct);
+    }
+    auto BlueprintValue = [](UBlueprint* Blueprint)
+    {
+        FString Out;
+        const FProperty* Settings = FindFProperty<FProperty>(Blueprint->GeneratedClass, TEXT("Settings"));
+        if (Settings) Settings->ExportText_InContainer(0, Out, Blueprint->GeneratedClass->GetDefaultObject(), nullptr, nullptr, PPF_None);
+        return Out;
+    };
+    auto OuterState = [Outer]()
+    {
+        FString Out;
+        FBlueprintEditorUtils::PropertyValueToString(*TFieldIterator<FProperty>(Outer), Outer->GetDefaultInstance(), Out, nullptr);
+        return FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue + TEXT(" | ") + Out;
+    };
+    UPackage* const CleanPackages[] = {Struct->GetPackage(), Outer->GetPackage(), Clean->GetPackage(), Table->GetPackage()};
+    ON_SCOPE_EXIT { for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false); Changed->GetPackage()->SetDirtyFlag(false); };
+
+    for (const TCHAR* Changes : {TEXT("Weight: default=7, New: int"), TEXT("Weight: string, default=Heavy"), TEXT("remove:Weight, force=4")})
+    {
+        const FString TableBefore = Table->GetTableAsCSV(), BlueprintBefore = BlueprintValue(Clean), OuterBefore = OuterState();
+        TestTrue(TEXT("The fixture has its own values"), TableBefore.Contains(TEXT("42")) && BlueprintBefore.Contains(TEXT("42")) && OuterBefore.Contains(TEXT("42")));
+        FTurboMCPStruct::FPlanFields Plan;
+        FString Error;
+        if (!TestTrue(TEXT("Plan"), FTurboMCPStruct::PlanFieldEdits(Path, FString(Changes) + TEXT(", Gone: tooltip=x"), Plan, Error))) { AddError(Error); return false; }
+        // The last change of the plan has no field, so the edit fails after its first changes.
+        Plan.Changes.Last().Field.Name = TEXT("NoField");
+        for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false);
+        Changed->GetPackage()->SetDirtyFlag(true);
+        ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+        ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+        const FString Failed = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Failed);
+        const FString When = FString(TEXT(" after the rollback of ")) + Changes;
+        TestTrue(TEXT("The rollback is complete") + When, Failure == ETurboMCPRefusal::VerifyFailed && Rollback == ETurboMCPResultRollback::Complete);
+        for (const UPackage* Package : CleanPackages) TestFalse(Package->GetName() + TEXT(" is clean") + When, Package->IsDirty());
+        TestTrue(TEXT("A package with an earlier change stays dirty") + When, Changed->GetPackage()->IsDirty());
+        TestEqual(TEXT("Data table rows") + When, Table->GetTableAsCSV(), TableBefore);
+        TestEqual(TEXT("Outer struct default") + When, OuterState(), OuterBefore);
+        TestEqual(TEXT("Blueprint value") + When, BlueprintValue(Clean), BlueprintBefore);
+        FKismetEditorUtilities::CompileBlueprint(Clean);
+        TestTrue(TEXT("Blueprint compiles") + When, Clean->Status != BS_Error);
+        TestEqual(TEXT("Compiled Blueprint value") + When, BlueprintValue(Clean), BlueprintBefore);
+    }
     return true;
 }
 
