@@ -10,6 +10,7 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "TurboMCPAssetDeleteFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -26,6 +27,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSaveUndoWorkflowTest,
     "TurboMCP.Workflow.SaveUndo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Use the same live-ancestor/token validation as the Python supervisor tools.
     // An environment flag alone is not sufficient admission for disk recovery.
     const FString Repo = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".."));

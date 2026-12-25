@@ -20,6 +20,7 @@
 #include "MeshUVChannelInfo.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPDataAssetSafetyFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -32,6 +33,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesTest,
 
 bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyValues_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_PropertyValues"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("PropertyValuesTest"), false);
@@ -139,6 +141,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesRollbackTest,
     "TurboMCP.PropertyValues.LaterFieldRollback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPropertyValuesRollbackTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyRollback_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));

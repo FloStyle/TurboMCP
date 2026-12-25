@@ -24,6 +24,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableRemoveTest,
     "TurboMCP.GraphAppend.VariableRemove", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
     TestTrue(TEXT("Unknown package refuses reference loading"),
         TurboMCPVariableRemoval::ReferenceLoadBlocker(Registry, FName(TEXT("/Game/TurboMCP_NoSuchReferencePackage_47B84"))).Contains(TEXT("metadata unavailable")));
@@ -199,8 +200,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameTest,
     "TurboMCP.Variables.MemberRename", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MemberRename_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* Owner = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Owner"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!Owner) { AddError(TEXT("Owner fixture creation failed.")); return false; }
@@ -377,8 +378,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableDispatcherRefusalTest,
     "TurboMCP.Variables.DispatcherRefusal", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPVariableDispatcherRefusalTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DispatcherRefusal_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* Owner = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Dispatcher"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!Owner) { AddError(TEXT("Dispatcher fixture creation failed.")); return false; }
@@ -502,6 +503,7 @@ bool FTurboMCPVariableRemoveScanBoundsTest::RunTest(const FString& Parameters)
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPTestAssets.h"
 namespace TurboMCPVariableRemoval::MemberRename
 {
 FString ScanPackages(const TArray<FName>& ClassPackages, TFunctionRef<bool(FName, TArray<FName>&)> GetReferencers,

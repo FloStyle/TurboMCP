@@ -59,12 +59,14 @@
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPSettings.h"
 #include "TurboMCPModule.h"
+#include "TurboMCPTestAssets.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 // Fixture authoring is setup, not evidence that graph editing tools created it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVisionWorkflowTest,"TurboMCP.Workflow.Vision",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
 {
+ const FTurboMCPTestAssets TestAssets;
  // FT-112: preferences are personal; disabled activation must not touch active registries.
  {
   UTurboMCPSettings* Preferences = UTurboMCPSettings::GetMutable();
@@ -732,6 +734,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetReferencePropertyTest,
  "TurboMCP.Workflow.WidgetReferenceProperty", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
 {
+ const FTurboMCPTestAssets TestAssets;
  const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
  UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetReference_") + Suffix));
  UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),

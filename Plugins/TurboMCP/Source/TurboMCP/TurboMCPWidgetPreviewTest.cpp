@@ -32,6 +32,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
+#include "TurboMCPTestAssets.h"
 
 namespace
 {
@@ -122,6 +123,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetPreviewExecutionTest, "TurboMCP.
 
 bool FTurboMCPWidgetPreviewExecutionTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	UPackage* Package = MakeFixturePackage(TEXT("PreviewExecution_"));
 	UWidgetBlueprint* Widget = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_PreviewExecution"),
 		BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPPreview"), false);
@@ -204,6 +206,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNestedWidgetReadTest, "TurboMCP.Widget
 
 bool FTurboMCPNestedWidgetReadTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	TArray<UWidgetBlueprint*> Widgets;
 	ON_SCOPE_EXIT { for (UWidgetBlueprint* Widget : Widgets) RetireBlueprint(Widget); };
 	const auto MakeWidget = [&](const TCHAR* Name, UClass* Parent, UClass* Root)
@@ -297,6 +300,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCaptureRegionTest, "TurboMCP.Capture.R
 
 bool FTurboMCPCaptureRegionTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), MakeFixturePackage(TEXT("CaptureRegion_")),
 		TEXT("BP_CaptureRegion"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 	if (!TestNotNull(TEXT("fixture Blueprint"), Blueprint))

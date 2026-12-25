@@ -12,6 +12,7 @@
 
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTrace.h"
+#include "TurboMCPTestAssets.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -53,6 +54,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPTraceSubscriptionTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	TurboMCPTrace::Shutdown();
 	ON_SCOPE_EXIT { TurboMCPTrace::Shutdown(); };
 	TestFalse(TEXT("shutdown leaves no subscription"), TurboMCPTrace::IsSubscribed());
@@ -68,7 +70,6 @@ bool FTurboMCPTraceSubscriptionTest::RunTest(const FString& Parameters)
 	// A unique asset name per run, so a fixture left in memory by an earlier run cannot make the short form ambiguous.
 	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/TraceLifecycle_") + Suffix));
-	ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
 	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
 		*(TEXT("BP_TraceLifecycle_") + Suffix), BPTYPE_Normal, UBlueprint::StaticClass(),
 		UBlueprintGeneratedClass::StaticClass());
@@ -166,12 +167,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPTraceAttributionTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	TurboMCPTrace::Shutdown();
 	ON_SCOPE_EXIT { TurboMCPTrace::Shutdown(); };
 
 	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/TraceAttribution_") + Suffix));
-	ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
 	TStrongObjectPtr<UBlueprint> Blueprint(FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), Package,
 		*(TEXT("BP_TraceAttribution_") + Suffix), BPTYPE_Normal, UBlueprint::StaticClass(),
 		UBlueprintGeneratedClass::StaticClass()));

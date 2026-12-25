@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPTestAssets.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
 #include "InputAction.h"
@@ -22,6 +23,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataAssetCreateTest,
     "TurboMCP.DataAsset.Creation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPDataAssetCreateTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString ClassPath = UInputAction::StaticClass()->GetPathName();
     UInputAction::StaticClass()->GetDefaultObject();
     const FString PackagePath = TEXT("/Game/Tests/TurboMCPCreate_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);

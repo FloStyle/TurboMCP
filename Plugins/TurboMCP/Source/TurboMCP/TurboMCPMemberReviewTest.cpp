@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPToolsetsInternal.h"
 #include "TurboMCPTypeParser.h"
 #include "JsonObjectConverter.h"
@@ -41,6 +42,7 @@ namespace TurboMCPMemberReview
 // Unsaved Blueprints of one test. The end of the test makes their packages clean and removes them from later scans.
 struct FFixture
 {
+    FTurboMCPTestAssets TestAssets;
     TArray<UBlueprint*> Assets;
     UBlueprint* Make(const TCHAR* Name, UClass* Parent = AActor::StaticClass())
     {

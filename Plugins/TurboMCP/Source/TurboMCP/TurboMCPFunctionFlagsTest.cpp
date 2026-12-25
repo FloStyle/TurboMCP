@@ -1,5 +1,6 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPTestAssets.h"
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -73,6 +74,7 @@ static void CheckDirectDependencyScan(FAutomationTestBase& Test)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFunctionFlagsTest,"TurboMCP.Workflow.FunctionFlags",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FTurboMCPFunctionFlagsTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     CheckDirectDependencyScan(*this);
     const FString Suffix=FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/FunctionFlags_")+Suffix));

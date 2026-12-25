@@ -18,6 +18,7 @@
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPAssetDeleteFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -29,6 +30,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAssetDeleteTest,
     "TurboMCP.DataAsset.CheckedDelete", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Use the same live-ancestor/token validation as the Python supervisor tools.
     // An environment flag alone is not sufficient admission for disk recovery.
     const FString Repo = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".."));

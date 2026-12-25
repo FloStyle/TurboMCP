@@ -36,12 +36,14 @@
 #include "Components/Button.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 // Designer widgets and getter function bodies are fixture prerequisites.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetBindingWorkflowTest,
     "TurboMCP.Workflow.WidgetBinding",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetBindingWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix=FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetBinding_")+Suffix));FString Transcript;
     ON_SCOPE_EXIT {const FString Folder=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow"),Suffix);IFileManager::Get().MakeDirectory(*Folder,true);FFileHelper::SaveStringToFile(Transcript,*FPaths::Combine(Folder,TEXT("widget-binding-review.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);Package->SetDirtyFlag(false);};

@@ -19,6 +19,7 @@
 #include "Sound/SoundBase.h"
 #include "TurboMCPStruct.h"
 #include "TurboMCPTypeParser.h"
+#include "TurboMCPTestAssets.h"
 #include "Misc/ScopeExit.h"
 
 namespace
@@ -67,6 +68,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructQualityTest,
     "TurboMCP.Struct.Quality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name=TEXT("S_ItemReview_")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path=TEXT("/Game/Tests/")+Name;
     const FString Fields=TEXT("Count: int, default=3, Label: name, Offset: Vector");
@@ -193,6 +195,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructFieldTypeTest,
     "TurboMCP.Struct.FieldTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_FieldTypes_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,

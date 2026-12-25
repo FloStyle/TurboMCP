@@ -44,6 +44,7 @@
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPWidgetClassReplace.h"
+#include "TurboMCPTestAssets.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
@@ -239,6 +240,7 @@ namespace TurboMCPWidgetClassReplaceTest
 
 bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	using namespace TurboMCPWidgetClassReplaceTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor) || !TestFalse(TEXT("No transaction is open"), GEditor->IsTransactionActive())) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));

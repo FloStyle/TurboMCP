@@ -12,6 +12,7 @@ TESTS = (
     "TurboMCP.Diagnostics.CallNames",
     "TurboMCP.Diagnostics.CallCost",
     "TurboMCP.Workflow.FixturePackage",
+    "TurboMCP.Workflow.TestAssets",
     # The call log and the result line carry the refusal code that telemetry counts.
     "TurboMCP.Refusal.Codes",
     "TurboMCP.Refusal.Answers",
