@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPNodeType.h"
 
 // The nodes of this test rebuild their pins when a pin loses its last link.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGraphLinksTest, "TurboMCP.GraphLinks.Relink",
