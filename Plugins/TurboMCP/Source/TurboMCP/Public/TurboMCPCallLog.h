@@ -121,6 +121,13 @@ public:
 		/** The refusal code of an `end` record (docs/design/v2-telemetry-and-friction.md section 4). */
 		ETurboMCPRefusal Refusal = ETurboMCPRefusal::None;
 
+		/**
+		 * True for the engine record of the `call_tool` dispatcher. The engine writes the record of the
+		 * tool that ran immediately after it, with the same session and duration. A dispatch that found
+		 * no tool has only this record.
+		 */
+		bool IsDispatcher() const { return Tool == TEXT("call_tool") && Toolset == TEXT("(top-level)"); }
+
 		/** First 8 bytes of the SHA-1 of the UTF-8 arguments, on a plugin `end` record. Zero when not computed. */
 		uint64 ArgumentsHash = 0;
 	};

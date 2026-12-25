@@ -9,6 +9,7 @@ from tmcp import Session
 
 TESTS = (
     "TurboMCP.Diagnostics.CallLogSink",
+    "TurboMCP.Diagnostics.CallNames",
     # The call log and the result line carry the refusal code that telemetry counts.
     "TurboMCP.Refusal.Codes",
     "TurboMCP.Refusal.Answers",
