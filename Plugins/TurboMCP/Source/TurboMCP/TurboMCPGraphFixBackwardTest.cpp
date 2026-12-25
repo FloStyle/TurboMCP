@@ -85,4 +85,46 @@ bool FTurboMCPBackwardRerouteTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBackwardAnswerTest, "TurboMCP.Graph.BackwardAnswer", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPBackwardAnswerTest::RunTest(const FString&)
+{
+	{
+		// The wire goes forward, but the two nodes are not level.
+		FTurboMCPGraphTestFixture F(TEXT("BP_BackwardLevel"));
+		UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+		UK2Node_CallFunction* Print = F.AddPrint();
+		Place(Event, 0, 0);
+		Place(Print, 700, 230);
+		TestTrue(TEXT("Link"), F.Link(Event, TEXT("then"), Print, TEXT("execute")));
+		FTurboMCPGraphFixBackward::FPlan Plan;
+		PlanRepair(*this, F, Plan);
+		TestEqual(TEXT("No backward wire gives no move"), Plan.Moves.Num(), 0);
+	}
+	{
+		// Each target has a wall where the repair must put it.
+		FTurboMCPGraphTestFixture F(TEXT("BP_BackwardRefusals"));
+		constexpr int32 Pairs = 25;
+		bool bLinked = true;
+		for (int32 Index = 0; Index < Pairs; ++Index)
+		{
+			const int32 Y = Index * 600;
+			UK2Node_CustomEvent* Event = F.AddEvent(*FString::Printf(TEXT("Start%d"), Index));
+			UK2Node_CallFunction* Print = F.AddPrint();
+			UK2Node_CallFunction* Wall = F.AddPrint();
+			Place(Event, 1000, Y);
+			Place(Print, 200, Y);
+			Place(Wall, 1250, Y);
+			bLinked &= F.Link(Event, TEXT("then"), Print, TEXT("execute"));
+		}
+		TestTrue(TEXT("Links"), bLinked);
+		const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphFixBackward(F.Asset(), TEXT("Work"), true);
+		const FString Edit = UTurboMCPEditToolset::EditTurboMCPGraphFixBackward(F.Asset(), TEXT("Work"), true);
+		for (const FString& Answer : {Preview, Edit})
+		{
+			TestTrue(TEXT("The answer gives the total and the rest: ") + Answer, Answer.Contains(TEXT("refused (25):")) && Answer.Contains(TEXT("(5 more not listed)")));
+		}
+	}
+	return true;
+}
 #endif
