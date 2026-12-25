@@ -490,8 +490,8 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
             if (!bHasAnchor)
             {
                 OutPositions.Reset();
-                OutRefusal = FString::Printf(TEXT("per-anchor placement: component starting at line %d has %s. Split the request or use explicit local/outside placement; no nodes were moved."),
-                    InNodes[Seed].Line, !bHasAnchor ? TEXT("no fixed connection") : TEXT("multiple fixed execution sources"));
+                OutRefusal = FString::Printf(TEXT("per-anchor placement: component starting at line %d has no fixed connection. Split the request or use explicit local/outside placement; no nodes were moved."),
+                    InNodes[Seed].Line);
                 return false;
             }
             TArray<FPlannedPosition> Positions;
