@@ -8,6 +8,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/ComboBoxString.h"
 #include "Components/NamedSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -516,16 +517,21 @@ bool FTurboMCPWidgetTreeEditLetterCaseTest::RunTest(const FString& Parameters)
 	const FString Same = Set(TEXT("Regular"));
 	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")) && !Same.Contains(TEXT("letter case")));
 
-	auto SetToolTip = [&](const TCHAR* Value)
+	// The undo record holds the characters of a string, so a new letter case of a string is a change.
+	Fixture.Place<UComboBoxString>(TEXT("Choice"), true);
+	auto SetOption = [&](const TCHAR* Value)
 	{
-		return UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Title"), TEXT("widget"), TEXT("ToolTipText"), Value);
+		return UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Choice"), TEXT("widget"), TEXT("SelectedOption"), Value);
 	};
-	auto ToolTip = [&]() { return Title->GetToolTipText().ToString(); };
-	SetToolTip(TEXT("INVTEXT(\"Buy now\")"));
-	const FString NewCase = SetToolTip(TEXT("INVTEXT(\"BUY now\")"));
-	TestTrue(TEXT("A new letter case of a text is a change: ") + NewCase, NewCase.StartsWith(TEXT("edited:")) && ToolTip().Equals(TEXT("BUY now"), ESearchCase::CaseSensitive));
+	auto HasOption = [&](const TCHAR* Value)
+	{
+		return UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(Fixture.Asset, TEXT("Choice"), TEXT("widget"), TEXT("SelectedOption")).Contains(FString(TEXT("value: ")) + Value, ESearchCase::CaseSensitive);
+	};
+	SetOption(TEXT("Regular"));
+	const FString NewCase = SetOption(TEXT("REGULAR"));
+	TestTrue(TEXT("A new letter case of a string is a change: ") + NewCase, NewCase.StartsWith(TEXT("edited:")) && HasOption(TEXT("REGULAR")));
 	const FString Undone = Fixture.Undo();
-	TestTrue(TEXT("One undo restores the letter case of a text: ") + Undone, ToolTip().Equals(TEXT("Buy now"), ESearchCase::CaseSensitive));
+	TestTrue(TEXT("One undo restores the letter case of a string: ") + Undone, HasOption(TEXT("Regular")));
 	return !HasAnyErrors();
 }
 
