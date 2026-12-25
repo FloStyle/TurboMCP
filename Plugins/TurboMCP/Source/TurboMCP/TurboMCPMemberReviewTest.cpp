@@ -159,8 +159,13 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
         TestEqual(Blueprint->GetName() + TEXT(" decimal integer"), Value(TEXT("Count"), int32(0)), 10);
         TestEqual(Blueprint->GetName() + TEXT(" name"), Value(TEXT("Kind"), FName()), FName(TEXT("Plain")));
     }
-    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)")})
+    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: vector default=(X=0.0000001)"),
+        // The compiler reads these complete texts and stores zero for the bad member.
+        TEXT("Bad: vector default=(X=abc,Y=1,Z=2)"), TEXT("Bad: vector default=(X=,Y=1,Z=2)"), TEXT("Bad: rotator default=(Pitch=1,Yaw=abc,Roll=2)"),
+        TEXT("Bad: linearcolor default=(R=abc,G=1,B=1,A=1)"), TEXT("Bad: linearcolor default=(R=1,G=1,B=1,A=x)")})
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
+    for (const TCHAR* Good : {TEXT("Good: vector default=(X=1,Y=-2.5,Z=3e2)"), TEXT("Good: rotator default=(Pitch=1, Yaw=2, Roll=3)"), TEXT("Good: linearcolor default=(R=1.0f,G=1,B=1)")})
+        TestTrue(FString::Printf(TEXT("Accepted: %s"), Good), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Good).StartsWith(TEXT("preview:")));
     return true;
 }
 
