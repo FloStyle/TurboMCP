@@ -467,4 +467,33 @@ bool FTurboMCPCollapseFailureTest::RunTest(const FString&)
 	if (TestNotNull(TEXT("Replacement call"), Call)) TestEqual(TEXT("The call is at the corner of the selection"), Call->NodePosX, 1000);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseReadsTest, "TurboMCP.Workflow.CollapseReads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseReadsTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	const auto Warnings = [](const FString& Answer)
+	{
+		TArray<FString> Lines;
+		Answer.ParseIntoArrayLines(Lines);
+		return Lines.FilterByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("warning:")); }).Num();
+	};
+	UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+	UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+	UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+	F.Link(F.Entry, ThenPin, SetA, ExecPin);
+	F.Link(SetA, ThenPin, SetB, ExecPin);
+	F.Link(SetB, ThenPin, F.Result, ExecPin);
+	F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+	TestEqual(TEXT("The first node reads its value at the same time"), Warnings(F.Preview({SetB})), 0);
+	TestEqual(TEXT("A selected source keeps its time"), Warnings(F.Preview({SetA, GetA, SetB})), 0);
+	const FString Preview = F.Preview({SetA, SetB});
+	TestEqual(TEXT("The preview has a warning for an early read: ") + Preview, Warnings(Preview), 1);
+	F.Link(GetA, TEXT("A"), F.Result, TEXT("Out"));
+	const FString Late = F.Preview({GetA, SetB});
+	TestEqual(TEXT("The preview has a warning for a value that leaves: ") + Late, Warnings(Late), 1);
+	const FString Edit = F.Edit({SetA, SetB});
+	TestTrue(TEXT("The edit has the warning: ") + Edit, Edit.StartsWith(TEXT("changed:")) && Warnings(Edit) == 1);
+	return true;
+}
 #endif
