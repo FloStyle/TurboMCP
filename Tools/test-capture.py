@@ -304,10 +304,7 @@ def main():
                            "mode": "", "target": "", "size": "800x600"})
     print(widget)
     print()
-    check("captures a Widget Blueprint's graph, or says why not",
-          ("image:" in widget) or widget.startswith("error:"))
-    if widget.startswith("error:"):
-        check("the refusal explains itself", "error:" in widget)
+    check("captures a Widget Blueprint's graph", "image:" in widget, widget[:200])
 
     print()
     print("=== P2: a graph that does not exist is refused, for a Widget Blueprint too ===")

@@ -386,13 +386,13 @@ def main():
             # skipping them. It is reported at the end as a measured gap.
             check("%s: a refusal carries a reason, not a bare failure" % kind,
                   len(out.split("error:", 1)[-1].strip()) > 40, out.splitlines()[0][:100])
-            measured[kind] = ("REFUSED", None, None)
+            measured[kind] = ("REFUSED", None, None, None)
             continue
 
         path = image_path_of(out)
         check("%s: an image path is reported" % kind, path is not None)
         if path is None:
-            measured[kind] = ("NO PATH", None, None)
+            measured[kind] = ("NO PATH", None, None, None)
             continue
 
         # *** THE BANNER IS PRINTED EXACTLY ONCE, AND THE FIRST LINE IS ASSERTED WHOLE. ***
@@ -467,7 +467,8 @@ def main():
         check("%s: the result names the kind it resolved" % kind,
               "\nkind: %s" % kind in out,
               next((l for l in out.splitlines() if l.startswith("kind:")), "(no kind line)"))
-        measured[kind] = ("CAPTURED" if colours is not None else "UNREADABLE", colours, full)
+        measured[kind] = ("CAPTURED" if colours is not None else "UNREADABLE", colours, full,
+                          (claimed_w, claimed_h))
         if colours is not None and (fewest[0] is None or colours < fewest[0]):
             fewest = (colours, full)
 
@@ -562,10 +563,10 @@ def main():
     # FAILS ON: `png_size` being weakened, or the comparison being loosened into a
     # substring test on the sentence - which is the defect row 2.1 recorded, where a check
     # that matched a PREFIX passed against a deliberately broken build.
-    reference = None
-    for verdict, _colours, path in measured.values():
+    reference = reported = None
+    for verdict, _colours, path, size in measured.values():
         if verdict == "CAPTURED" and path:
-            reference = path
+            reference, reported = path, size
             break
 
     check("a captured file is available to break", reference is not None)
@@ -574,8 +575,8 @@ def main():
         shutil.copyfile(reference, scratch)
         try:
             truth = png_size(scratch)
-            check("the copy starts out correct", truth == (1664, 849) or truth is not None,
-                  str(truth))
+            check("the copy starts out with the size that the tool reported", truth == reported,
+                  "header %s, reported %s" % (truth, reported))
 
             # THE WRONG VALUE, WRITTEN INTO THE HEADER WITH A VALID CRC.
             raw = open(scratch, "rb").read()
@@ -648,7 +649,7 @@ def main():
     # ------------------------------------------------------------------
     print()
     print("=== WHAT WAS MEASURED ===")
-    for kind, (verdict, colours, _path) in measured.items():
+    for kind, (verdict, colours, _path, _size) in measured.items():
         print("  %-30s %-9s %s" % (kind, verdict, colours))
 
     if failures:
