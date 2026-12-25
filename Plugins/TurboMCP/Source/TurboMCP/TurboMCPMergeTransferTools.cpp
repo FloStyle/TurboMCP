@@ -19,6 +19,8 @@
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_CreateDelegate.h"
 #include "K2Node_Event.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "WidgetBlueprint.h"
@@ -248,7 +250,8 @@ static FString Members(const FString& Source,const FString& Target,const FString
         auto& Copy=Copies.Add_GetRef(*V);
         if(V->VarType.PinCategory!=UEdGraphSchema_K2::PC_MCDelegate && S->GeneratedClass){
             const FProperty* P=FindFProperty<FProperty>(S->GeneratedClass,V->VarName);UObject* CDO=S->GeneratedClass->GetDefaultObject();
-            if(P && CDO){Copy.DefaultValue.Reset();P->ExportTextItem_Direct(Copy.DefaultValue,P->ContainerPtrToValuePtr<void>(CDO),nullptr,CDO,PPF_None);}
+            // The compiler reads this text with the matching PropertyValueFromString. ExportText gives a form that it drops.
+            if(P && CDO)FBlueprintEditorUtils::PropertyValueToString(P,reinterpret_cast<const uint8*>(CDO),Copy.DefaultValue,CDO);
         }
     } // Source descriptors survive target structural refreshes.
     for(const auto& V:Copies)
@@ -338,6 +341,15 @@ static bool IsParentScaffold(UBlueprint* BP, UEdGraph* Graph)
         }
     return true;
 }
+// True when one Blueprint cannot hold both events. A bound event is unique for one component and one delegate.
+static bool SameEntryPoint(const UK2Node_Event& A, const UK2Node_Event& B)
+{
+    const auto* BoundA = Cast<UK2Node_ComponentBoundEvent>(&A);
+    const auto* BoundB = Cast<UK2Node_ComponentBoundEvent>(&B);
+    if (BoundA || BoundB)
+        return BoundA && BoundB && BoundA->ComponentPropertyName == BoundB->ComponentPropertyName && BoundA->DelegatePropertyName == BoundB->DelegatePropertyName;
+    return A.EventReference.GetMemberName() == B.EventReference.GetMemberName();
+}
 static FString Graph(const FString& Source,const FString& SourceGraph,const FString& Target,const FString& TargetGraph,bool Apply)
 {
     UBlueprint *S=nullptr,*T=nullptr;FString E=Pair(Source,Target,S,T);if(!E.IsEmpty())return E;
@@ -395,12 +407,14 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         return TEXT("error: An inherited override cannot be renamed during transfer. Keep its original name. Nothing changed.");
     // Native/override event entry points are unique within a Blueprint. Custom
     // events use the more precise empty-declaration compatibility path below.
-    if (AppendEvent)
+    if (Event)
         for (UEdGraphNode* Node : G->Nodes)
             if (auto* Incoming = Cast<UK2Node_Event>(Node); Incoming && !Incoming->IsA<UK2Node_CustomEvent>())
                 for (UEdGraph* Page : T->UbergraphPages) if (Page)
                     for (UEdGraphNode* Existing : Page->Nodes)
-                        if (auto* Other = Cast<UK2Node_Event>(Existing); Other && Other->EventReference.GetMemberName() == Incoming->EventReference.GetMemberName())
+                        if (auto* Other = Cast<UK2Node_Event>(Existing); Other && SameEntryPoint(*Incoming, *Other)
+                            // The compiler skips a disabled node, for example the BeginPlay placeholder of a new Blueprint.
+                            && (Page == Old || (Incoming->IsNodeEnabled() && Other->IsNodeEnabled())))
                             return TEXT("error: A matching event entry point already exists in the target. Nothing changed; choose distinct chains instead.");
     FString Missing; TArray<UK2Node_CustomEvent*> ReplaceEvents;
     for(UEdGraphNode* N:G->Nodes)
@@ -415,6 +429,12 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
             if(!C->FunctionReference.IsSelfContext() && !C->GetTargetFunction())Missing+=TEXT("\nunresolved external function: ")+C->FunctionReference.GetMemberName().ToString();
         }
         if(auto* D=Cast<UK2Node_BaseMCDelegate>(N))if(D->DelegateReference.IsSelfContext() && !HasVariable(T,D->DelegateReference.GetMemberName()))Missing+=TEXT("\ndispatcher: ")+D->DelegateReference.GetMemberName().ToString();
+        if(auto* B=Cast<UK2Node_ComponentBoundEvent>(N))if(!HasVariable(T,B->ComponentPropertyName))Missing+=TEXT("\ncomponent/widget of a bound event: ")+B->ComponentPropertyName.ToString();
+        if(auto* D=Cast<UK2Node_CreateDelegate>(N))
+        {
+            const UClass* Scope=D->GetScopeClass(); const FName DelegateFunction=D->GetFunctionName();
+            if(Scope && Scope->ClassGeneratedBy==S && !DelegateFunction.IsNone() && DelegateFunction!=G->GetFName() && !IncomingEvents.Contains(DelegateFunction) && !HasFunction(T,DelegateFunction))Missing+=TEXT("\ndelegate function: ")+DelegateFunction.ToString();
+        }
         if(auto* M=Cast<UK2Node_MacroInstance>(N))if(UEdGraph* MG=M->GetMacroGraph())
         {if(MG->GetOuter()==S && !T->MacroGraphs.Contains(GraphByName(T,MG->GetName())))Missing+=TEXT("\nmacro: ")+MG->GetName();}
         if(auto* C=Cast<UK2Node_CustomEvent>(N))if(HasFunction(T,C->CustomFunctionName))

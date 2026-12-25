@@ -52,6 +52,9 @@ public:
 		TArray<FString> OtherUsers;
 	};
 
+	/** True when a variable, component, timeline, dispatcher or graph has the name. An event or a function of this name does not compile. */
+	static bool IsMemberNameTaken(const UBlueprint& InBlueprint, FName InName);
+
 	/** Checks whether a name can be used for a new function on this Blueprint. */
 	static FNameCheck CheckName(UBlueprint* InBlueprint, const FString& InName);
 

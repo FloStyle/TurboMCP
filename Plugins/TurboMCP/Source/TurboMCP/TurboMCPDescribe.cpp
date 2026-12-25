@@ -7,13 +7,15 @@
 
 #include "TurboMCPDescribe.h"
 
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
-namespace
+bool TurboMCPDescribe::IsExposedOnSpawn(const FBPVariableDescription& InVariable)
 {
-	/** How many signature parameters are printed per function. */
-	constexpr int32 MaxSignatureParams = 24;
+	return (InVariable.PropertyFlags & CPF_ExposeOnSpawn) != 0
+		|| InVariable.HasMetaData(FBlueprintMetadata::MD_ExposeOnSpawn);
 }
 
 FString TurboMCPDescribe::VariableFlags(const FBPVariableDescription& InVariable)
@@ -31,6 +33,7 @@ FString TurboMCPDescribe::VariableFlags(const FBPVariableDescription& InVariable
 	Flags.Add((F & CPF_DisableEditOnInstance)
 		? TEXT("NotInstanceEditable") : TEXT("InstanceEditable"));
 
+	if (IsExposedOnSpawn(InVariable)) { Flags.Add(TEXT("ExposeOnSpawn")); }
 	if (F & CPF_Config)    { Flags.Add(TEXT("Config")); }
 	if (F & CPF_Transient) { Flags.Add(TEXT("Transient")); }
 	if (F & CPF_RepNotify) { Flags.Add(TEXT("RepNotify")); }
@@ -49,30 +52,18 @@ FString TurboMCPDescribe::FunctionParameters(const UFunction* InFunction)
 	TArray<FString> Ins;
 	TArray<FString> Outs;
 
-	int32 Shown = 0;
 	for (TFieldIterator<FProperty> It(InFunction); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
 	{
-		if (Shown >= MaxSignatureParams)
-		{
-			break;
-		}
-		++Shown;
-
 		const FProperty* Property = *It;
 		// Match K2Node_CallFunction pin direction. Reference parameters are inputs
 		// even when reflection also sets OutParm (including const-reference inputs).
 		const bool bIsInput = !Property->HasAnyPropertyFlags(CPF_ReturnParm)
 			&& (!Property->HasAnyPropertyFlags(CPF_OutParm) || Property->HasAnyPropertyFlags(CPF_ReferenceParm));
-		if (!bIsInput)
-		{
-			Outs.Add(FString::Printf(TEXT("%s %s"),
-				*Property->GetCPPType(), *Property->GetName()));
-		}
-		else
-		{
-			Ins.Add(FString::Printf(TEXT("%s %s"),
-				*Property->GetCPPType(), *Property->GetName()));
-		}
+		// The element types of a container are only in the extended text.
+		FString ElementTypes;
+		FString Type = Property->GetCPPType(&ElementTypes);
+		Type += ElementTypes;
+		(bIsInput ? Ins : Outs).Add(FString::Printf(TEXT("%s %s"), *Type, *Property->GetName()));
 	}
 
 	FString Out = FString::Printf(TEXT("(%s)"), *FString::Join(Ins, TEXT(", ")));
