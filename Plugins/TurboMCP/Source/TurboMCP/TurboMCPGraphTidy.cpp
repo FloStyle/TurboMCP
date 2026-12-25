@@ -5298,6 +5298,9 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 
     // Routing, placement and reader copies share this transaction. Compilation remains separate.
 	Graph->MarkPackageDirty();
+	// The compiled class has no copy of a new node, so the Blueprint needs a compile.
+	if (Graph->Nodes.Num() != NodesBefore)
+		if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph)) FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
     // Direct position/size writes do not notify open graph panels. The default
     // action purges their visual representation and schedules a native rebuild;
     // do this once after all nodes, copies and comment sizes are final.
