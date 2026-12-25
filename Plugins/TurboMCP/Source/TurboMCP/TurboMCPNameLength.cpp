@@ -51,7 +51,7 @@ namespace
 	}
 
 	/** Splits "(A,B)" at the commas of its own level. False when the text is not one closed list. */
-	bool SplitList(const FString& InText, TArray<FString>& OutParts)
+	bool SplitValueList(const FString& InText, TArray<FString>& OutParts)
 	{
 		if (InText.Len() < 2 || InText[0] != TEXT('(')) { return false; }
 		int32 Depth = 0;
@@ -108,7 +108,7 @@ namespace
 		constexpr int32 MaxDepth = 32;
 		if (InDepth >= MaxDepth) { return false; }
 		TArray<FString> Parts;
-		if ((Struct && (Struct->Struct->StructFlags & STRUCT_ImportTextItemNative)) || !SplitList(InText.TrimStartAndEnd(), Parts)) { return PartsFit(InText); }
+		if ((Struct && (Struct->Struct->StructFlags & STRUCT_ImportTextItemNative)) || !SplitValueList(InText.TrimStartAndEnd(), Parts)) { return PartsFit(InText); }
 		for (const FString& Part : Parts)
 		{
 			if (TurboMCPNameLength::Fits(Part)) { continue; }
@@ -119,12 +119,13 @@ namespace
 				const FName Name(*Key.TrimStartAndEnd());
 				const FProperty* Field = Struct->Struct->FindPropertyByName(Name);
 				if (!Field) { Field = Struct->Struct->CustomFindProperty(Name); }
-				if (Field ? !ImportFits(Field, Value.TrimStartAndEnd(), InDepth + 1) : !PartsFit(Value)) { return false; }
+				// The complete part counts here, because the engine can read another field name from it, for example a quoted one.
+				if (Field ? !ImportFits(Field, Value.TrimStartAndEnd(), InDepth + 1) : !PartsFit(Part)) { return false; }
 			}
 			else if (Map)
 			{
 				TArray<FString> Pair;
-				if (!SplitList(Part, Pair) || Pair.Num() != 2) { return PartsFit(InText); }
+				if (!SplitValueList(Part, Pair) || Pair.Num() != 2) { return PartsFit(InText); }
 				if (!ImportFits(Map->KeyProp, Pair[0], InDepth + 1) || !ImportFits(Map->ValueProp, Pair[1], InDepth + 1)) { return false; }
 			}
 			else if (!ImportFits(Array ? Array->Inner : Set->ElementProp, Part, InDepth + 1)) { return false; }

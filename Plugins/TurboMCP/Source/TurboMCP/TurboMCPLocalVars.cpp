@@ -941,8 +941,8 @@ namespace
             FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
         }
         if (Blueprint->Status == BS_Error) return Fail(TEXT("registering the local variables failed compilation"));
-        // The new links are collected first and made in one call, because a macro or Enum to String consumer rebuilds
-        // its pins when it loses a link. A tail is the last execution output behind its anchor.
+        // One call makes all links, because a macro or Enum to String consumer rebuilds its pins when it loses a link.
+        // A tail is the last execution output behind its anchor.
         using FAnchorKey = TPair<FGuid, FName>;
         TMap<FAnchorKey, TurboMCPGraphLinks::FPinRef> AnchorTails;
         TArray<TurboMCPGraphLinks::FLink> OldLinks;

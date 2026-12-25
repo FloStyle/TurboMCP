@@ -203,8 +203,8 @@ bool FTurboMCPReadAnswersCastTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The ID of a local variable names the Blueprint, not the function. The filter of the action database offers only the
-// local variables of the graph, so the ID selects the variable of the function that gets the node.
+// The ID of a local variable names the Blueprint, not the function. The action database offers only the local variables
+// of the graph. So the ID selects the variable of the function that gets the node.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPReadAnswersLocalTest, "TurboMCP.Read.Answers.LocalVariableScope",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPReadAnswersLocalTest::RunTest(const FString& Parameters)
