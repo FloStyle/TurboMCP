@@ -385,4 +385,27 @@ bool FTurboMCPSwapWorldContextTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The swap does not ask for the hidden pin"), Swapped.StartsWith(TEXT("changed:")));
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPRepointNewTargetTest, "TurboMCP.GraphLinks.RepointNewTargetPosition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPRepointNewTargetTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("RepointNewTarget"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CallFunction* Old = F.AddCall(AActor::StaticClass(), TEXT("K2_GetActorLocation"));
+	UK2Node_CallFunction* Move = F.AddCall(AActor::StaticClass(), TEXT("K2_SetActorLocation"));
+	Old->NodePosX = 4000;
+	Old->NodePosY = 3000;
+	TestTrue(TEXT("Fixture linked"), F.Link(Old, TEXT("ReturnValue"), Move, TEXT("NewLocation")));
+	const FString Answer = UTurboMCPEditToolset::EditTurboMCPGraphRepoint(F.Asset(), F.Graph->GetName(), F.Id(Old), TEXT("ReturnValue"),
+		TEXT(""), TEXT("Function|/Script/Engine.Actor:GetActorForwardVector"), TEXT("ReturnValue"), TEXT("true"));
+	AddInfo(Answer);
+	const UEdGraphPin* Input = Move->FindPin(TEXT("NewLocation"));
+	const UEdGraphNode* New = Input->LinkedTo.Num() == 1 ? Input->LinkedTo[0]->GetOwningNode() : nullptr;
+	if (!TestTrue(TEXT("The reader has a new source"), New != nullptr && New != Old)) return false;
+	TestTrue(TEXT("The new node is near the old source"), New->NodePosX == 4000 && New->NodePosY > 3000 && New->NodePosY < 3500);
+	TestTrue(TEXT("The answer gives the position"), Answer.Contains(FString::Printf(TEXT("new node position: (%d, %d)"), New->NodePosX, New->NodePosY)));
+	return !HasAnyErrors();
+}
 #endif
