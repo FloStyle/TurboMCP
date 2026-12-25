@@ -1444,33 +1444,16 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		const bool bSchemaMadeLink = Schema != nullptr && Schema->TryCreateConnection(FromPin, ToPin);
 		if (!bSchemaMadeLink || !HasLink(FromPin, ToPin))
 		{
-			// A schema is allowed to reject a replacement after it has changed its pin state. Restore the exact
-			// pre-link chain before ending the transaction, then verify the restoration rather than trusting it.
-			bool bRestored = Schema != nullptr;
-			if (Schema != nullptr && HasLink(FromPin, ToPin))
-			{
-				Schema->BreakSinglePinLink(FromPin, ToPin);
-			}
-			if (Schema != nullptr)
-			{
-				for (UEdGraphPin* OriginalTarget : OriginalTargets)
-				{
-					if (OriginalTarget != nullptr && !HasLink(FromPin, OriginalTarget))
-					{
-						bRestored = Schema->TryCreateConnection(FromPin, OriginalTarget)
-							&& HasLink(FromPin, OriginalTarget) && bRestored;
-					}
-				}
-			}
+			// The undo restores the chain. A restore by hand here breaks a link, which can rebuild the node of
+			// `FromPin` and leave that pointer stale.
 			if (!Rollback())
                 {
                     OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
                     return false;
                 }
 			OutError = FString::Printf(
-				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. ")
-				TEXT("The original chain was %s before rollback; %s"),
-				Link.Line, *Link.FromPin, *Link.ToPin, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), RollbackStatus(true));
+				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. %s"),
+				Link.Line, *Link.FromPin, *Link.ToPin, RollbackStatus(true));
 			return false;
 		}
 
@@ -1486,31 +1469,6 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		// A tail has no displaced target and is the ordinary append case. A non-empty replacement is safe only
 		// for exec wires: value pins have no unambiguous continuation output, so refusing is safer than cutting
 		// an existing data path.
-		TArray<TPair<UEdGraphPin*, UEdGraphPin*>> Continuations;
-		auto RestoreOriginalChain = [&]() -> bool
-		{
-			bool bRestored = true;
-			if (HasLink(FromPin, ToPin))
-			{
-				Schema->BreakSinglePinLink(FromPin, ToPin);
-			}
-			for (const TPair<UEdGraphPin*, UEdGraphPin*>& Continuation : Continuations)
-			{
-				if (HasLink(Continuation.Key, Continuation.Value))
-				{
-					Schema->BreakSinglePinLink(Continuation.Key, Continuation.Value);
-				}
-			}
-			for (UEdGraphPin* OriginalTarget : ReplacedTargets)
-			{
-				bRestored = OriginalTarget != nullptr
-					&& Schema->TryCreateConnection(FromPin, OriginalTarget)
-					&& HasLink(FromPin, OriginalTarget)
-					&& bRestored;
-			}
-			return bRestored;
-		};
-
 		if (ReplacedTargets.Num() > 0)
 		{
 			UEdGraphPin* Continuation = FromPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec
@@ -1550,7 +1508,6 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 					bContinued = false;
 					break;
 				}
-				Continuations.Add(TPair<UEdGraphPin*, UEdGraphPin*>(Continuation, OriginalTarget));
 				MovedLinkReports.Add(FString::Printf(TEXT("moved existing wire: %s:%s -> %s:%s; now %s:%s -> %s:%s"),
 					*TurboMCPNodeId::MakeForNode(FromNode, true), *FromPin->PinName.ToString(),
 					*TurboMCPNodeId::MakeForNode(OriginalTarget->GetOwningNode(), true), *OriginalTarget->PinName.ToString(),
@@ -1559,16 +1516,14 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			}
 			if (!bContinued)
 			{
-				const bool bRestored = RestoreOriginalChain();
 				if (!Rollback())
                 {
                     OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
                     return false;
                 }
 				OutError = FString::Printf(
-					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. ")
-					TEXT("The original chain was %s before rollback; %s"),
-					Link.Line, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), RollbackStatus(true));
+					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. %s"),
+					Link.Line, RollbackStatus(true));
 				return false;
 			}
 		}
