@@ -186,6 +186,13 @@ public:
 		/** Live placement inputs captured after scratch measurement; checked before apply. */
 		FString PlacementSourceState;
 
+		/**
+		 * The report of the scratch run that `Plan` made, when that run covers the final plan. Empty when another run is
+		 * necessary: an insertion moves existing nodes after the measurement. `PlacementSourceState` proves that the
+		 * graph is still the one that the run copied.
+		 */
+		FString ScratchReport;
+
 		/** One entry per created form, in input order. Empty when placement was not requested. */
 		TArray<FPlannedPosition> PlannedPositions;
 
