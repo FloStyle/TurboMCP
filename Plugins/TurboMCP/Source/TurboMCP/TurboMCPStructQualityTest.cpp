@@ -160,6 +160,8 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
             [&](const FStructVariableDescription& D) { return D.FriendlyName == FieldName; });
         return Found ? *Found : FStructVariableDescription();
     };
+    // The engine writes a real default with six decimals, so compare the value and not the text.
+    auto Number = [&](const TCHAR* FieldName) { return FCString::Atod(*Field(FieldName).DefaultValue); };
     auto Edit = [&](const TCHAR* Changes)
     {
         // The preview and the edit resolve types with one parser, so they accept and refuse the same input.
@@ -172,18 +174,18 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     TestEqual(TEXT("float creates single precision"), Single.PinSubCategory, UEdGraphSchema_K2::PC_Float);
     Edit(TEXT("Weight: float, tooltip=Kg"));
     TestTrue(TEXT("The same type text keeps the pin type"), Field(TEXT("Weight")).ToPinType() == Single);
-    TestEqual(TEXT("The same type text keeps the default"), Field(TEXT("Weight")).DefaultValue, FString(TEXT("5")));
+    TestEqual(TEXT("The same type text keeps the default"), Number(TEXT("Weight")), 5.0);
     TestEqual(TEXT("Tooltip"), Field(TEXT("Weight")).ToolTip, FString(TEXT("Kg")));
     // An older version stored float as double. An edit that names no type must not change such a field.
     const FEdGraphPinType Double = Field(TEXT("Old")).ToPinType();
     TestEqual(TEXT("double creates double precision"), Double.PinSubCategory, UEdGraphSchema_K2::PC_Double);
     Edit(TEXT("Old: tooltip=Metres, category=Size"));
     TestTrue(TEXT("An edit without a type keeps the pin type"), Field(TEXT("Old")).ToPinType() == Double);
-    TestEqual(TEXT("An edit without a type keeps the default"), Field(TEXT("Old")).DefaultValue, FString(TEXT("2.5")));
+    TestEqual(TEXT("An edit without a type keeps the default"), Number(TEXT("Old")), 2.5);
     TestEqual(TEXT("An edit without a type applies its options"), Field(TEXT("Old")).ToolTip, FString(TEXT("Metres")));
-    TestTrue(TEXT("A precision change is reported"), Edit(TEXT("Old: float")).Contains(TEXT("default 2.5 kept")));
+    TestTrue(TEXT("A precision change is reported"), Edit(TEXT("Old: float")).Contains(TEXT("(default 2.500000 kept)")));
     TestTrue(TEXT("A named float changes the precision"), Field(TEXT("Old")).ToPinType() == Single);
-    TestEqual(TEXT("A precision change keeps the default"), Field(TEXT("Old")).DefaultValue, FString(TEXT("2.5")));
+    TestEqual(TEXT("A precision change keeps the default"), Number(TEXT("Old")), 2.5);
     TestTrue(TEXT("A cleared default is reported"), Edit(TEXT("Count: string")).Contains(TEXT("clears the default 3")));
     // Creation accepts these types, so a change and an addition accept them too.
     for (const TCHAR* Type : {TEXT("softobject</Script/Engine.Actor>"), TEXT("class</Script/Engine.Actor>"), TEXT("softclass</Script/Engine.Actor>"), TEXT("timerhandle")})
@@ -217,7 +219,7 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     FStructureEditorUtils::RemoveVariable(Struct, Field(TEXT("Added")).VarGuid);
     const FString Stale = FTurboMCPStruct::ApplyFields(Plan); AddInfo(Stale);
     TestTrue(TEXT("The complete edit is rolled back"), Stale.StartsWith(TEXT("unchanged:")) && Stale.Contains(TEXT("rolled back")));
-    TestEqual(TEXT("The earlier change is taken back"), Field(TEXT("Weight")).DefaultValue, FString(TEXT("5")));
+    TestEqual(TEXT("The earlier change is taken back"), Number(TEXT("Weight")), 5.0);
     return true;
 }
 #endif
