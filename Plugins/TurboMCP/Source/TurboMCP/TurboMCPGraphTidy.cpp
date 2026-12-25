@@ -1718,57 +1718,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	}
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 5: reachability. Unreachable nodes are EXCLUDED from the layout and left exactly where
-	// they are, and the count is reported so a caller is not surprised by nodes that did not move.
-	// `P/E-GRAPH-DEAD` owns their removal.
-	// -----------------------------------------------------------------------------------------
-	{
-		TSet<int32> Reached;
-		for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
-		{
-			// An entry point is a node with no incoming link that is not a comment. A comment is not
-			// flow and cannot make anything reachable.
-			if (!OutPlan.Nodes[Index].bIsComment && OutPlan.Nodes[Index].Column == 0)
-			{
-				Reached.Add(Index);
-			}
-		}
-
-		bool bGrew = true;
-		while (bGrew)
-		{
-			bGrew = false;
-			for (const FWire& Wire : OutPlan.Wires)
-			{
-				if (Wire.SourceNodeIndex == INDEX_NONE || Wire.TargetNodeIndex == INDEX_NONE)
-				{
-					continue;
-				}
-				if (Reached.Contains(Wire.SourceNodeIndex)
-					&& !Reached.Contains(Wire.TargetNodeIndex))
-				{
-					Reached.Add(Wire.TargetNodeIndex);
-					bGrew = true;
-				}
-			}
-		}
-
-		for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
-		{
-			if (OutPlan.Nodes[Index].bIsComment)
-			{
-				continue;
-			}
-			if (!Reached.Contains(Index))
-			{
-				OutPlan.Nodes[Index].bUnreachable = true;
-				++OutPlan.UnreachableCount;
-			}
-		}
-	}
-
-	// -----------------------------------------------------------------------------------------
-	// STEP 6: the layout.
+	// STEP 5: the layout.
 	//
 	// THE ORDER HERE IS THE PART MOST LIKELY TO BE WRONG, so it is stated once and followed exactly.
 	// Inside-out: a box at the greatest depth is arranged and FITTED first, and an outer box then sees
@@ -1799,7 +1749,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 				continue;
 			}
 			const int32 NodeIndex = *Found;
-			if (OutPlan.Nodes[NodeIndex].bIsComment || OutPlan.Nodes[NodeIndex].bUnreachable)
+			if (OutPlan.Nodes[NodeIndex].bIsComment)
 			{
 				continue;
 			}
@@ -2815,7 +2765,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 		for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 		{
 			const FNode& Candidate = OutPlan.Nodes[NodeIndex];
-			if (Candidate.bIsComment || Candidate.bUnreachable)
+			if (Candidate.bIsComment)
 			{
 				continue;
 			}
@@ -2989,7 +2939,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     {
         TSet<int32> Pending;
         for (int32 I = 0; I < OutPlan.Nodes.Num(); ++I)
-            if (!OutPlan.Nodes[I].bIsComment && !OutPlan.Nodes[I].bUnreachable
+            if (!OutPlan.Nodes[I].bIsComment
                 && OwnerOfNode[I] == INDEX_NONE && OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[I].Key)) Pending.Add(I);
         while (!Pending.IsEmpty())
         {
@@ -3212,7 +3162,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
         for (int32 ReaderIndex = 0; ReaderIndex < OutPlan.Nodes.Num(); ++ReaderIndex)
         {
             FNode& Reader = OutPlan.Nodes[ReaderIndex];
-            if (!Reader.bIsGetter || !Reader.bIsPure || Reader.bUnreachable
+            if (!Reader.bIsGetter || !Reader.bIsPure
                 || OwnerOfNode[ReaderIndex] != INDEX_NONE || !OutPlan.SelectedNodeKeys.Contains(Reader.Key)) continue;
             const FWire* OnlyWire = nullptr;
             int32 WireCount = 0;
@@ -3266,7 +3216,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     if (OutPlan.bCompactBlocks && OutPlan.SelectedNodeKeys.IsEmpty())
         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
         {
-            FNode& Reader=OutPlan.Nodes[I]; if (!Reader.bIsGetter || !Reader.bIsPure || Reader.bUnreachable || OwnerOfNode[I]!=INDEX_NONE) continue;
+            FNode& Reader=OutPlan.Nodes[I]; if (!Reader.bIsGetter || !Reader.bIsPure || OwnerOfNode[I]!=INDEX_NONE) continue;
             const FWire* Only=nullptr; int32 Uses=0;
             for (const FWire& Wire:OutPlan.Wires) if (Wire.SourceNodeIndex==I) { Only=&Wire; ++Uses; }
             if (Uses!=1 || !Only || !OutPlan.Nodes.IsValidIndex(Only->TargetNodeIndex) || OwnerOfNode[Only->TargetNodeIndex]!=INDEX_NONE) continue;
@@ -3299,7 +3249,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     }
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 7: split variable getters that feed several consumers, BEFORE the measure, because a copy
+	// STEP 6: split variable getters that feed several consumers, BEFORE the measure, because a copy
 	// changes the graph's node set and therefore its wire set.
 	//
 	// This is one of the two irreversible steps and it is why the rollback exists as CODE rather than
@@ -3315,7 +3265,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 	{
 		FNode& Entry = OutPlan.Nodes[NodeIndex];
-		if ((!Entry.bIsGetter && !(Entry.Node && Entry.Node->IsA<UK2Node_FunctionEntry>())) || Entry.bUnreachable || Entry.Node == nullptr
+		if ((!Entry.bIsGetter && !(Entry.Node && Entry.Node->IsA<UK2Node_FunctionEntry>())) || Entry.Node == nullptr
 			|| (OutPlan.SelectedNodeKeys.Num() > 0 && !OutPlan.SelectedNodeKeys.Contains(Entry.Key)))
 		{
 			continue;
@@ -3626,7 +3576,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             if (Seen.Contains(Cursor)) { Supported = false; break; }
             Seen.Add(Cursor);
             const FNode& Knot = OutPlan.Nodes[Cursor];
-            if (Knot.bUnreachable || (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key)))
+            if (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key))
             { Supported = false; break; }
             for (const FBox& Box : OutPlan.Boxes)
                 if (Box.HasMember(Knot)) Supported = false;
@@ -3754,7 +3704,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             for (int32 Member:ReachExec(Body)) if (!After.Contains(Member) && !OutPlan.Nodes[Member].bIsKnot) ++ExecCount;
             if (ExecCount==1) SimpleLoopBodies.Add(I);
         }
-        auto Active=[&](int32 I){return !OutPlan.Nodes[I].bIsComment && !OutPlan.Nodes[I].bUnreachable
+        auto Active=[&](int32 I){return !OutPlan.Nodes[I].bIsComment
             && (OutPlan.SelectedNodeKeys.IsEmpty() || OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[I].Key));};
         TSet<int32> Execution;
         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
@@ -3923,7 +3873,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
             for (int32 I=0;I<OutPlan.Nodes.Num();++I)
             {
                 const FNode& Node=OutPlan.Nodes[I];
-                if (Node.bIsComment || Node.bUnreachable || Node.BlockIndex!=Block) continue;
+                if (Node.bIsComment || Node.BlockIndex!=Block) continue;
                 Group.Members.Add(I);
             }
             bool Covered=false;
@@ -4135,7 +4085,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
     }
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 8: the measure, on the PLANNED positions.
+	// STEP 7: the measure, on the PLANNED positions.
 	//
 	// The reader's `PinPosition` reads a node's STORED coordinates, so it cannot measure a layout that
 	// exists only as values. The SAME ARITHMETIC is applied to the planned numbers here, and the suite
@@ -4219,7 +4169,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	// How many nodes and boxes the plan would actually change.
 	for (const FNode& Entry : OutPlan.Nodes)
 	{
-		if (Entry.bIsComment || Entry.bUnreachable)
+		if (Entry.bIsComment)
 		{
 			continue;
 		}
@@ -4243,7 +4193,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 	// the two capabilities are allowed to measure different things (`D-LAY-4`).
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 9: better or not.
+	// STEP 8: better or not.
 	//
 	// Compare structural quality first; use wire length only when structural metrics tie.
 	OutPlan.bAlreadyTidy = OutPlan.NodesToMove == 0 && OutPlan.BoxesToFit == 0
@@ -4960,10 +4910,6 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 		Lines.Add(FString::Printf(TEXT("value readers: %d would be created beside consumers (shared getter copies or function-input getters)."), InPlan.GetterCopies.Num()));
 	}
 
-	if (InPlan.UnreachableCount > 0)
-	{
-		Lines.Add(FString::Printf(TEXT("unreachable: %d node(s) are NOT moved, because disconnected groups are left where they are. R-GRAPH-DEAD removes them."), InPlan.UnreachableCount));
-	}
 
 	// `Plan` refuses before reaching this point unless the graph panel has measured every outline.
 	Lines.Add(TEXT("geometry: every node has a Slate-measured size; no estimate was used."));
@@ -5117,7 +5063,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	for (const FNode& Entry : InPlan.Nodes)
 	{
 		if (!CopyFailure.IsEmpty()) break;
-		if (Entry.Node == nullptr || Entry.bIsComment || Entry.bUnreachable
+		if (Entry.Node == nullptr || Entry.bIsComment
 			|| (InPlan.SelectedNodeKeys.Num() > 0 && !InPlan.SelectedNodeKeys.Contains(Entry.Key)))
 		{
 			continue;
@@ -5390,10 +5336,6 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	{
 		Lines.Add(FString::Printf(TEXT("split %d variable getter(s), one copy per extra consumer, placed beside the node that reads it."), GettersSplit));
 	}
-	if (InPlan.UnreachableCount > 0)
-	{
-		Lines.Add(FString::Printf(TEXT("left %d unreachable node(s) in place. Use PreviewTurboMCPGraphDead to inspect disconnected groups before deciding whether to remove them."), InPlan.UnreachableCount));
-	}
 	Lines.Add(TEXT("geometry: every node had a Slate-measured size; no estimate was used."));
 	if (RoutingKnots.IsEmpty()) Lines.Add(TEXT("No reroute nodes were added."));
     else Lines.Add(FString::Printf(TEXT("routing: added %d reroute node(s); original logical connections preserved through checked chains; included in the same undo transaction."),RoutingKnots.Num()));
@@ -5432,7 +5374,7 @@ bool FTurboMCPGraphTidy::TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, dou
         const bool InBox = Box.MemberKeys.Contains(Node.Key) || Box.MemberKeys.Contains(ObjectName);
         const bool InChild = ChildMembers.Contains(Node.Key) || ChildMembers.Contains(ObjectName);
         if (Node.bIsComment || !InBox || InChild) continue;
-        if (Node.bUnreachable || !InPlan.SelectedNodeKeys.Contains(Node.Key)) return false;
+        if (!InPlan.SelectedNodeKeys.Contains(Node.Key)) return false;
         Members.Add(Index);
         Group.Add(Index, Index);
     }
@@ -5821,7 +5763,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         Route.InputOffset=InputOffset; Route.OutputOffset=OutputOffset;
         if(!Plan.SelectedNodeKeys.IsEmpty() && (!Plan.SelectedNodeKeys.Contains(Source.Key) || !Plan.SelectedNodeKeys.Contains(Target.Key)))
         { Route.bSkipped=true; Route.Reason=TEXT("Fixed boundary link retained."); Plan.WireRoutes.Add(MoveTemp(Route)); continue; }
-        if(Source.bUnreachable || Target.bUnreachable || Source.bIsKnot || Target.bIsKnot)
+        if(Source.bIsKnot || Target.bIsKnot)
         { Route.bSkipped=true; Route.Reason=TEXT("Existing reroute or unreachable endpoint retained."); Plan.WireRoutes.Add(MoveTemp(Route)); continue; }
         FVector2D A=AlignmentPinPosition(Wire.OutputPin)+FVector2D(Source.PlannedX-Source.X,Source.PlannedY-Source.Y);
         const FVector2D B=AlignmentPinPosition(Wire.InputPin)+FVector2D(Target.PlannedX-Target.X,Target.PlannedY-Target.Y);
