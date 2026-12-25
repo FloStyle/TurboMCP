@@ -1416,8 +1416,16 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         return false;
     };
     if (!Entry) return Fail();
-    // A thread-safe graph can call only thread-safe functions.
-    Entry->MetaData.bThreadSafe=GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(Source);
+    // A thread-safe graph can call only thread-safe functions, and a const function only const functions. A collapsed
+    // graph has the rules of its function.
+    const UEdGraph* SourceFunction=FBlueprintEditorUtils::GetTopLevelGraph(Source);
+    Entry->MetaData.bThreadSafe=GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(SourceFunction);
+    bool bEnforceConst=false;
+    if (GetDefault<UEdGraphSchema_K2>()->IsConstFunctionGraph(SourceFunction,&bEnforceConst))
+    {
+        Entry->AddExtraFlags(FUNC_Const);
+        Entry->bEnforceConstCorrectness=bEnforceConst;
+    }
     if (Pure) Entry->SetExtraFlags(Entry->GetExtraFlags()|FUNC_BlueprintPure);
     UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination,NAME_None,RF_Transactional);
     Destination->AddNode(Result,false,false);Result->CreateNewGuid();Result->AllocateDefaultPins();
