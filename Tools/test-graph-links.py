@@ -20,6 +20,7 @@ NAMES = (
     "TurboMCP.GraphLinks.SelectIndex",
     "TurboMCP.GraphLinks.AppendReplacesDataLink",
     "TurboMCP.GraphLinks.AppendAmbiguousType",
+    "TurboMCP.GraphLinks.AppendInCommentBox",
 )
 session = Session()
 session.connect()

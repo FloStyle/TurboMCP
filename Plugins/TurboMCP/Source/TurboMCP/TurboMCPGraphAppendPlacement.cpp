@@ -638,6 +638,17 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                     { Attachment = Node; AttachmentForm = Link.FromFormIndex; bDataAttachment = true; break; }
                 if (Attachment) break;
             }
+    // A comment box holds nodes by design, so a box around the attachment node is free space, not an obstacle.
+    TArray<const UEdGraphNode*> Obstacles;
+    Obstacles.Reserve(InGraph->Nodes.Num());
+    for (const UEdGraphNode* Node : InGraph->Nodes)
+    {
+        if (!Node) continue;
+        const bool bHoldsAttachment = Attachment && Node->IsA<UEdGraphNode_Comment>()
+            && Attachment->NodePosX >= Node->NodePosX && int64(Attachment->NodePosX) < int64(Node->NodePosX) + Node->NodeWidth
+            && Attachment->NodePosY >= Node->NodePosY && int64(Attachment->NodePosY) < int64(Node->NodePosY) + Node->NodeHeight;
+        if (!bHoldsAttachment) Obstacles.Add(Node);
+    }
     // A single inserted execution node should use the available gap in its own
     // flow before the general block layout searches below unrelated events.
     // Existing nodes remain fixed. If no local slot fits, retain the general fallback.
@@ -667,9 +678,8 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                         if (!FitsCoordinate(CandidateX) || !FitsCoordinate(CandidateX + CellWidth)
                             || !FitsCoordinate(CandidateY) || !FitsCoordinate(CandidateY + CellHeight)) continue;
                         bool Clear = ClearsReserved(CandidateX, CandidateY, CellWidth, CellHeight);
-                        for (const UEdGraphNode* Node : InGraph->Nodes)
+                        for (const UEdGraphNode* Node : Obstacles)
                         {
-                            if (!Node) continue;
                             const int64 W = Node->NodeWidth > 0 ? Node->NodeWidth : PlacementWidth;
                             const int64 H = Node->NodeHeight > 0 ? Node->NodeHeight : PlacementHeight;
                             if (CandidateX < int64(Node->NodePosX) + W + 16 && CandidateX + CellWidth + 16 > Node->NodePosX
@@ -917,9 +927,8 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
                             if (!FitsCoordinate(X[I] + DX) || !FitsCoordinate(X[I] + DX + CellWidth)
                                 || !FitsCoordinate(Y[I] + DY) || !FitsCoordinate(Y[I] + DY + CellHeight))
                             { bClear = false; break; }
-                            for (const UEdGraphNode* Node : InGraph->Nodes)
+                            for (const UEdGraphNode* Node : Obstacles)
                             {
-                                if (!Node) continue;
                                 const int64 W = Node->NodeWidth > 0 ? Node->NodeWidth : PlacementWidth;
                                 const int64 H = Node->NodeHeight > 0 ? Node->NodeHeight : PlacementHeight;
                                 if (X[I] + DX < int64(Node->NodePosX) + W + PlacementHorizontalGap
@@ -954,7 +963,7 @@ bool FTurboMCPGraphAppend::PlanPlacement(const UEdGraph* InGraph, const TArray<F
             }
             if (!bFoundLocal)
             {
-                OutRefusal = TEXT("placement: no collision-free local space was found near the fixed connections. Free space around the target flow or append a smaller connected block; existing nodes were not moved.");
+                OutRefusal = TEXT("placement: no collision-free local space was found near the fixed connections. Free space around the target flow, append a smaller connected block, use Placement=outside, or use Placement=insert with the nodes that can move; existing nodes were not moved.");
                 return false;
             }
             for (int32 I : Order) X[I] += LocalShiftX;
