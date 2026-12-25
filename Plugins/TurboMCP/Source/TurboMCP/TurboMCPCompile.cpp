@@ -9,7 +9,9 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPCallRecorder.h"
+#include "TurboMCPCompileBaseline.h"
 
+#include "Algo/StableSort.h"
 #include "Containers/UnrealString.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -84,33 +86,40 @@ namespace
 	}
 
 	/**
-	 * One line per compiler message, tied to the node that caused it where the
-	 * engine gives one.
-	 *
-	 * `E-COMPILE` asks for each warning and error tied to the ID of the node that
-	 * caused it. The node GUID is the same value `04_FORMATS.md` section 3 builds
-	 * a node ID from, so printing it is what lets a later call act on the error.
+	 * One line per compiler message, with the reader ID of the node that caused it where the engine
+	 * gives one. New diagnostics come first, so the message limit cannot hide them behind existing ones.
 	 */
-	FString DescribeCompileMessages(const FCompilerResultsLog& InLog, int32 InMaxMessages)
+	FString DescribeCompileMessages(const FCompilerResultsLog& InLog,
+		const TurboMCPCompileBaseline::FComparison& InComparison, int32 InMaxMessages)
 	{
-		FString Lines;
-		int32 Shown = 0;
-
-		for (const TSharedRef<FTokenizedMessage>& Message : InLog.Messages)
+		TArray<int32> Order;
+		Order.Reserve(InLog.Messages.Num());
+		for (int32 Index = 0; Index < InLog.Messages.Num(); ++Index)
 		{
-			if (Shown >= InMaxMessages)
-			{
-				break;
-			}
+			Order.Add(Index);
+		}
+		Algo::StableSortBy(Order, [&InLog, &InComparison](const int32 Index)
+		{
+			return InComparison.bIsNew[Index] ? 0
+				: InLog.Messages[Index]->GetSeverity() != EMessageSeverity::Info ? 1 : 2;
+		});
 
-			const EMessageSeverity::Type Severity = Message->GetSeverity();
+		FString Lines;
+		const int32 Shown = FMath::Min(Order.Num(), InMaxMessages);
+		for (int32 Position = 0; Position < Shown; ++Position)
+		{
+			const int32 Index = Order[Position];
+			const FTokenizedMessage& Message = *InLog.Messages[Index];
+			const EMessageSeverity::Type Severity = Message.GetSeverity();
 			const TCHAR* SeverityText =
 				Severity == EMessageSeverity::Error ? TEXT("error")
 				: Severity == EMessageSeverity::PerformanceWarning ? TEXT("warning")
 				: Severity == EMessageSeverity::Warning ? TEXT("warning")
 				: TEXT("note");
+			// Only a new diagnostic has a mark, so the line of an existing one stays equal between two compiles.
+			const TCHAR* AgeText = InComparison.bIsNew[Index] ? TEXT("new ") : TEXT("");
 
-			FString Text = Message->ToText().ToString();
+			FString Text = Message.ToText().ToString();
 			Text.TrimStartAndEndInline();
 			int32 Newline = INDEX_NONE;
 			if (Text.FindChar(TEXT('\n'), Newline))
@@ -118,12 +127,14 @@ namespace
 				Text = Text.Left(Newline).TrimEnd();
 			}
 
-			// The message text already names the node or property that caused it,
-			// because the engine builds it that way. No message token is read
-			// here: the object token type the engine uses internally is not part
-			// of its public headers, so reaching for it does not compile.
-			Lines += FString::Printf(TEXT("\n    %s: %s"), SeverityText, *Text);
-			++Shown;
+			Lines += FString::Printf(TEXT("\n    %s%s: %s"), AgeText, SeverityText, *Text);
+
+			// The compiler expands nodes into transient graphs. The ID of such a node does not resolve later.
+			const UEdGraphNode* Node = TurboMCPCompileBaseline::FindNode(Message);
+			if (Node != nullptr && Node->GetGraph() != nullptr && !Node->GetGraph()->HasAnyFlags(RF_Transient))
+			{
+				Lines += FString::Printf(TEXT("  [%s]"), *TurboMCPNodeId::MakeForNode(Node));
+			}
 		}
 
 		if (InLog.Messages.Num() > Shown)
@@ -133,6 +144,25 @@ namespace
 		}
 
 		return Lines;
+	}
+
+	/** One line that separates the diagnostics of this compile from the earlier ones, or empty when there are none. */
+	FString DescribeBaseline(const TurboMCPCompileBaseline::FComparison& InComparison, bool bHasDiagnostics, bool bHasErrors)
+	{
+		if (!InComparison.bHasBaseline)
+		{
+			return bHasDiagnostics
+				? TEXT("\n    diagnostics: no earlier compile to compare with, so new and existing ones cannot be separated; the next compile compares with this one")
+				: FString();
+		}
+		if (!bHasDiagnostics && InComparison.NotReported == 0)
+		{
+			return FString();
+		}
+		return FString::Printf(TEXT("\n    diagnostics since the earlier compile: %d new, %d existing, %d no longer reported%s"),
+			InComparison.New, InComparison.Existing, InComparison.NotReported,
+			bHasErrors && InComparison.NotReported > 0
+				? TEXT("; an error can stop the compiler before it reports them, so they stay in the baseline") : TEXT(""));
 	}
 
 	/** True when the package holding this object still has unsaved changes. */
@@ -237,6 +267,8 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 		CompileLog.bLogInfoOnly = false;
 		// Saving is a separate tool action, regardless of the editor preference.
 		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
+		const TurboMCPCompileBaseline::FComparison Comparison = TurboMCPCompileBaseline::CompareAndRefresh(
+			Blueprint->GetPathName(), Blueprint->GetBlueprintGuid(), CompileLog.Messages);
 
 		const bool bHasErrors = CompileLog.NumErrors > 0;
 		// *** THE SENTENCE BELOW WAS DECIDED BY `CompileLog` ALONE, AND `FCompilerResultsLog` CARRIES ONLY WHAT THE
@@ -339,9 +371,10 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 
 		// THE COMPILER'S OWN MESSAGES ARE TIED TO THEIR NODE IDS; THE ENGINE'S ARE TIED TO THEIR SPAN.
 		// Both are listed, because a count with no text cannot be acted on and `T04` asks for each one.
+		Lines += DescribeBaseline(Comparison, CompileLog.NumErrors + CompileLog.NumWarnings > 0, bHasErrors);
 		if (bHasErrors || bHasWarnings)
 		{
-			Lines += DescribeCompileMessages(CompileLog, /*InMaxMessages=*/6);
+			Lines += DescribeCompileMessages(CompileLog, Comparison, /*InMaxMessages=*/6);
 		}
 
 		if (CapturedWarnings > 0)

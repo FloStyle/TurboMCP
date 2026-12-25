@@ -12,8 +12,8 @@
 // Unreal is tested "through focused native automation after the plugin build" - not by reimplementing its
 // algorithm in Python merely to label the test pure.
 //
-// WHAT THEY CAN AND CANNOT PROVE. The world-state refusals (PIE, simulation, shutdown) need a play session and
-// are covered by M01 at L3; what is proved here is the STATE MACHINE, which is where G04 and G05 live:
+// WHAT THEY PROVE. `TurboMCP.Mutation.SharedContract` proves the acceptance cases M01, M04 and M07 through a real
+// writer. `TurboMCP.Mutation.CoordinatorStateMachine` proves the STATE MACHINE, which is where G04 and G05 live:
 //
 //   * end the transaction exactly once - a second Commit() is refused, not ignored;
 //   * a restore whose verification fails reports OutcomeUnknown and never claims "unchanged";
@@ -28,12 +28,26 @@
 #include "Misc/AutomationTest.h"
 
 #include "TurboMCPMutation.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "K2Node_CallFunction.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "PlayInEditorDataTypes.h"
+#include "ScopedTransaction.h"
+#include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPNodeId.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -238,6 +252,149 @@ bool FTurboMCPMutationCoordinatorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the force-release note names the depth it found"), Note.Contains(TEXT("depth was")));
 
 	return true;
+}
+
+// Acceptance cases M01, M04 and M07 through a real writer: EditTurboMCPPinDefault, called through the tool
+// registry and directly. TurboMCP.Batch.PostMutationFailure covers M05 and M06, because they need a failure
+// after the first change of a real batch.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTurboMCPMutationSharedContractTest,
+	"TurboMCP.Mutation.SharedContract",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPMutationSharedContractTest::RunTest(const FString& Parameters)
+{
+	UTransBuffer* Buffer = GEditor != nullptr ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+	if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)
+		|| !TestFalse(TEXT("The editor is idle"), Buffer->IsActive() || GEditor->IsPlaySessionInProgress()))
+	{
+		return false;
+	}
+	auto Registry = UToolsetRegistrySubsystem::Get();
+	if (!TestFalse(TEXT("Tool registry is available"), Registry.HasError())) return false;
+	auto EditTools = Registry.GetValue()->ToolsetRegistry.Find(TEXT("TurboMCP.TurboMCPEditToolset"));
+	if (!TestTrue(TEXT("Edit toolset registered"), EditTools != nullptr)) return false;
+
+	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MutationContract_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_MutationContract"),
+		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPMutationTest"));
+	if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
+	FAssetRegistryModule::AssetCreated(Blueprint);
+	ON_SCOPE_EXIT
+	{
+		FAssetRegistryModule::AssetDeleted(Blueprint);
+		Blueprint->ClearFlags(RF_Public | RF_Standalone);
+		Blueprint->MarkAsGarbage();
+		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
+		Package->MarkAsGarbage();
+	};
+	UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("ContractGraph"), RF_Transactional);
+	Graph->Schema = UEdGraphSchema_K2::StaticClass();
+	Blueprint->UbergraphPages.Add(Graph);
+	UK2Node_CallFunction* Print = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+	Print->SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("PrintString")));
+	Graph->AddNode(Print, false, false);
+	Print->CreateNewGuid();
+	Print->PostPlacedNewNode();
+	Print->AllocateDefaultPins();
+	Print->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("original");
+	Package->SetDirtyFlag(false);
+
+	const FString Asset = Blueprint->GetPathName();
+	const FString NodeId = TurboMCPNodeId::MakeForNode(Print, true);
+	// Undo can replace the pin object, so each read finds the pin again.
+	auto Value = [Print]() { return Print->FindPinChecked(TEXT("InString"))->DefaultValue; };
+	auto EditDirect = [&]()
+	{
+		return UTurboMCPEditToolset::EditTurboMCPPinDefault(Asset, Graph->GetName(), NodeId, TEXT("InString"), TEXT("edited"));
+	};
+	auto EditThroughRegistry = [&]()
+	{
+		auto Future = EditTools->ExecuteTool(TEXT("EditTurboMCPPinDefault"), FString::Printf(
+			TEXT("{\"Asset\":\"%s\",\"GraphName\":\"%s\",\"NodeId\":\"%s\",\"PinName\":\"InString\",\"Value\":\"edited\"}"),
+			*Asset, *Graph->GetName(), *NodeId));
+		if (!Future.IsReady()) return FString(TEXT("the call did not complete"));
+		const auto Result = Future.Get();
+		return Result.HasError() ? Result.GetError() : Result.GetValue();
+	};
+	auto TestRefused = [&](const TCHAR* What, const FString& Report, const TCHAR* Reason)
+	{
+		AddInfo(FString(What) + TEXT(": ") + Report);
+		TestTrue(FString(What) + TEXT(": refused with its reason"), Report.StartsWith(TEXT("unchanged:")) && Report.Contains(Reason));
+		TestEqual(FString(What) + TEXT(": value unchanged"), Value(), FString(TEXT("original")));
+		TestFalse(FString(What) + TEXT(": package not dirty"), Package->IsDirty());
+	};
+
+	// M01, play session. A queued session counts as a session, and this request is cancelled before the next tick.
+	// TurboMCP.Workflow.CommonPlay checks the same gate while play runs.
+	{
+		FRequestPlaySessionParams Params;
+		Params.WorldType = EPlaySessionWorldType::PlayInEditor;
+		GEditor->RequestPlaySession(Params);
+		ON_SCOPE_EXIT { GEditor->CancelRequestPlaySession(); };
+		TestRefused(TEXT("M01 play session"), EditThroughRegistry(), TEXT("no play session"));
+	}
+	TestFalse(TEXT("The cancelled request leaves no session"), GEditor->IsPlaySessionInProgress());
+
+	// M01, unrelated transaction. The refused edit must not end, cancel or undo the other work.
+	{
+		UPackage* OtherPackage = CreatePackage(*(TEXT("/Game/Tests/MutationOther_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		TStrongObjectPtr<UBlueprint> Other(FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), OtherPackage,
+			TEXT("BP_Other"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
+		Other->BlueprintDescription = TEXT("other before");
+		{
+			FScopedTransaction Unrelated(NSLOCTEXT("TurboMCPTest", "Unrelated", "Unrelated work"));
+			const FGuid UnrelatedId = Buffer->UndoBuffer.Last()->GetId();
+			Other->Modify();
+			Other->BlueprintDescription = TEXT("other after");
+			TestRefused(TEXT("M01 transaction, registry"), EditThroughRegistry(), TEXT("no active transaction"));
+			TestRefused(TEXT("M01 transaction, direct"), EditDirect(), TEXT("active transaction"));
+			TestEqual(TEXT("M01: only the unrelated transaction is open"), Buffer->ActiveCount, 1);
+			TestTrue(TEXT("M01: the unrelated record is still the current one"), Buffer->UndoBuffer.Last()->GetId() == UnrelatedId);
+		}
+		TestEqual(TEXT("M01: the unrelated change is kept"), Other->BlueprintDescription, FString(TEXT("other after")));
+		TestTrue(TEXT("M01: the unrelated change can be undone"), GEditor->UndoTransaction(false)
+			&& Other->BlueprintDescription == TEXT("other before"));
+		OtherPackage->SetDirtyFlag(false);
+	}
+
+	// M04: one undo restores the value and the dirty flag that the package had before the edit.
+	for (const bool bInitiallyDirty : {false, true})
+	{
+		const TCHAR* What = bInitiallyDirty ? TEXT("M04 dirty") : TEXT("M04 clean");
+		Package->SetDirtyFlag(bInitiallyDirty);
+		const FString Report = EditDirect();
+		AddInfo(FString(What) + TEXT(": ") + Report);
+		TestTrue(FString(What) + TEXT(": the edit succeeds"), Report.StartsWith(TEXT("changed:")) && Value() == TEXT("edited"));
+		TestTrue(FString(What) + TEXT(": the edit marks the package dirty"), Package->IsDirty());
+		TestTrue(FString(What) + TEXT(": one undo runs"), GEditor->UndoTransaction(false));
+		TestEqual(FString(What) + TEXT(": the undo restores the value"), Value(), FString(TEXT("original")));
+		TestEqual(FString(What) + TEXT(": the undo restores the dirty flag"), Package->IsDirty(), bInitiallyDirty);
+	}
+	Package->SetDirtyFlag(false);
+
+	// M07: a second edit while the first one holds the guard.
+	{
+		FTurboMCPMutationTransaction Holder;
+		FString Code;
+		FString Reason;
+		if (!TestEqual(TEXT("M07: the first edit begins"),
+			Holder.Begin(NSLOCTEXT("TurboMCPTest", "Holder", "TurboMCP guard holder"), Code, Reason), ETurboMCPMutationOutcome::Changed))
+		{
+			return false;
+		}
+		ON_SCOPE_EXIT { Holder.Finish(); };
+		FTurboMCPMutationTransaction Second;
+		TestEqual(TEXT("M07: the second coordinator is refused"),
+			Second.Begin(NSLOCTEXT("TurboMCPTest", "Second", "TurboMCP second edit"), Code, Reason), ETurboMCPMutationOutcome::Refused);
+		TestEqual(TEXT("M07: the refusal code is busy"), Code, FString(TEXT("busy")));
+		TestRefused(TEXT("M07 registry"), EditThroughRegistry(), TEXT("no active transaction"));
+		TestRefused(TEXT("M07 direct"), EditDirect(), TEXT("active transaction"));
+		TestEqual(TEXT("M07: no nested transaction opens"), Buffer->ActiveCount, 1);
+	}
+	TestFalse(TEXT("No transaction stays open"), Buffer->IsActive());
+	TestFalse(TEXT("The guard is free"), FTurboMCPMutationTransaction::IsGuardHeld());
+	return !HasAnyErrors();
 }
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 

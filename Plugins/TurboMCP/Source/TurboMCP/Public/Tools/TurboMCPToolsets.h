@@ -1953,6 +1953,7 @@ public:
 	/**
 	 * Compile up to 25 named assets and report compiler and engine diagnostics; does not save.
 	 * Compilation can reinstance classes and affect dependent objects. Public tool calls refuse during play or an active editor transaction. Earlier edits from other tools are not undone or queued: stop play, inspect ReadTurboMCPDirtyList, then compile and explicitly save wanted changes. Inspect each asset result before saving; this is not an atomic batch.
+	 * The result counts new and existing compiler diagnostics against the earlier compile of that asset by this tool in this editor session, and marks each new one. Compile before an edit to get that baseline: the first compile cannot separate them. A new diagnostic does not undo the edit.
 	 * @param Assets Required comma- or pipe-separated asset paths or unique short names, e.g. /Game/Tests/BP_NodeTest|/Game/Tests/WBP_NodeTest. Empty lists and lists over 25 entries are refused. Unsupported asset types are reported individually.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
