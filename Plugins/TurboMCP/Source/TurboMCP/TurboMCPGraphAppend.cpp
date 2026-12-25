@@ -18,6 +18,7 @@
 #include "TurboMCPGraphReachability.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPPinLiteral.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -85,7 +86,7 @@ namespace
         return State;
     }
 
-    bool SetLiteral(UEdGraph* Graph, UEdGraphPin* Pin, const FString& Value, bool& Changed, FString& Error)
+    bool SetLiteral(UEdGraph* Graph, UEdGraphPin* Pin, const FString& Value, bool& Changed, FString& Error, TArray<FString>& Notes)
     {
         Changed = false;
         const UEdGraphSchema_K2* Schema = Graph ? Cast<UEdGraphSchema_K2>(Graph->GetSchema()) : nullptr;
@@ -103,11 +104,11 @@ namespace
             if (Index == INDEX_NONE || Enum->HasMetaData(TEXT("Hidden"), Index)) { Error = TEXT("invalid enumerant"); return false; }
             Literal = Enum->GetNameStringByIndex(Index);
         }
-        FString Parsed; TObjectPtr<UObject> Object = nullptr; FText Text;
-        Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Literal, Parsed, Object, Text, false);
-        Error = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-        if (!Error.IsEmpty()) return false;
-        if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text)) return true;
+        TurboMCPPinLiteral::FValue Parsed;
+        if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Literal, Parsed, Error)) return false;
+        const FString Note = TurboMCPPinLiteral::MissingAssetNote(*Pin, Literal);
+        if (!Note.IsEmpty()) Notes.Add(Note);
+        if (Parsed.Matches(*Pin)) return true;
         const FGuid NodeGuid = Pin->GetOwningNode()->NodeGuid;
         const FName PinName = Pin->PinName;
         Pin->GetOwningNode()->Modify();
@@ -115,9 +116,7 @@ namespace
         for (UEdGraphNode* Node : Graph->Nodes)
             if (Node && Node->NodeGuid == NodeGuid)
                 for (UEdGraphPin* Current : Node->Pins)
-                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text))
+                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName && Parsed.Matches(*Current))
                     { Changed = true; return true; }
         Error = TEXT("pin default read-back failed after schema callback");
         return false;
@@ -1178,6 +1177,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     TArray<TPair<int32,FString>> DeferredDefaults;
 	int32 LinksMade = 0;
 	TArray<FString> MovedLinkReports;
+	TArray<FString> Notes;
     TArray<TPair<UEdGraphNode*,UEdGraphPin*>> PendingContinuations;
 	TArray<UEdGraphNode*> Created;
     TArray<UEdGraphNode*> EngineCreated;
@@ -1305,7 +1305,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
             }
 			const FString Literal = Unquote(Pin.Value);
             bool Changed = false; FString PinError;
-            if (!SetLiteral(Graph, Target, Literal, Changed, PinError))
+            if (!SetLiteral(Graph, Target, Literal, Changed, PinError, Notes))
             {
                 const bool Undone = Rollback();
                 OutError = FString::Printf(TEXT("%s: invalid pin default '%s': %s"), RollbackStatus(Undone), *Pin.Name, *PinError);
@@ -1542,7 +1542,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         for(const auto& Candidate:InPlan.Nodes[Deferred.Key].Pins)
             if(Candidate.Name==Deferred.Value) { FormPin=&Candidate; break; }
         bool Changed=false; FString Why;
-        if(!Target || !FormPin || !SetLiteral(Graph,Target,Unquote(FormPin->Value),Changed,Why))
+        if(!Target || !FormPin || !SetLiteral(Graph,Target,Unquote(FormPin->Value),Changed,Why,Notes))
         {
             const bool Undone=Rollback();
             OutError=FString::Printf(TEXT("%s: deferred default '%s' failed after type propagation: %s"),RollbackStatus(Undone),*Deferred.Value,*Why);
@@ -1683,6 +1683,10 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 	for (const FString& MovedLink : MovedLinkReports)
 	{
 		Out += TEXT("\n") + MovedLink;
+	}
+	for (const FString& Note : Notes)
+	{
+		Out += TEXT("\n") + Note;
 	}
 	// THE WIRE COUNT IS REPORTED because a wire is the part most easily dropped in silence, and a caller
 	// comparing this against the number of link lines it submitted is the cheapest way to notice that.

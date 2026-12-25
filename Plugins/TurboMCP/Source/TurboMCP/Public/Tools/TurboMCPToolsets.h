@@ -2595,7 +2595,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * @param GraphName Required graph name from the reader, such as EventGraph; matches the whole name without case sensitivity. Empty or ambiguous names are refused; whitespace is not trimmed.
      * @param NodeId Required reader node ID in the short or long form, or a bare node key of at least six hexadecimal digits; surrounding whitespace is trimmed. A key that matches more than one node is refused. Empty values, display labels and numeric indices are not supported.
      * @param PinName Required exact input pin name from the reader; case-sensitive and not trimmed. The pin must be unconnected, non-execution, non-orphaned and accept editable defaults; empty is not a default selector.
-     * @param Value Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. No value is supplied automatically.
+     * @param Value Required literal in the pin type's Unreal schema format, for example 42 for an integer or true for a Boolean. Empty text is passed to the schema as a literal, not a universal reset command; acceptance depends on the pin type. An object or class path that does not load is refused; None clears the reference. A soft reference keeps the path of a missing asset, and the result says that the asset does not exist. No value is supplied automatically.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPPinDefault(const FString& Asset, const FString& GraphName,

@@ -5,6 +5,7 @@
 #include "TurboMCPResult.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPPinLiteral.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
@@ -23,9 +24,10 @@ namespace
     {
         const FString DisplayValue = Pin.DefaultObject ? Pin.DefaultObject->GetPathName()
             : !Pin.DefaultTextValue.IsEmpty() ? Pin.DefaultTextValue.ToString() : Pin.DefaultValue;
+        const FString Note = TurboMCPPinLiteral::MissingAssetNote(Pin, Pin.DefaultValue);
         return FString::Printf(TEXT("\nnode: \"%s\"\npin: \"%s\"\nvalue: \"%s\""),
             *TurboMCPNodeId::MakeForNode(Pin.GetOwningNode(), true).ReplaceCharWithEscapedChar(),
-            *Pin.PinName.ToString().ReplaceCharWithEscapedChar(), *DisplayValue.ReplaceCharWithEscapedChar());
+            *Pin.PinName.ToString().ReplaceCharWithEscapedChar(), *DisplayValue.ReplaceCharWithEscapedChar()) + (Note.IsEmpty() ? Note : TEXT("\n") + Note);
     }
 }
 
@@ -73,15 +75,12 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
         return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection or the node's own editing operation"));
     if (Pin->bDefaultValueIsIgnored)
         return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection"));
-    FString Parsed;
-    TObjectPtr<UObject> Object = nullptr;
-    FText Text;
-    Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
-    const FString Invalid = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-    if (!Invalid.IsEmpty())
+    TurboMCPPinLiteral::FValue Parsed;
+    FString Invalid;
+    if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Value, Parsed, Invalid))
         return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: refused; pin '%s' (category=%s, subcategory=%s) rejected the literal: %s"),
             *Pin->PinName.ToString(), *Pin->PinType.PinCategory.ToString(), *Pin->PinType.PinSubCategory.ToString(), *Invalid));
-    if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text))
+    if (Parsed.Matches(*Pin))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;
     TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
@@ -99,8 +98,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
                 {
                     ++Matches;
                     ValueMatches = !Current->bOrphanedPin && Current->LinkedTo.IsEmpty()
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text);
+                        && Parsed.Matches(*Current);
                     if (ValueMatches) VerifiedDescription = DescribePinDefault(*Current);
                 }
     if (Matches == 1 && ValueMatches)

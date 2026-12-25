@@ -13,6 +13,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPPinLiteral.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -55,11 +56,9 @@ namespace
             || Pin->bDefaultValueIsReadOnly || Pin->bDefaultValueIsIgnored || Pin->LinkedTo.Num()
             || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
         { Error = TEXT("pin cannot accept a literal default"); return false; }
-        FString Parsed; TObjectPtr<UObject> Object = nullptr; FText Text;
-        Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
-        Error = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-        if (!Error.IsEmpty()) return false;
-        if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text)) return true;
+        TurboMCPPinLiteral::FValue Parsed;
+        if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Value, Parsed, Error)) return false;
+        if (Parsed.Matches(*Pin)) return true;
         if (bValidateOnly) { Changed = true; return true; }
         const FGuid NodeGuid = Pin->GetOwningNode()->NodeGuid;
         const FName PinName = Pin->PinName;
@@ -68,9 +67,7 @@ namespace
         for (UEdGraphNode* Node : Graph->Nodes)
             if (Node && Node->NodeGuid == NodeGuid)
                 for (UEdGraphPin* Current : Node->Pins)
-                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text))
+                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName && Parsed.Matches(*Current))
                     { Changed = true; return true; }
         Error = TEXT("pin default read-back failed after schema callback");
         return false;
@@ -651,6 +648,10 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
                 continue;
             }
             Update.bWouldChange |= bDifferent;
+            // The literal can rebuild the node, so find the pin again.
+            const UEdGraphPin* Written = PinByName(Node, Pin.Name);
+            const FString Note = Written ? TurboMCPPinLiteral::MissingAssetNote(*Written, Unquote(Pin.Value)) : FString();
+            if (!Note.IsEmpty()) OutPlan.Notes.Add(FString::Printf(TEXT("line %d: %s"), Pin.Line, *Note));
 		}
 	}
 
@@ -816,6 +817,7 @@ FString FTurboMCPGraphPatch::RenderPreview(const FPlan& InPlan)
 		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(AllRefusals, TEXT("\n"))), Out);
 	}
 
+	for (const FString& Note : InPlan.Notes) Out += TEXT("\n") + Note;
 	Out += TEXT("\n; a preview changes NOTHING. Call the edit to write it.");
 	return Out;
 }
@@ -940,6 +942,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
         OutReport = FString::Printf(TEXT("unchanged: all requested defaults already match in %s on %s%s; no transaction created; compile=not_run; save=not_requested"),
             *InPlan.Append.GraphName, *InPlan.Append.Asset,
             InPlan.HasLinkEdits() ? TEXT("; all requested links already match") : TEXT(""));
+        for (const FString& Note : InPlan.Notes) OutReport += TEXT("\n") + Note;
         return true;
     }
 
@@ -1167,6 +1170,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 	Out += bLinksAsPlanned
 		? TEXT("\nthe links match the plan.")
 		: TEXT("\nwarning: the literal change rebuilt pins and changed links of the graph. Read the graph again and check the links.");
+	for (const FString& Note : InPlan.Notes) Out += TEXT("\n") + Note;
 	Out += TEXT("\nundo=one; compile=not_run; save=not_requested; run EditTurboMCPCompile explicitly after editing");
 	OutReport = Out;
 	return true;
