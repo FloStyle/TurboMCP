@@ -11,15 +11,15 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "HAL/PlatformFileManager.h"
+#include "HAL/FileManager.h"
 #include "Logging.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "IPythonScriptPlugin.h"
 #include "Misc/FileHelper.h"
+#include "TurboMCPFixturePackage.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 #include "UObject/UObjectIterator.h"
 
 namespace
@@ -41,6 +41,11 @@ UTurboMCPTestMapCommandlet::UTurboMCPTestMapCommandlet()
 
 int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
+
 	// THE ACTOR CLASS IS LOOKED UP BY NAME, AND THE REASON IS A BUILD CONSTRAINT RATHER THAN A PREFERENCE.
 	//
 	// MEASURED: the obvious shape - include the test project's actor header and spawn it - DOES NOT BUILD.
@@ -93,27 +98,15 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 		const FString ScriptPath = FPaths::ConvertRelativePathToFull(
 			FPaths::ProjectDir() / TEXT("../Tools/make-test-map-blueprint.py"));
 
-		// THE BLUEPRINT'S FILE IS DELETED HERE FIRST, AND THAT IS WHAT MAKES THE REBUILD WORK.
+		// THE BLUEPRINT'S FILE IS MOVED AWAY BEFORE THE SCRIPT, AND THAT IS WHAT MAKES THE REBUILD WORK.
 		//
 		// THE ASSET REGISTRY IS NOT A RELIABLE ANSWER ON A SECOND RUN: `does_asset_exist` answers FALSE
 		// while the `.uasset` is plainly on disk, because the registry has not discovered it in that run - so
 		// a delete routed through it is skipped, and `BlueprintTools.create` then collides with the asset it
 		// cannot see and answers nothing. A FIXTURE THAT CAN ONLY BE BUILT ONCE IS NOT A FIXTURE.
-		//
-		// Removing the FILE is deterministic in a way that asking the registry is not, and it is the same
-		// approach the save below already uses for the map: delete, then write into a space known to be empty.
-		{
-			const FString BlueprintFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir())
-				/ TEXT("Tests/BP_TurboMCPTestLog") + FPackageName::GetAssetPackageExtension();
-
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-			if (PlatformFile.FileExists(*BlueprintFile))
-			{
-				const bool bRemoved = PlatformFile.DeleteFile(*BlueprintFile);
-				UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: removed the previous Blueprint file %s -> %s"),
-					*BlueprintFile, bRemoved ? TEXT("yes") : TEXT("NO"));
-			}
-		}
+		const FString BlueprintFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir())
+			/ TEXT("Tests/BP_TurboMCPTestLog") + FPackageName::GetAssetPackageExtension();
+		const FString PreviousBlueprintFile = BlueprintFile + TEXT(".previous");
 
 		if (!FPaths::FileExists(ScriptPath))
 		{
@@ -139,10 +132,28 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 			}
 			else
 			{
+				IFileManager& Files = IFileManager::Get();
+				if (Files.FileExists(*BlueprintFile) && !Files.Move(*PreviousBlueprintFile, *BlueprintFile))
+				{
+					UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: the previous Blueprint file %s could not be moved"),
+						*BlueprintFile);
+					return 3;
+				}
 				const FString Command = Source + TEXT("\nmain()\n");
 				const bool bRan = Python->ExecPythonCommand(*Command);
 				UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: blueprint script ran=%s"),
 					bRan ? TEXT("yes") : TEXT("NO"));
+				if (!Files.FileExists(*BlueprintFile))
+				{
+					// The previous file can also come from an earlier run that stopped in the script.
+					const bool bRestored = Files.FileExists(*PreviousBlueprintFile)
+						&& Files.Move(*BlueprintFile, *PreviousBlueprintFile);
+					UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: the script wrote no Blueprint. Previous file restored: %s. "
+						"The map was not changed. The script error is above in this log."),
+						bRestored ? TEXT("yes") : TEXT("NO"));
+					return 3;
+				}
+				Files.Delete(*PreviousBlueprintFile, /*bRequireExists=*/false, /*bEvenReadOnly=*/false, /*bQuiet=*/true);
 			}
 		}
 		else
@@ -308,8 +319,8 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 		BlueprintClass != nullptr ? BlueprintClass->GetName() : TEXT("(not found)");
 	Settings->MarkPackageDirty();
 
-	// THE BLUEPRINT ACTOR IS THE ONE Q-18 DEPENDS ON, so the line names both counts and the verdict is taken
-	// from the blueprint count - a map with the native actor but no Blueprint actor would raise warnings and
+	// THE BLUEPRINT ACTOR IS THE ONE Q-18 DEPENDS ON, so the line names both counts and the exit code
+	// needs both - a map with the native actor but no Blueprint actor would raise warnings and
 	// still leave the trace unproven, which is exactly the confusion this line exists to prevent.
 	UE_LOG(LogTurboMCP, Display,
 		TEXT("TurboMCP: testMap nativeActor=%s nativeCount=%d blueprintActor=%s blueprintCount=%d (needs >=1)")
@@ -317,35 +328,6 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 		PlacedCount > 0 ? TEXT("ok") : TEXT("FAILED"), PlacedCount,
 		PlacedBlueprintCount > 0 ? TEXT("ok") : TEXT("FAILED"), PlacedBlueprintCount,
 		*Settings->ActorClassName, *Settings->BlueprintActorClassName);
-
-	World->MarkPackageDirty();
-
-	// THE ABSOLUTE PATH IS BUILT BY HAND, BECAUSE THE ENGINE'S CONVERSION GOES RELATIVE HERE.
-	//
-	// MEASURED IN THIS PROJECT: `FPackageName::LongPackageNameToFilename` answered a path RELATIVE TO THE
-	// ENGINE DIRECTORY and `UPackage::SavePackage` then reported "could not save" while the asset was in
-	// memory and complete. The package path is a compile-time constant and the engine remaps `/Game` to the
-	// project's content directory, so the absolute path is that constant without its `/Game` prefix.
-	const FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-	const FString FileName = ContentDir
-		+ FString(TestMapPackage).RightChop(FCString::Strlen(TEXT("/Game")))
-		+ FPackageName::GetMapPackageExtension();
-
-	// THE OLD FILE IS DELETED BEFORE THE SAVE, WHICH IS WHAT MAKES THIS RE-RUNNABLE. Measured in this
-	// project: building into a package that still held an object of the same name made `SavePackage` answer
-	// "could not save" while everything had built, and moving the old object to the transient package did
-	// NOT settle it. Removing the file writes into a space known to be empty.
-	{
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		if (PlatformFile.FileExists(*FileName) && !PlatformFile.DeleteFile(*FileName))
-		{
-			UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: the existing map at %s could not be deleted, so the "
-				"save would collide"), *FileName);
-			return 3;
-		}
-	}
-
-	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: saving to %s"), *FileName);
 
 	// THE FLAGS ARE SET ON THE ASSET, NOT ONLY ON THE PACKAGE, AND THE SAVE REFUSES WITHOUT THEM.
 	//
@@ -362,12 +344,11 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 	World->SetFlags(RF_Public | RF_Standalone);
 	Settings->SetFlags(RF_Public | RF_Standalone);
 
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-	SaveArgs.SaveFlags = SAVE_NoError;
-	if (!UPackage::SavePackage(Package, World, *FileName, SaveArgs))
+	FString FileName;
+	FString Why;
+	if (!TurboMCPFixturePackage::Save(*Package, World, FileName, Why))
 	{
-		UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: could not save %s"), *FileName);
+		UE_LOG(LogTurboMCP, Error, TEXT("TurboMCP: %s"), *Why);
 		return 3;
 	}
 
@@ -378,5 +359,5 @@ int32 UTurboMCPTestMapCommandlet::Main(const FString& Params)
 	// THE MAP IS WRITTEN EITHER WAY, AND THE EXIT CODE CARRIES THE VERDICT. A caller can therefore tell "no
 	// map at all" from "a map that raises nothing", which are two very different failures and would
 	// otherwise both look like a missing file.
-	return PlacedCount > 0 ? 0 : 4;
+	return PlacedCount > 0 && PlacedBlueprintCount > 0 ? 0 : 4;
 }

@@ -12,7 +12,12 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Misc/AutomationTest.h"
+#include "ModelContextProtocolAnalytics.h"
+#include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
+#include "TurboMCPAnalyticsProvider.h"
+#include "TurboMCPCallTimeline.h"
 #include "TurboMCPTelemetry.h"
 #include "TurboMCPTelemetryCore.h"
 
@@ -110,6 +115,75 @@ namespace
 		Entry.DurationMs = 2.0;
 		return Entry;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTurboMCPCallNamesTest,
+	"TurboMCP.Diagnostics.CallNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPCallNamesTest::RunTest(const FString& Parameters)
+{
+	// The engine event of each tool that the server can run gives a name, not a hash.
+	const UE::ToolsetRegistry::FToolsetRegistry* Toolsets = UE::ToolsetRegistry::FToolsetRegistry::Get();
+	if (!TestNotNull(TEXT("the toolset registry exists"), Toolsets))
+	{
+		return false;
+	}
+	auto CheckName = [this](const FString& Name)
+	{
+		FString Resolved;
+		const bool bFound = FTurboMCPAnalyticsProvider::ResolveName(
+			UE::ModelContextProtocol::Analytics::HashToolIdentifier(Name), Resolved);
+		if (!bFound || Resolved != Name)
+		{
+			AddError(FString::Printf(TEXT("the call log cannot name '%s'"), *Name));
+		}
+	};
+	int32 TurboMCPTools = 0;
+	int32 EngineTools = 0;
+	Toolsets->ForEachToolset([&](const FString& Name, const UE::ToolsetRegistry::FToolset& Toolset)
+	{
+		CheckName(Name);
+		for (const FString& Tool : Toolset.ListToolNames())
+		{
+			CheckName(Tool);
+			CheckName(UE::ModelContextProtocol::Analytics::ParseToolsetName(Tool));
+			++(Name.StartsWith(TEXT("TurboMCP.")) ? TurboMCPTools : EngineTools);
+		}
+	});
+	CheckName(FString());
+	CheckName(TEXT("call_tool"));
+	TestTrue(TEXT("the registry lists the TurboMCP tools"), TurboMCPTools > 100);
+	TestTrue(TEXT("the registry lists engine tools"), EngineTools > 0);
+	FString Unknown;
+	TestFalse(TEXT("an unknown hash stays unresolved"), FTurboMCPAnalyticsProvider::ResolveName(TEXT("no such hash"), Unknown));
+
+	// The dispatcher record and the record of the tool that ran are one call.
+	auto EngineRecord = [](const TCHAR* Toolset, const TCHAR* Tool, const TCHAR* Session, double DurationMs)
+	{
+		FTurboMCPCallLog::FEntry Entry = MakeEntry(TEXT("end"), TEXT("engine"), Toolset, Tool);
+		Entry.SessionId = Session;
+		Entry.DurationMs = DurationMs;
+		return Entry;
+	};
+	const FTurboMCPCallLog::FEntry Dispatch = EngineRecord(TEXT("(top-level)"), TEXT("call_tool"), TEXT("a"), 5.0);
+	TArray<FTurboMCPCallLog::FEntry> Records = {
+		MakeEntry(TEXT("start"), TEXT("plugin"), TEXT("TurboMCPReadToolset"), TEXT("ReadTurboMCPNodeResolve")),
+		MakeEntry(TEXT("end"), TEXT("plugin"), TEXT("TurboMCPReadToolset"), TEXT("ReadTurboMCPNodeResolve")),
+		Dispatch,
+		EngineRecord(TEXT("TurboMCP.TurboMCPReadToolset"), TEXT("TurboMCP.TurboMCPReadToolset.ReadTurboMCPNodeResolve"), TEXT("a"), 5.0),
+		Dispatch,
+		EngineRecord(TEXT("UMGToolSet.UMGToolSet"), TEXT("UMGToolSet.UMGToolSet.AddWidget"), TEXT("a"), 5.0) };
+	const TArray<FTurboMCPCallLog::FEntry> Calls = FTurboMCPCallTimeline::RepresentativeRecords(Records);
+	if (TestEqual(TEXT("two dispatched tools are two calls"), Calls.Num(), 2))
+	{
+		TestEqual(TEXT("the plugin row gets the session"), Calls[0].SessionId, FString(TEXT("a")));
+		TestEqual(TEXT("the engine row names the tool"), Calls[1].Tool, FString(TEXT("UMGToolSet.UMGToolSet.AddWidget")));
+	}
+	Records = { Dispatch, EngineRecord(TEXT("UMGToolSet.UMGToolSet"), TEXT("AddWidget"), TEXT("b"), 5.0), Dispatch };
+	TestEqual(TEXT("a dispatch that ran no tool stays a call"), FTurboMCPCallTimeline::RepresentativeRecords(Records).Num(), 3);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -399,6 +473,8 @@ bool FTurboMCPTelemetryGatesTest::RunTest(const FString& Parameters)
 		FEmitter::ToCall(MakeEntry(TEXT("rotate"), TEXT("plumbing"), TEXT(""), TEXT("")), 1.0, Call));
 	TestFalse(TEXT("the engine record of a TurboMCP tool is skipped"),
 		FEmitter::ToCall(MakeEntry(TEXT("end"), TEXT("engine"), TEXT("TurboMCP.TurboMCPReadToolset"), TEXT("ReadTurboMCPAssetSearch")), 1.0, Call));
+	TestFalse(TEXT("the dispatcher record is skipped"),
+		FEmitter::ToCall(MakeEntry(TEXT("end"), TEXT("engine"), TEXT("(top-level)"), TEXT("call_tool")), 1.0, Call));
 	FTurboMCPCallLog::FEntry EngineError = MakeEntry(TEXT("end"), TEXT("engine"), TEXT("UMGToolSet.UMGToolSet"), TEXT("AddWidget"));
 	EngineError.bError = true;
 	TestTrue(TEXT("an engine end record counts"), FEmitter::ToCall(EngineError, 1.0, Call));

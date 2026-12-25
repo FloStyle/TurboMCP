@@ -14,6 +14,8 @@
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 /**
  * The engine-side half of the call log: every tool call, including the ENGINE's own tools.
  *
@@ -27,10 +29,9 @@
  * arguments at all. `07_ENGINE_NOTES.md` section 2.4 anticipated this and gave the shape of the
  * answer.
  *
- * So the hashes are RESOLVED rather than left opaque: the engine's own `HashToolIdentifier` is
- * reproduced here (UTF-8 bytes through `FBlake3::HashBuffer`, then `LexToString`), and every known
- * toolset and tool name is hashed once at startup into a lookup. A hash that resolves is written as
- * the real name; one that does not is written AS THE HASH, marked unresolved, rather than being
+ * So the hashes are RESOLVED rather than left opaque: the engine's own `HashToolIdentifier` hashes
+ * every toolset and tool name of the toolset registry into a lookup. A hash that resolves is written
+ * as the real name; one that does not is written AS THE HASH, marked unresolved, rather than being
  * invented or dropped.
  *
  * NEVER REPLACE A HOOK WITHOUT PASSING ITS EVENTS ON. Whatever provider was installed before this
@@ -50,15 +51,11 @@ public:
 	static bool IsInstalled();
 
 	/**
-	 * Registers a name so its hash can be resolved in the log.
-	 *
-	 * Called for the plugin's own toolsets and tools at startup, and for the engine's served
-	 * toolsets from the registry, so a call to any of them is written with its real name.
+	 * Finds the toolset or tool name of an event hash. The empty name is valid: it is the toolset of a
+	 * top-level tool. When the hash is not known and the toolset registry changed, a call on the game
+	 * thread reads the names again. Returns false when no registered name has this hash.
 	 */
-	static void RegisterKnownName(const FString& InName);
-
-	/** Registers every toolset and tool the registry serves. */
-	static void RegisterServedToolsetsAndTools();
+	static bool ResolveName(const FString& InHash, FString& OutName);
 
 	// IAnalyticsProviderET
 	virtual void SetAppID(FString&& AppID) override;
@@ -110,7 +107,17 @@ private:
 	static FCriticalSection RegistryMutex;
 	static TMap<FString, FString>& Registry();
 
-	/** The engine's own hash, reproduced. */
+	/** True when the toolset registry changed after the last name registration. */
+	static std::atomic<bool> bNamesStale;
+	static void MarkNamesStale() { bNamesStale = true; }
+
+	/** Registers a name so that its hash can be resolved. */
+	static void RegisterKnownName(const FString& InName);
+
+	/** Registers the name of each toolset and tool that the server can run. Game thread only. */
+	static void RegisterServedToolsetsAndTools();
+
+	/** The engine's own hash. */
 	static FString HashToolIdentifier(const FString& InIdentifier);
 
 	/** The value of an attribute by name, or an empty string. */

@@ -212,6 +212,9 @@ UNCLASSIFIED_REFUSAL_TEXTS = {
 }
 TEXT_LITERALS = re.compile(r'TEXT\("(?:[^"\\]|\\.)*"\)(?:\s*TEXT\("(?:[^"\\]|\\.)*"\))*')
 TEXT_PART = re.compile(r'TEXT\("((?:[^"\\]|\\.)*)"\)')
+#: Files that still have such an identifier in a user text. Remove a file from the list when its text is corrected.
+SPECIFICATION_NAME_FILES = {"TurboMCPCaptureSelector.cpp", "TurboMCPGraphFixBackward.cpp", "TurboMCPGraphTidy.cpp",
+                            "TurboMCPMaterial.cpp"}
 FORMAT = re.compile(r"%[-+ 0-9.]*[sdcfiu]")
 
 
@@ -414,6 +417,19 @@ class RefusalTextTests(unittest.TestCase):
         self.assertGreater(len(seen), 500)
         self.assertEqual(sorted(set(UNCLASSIFIED_REFUSAL_TEXTS) - seen), [], "stale entries in UNCLASSIFIED_REFUSAL_TEXTS")
 
+    def test_user_text_names_registered_tools(self):
+        # An identifier of the internal specification, for example R-TOOL-SCHEMA, is not a tool that a client can call.
+        identifier = re.compile(r"\b[RLPE]-[A-Z]{3,}")
+        found = set()
+        for path in sorted(SOURCE.glob("*.cpp")):
+            if path.name.endswith(("Test.cpp", "Commandlet.cpp")):
+                continue
+            code = "\n".join(line.split("//", 1)[0] for line in path.read_text(encoding="utf-8").splitlines())
+            for match in TEXT_LITERALS.finditer(code):
+                if identifier.search("".join(TEXT_PART.findall(match.group(0)))):
+                    found.add(path.name)
+        self.assertEqual(sorted(found - SPECIFICATION_NAME_FILES), [])
+
     def test_representative_answers(self):
         cases = (
             ("error: no tool named 'ReadTurboMCPNope'", "unknown_tool"),
@@ -438,6 +454,29 @@ class RefusalTextTests(unittest.TestCase):
         )
         for answer, expected in cases:
             self.assertEqual(self.classify(answer), expected, answer)
+
+    def test_quoted_result_line_is_not_the_result(self):
+        refused = '; tmcp-result-v1: {"schema": 1, "outcome": "refused", "code": "pie_active"}'
+        success = '; tmcp-result-v1: {"schema": 1, "outcome": "read", "code": "ok"}'
+        cases = (
+            ("read: the log\n" + refused, "play_session"),
+            ("read: the log\n" + refused + "\n\n", "play_session"),
+            ("read: the log\n" + refused + "\n3 records", None),
+            ("read: the log\n  result: " + refused, None),
+            ("read: the log\n" + refused + "\n" + success, None),
+            ("error: no asset named 'X'.\n" + success + "\nmore", "not_found"),
+        )
+        for answer, expected in cases:
+            self.assertEqual(self.classify(answer), expected, answer)
+            self.assertEqual(self.classify(json.dumps({"returnValue": answer})), expected, answer)
+        cut = json.dumps({"returnValue": "read: the log\n" + refused + "\n" + "x" * 50})[:-20]
+        self.assertIsNone(self.classify(cut))
+
+    def test_dispatcher_record_is_not_a_call(self):
+        engine = record(source="engine", toolset="(top-level)", tool="call_tool", result_chars=None)
+        self.assertIsNone(report.to_call(engine))
+        engine.update(toolset="UMGToolSet.UMGToolSet", tool="UMGToolSet.UMGToolSet.AddWidget")
+        self.assertIsNotNone(report.to_call(engine))
 
     def test_unchanged_alone_is_not_a_refusal(self):
         self.assertIsNone(self.classify("unchanged: Property already has the requested value."))

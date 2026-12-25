@@ -588,7 +588,7 @@ bool FTurboMCPToolSchema::Plan(const FString& InToolsetName, const FString& InTo
 		}
 		const TArray<FString> Closest = ClosestNames(WantedTool, ToolNames, 10);
 		OutError = FString::Printf(
-			TEXT("'%s' is not a tool of %s. Closest: %s. Call R-TOOL-SCHEMA with just the ")
+			TEXT("'%s' is not a tool of %s. Closest: %s. Call ReadTurboMCPToolSchema with just the ")
 			TEXT("toolset to list all %d."),
 			*WantedTool, *Found->Name,
 			Closest.Num() > 0 ? *FString::Join(Closest, TEXT(", ")) : TEXT("(none)"),
@@ -669,7 +669,7 @@ FString FTurboMCPToolSchema::Render(const FPlan& InPlan)
 
 		Out += FString::Printf(
 			TEXT("\n; pass tool= to get one tool's signature and its trap notes. ")
-			TEXT("R-TOOL-SCHEMA is capped: a single tool's help stays under %d characters. ")
+			TEXT("ReadTurboMCPToolSchema is capped: a single tool's help stays under %d characters. ")
 			TEXT("For a shorter list, call ReadTurboMCPToolHelp with ToolName=names; for one full schema, ToolName=schema:<tool>."),
 			MaxToolChars);
 		return Out;

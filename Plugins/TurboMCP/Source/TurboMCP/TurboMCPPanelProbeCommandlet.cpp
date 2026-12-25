@@ -14,6 +14,7 @@
 
 #include "Logging.h"
 #include "TurboMCPCallTimeline.h"
+#include "TurboMCPFixturePackage.h"
 
 // THE PANEL ITSELF, so the probe can build the window rather than only the logic behind it.
 #include "Framework/Application/SlateApplication.h"
@@ -68,6 +69,10 @@ UTurboMCPPanelProbeCommandlet::UTurboMCPPanelProbeCommandlet()
 
 int32 UTurboMCPPanelProbeCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
 	Line(TEXT("probing the panel's tool runner"));
 	Line(FString::Printf(TEXT("  project: %s"), *FPaths::GetProjectFilePath()));
 

@@ -506,6 +506,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-fixture-commandlets",
+      "path": "Tools/test-fixture-commandlets.py",
+      "tier": "engine",
+      "timeout_seconds": 900,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-fixture-privacy-inventory",
       "path": "Tools/test-fixture-privacy-inventory.py",
       "tier": "engine",

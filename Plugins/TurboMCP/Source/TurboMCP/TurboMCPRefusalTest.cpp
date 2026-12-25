@@ -256,6 +256,28 @@ bool FTurboMCPRefusalAnswerTest::RunTest(const FString& Parameters)
 		Refused.Contains(TEXT("\"outcome\": \"refused\", \"code\": \"not_found\", \"changed\": false")));
 	TestTrue(TEXT("the recorder reads the refused code"),
 		TurboMCPRefusal::FromToolAnswer(Refused, false) == ETurboMCPRefusal::NotFound);
+	// A result line that a body quotes is not the result of the call.
+	auto Envelope = [](const FString& Text)
+	{
+		return TEXT("{\"returnValue\":\"") + Text.ReplaceCharWithEscapedChar() + TEXT("\"}");
+	};
+	const FString ReadLine = TEXT("; tmcp-result-v1: {\"schema\": 1, \"outcome\": \"read\", \"code\": \"ok\"}");
+	const struct { const TCHAR* What; FString Answer; ETurboMCPRefusal Expected; } Quoted[] = {
+		{ TEXT("a quoted line before more text"), TEXT("read: the log\n") + Refused + TEXT("\n3 records"), ETurboMCPRefusal::None },
+		{ TEXT("a quoted line in the middle of the last line"), TEXT("read: the log\n  result: ") + Refused.Replace(TEXT("\n"), TEXT("\\n")), ETurboMCPRefusal::None },
+		{ TEXT("a quoted line before the real line"), TEXT("read: the log\n") + Refused + TEXT("\n") + ReadLine, ETurboMCPRefusal::None },
+		{ TEXT("an error after a quoted success line"), TEXT("error: no asset named 'X'.\n") + ReadLine + TEXT("\nmore"), ETurboMCPRefusal::NotFound },
+		{ TEXT("a line with blank lines after it"), Refused + TEXT("\n\n"), ETurboMCPRefusal::NotFound } };
+	for (const auto& Case : Quoted)
+	{
+		TestTrue(Case.What, TurboMCPRefusal::FromToolAnswer(Case.Answer, false) == Case.Expected);
+		TestTrue(FString(Case.What) + TEXT(" in the envelope"),
+			TurboMCPRefusal::FromToolAnswer(Envelope(Case.Answer), false) == Case.Expected);
+	}
+	TestTrue(TEXT("the envelope keeps the code of the last line"),
+		TurboMCPRefusal::FromToolAnswer(Envelope(Refused), false) == ETurboMCPRefusal::NotFound);
+	TestTrue(TEXT("a result line alone is a result"),
+		TurboMCPRefusal::FromToolAnswer(Envelope(ReadLine), false) == ETurboMCPRefusal::None);
 	TestTrue(TEXT("an error prefix keeps the code"),
 		TurboMCPRefusal::FromToolAnswer(TEXT("error: ") + Refused, false) == ETurboMCPRefusal::NotFound);
 	const FString Restored = TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Body, ETurboMCPResultRollback::Complete);

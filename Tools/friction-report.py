@@ -289,7 +289,6 @@ MAX_REFUSAL_TEXT_CHARS = 512
 
 BLOCKING_CODES = ("policy", "play_session", "foreign_transaction", "unsafe_scope")
 TURBOMCP_TOOL = re.compile(r"^(Read|Look|Preview|Edit)TurboMCP[A-Za-z0-9]+$")
-RESULT_MARKER = "; tmcp-result-v1:"
 
 
 def split_words(text):
@@ -410,15 +409,12 @@ def unwrap_envelope(text):
 def classify_result(text, error):
     """Section 4.4 for a record that has no `refusal` field (a log written before 2.0.0)."""
     text, escaped = unwrap_envelope(text or "")
-    marker = text.rfind(RESULT_MARKER)
-    if marker >= 0:
-        rest = text[marker + len(RESULT_MARKER):]
-        if escaped:
-            rest = rest.split("\\n", 1)[0].replace('\\"', '"')
-        line = rest.split("\n", 1)[0].strip()
+    # Only the last line is authoritative (ARC02). A cut envelope has no last line, so a result line in
+    # its text is quoted content.
+    line = None if escaped else tmcp_result.split_answer(text)[1]
+    if line is not None:
         try:
-            # raw_decode ignores the tail of the envelope after the object.
-            fields, _ = json.JSONDecoder().raw_decode(line)
+            fields = json.loads(line[len(tmcp_result.PREFIX):])
         except ValueError:
             fields = None
         if isinstance(fields, dict) and isinstance(fields.get("outcome"), str):
@@ -501,7 +497,8 @@ def to_call(record):
         if refusal is None:
             refusal = classify_result(record.get("result"), error)
     elif source == "engine":
-        if bare_name(toolset).startswith("TurboMCP"):
+        # The record of the tool that ran already counts a dispatch.
+        if bare_name(toolset).startswith("TurboMCP") or (toolset, tool) == ("(top-level)", "call_tool"):
             return None
         origin = "Engine"
         if refusal is None and error:

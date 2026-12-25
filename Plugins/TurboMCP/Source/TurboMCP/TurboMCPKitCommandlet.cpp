@@ -30,7 +30,6 @@
 
 #include "Factories/DataTableFactory.h"
 #include "GameFramework/Actor.h"
-#include "HAL/PlatformFileManager.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_FunctionEntry.h"
@@ -47,9 +46,9 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "TurboMCPComment.h"
+#include "TurboMCPFixturePackage.h"
 #include "TurboMCPModule.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
 // The widget half. `FWidgetBlueprintOperationUtils` is what the engine's OWN factory calls, and it is
@@ -310,8 +309,7 @@ namespace
 		 * would then total duplicated lines rather than assets. `Save` records the entry; this method
 		 * writes the file and refuses to touch `Results`.
 		 */
-		bool WritePackage(UObject* InObject, const FString& InId, const FString& InName,
-			FString& OutWhy)
+		bool WritePackage(UObject* InObject, const FString& InId, FString& OutWhy)
 		{
 			OutWhy.Reset();
 			if (InObject == nullptr)
@@ -320,54 +318,28 @@ namespace
 				return false;
 			}
 
-			const FString PackagePath = FString::Printf(TEXT("%s/%s"), KitFolder, *InName);
-
-			// THE OLD FILE IS DELETED BEFORE THE SAVE, WHICH IS WHAT MAKES THIS RE-RUNNABLE.
-			//
-			// MEASURED THREE TIMES in the acceptance commandlet: building into a package that still
-			// holds an object of the same name makes `SavePackage` answer "could not save" while the
-			// content builds fine. `MarkAsGarbage` does NOT settle it, and neither does moving the old
-			// object to the transient package. Deleting the FILE is what settles it.
-			//
-			// THE ABSOLUTE PATH IS BUILT BY HAND because `FPackageName::LongPackageNameToFilename`
-			// goes RELATIVE TO THE ENGINE DIRECTORY in a commandlet, and the save then fails. The
-			// engine remaps `/Game` onto the PROJECT content directory.
-			const FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-			const FString FileName = ContentDir
-				+ PackagePath.RightChop(FCString::Strlen(TEXT("/Game")))
-				+ FPackageName::GetAssetPackageExtension();
-
+			FString FileName;
+			if (!TurboMCPFixturePackage::Save(*InObject->GetOutermost(), InObject, FileName, OutWhy))
 			{
-				IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-				if (PlatformFile.FileExists(*FileName) && !PlatformFile.DeleteFile(*FileName))
-				{
-					OutWhy = FString::Printf(
-						TEXT("the existing file at %s could not be deleted, so the save would collide"),
-						*FileName);
-					return false;
-				}
-			}
-
-			UPackage* Package = InObject->GetOutermost();
-			if (Package == nullptr)
-			{
-				OutWhy = TEXT("the object has no outer package");
-				return false;
-			}
-			Package->MarkPackageDirty();
-
-			FSavePackageArgs SaveArgs;
-			SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-			SaveArgs.SaveFlags = SAVE_NoError;
-			if (!UPackage::SavePackage(Package, InObject, *FileName, SaveArgs))
-			{
-				OutWhy = FString::Printf(TEXT("could not save %s"), *FileName);
 				return false;
 			}
 
 			FAssetRegistryModule::AssetCreated(InObject);
 			UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: kit %s wrote %s"), *InId, *FileName);
 			return true;
+		}
+
+		/** Records an asset that the engine did not create, so that the run fails. */
+		void AddCreateFailure(const FString& InId, const FString& InName)
+		{
+			FKitResult Failure;
+			Failure.Id = InId;
+			Failure.Name = InName;
+			// Only an entry with `bBuilt` can count as short. `missing` means a known engine limit.
+			Failure.bBuilt = true;
+			Failure.Detail = TEXT("the engine did not create the asset");
+			Failure.Findings.Add(Failure.Detail);
+			Results.Add(Failure);
 		}
 
 		/** Saves one object and records the outcome as its own entry. */
@@ -381,7 +353,7 @@ namespace
 			Result.bBuilt = InObject != nullptr;
 
 			FString Why;
-			const bool bWrote = WritePackage(InObject, InId, InName, Why);
+			const bool bWrote = WritePackage(InObject, InId, Why);
 			Result.bMeasured = bWrote;
 			Result.Why = Why;
 			Results.Add(Result);
@@ -398,7 +370,7 @@ namespace
 		bool SaveContainer(UObject* InObject, const FString& InId, const FString& InName)
 		{
 			FString Why;
-			const bool bWrote = WritePackage(InObject, InId, InName, Why);
+			const bool bWrote = WritePackage(InObject, InId, Why);
 			if (!bWrote)
 			{
 				// A container that could not be written IS a finding, because every entry inside it is
@@ -756,6 +728,10 @@ UTurboMCPKitCommandlet::UTurboMCPKitCommandlet()
 
 int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
 	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: building the acceptance kit TA-1..TA-13"));
 
 	// THE THIRTEEN ARE DECLARED HERE AND BUILT ONE BY ONE, so a failure is reported per asset rather
@@ -1423,6 +1399,10 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Builder.Results.Add(Ta11);
 			Builder.Save(Enum, TEXT("TA-11"), Name, Ta11.Detail);
 		}
+		else
+		{
+			Builder.AddCreateFailure(TEXT("TA-11"), Name);
+		}
 	}
 
 	// TA-10: a data table with a user struct. NOT BUILT, AND THIS IS A MEASURED ENGINE LIMIT RATHER
@@ -1469,6 +1449,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			UBlueprint* Pair = Builder.MakeKitBlueprint(Name);
 			if (Pair == nullptr)
 			{
+				Builder.AddCreateFailure(TEXT("TA-12"), Name);
 				continue;
 			}
 			UK2Node_FunctionEntry* Entry = nullptr;
@@ -1536,6 +1517,10 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Ta13.bMeasured = true;
 			Builder.Results.Add(Ta13);
 			Builder.Save(Path, TEXT("TA-13"), AssetPath, Ta13.Detail);
+		}
+		else
+		{
+			Builder.AddCreateFailure(TEXT("TA-13"), Name);
 		}
 	}
 
@@ -1706,7 +1691,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Ta7.bBuilt = true;
 			const int32 WidgetCount = All.Num();
 			Ta7.Detail = FString::Printf(
-				TEXT("card: widgets=%d (needs 6) variables=%d (needs 2) hiddenPadding=yes"),
+				TEXT("card: widgets=%d (needs 6) variables=%d (needs 2)"),
 				WidgetCount, Card->WidgetVariableNameToGuidMap.Num());
 			if (WidgetCount < 6)
 			{
