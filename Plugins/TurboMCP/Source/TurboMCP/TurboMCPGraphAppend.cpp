@@ -1175,10 +1175,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     FString RollbackText = TEXT("scratch execution failed; live graph unchanged");
     auto Rollback = [&]()
     {
-        if (bScratch) return true;
-        const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
-        RollbackText = TEXT("\n") + Snapshot->FailureStatus(Undo);
-        return Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
+        if (!bScratch) RollbackText = TEXT("\n") + Snapshot->FailureStatus(FTurboMCPRollback::EndAndUndo());
     };
 	// Use one transaction for live edits. A failure undoes it and compares the graph with the snapshot.
 	TUniquePtr<FScopedTransaction> Transaction;
@@ -1267,11 +1264,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		{
 			// THE PLAN SAID THIS WOULD WORK AND IT DID NOT. Rolling back and saying so is the spec's rule:
 			// a failed compare, or a failed creation, is a FAILURE rather than a success with a note.
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted '%s' but the graph refused it at apply time: %s. ")
 				TEXT("%s"),
@@ -1297,11 +1290,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				? PositionByForm[FormIndex] : nullptr;
 			if (Position == nullptr)
 			{
-				if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+				Rollback();
 				OutError = FString::Printf(
 					TEXT("placement: form %d has no planned position at apply time. %s"),
 					FormIndex, *RollbackText);
@@ -1337,11 +1326,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 
 			if (Target == nullptr)
 			{
-				if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+				Rollback();
 				OutError = FString::Printf(
 					TEXT("line %d: '%s' has no pin named '%s' at apply time. %s"),
 					Pin.Line, *Form.TypeId, *Pin.Name, *RollbackText);
@@ -1381,11 +1366,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 
 		if (FromNode == nullptr || ToNode == nullptr)
 		{
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link from '%s' to '%s', but one end was not in the graph ")
 				TEXT("at apply time. %s"),
@@ -1425,11 +1406,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				if (Pin != nullptr && Pin->Direction == (FromPin == nullptr ? EGPD_Output : EGPD_Input)) PinNames.Add(Pin->PinName.ToString());
 			}
 			const FString NowPins = FString::Printf(TEXT("The node has now: %s. "), *FString::Join(PinNames, TEXT(", ")));
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link '%s' -> '%s', but a pin was missing at apply time ")
 				TEXT("(%s). %s%s"),
@@ -1459,11 +1436,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 				// Do not let a plain link request silently introduce a cast/conversion node.
 				const FString Reason = FString::Printf(TEXT("line %d: link '%s' -> '%s' requires an automatic conversion (%s). Add an explicit conversion node or use compatible typed pins; no implicit conversion was requested."),
 					Link.Line, *Link.FromPin, *Link.ToPin, *Response.Message.ToString());
-				if (!Rollback())
-				{
-					OutError = TEXT("partial: conversion link refused and rollback failed; inspect graph before retrying; save=not_requested. ") + Reason;
-					return false;
-				}
+				Rollback();
 				OutError = Reason + TEXT(" ") + RollbackText;
 				return false;
 			}
@@ -1481,11 +1454,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		{
 			// The undo restores the chain. A restore by hand here breaks a link, which can rebuild the node of
 			// `FromPin` and leave that pointer stale.
-			if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+			Rollback();
 			OutError = FString::Printf(
 				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. %s"),
 				Link.Line, *Link.FromPin, *Link.ToPin, *RollbackText);
@@ -1551,11 +1520,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			}
 			if (!bContinued)
 			{
-				if (!Rollback())
-                {
-                    OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
-                    return false;
-                }
+				Rollback();
 				OutError = FString::Printf(
 					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. %s"),
 					Link.Line, *RollbackText);
