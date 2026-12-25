@@ -5,7 +5,13 @@
 #include "TurboMCPResult.h"
 
 #include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "K2Node_CreateDelegate.h"
+#include "K2Node_Event.h"
+#include "K2Node_Knot.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
@@ -13,29 +19,95 @@
 
 namespace
 {
+	/**
+	 * Hides the delegate signature that the engine writes in a pin, while the owner of the pin is serialized.
+	 *
+	 * An undo compiles the skeleton, and the compiler then calls `UpdateDelegatesInBlueprint`. An event node gets the
+	 * signature from its own name, and a reroute node copies the pin type from its links. The names, the links and the
+	 * signature of all other nodes stay in the comparison. `UEdGraphPin::Serialize` is native, so a property filter
+	 * cannot skip these two fields.
+	 */
+	class FDerivedSignatureScope
+	{
+	public:
+		explicit FDerivedSignatureScope(UObject* Object)
+		{
+			UEdGraphNode* const Node = Cast<UEdGraphNode>(Object);
+			const bool bEvent = Node != nullptr && Node->IsA<UK2Node_Event>();
+			if (!bEvent && (Node == nullptr || !Node->IsA<UK2Node_Knot>()))
+			{
+				return;
+			}
+			for (UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin != nullptr && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate
+					&& (!bEvent || Pin->PinName == UK2Node_Event::DelegateOutputName))
+				{
+					Saved.Emplace(Pin, Pin->PinType);
+					Pin->PinType.PinSubCategoryObject = nullptr;
+					Pin->PinType.PinSubCategoryMemberReference.Reset();
+				}
+			}
+		}
+
+		~FDerivedSignatureScope()
+		{
+			for (TPair<UEdGraphPin*, FEdGraphPinType>& Entry : Saved)
+			{
+				Entry.Key->PinType = MoveTemp(Entry.Value);
+			}
+		}
+
+		UE_NONCOPYABLE(FDerivedSignatureScope);
+
+	private:
+		TArray<TPair<UEdGraphPin*, FEdGraphPinType>, TInlineAllocator<2>> Saved;
+	};
+
+	/** The one saved property of `Object` that the compiler writes from other source state, or null. */
+	const FProperty* FindDerivedProperty(const UObject* Object)
+	{
+		if (Object->IsA<UBlueprint>())
+		{
+			// Each compile, also a skeleton compile, empties this list and fills it again, for example from the widget tree.
+			static const FProperty* const Generated =
+				FindFProperty<FProperty>(UBlueprint::StaticClass(), GET_MEMBER_NAME_CHECKED(UBlueprint, GeneratedVariables));
+			return Generated;
+		}
+		if (Object->IsA<UK2Node_CreateDelegate>())
+		{
+			// `HandleAnyChange` finds this GUID again from `SelectedFunctionName`, which stays in the comparison.
+			static const FProperty* const FunctionGuid =
+				FindFProperty<FProperty>(UK2Node_CreateDelegate::StaticClass(), GET_MEMBER_NAME_CHECKED(UK2Node_CreateDelegate, SelectedFunctionGuid));
+			return FunctionGuid;
+		}
+		return nullptr;
+	}
+
 	class FSourceWriter : public FObjectWriter
 	{
 	public:
 		FSourceWriter(UObject* Object, TArray<uint8>& Bytes)
 			: FObjectWriter(Bytes)
-			, bBlueprint(Object->IsA<UBlueprint>())
+			, DerivedProperty(FindDerivedProperty(Object))
 		{
 			ArNoDelta = true;
 			// Verbatim duplication avoids the creation of a localization namespace while reading.
 			ArPortFlags |= PPF_DuplicateVerbatim;
+			const FDerivedSignatureScope HideSignature(Object);
 			Object->Serialize(*this);
 		}
 
 		virtual bool ShouldSkipProperty(const FProperty* Property) const override
 		{
-			// The transient properties of a Blueprint are compile state, for example `Status` and the dependency cache.
-			// Each undo invalidates them on purpose, so they differ while the source is equal.
-			return (bBlueprint && Property != nullptr && Property->HasAnyPropertyFlags(CPF_Transient))
+			// A transient property is never in the saved asset. An undo invalidates such caches on purpose, for example
+			// `UBlueprint::Status` or the latent function cache of a function entry, so they differ while the source is equal.
+			return (Property != nullptr && (Property == DerivedProperty || Property->HasAnyPropertyFlags(CPF_Transient)))
 				|| FObjectWriter::ShouldSkipProperty(Property);
 		}
 
 	private:
-		bool bBlueprint = false;
+		const FProperty* DerivedProperty = nullptr;
 	};
 }
 

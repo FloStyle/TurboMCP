@@ -9,12 +9,15 @@
 
 class UBlueprint;
 class UEdGraph;
+enum class ETurboMCPRefusal : uint8;
 
 /**
  * The serialized source state of a Blueprint before an edit, to verify the restoration after a failure (ARC05).
  *
- * It covers source objects only, without the transient compile state of the Blueprint. It does not certify the
- * generated class, compiled code or the saved file.
+ * It covers source objects only. It does not certify the generated class, compiled code or the saved file.
+ * It does not compare state that the engine writes again from other source state during each undo: transient
+ * properties, the delegate signature in the pins of events and reroutes, the function GUID of a Create Event node,
+ * and the generated variables of the Blueprint. The names and links that give this state are compared.
  * The strong references keep a deleted node available for the comparison after the undo.
  * Do not run a full compile of the Blueprint while a snapshot exists: the engine asserts when the compiler
  * replaces an object with a strong reference.
