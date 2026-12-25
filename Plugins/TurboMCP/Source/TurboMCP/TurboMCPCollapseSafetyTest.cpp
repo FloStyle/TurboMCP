@@ -247,4 +247,35 @@ bool FTurboMCPCollapseFlowTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseCycleTest, "TurboMCP.Workflow.CollapseCycle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseCycleTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	UK2Node_CallFunction* Nodes[3];
+	for (UK2Node_CallFunction*& Node : Nodes)
+	{
+		Node = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		if (&Node != Nodes) F.Link((&Node)[-1], UEdGraphSchema_K2::PN_ReturnValue, Node, TEXT("A"));
+	}
+	F.Link(Nodes[2], UEdGraphSchema_K2::PN_ReturnValue, F.Result, TEXT("Out"));
+	F.Link(F.Entry, ThenPin, F.Result, ExecPin);
+	F.TestRefused(TEXT("The middle node of a chain is not selected"), {Nodes[0], Nodes[2]}, FCollapseFixture::Ids({Nodes[1]})[0]);
+	TestTrue(TEXT("The full chain is accepted"), F.Preview({Nodes[0], Nodes[1], Nodes[2]}).StartsWith(TEXT("would change")));
+	TestTrue(TEXT("Two adjacent nodes are accepted"), F.Preview({Nodes[1], Nodes[2]}).StartsWith(TEXT("would change")));
+	{
+		// SetB would read the value of A from before the call.
+		F.AddFunction(TEXT("Stored"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_CallFunction* Add = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, F.Result, ExecPin);
+		F.Link(SetA, TEXT("Output_Get"), Add, TEXT("A"));
+		F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, SetB, TEXT("B"));
+		F.TestRefused(TEXT("A pure node between two execution nodes"), {SetA, SetB}, FCollapseFixture::Ids({Add})[0]);
+	}
+	return true;
+}
 #endif
