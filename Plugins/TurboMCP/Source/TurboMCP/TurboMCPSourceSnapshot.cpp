@@ -9,6 +9,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "Engine/TimelineTemplate.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_Event.h"
 #include "K2Node_Knot.h"
@@ -112,9 +113,21 @@ namespace
 }
 
 FTurboMCPSourceSnapshot::FTurboMCPSourceSnapshot(UBlueprint* Blueprint, UEdGraph* Graph)
-	: Package(Blueprint->GetOutermost())
-	, bDirtyBefore(Blueprint->GetOutermost()->IsDirty())
 {
+	Capture(Blueprint, Graph);
+}
+
+FTurboMCPSourceSnapshot::FTurboMCPSourceSnapshot(TConstArrayView<UBlueprint*> Blueprints)
+{
+	for (UBlueprint* Blueprint : Blueprints)
+	{
+		Capture(Blueprint, nullptr);
+	}
+}
+
+void FTurboMCPSourceSnapshot::Capture(UBlueprint* Blueprint, UEdGraph* Graph)
+{
+	Packages.Add({Blueprint->GetOutermost(), Blueprint->GetOutermost()->IsDirty()});
 	TArray<UObject*> Objects;
 	GetObjectsWithOuter(Graph != nullptr ? static_cast<UObject*>(Graph) : Blueprint, Objects, EGetObjectsFlags::IncludeNestedObjects);
 	if (Graph != nullptr)
@@ -122,13 +135,25 @@ FTurboMCPSourceSnapshot::FTurboMCPSourceSnapshot(UBlueprint* Blueprint, UEdGraph
 		Objects.Add(Graph);
 	}
 	Objects.Add(Blueprint);
-	Entries.Reserve(Objects.Num());
+	// The generated class contains the timelines, but the removal of a timeline node deletes its timeline.
+	for (UTimelineTemplate* Timeline : Blueprint->Timelines)
+	{
+		if (Timeline != nullptr)
+		{
+			Objects.Add(Timeline);
+			GetObjectsWithOuter(Timeline, Objects, EGetObjectsFlags::IncludeNestedObjects);
+		}
+	}
+	Entries.Reserve(Entries.Num() + Objects.Num());
 	for (UObject* Object : Objects)
 	{
 		if (IsValid(Object))
 		{
 			FEntry& Entry = Entries.AddDefaulted_GetRef();
-			Entry.Object.Reset(Object);
+			Entry.Object = Object;
+			Entry.Name = Object->GetFName();
+			Entry.Outer = Object->GetOuter();
+			Entry.bTransient = Object->HasAnyFlags(RF_Transient);
 			FSourceWriter(Object, Entry.Bytes);
 		}
 	}
@@ -139,16 +164,29 @@ bool FTurboMCPSourceSnapshot::Matches(FString& OutDifference) const
 	TArray<uint8> Current;
 	for (const FEntry& Entry : Entries)
 	{
-		if (!IsValid(Entry.Object.Get()))
+		UObject* const Object = Entry.Object.Get(/*bEvenIfGarbage=*/true);
+		if (Object == nullptr)
 		{
-			OutDifference = TEXT("A captured source object is no longer valid: ") + Entry.Object->GetPathName();
+			// The garbage collector freed the object, so nothing used it, for example a node that an earlier edit removed.
+			// The comparison of an owner that used it fails, because its reference is null.
+			continue;
+		}
+		if (!IsValid(Object))
+		{
+			OutDifference = TEXT("A captured source object is no longer valid: ") + Object->GetPathName();
+			return false;
+		}
+		// The serialized data of an object does not contain these three. A transient object is not in the saved asset.
+		if (Object->GetFName() != Entry.Name || Object->GetOuter() != Entry.Outer || Object->HasAnyFlags(RF_Transient) != Entry.bTransient)
+		{
+			OutDifference = FString::Printf(TEXT("The name, the outer or the transient flag of '%s' differs: %s"), *Entry.Name.ToString(), *Object->GetPathName());
 			return false;
 		}
 		Current.Reset();
-		FSourceWriter(Entry.Object.Get(), Current);
+		FSourceWriter(Object, Current);
 		if (Current != Entry.Bytes)
 		{
-			OutDifference = TEXT("Serialized source state differs: ") + Entry.Object->GetPathName();
+			OutDifference = TEXT("Serialized source state differs: ") + Object->GetPathName();
 			return false;
 		}
 	}
@@ -158,7 +196,9 @@ bool FTurboMCPSourceSnapshot::Matches(FString& OutDifference) const
 FString FTurboMCPSourceSnapshot::VerifyUndo(ETurboMCPUndo Undo, bool& bOutRestored) const
 {
 	bOutRestored = false;
-	const TCHAR* const End = TEXT("; compile=not_run; save=not_requested");
+	const TCHAR* const End = bCompileRan
+		? TEXT("; compile=run_before_the_undo, so compile the Blueprint again; save=not_requested")
+		: TEXT("; compile=not_run; save=not_requested");
 	if (Undo != ETurboMCPUndo::Undone && Undo != ETurboMCPUndo::NothingToUndo)
 	{
 		return FString::Printf(TEXT("partial: rollback=not_confirmed; %s%s"), FTurboMCPRollback::Describe(Undo), End);
@@ -169,7 +209,13 @@ FString FTurboMCPSourceSnapshot::VerifyUndo(ETurboMCPUndo Undo, bool& bOutRestor
 		return FString::Printf(TEXT("partial: rollback=not_confirmed; %s, but the state before the edit is not back. %s. Inspect the graph before retrying%s"),
 			FTurboMCPRollback::Describe(Undo), *Difference, End);
 	}
-	Package->SetDirtyFlag(bDirtyBefore);
+	for (const FPackageState& State : Packages)
+	{
+		if (UPackage* const Package = State.Package.Get())
+		{
+			Package->SetDirtyFlag(State.bDirty);
+		}
+	}
 	bOutRestored = true;
 	return FString(TEXT("unchanged: rollback=complete; the graph and the dirty flag are restored and verified")) + End;
 }
