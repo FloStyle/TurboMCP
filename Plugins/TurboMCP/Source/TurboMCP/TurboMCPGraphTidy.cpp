@@ -1119,10 +1119,19 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             InLanePitch,WrapAfter,LayoutMode,RouteWires,ChannelWidth,bCreateBoxes,bAllowColumns);
     };
     const bool bPlanned=Layout(OutPlan,OutError,true);
-    if (!OutPlan.bPackedColumns || (bPlanned && (OutPlan.bWouldApply || OutPlan.bAlreadyTidy))) return bPlanned;
+    const bool bUsable=bPlanned && (OutPlan.bWouldApply || OutPlan.bAlreadyTidy);
+    if (!OutPlan.bPackedColumns || (bUsable && !bCreateBoxes)) return bPlanned;
     // A graph that tidy can place in stacked rows must not fail because the packed columns do not fit.
     FPlan Stacked; FString StackedError;
     if (!Layout(Stacked,StackedError,false) || !(Stacked.bWouldApply || Stacked.bAlreadyTidy)) return bPlanned;
+    if (bUsable && !Stacked.bAlreadyTidy)
+    {
+        // Generated boxes move right after the rows are packed, so a wire can cross a box that a stacked row avoids.
+        const FStructuralQuality Columns=StructuralQuality(OutPlan,1), Rows=StructuralQuality(Stacked,1);
+        bool bWorse=false;
+        for (int32 Measure=0;Measure<3;++Measure) bWorse|=Columns.BlockMeasures[Measure]>Rows.BlockMeasures[Measure]+0.5;
+        if (!bWorse) return true;
+    }
     OutPlan=MoveTemp(Stacked); OutError.Reset();
     return true;
 }
@@ -2470,7 +2479,31 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         CollectMembers();
                         PackLanes(true);
                         const int32 Lowered=CountCrossings();
-                        if(Lowered<Crossings) { Crossings=Lowered; continue; }
+                        if(Lowered<Crossings)
+                        {
+                            Crossings=Lowered;
+                            // A last lane whose inputs reach the merge columns holds the whole lower row
+                            // down. Move that lane right of the merge, so that the row can move up.
+                            double TailRight=-TNumericLimits<double>::Max(); bool bMoved=false;
+                            for(int32 I:Tail) TailRight=FMath::Max(TailRight,OutPlan.Nodes[I].PlannedX+OutPlan.Nodes[I].Width);
+                            Save();
+                            for(int32 Lane:LaneOrder)
+                            {
+                                if(Lane==LowerLane || !LaneSource.Contains(Lane) || !MembersOfLane.Contains(Lane)) continue;
+                                bool bLast=true;
+                                for(const TPair<int32,int32>& Source:LaneSource) if(LaneOf.FindRef(Source.Value)==Lane) { bLast=false; break; }
+                                double Left=TNumericLimits<double>::Max();
+                                for(int32 I:MembersOfLane[Lane]) Left=FMath::Min(Left,OutPlan.Nodes[I].PlannedX);
+                                if(!bLast || Left<=Main.PlannedX || Left>=TailRight+SpacingX) continue;
+                                for(int32 I:MembersOfLane[Lane]) OutPlan.Nodes[I].PlannedX+=TailRight+SpacingX-Left;
+                                bMoved=true;
+                            }
+                            if(!bMoved) continue;
+                            PackLanes(true);
+                            const int32 Cleared=CountCrossings();
+                            if(Cleared>Crossings) Restore(); else Crossings=Cleared;
+                            continue;
+                        }
                         Restore(); LaneOf=SavedLanes; PureLane=SavedPureLanes; CollectMembers();
                     }
                     OutPlan.bPackedColumns=true;
