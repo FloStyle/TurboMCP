@@ -18,6 +18,8 @@
 
 namespace
 {
+	const TCHAR* const RealPattern = TEXT("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[fF]?$");
+
 	struct FDefaultImportMessages : FOutputDevice
 	{
 		FString Text;
@@ -37,7 +39,7 @@ namespace
 		{
 			const FString Pattern = Numeric->IsInteger()
 				? TEXT("^[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)$")
-				: TEXT("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[fF]?$");
+				: RealPattern;
 			FRegexMatcher Matcher(FRegexPattern(Pattern), Default);
 			if (!Matcher.FindNext()) return TEXT("provide a numeric literal for this numeric variable, not an enum name or malformed number.");
 			if (Numeric->IsInteger())
@@ -282,9 +284,18 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	const bool bCompilerReads = FBlueprintEditorUtils::PropertyValueFromString_Direct(
 		Property.Get(), InOutDefault, static_cast<uint8*>(Compiled.GetObjAddress()), nullptr, PPF_None);
 	const FStructProperty* Struct = CastField<FStructProperty>(Property.Get());
-	if (bCompilerReads && Struct && (Struct->Struct == TBaseStructure<FVector>::Get() || Struct->Struct == TBaseStructure<FRotator>::Get()
-		|| Struct->Struct == TBaseStructure<FTransform>::Get() || Struct->Struct == TBaseStructure<FLinearColor>::Get()))
-		return FString();
+	const bool bMathStruct = Struct && (Struct->Struct == TBaseStructure<FVector>::Get() || Struct->Struct == TBaseStructure<FRotator>::Get()
+		|| Struct->Struct == TBaseStructure<FTransform>::Get() || Struct->Struct == TBaseStructure<FLinearColor>::Get());
+	if (bMathStruct && bCompilerReads) return FString();
+	if (bMathStruct)
+	{
+		// The importer reads a member such as X=abc as zero and gives no message.
+		const FRegexPattern Real(RealPattern);
+		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=][^(),=]*)")), InOutDefault);
+		while (Members.FindNext())
+			if (!FRegexMatcher(Real, Members.GetCaptureGroup(1).TrimEnd()).FindNext())
+				return FString::Printf(TEXT("'%s' is not a number."), *Members.GetCaptureGroup(1));
+	}
 
 	FDefaultConstructedPropertyElement Imported(Property.Get());
 	FDefaultImportMessages ImportMessages;
