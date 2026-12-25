@@ -157,7 +157,7 @@ def rhi_state(session):
     print()
     flags = {}
     for line in out.splitlines():
-        match = re.match(r"^-nullrhi on the command line: (true|false)", line)
+        match = re.match(r"^GUsingNullRHI: (true|false)", line)
         if match:
             flags["nullrhi"] = match.group(1) == "true"
         match = re.match(r"^FApp::CanEverRender\(\): (true|false)", line)
@@ -205,16 +205,13 @@ def main():
     # ------------------------------------------------------------------
     print()
     print("=== the measured rendering state, and whether screen can work ===")
-    # FAILS ON: the block not being printed (flags is None), any "true"/"false" heading
-    # being renamed or removed, or the caveat about GUsingNullRHI being dropped.
+    # FAILS ON: the block not being printed (flags is None), or any "true"/"false" heading
+    # being renamed or removed.
     state, flags = rhi_state(session)
     check("the three state flags are all reported", flags is not None, str(flags))
     check("it says whether screen can work here",
           "can mode screen work here:" in state)
-    check("it names the engine flag it CANNOT read",
-          "GUsingNullRHI" in state and "CANNOT read it" in state,
-          "the caveat that this is a proxy, not the engine flag")
-    check("it says no dependency was added", "No dependency was added" in state)
+    check("it does not say that a linked module is missing", "Build.cs" not in state, state)
 
     screen_should_work = bool(flags) and flags.get("can_render") and flags.get("slate") \
         and not flags.get("nullrhi")
@@ -233,8 +230,7 @@ def main():
     if not screen_should_work:
         check("refuses when the process does not render",
               refused(shot))
-        check("the refusal names the engine line",
-              "LaunchEngineLoop.cpp:3343" in shot)
+        check("the refusal names the signal", "null RHI" in shot or "CanEverRender" in shot)
         check("the refusal says it will not write a black image",
               "black image" in shot)
         check("no image path is printed", image_path_of(shot) is None)
