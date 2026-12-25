@@ -257,6 +257,9 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 	// A change of letter case only is a change.
 	Edit(Base, TEXT("Label"), TEXT("REGULAR"));
 	TestTrue(TEXT("The style has the new letter case"), UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Base->GetPathName(), TEXT("Label")).Contains(TEXT("value: REGULAR"), ESearchCase::CaseSensitive));
+	GEditor->UndoTransaction();
+	TestTrue(TEXT("One undo restores the letter case of a string"), UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Base->GetPathName(), TEXT("Label")).Contains(TEXT("value: Regular"), ESearchCase::CaseSensitive));
+	Edit(Base, TEXT("Label"), TEXT("REGULAR"));
 	TestTrue(TEXT("The same style value is unchanged"), UTurboMCPEditToolset::EditTurboMCPCommonButtonStyle(Base->GetPathName(), TEXT("Label"), TEXT("REGULAR")).StartsWith(TEXT("unchanged:")));
 
 	Edit(Own, TEXT("ButtonPadding"), TEXT("(Left=3,Top=3,Right=3,Bottom=3)"));
@@ -275,8 +278,8 @@ bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 	Edit(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("77"));
 	Edit(Base, TEXT("NormalHovered.TintColor.SpecifiedColor"), TEXT("(R=0.2,G=0.4,B=0.8,A=1)"));
 	TestTrue(TEXT("The child receives the inherited field of a changed struct"), Has(Own, TEXT("NormalHovered.TintColor.SpecifiedColor"), TEXT("B=0.800000")));
-	TestTrue(TEXT("The child keeps its own field of that struct"), Has(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
-	TestFalse(TEXT("The own field does not reach the base"), Has(Base, TEXT("NormalHovered.ImageSize.X"), TEXT("77")));
+	TestTrue(TEXT("The child keeps its own field of that struct"), Has(Own, TEXT("NormalHovered.ImageSize.X"), TEXT("value: 77")));
+	TestFalse(TEXT("The own field does not reach the base"), Has(Base, TEXT("NormalHovered.ImageSize.X"), TEXT("value: 77")));
 	return !HasAnyErrors();
 }
 
@@ -506,13 +509,23 @@ bool FTurboMCPWidgetTreeEditLetterCaseTest::RunTest(const FString& Parameters)
 	};
 	Set(TEXT("Regular"));
 	TestTrue(TEXT("The first value is set"), Typeface().Equals(TEXT("Regular"), ESearchCase::CaseSensitive));
+	// The undo cannot restore the letter case of a name, so the tool must not write it and must give the reason.
 	const FString Upper = Set(TEXT("REGULAR"));
-	TestTrue(TEXT("A change of letter case only is a change: ") + Upper, Upper.StartsWith(TEXT("edited:")));
-	TestTrue(TEXT("The new letter case is set"), Typeface().Equals(TEXT("REGULAR"), ESearchCase::CaseSensitive));
-	const FString Same = Set(TEXT("REGULAR"));
-	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")));
+	TestTrue(TEXT("A new letter case of a name is not written: ") + Upper, Upper.StartsWith(TEXT("unchanged:")) && Upper.Contains(TEXT("Only the letter case differs")));
+	TestTrue(TEXT("The name keeps its letter case"), Typeface().Equals(TEXT("Regular"), ESearchCase::CaseSensitive));
+	const FString Same = Set(TEXT("Regular"));
+	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")) && !Same.Contains(TEXT("letter case")));
+
+	auto SetToolTip = [&](const TCHAR* Value)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Fixture.Asset, TEXT("Title"), TEXT("widget"), TEXT("ToolTipText"), Value);
+	};
+	auto ToolTip = [&]() { return Title->GetToolTipText().ToString(); };
+	SetToolTip(TEXT("INVTEXT(\"Buy now\")"));
+	const FString NewCase = SetToolTip(TEXT("INVTEXT(\"BUY now\")"));
+	TestTrue(TEXT("A new letter case of a text is a change: ") + NewCase, NewCase.StartsWith(TEXT("edited:")) && ToolTip().Equals(TEXT("BUY now"), ESearchCase::CaseSensitive));
 	const FString Undone = Fixture.Undo();
-	TestTrue(TEXT("One undo restores the letter case: ") + Undone, Typeface().Equals(TEXT("Regular"), ESearchCase::CaseSensitive));
+	TestTrue(TEXT("One undo restores the letter case of a text: ") + Undone, ToolTip().Equals(TEXT("Buy now"), ESearchCase::CaseSensitive));
 	return !HasAnyErrors();
 }
 

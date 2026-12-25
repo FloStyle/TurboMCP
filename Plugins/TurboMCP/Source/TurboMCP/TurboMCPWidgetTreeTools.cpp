@@ -717,8 +717,10 @@ FString WidgetPropertyOperation(const FString& Asset, const FString& Widget, con
     const FString Proposed = ExportWidgetField(Property, ProposedValue, Object);
     const FString LoadNote = bReference ? TEXT(" Exact reference validation can load the named asset and run native load hooks; no asset was saved.\n") : TEXT("");
     if (!bApply) return TEXT("preview: Widget property only; nothing changed.\n") + Header + TEXT("\nbefore: ") + Before + TEXT("\nafter: ") + Proposed + TEXT("\n") + LoadNote + TEXT("Edit revalidates against current state. Compile/save are separate.");
-    // The engine compares names and strings without letter case, so the exported texts must match too.
-    if (Property->Identical(Live, ProposedValue) && Before.Equals(Proposed, ESearchCase::CaseSensitive)) return TEXT("unchanged: Property already has the requested value.\n") + Header + TEXT("\nvalue: ") + Before;
+    // `Identical` ignores letter case in strings and names. A new case is a change when the undo can revert it.
+    const bool bCaseDiffers = !Before.Equals(Proposed, ESearchCase::CaseSensitive);
+    if (Property->Identical(Live, ProposedValue) && !(bCaseDiffers && FTurboMCPRollback::CanRevert(*Property, Live, ProposedValue)))
+        return FString(TEXT("unchanged: Property already has the requested value.")) + (bCaseDiffers ? TEXT(" Only the letter case differs. The engine compares names without letter case, so its undo cannot revert such a change.") : TEXT("")) + TEXT("\n") + Header + TEXT("\nvalue: ") + Before;
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetProperty", "Set widget property"), nullptr);
     Blueprint->Modify();
     Object->SetFlags(RF_Transactional);
