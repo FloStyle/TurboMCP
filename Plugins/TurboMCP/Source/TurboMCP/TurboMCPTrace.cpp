@@ -329,7 +329,7 @@ namespace TurboMCPTrace
 	{
 		if (!InPlan.bAccepted)
 		{
-			return TEXT("error: the trace request was not accepted. Nothing was changed.");
+			return TEXT("error: a trace plan must be accepted before it can run. Nothing was changed.");
 		}
 
 		// Status and clear never subscribe: only an armed point justifies the per-node cost.
