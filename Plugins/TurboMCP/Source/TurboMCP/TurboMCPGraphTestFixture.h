@@ -81,8 +81,8 @@ struct FTurboMCPGraphTestFixture
 		Setup(Node);
 		Graph->AddNode(Node, false, false);
 		Node->CreateNewGuid();
-		Node->PostPlacedNewNode();
 		Node->AllocateDefaultPins();
+		Node->PostPlacedNewNode();
 		Node->NodePosX = NextX;
 		NextX += 500;
 		return Node;

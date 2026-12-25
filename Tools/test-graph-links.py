@@ -15,6 +15,7 @@ NAMES = (
     "TurboMCP.GraphLiterals.NamedNode",
     "TurboMCP.GraphLiterals.AppendOnExistingNode",
     "TurboMCP.GraphLiterals.SplitPin",
+    "TurboMCP.GraphLiterals.ClassRemovesLink",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
     "TurboMCP.GraphLinks.SelectIndex",
     "TurboMCP.GraphLinks.AppendReplacesDataLink",
