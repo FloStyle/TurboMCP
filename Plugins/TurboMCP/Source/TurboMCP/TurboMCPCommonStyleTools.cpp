@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPInheritedValues.h"
+#include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -118,7 +119,10 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     TArray<UObject*> Inheriting;
     TurboMCPInheritedValues::Collect(Defaults,Fields,Inheriting);
     if (!Apply) return TEXT("preview: Shared style value only; nothing changed.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+After+InheritingLine(Inheriting)+Limits;
-    if (Property->Identical(Live,Temporary)) return TEXT("unchanged: Style already has this value.\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
+    // `Identical` ignores letter case in strings and names. A new case is a change when the undo can revert it.
+    const bool bCaseDiffers=!Before.Equals(After,ESearchCase::CaseSensitive);
+    if (Property->Identical(Live,Temporary) && !(bCaseDiffers && FTurboMCPRollback::CanRevert(*Property,Live,Temporary)))
+        return FString(TEXT("unchanged: Style already has this value."))+(bCaseDiffers?TEXT(" Only the letter case differs. The engine compares names without letter case, so its undo cannot revert such a change."):TEXT(""))+TEXT("\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"), nullptr);
     BP->Modify();
     TurboMCPInheritedValues::Write(Defaults,Fields,Temporary);

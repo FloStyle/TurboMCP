@@ -414,8 +414,7 @@ FString FTurboMCPSourceControlWrite::EnsureCheckedOut(const FTurboMCPWriteChecko
 
 	if (InPlan.Assets.Num() == 0)
 	{
-		Lines.Add(TEXT("NO ASSET WAS NAMED, so there is nothing to check out and nothing was asked of"));
-		Lines.Add(TEXT("any provider."));
+		Lines.Add(TEXT("NO ASSET NEEDS A CHECKOUT, so nothing was asked of any provider."));
 		AddClosingLines(Lines, /*bActing=*/true);
 		return FString::Join(Lines, TEXT("\n"));
 	}
