@@ -212,6 +212,58 @@ bool FTurboMCPReadAnswersBlueprintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The refusal lists collapsed and interface graphs: ") + Missing,
 		Missing.Contains(TEXT("CollapsedPart")) && Missing.Contains(TEXT("InterfaceAnswer")));
 
+	// A caller names each entry that leads to it: through the flow, through a pure consumer, and in a loop.
+	{
+		UEdGraph* Graph = PlaceGraph(Blueprint, TEXT("Callers"));
+		FBlueprintEditorUtils::AddUbergraphPage(Blueprint, Graph);
+		const auto Add = [Graph](UEdGraphNode* Node)
+		{
+			Graph->AddNode(Node, false, false);
+			Node->CreateNewGuid();
+			Node->AllocateDefaultPins();
+			return Node;
+		};
+		const auto AddEvent = [&](const TCHAR* Name)
+		{
+			UK2Node_CustomEvent* Event = NewObject<UK2Node_CustomEvent>(Graph);
+			Event->CustomFunctionName = Name;
+			return Add(Event);
+		};
+		const auto AddCall = [&](const UClass* Class, const TCHAR* Name)
+		{
+			UK2Node_CallFunction* Call = NewObject<UK2Node_CallFunction>(Graph);
+			Call->SetFromFunction(Class->FindFunctionByName(Name));
+			return Add(Call);
+		};
+		UEdGraphNode* Events[] = { AddEvent(TEXT("FirstEntry")), AddEvent(TEXT("SecondEntry")) };
+		UEdGraphNode* Print = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		UEdGraphNode* Next = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		UEdGraphNode* Alone = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		UEdGraphNode* Pure = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("GetEngineVersion"));
+		const FName Then = UEdGraphSchema_K2::PN_Then, Execute = UEdGraphSchema_K2::PN_Execute;
+		Events[0]->FindPinChecked(Then)->MakeLinkTo(Print->FindPinChecked(Execute));
+		Events[1]->FindPinChecked(Then)->MakeLinkTo(Next->FindPinChecked(Execute));
+		Print->FindPinChecked(Then)->MakeLinkTo(Next->FindPinChecked(Execute));
+		Next->FindPinChecked(Then)->MakeLinkTo(Next->FindPinChecked(Execute));
+		Pure->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Next->FindPinChecked(TEXT("InString")));
+		TArray<FString> Ids = { TurboMCPNodeId::MakeForNode(Events[0], true), TurboMCPNodeId::MakeForNode(Events[1], true) };
+		Ids.Sort();
+		const FString Both = FString::Join(Ids, TEXT(", "));
+		FTurboMCPBlueprintRead::FRequest CallerRequest;
+		CallerRequest.Detail = FTurboMCPBlueprintRead::EDetail::Signatures;
+		CallerRequest.GraphFilter = { TEXT("Callers") };
+		const FString Relations = FTurboMCPBlueprintRead::Read(Blueprint, CallerRequest).Text;
+		const auto Expect = [&](const UEdGraphNode* Node, const FString& Entries)
+		{
+			TestTrue(TEXT("The caller has the entries ") + Entries + TEXT(": ") + Relations,
+				Relations.Contains(FString::Printf(TEXT("node=%s entry=%s"), *TurboMCPNodeId::MakeForNode(Node, true), *Entries)));
+		};
+		Expect(Print, TurboMCPNodeId::MakeForNode(Events[0], true));
+		Expect(Next, Both);
+		Expect(Pure, Both);
+		Expect(Alone, TEXT("no static entry path found"));
+	}
+
 	FTurboMCPBlueprintJson::FRequest JsonRequest;
 	JsonRequest.BudgetChars = 10;
 	FString Error;
