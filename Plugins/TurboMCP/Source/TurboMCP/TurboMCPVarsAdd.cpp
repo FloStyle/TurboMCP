@@ -872,7 +872,9 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 		if (Variable.bExposeOnSpawn)
 		{
-			Description->PropertyFlags |= CPF_ExposeOnSpawn;
+			// The metadata is the source: the details panel reads it, and the compiler makes the property flag from it.
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(
+				Blueprint, Name, nullptr, FBlueprintMetadata::MD_ExposeOnSpawn, TEXT("true"));
 		}
 
 		// Blueprint private access uses metadata, not the Details-panel editability flag.
