@@ -70,8 +70,7 @@ which of them is standing.
 Two tracked fixtures are used: `BP_NodeTest` and the widget `WBP_NodeTest`. Each is dirtied with a
 variable whose name carries a per-run token, because a FIXED name is refused on the second run and
 leaves the asset clean - and a clean asset never reaches the save at all. The residue is the price of
-a re-runnable check; `Tools/run-suites.ps1` restores the fixture with `git checkout` between suites,
-which is where it goes.
+a re-runnable check. `Tools/run-suites.ps1` restores the fixture files from its snapshot between suites.
 """
 
 import os
@@ -205,15 +204,15 @@ def main():
     # answer and not only on the direct write's.
     #
     # AND THE CHECK IS `done when` 4's OWN SENTENCE, BOTH CLAUSES: "the unsaved list does not show the
-    # asset, OR IT SAYS WHAT CHANGED THE ASSET AGAIN." So a reappearance is not a failure by itself - a
-    # reappearance the result did NOT explain is.
+    # asset, OR IT SAYS WHAT CHANGED THE ASSET AGAIN." A thumbnail that the save skipped explains nothing.
     time.sleep(REDIRTY_WINDOW_SECONDS)
     after_editor_save = session.call(READ_TOOLSET, "ReadTurboMCPDirtyList", {"limit": ""})
     print("    " + after_editor_save.strip().splitlines()[0][:120])
     print("    the widget %s in the unsaved list after the editor's save"
           % ("IS" if WIDGET_PACKAGE in after_editor_save else "is NOT"))
     check("`done when` 4 on the editor's save: not listed again, OR the result named what re-dirtied it",
-          (WIDGET_PACKAGE not in after_editor_save) or ("thumbnail" in widget_saved),
+          (WIDGET_PACKAGE not in after_editor_save)
+          or ("thumbnail and save callbacks may run" in widget_saved),
           after_editor_save[:240])
 
     print()

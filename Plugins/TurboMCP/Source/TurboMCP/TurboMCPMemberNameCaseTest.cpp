@@ -61,6 +61,19 @@ bool FTurboMCPNodeIdMemberNameCaseTest::RunTest(const FString& Parameters)
     ExpectFound(TEXT("PreviewTurboMCPLocalVariableRemove"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRemove(Asset, FunctionName, TEXT("count")), TEXT("preview: Remove one unused local declaration"));
     ExpectFound(TEXT("PreviewTurboMCPLocalVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("COUNT"), TEXT("Total")), TEXT("preview: Rename local "));
 
+    // A new name that differs only in letter case is not the present name. The rename tools refuse it with this reason.
+    auto ExpectCaseOnly = [&](const TCHAR* Tool, const FString& Present, const FString& CaseOnly)
+    {
+        TestTrue(FString::Printf(TEXT("%s finds the present name: %s"), Tool, *Present), Present.StartsWith(TEXT("unchanged: The ")) && Present.Contains(TEXT("already has that name")));
+        TestTrue(FString::Printf(TEXT("%s refuses a case-only rename: %s"), Tool, *CaseOnly), CaseOnly.StartsWith(TEXT("error: Case-only renames are not supported.")));
+    };
+    ExpectCaseOnly(TEXT("PreviewTurboMCPVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("Health"), TEXT("Health")),
+        UTurboMCPPreviewToolset::PreviewTurboMCPVariableRename(Asset, TEXT("Health"), TEXT("HEALTH")));
+    ExpectCaseOnly(TEXT("PreviewTurboMCPLocalVariableRename"), UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("count"), TEXT("Count")),
+        UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, FunctionName, TEXT("Count"), TEXT("COUNT")));
+    ExpectCaseOnly(TEXT("PreviewTurboMCPFunctionRename"), UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(Asset, FunctionName.ToLower(), FunctionName),
+        UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(Asset, FunctionName, FunctionName.ToUpper()));
+
     // A token holds the declared name, so the edit can use another letter case than the preview.
     auto TokenOf = [&](const FString& Preview)
     {

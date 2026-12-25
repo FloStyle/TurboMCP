@@ -23,12 +23,19 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(checker.check(report()), [])
 
     def test_disclosure_hazards(self):
-        samples = (r'C:\Synthetic\asset.txt', '/Game/Synthetic', 'BP_Synthetic',
+        samples = (r'C:\Synthetic\asset.txt', '/Game/Synthetic', 'BP_Synthetic', 'DT_ITEMS',
+                   'ABP_SyntheticLocomotion', 'M_SyntheticCar', 'GA_Synthetic', 'BPI_Synthetic', 'E_SyntheticState',
+                   'Content/Vehicles/Synthetic',
                    'https://example.invalid', 'person@example.invalid', '```python',
                    '0123456789abcdef0123456789abcdef', '{"input": 1}', chr(0x4E2D))
         for sample in samples:
             with self.subTest(sample=ascii(sample)):
                 self.assertTrue(checker.check(report() + sample))
+
+    def test_engine_names_are_permitted(self):
+        for sample in ('UE_LOG', 'BS_UpToDate', 'RF_Transient', 'K2_GetActorLocation', 'EditTurboMCPSave', 'content/assets'):
+            with self.subTest(sample=sample):
+                self.assertEqual(checker.check(report() + sample + '\n'), [])
 
     def test_duplicate_ids_and_missing_structure(self):
         self.assertTrue(checker.check(report() + '\n**GL-07: One**\n**GL-07: Two**\n'))

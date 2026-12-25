@@ -180,7 +180,7 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     const FString Partial = UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Asset + TEXT("|/Game/Tests/DefinitelyMissingSaveUndoAsset"));
     AddInfo(Partial);
     TestTrue(TEXT("Mixed batch reports successful item"),Partial.Contains(TEXT("saved 1 of 2")));
-    TestTrue(TEXT("Mixed batch reports failed item"),Partial.Contains(TEXT("1 failed")));
+    TestTrue(TEXT("Mixed batch reports the unknown name as refused"),Partial.Contains(TEXT(", 1 refused")) && !Partial.Contains(TEXT("1 failed")));
     TestEqual(TEXT("Mixed batch preserves unrelated memory"),Control->BlueprintDescription,FString(TEXT("control unsaved")));
     TestTrue(TEXT("Mixed batch preserves unrelated disk"),ControlHash == FMD5Hash::HashFile(*ControlFile));
     FAssetRegistryModule::AssetCreated(BP);

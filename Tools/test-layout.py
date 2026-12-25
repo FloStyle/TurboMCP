@@ -59,25 +59,24 @@ def run_handoff_axis(session):
     toolset = "AutomationTestToolset.AutomationTestToolset"
     session.call(toolset, "DiscoverTests", {})
     listed = str(session.call(toolset, "ListTests", {"nameFilter": name, "tagFilter": ""}))
-    if name not in listed:
-        print("RESULT: FAIL (focused native test not registered)")
-        return 1
+    check("the native handoff test is registered", name in listed, listed[:200])
     raw = session.call(toolset, "RunTests", {"testNames": [name]})
     print(raw)
+    problem = ""
     try:
         parse_report(raw, name)
     except ValueError as exc:
-        print("RESULT: FAIL (%s)" % exc)
-        return 1
-    print("RESULT: PASS (focused handoff classification)")
-    return 0
+        problem = str(exc)
+    check("a routed handoff and a diagonal wire have different classes", not problem, problem)
 
 
 def main():
     session = Session()
     session.connect()
-    if os.environ.get("TMCP_LAYOUT_HANDOFF_ONLY") == "1":
-        return run_handoff_axis(session)
+    run_handoff_axis(session)
+    if os.environ.get("TMCP_LAYOUT_HANDOFF_ONLY") == "1" and not failures:
+        print("RESULT: BLOCKED (focused run; its check passed, and the suite did not run)")
+        return 3
 
     print("=== stock macro without a recognized handoff ===")
     clean = layout(session,

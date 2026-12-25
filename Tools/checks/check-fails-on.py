@@ -1,6 +1,6 @@
 """Measure whether each suite names the input that makes its checks FAIL.
 
-WHY THIS EXISTS: `Tools/make-tools-doc.py` EMITS a rule in its worked example for whoever writes the next suite -
+WHY THIS EXISTS: the project has a rule for whoever writes the next suite -
 *"Every check you write must name an input that makes it fail"* - and a mechanical screen found the phrase in
 **9 of 52** suites. `Tools/audit-suite-quality.py` blocks the run on six properties of the check's CODE
 (NO-ASSERT, ALWAYS-TRUE, ALWAYS-PASS, NUMBER-NOT-PARSED, TAUTOLOGY, CANNOT-MATCH) and reports 0 candidates.

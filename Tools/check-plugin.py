@@ -451,80 +451,56 @@ def check_tools(report):
                       % (name, ", ".join(classes), len(declared)))
 
 
-def check_declared_dependencies(report):
-    """Every engine plugin module the source uses is declared in the descriptor.
+def engine_plugin_modules(engine):
+    """The engine plugin that owns each engine plugin module, read from the places of the Build.cs files."""
+    owners = {}
 
-    *** RELEASE FINDING R08, AND THE REASON IT SURVIVED SO LONG. ***
+    def visit(folder, plugin):
+        entries = list(os.scandir(folder))
+        plugin = next((entry.name[:-len(".uplugin")] for entry in entries if entry.name.endswith(".uplugin")), plugin)
+        for entry in entries:
+            if entry.name.endswith(".Build.cs"):
+                owners[entry.name[:-len(".Build.cs")]] = plugin
+            elif entry.is_dir() and entry.name not in ("Binaries", "Content", "Intermediate", "Resources", "ThirdParty"):
+                visit(entry.path, plugin)
 
-    `TurboMCP.Build.cs` lists `EditorScriptingUtilities` and `PythonScriptPlugin` as module dependencies, and
-    `TurboMCP.uplugin` declared neither. The build still worked on THIS machine because the test project enables
-    Python explicitly and the editor loads EditorScriptingUtilities for its own reasons - so a missing
-    DECLARATION is invisible until someone installs the plugin somewhere else, which is exactly the clean-
-    installation case the release has to pass.
+    visit(os.path.join(engine, "Engine", "Plugins"), None)
+    return owners
 
-    The evidence is in the source rather than in a hand-kept list: an include of
-    `Engine/Plugins/<...>/Source/<Module>/...` names both the engine plugin and the module. Every such plugin
-    an include refers to must appear in the descriptor's `Plugins` array, or a fresh project cannot resolve it.
+
+def dependency_problems(build_rules, descriptor, owners):
+    """The engine plugins that the module needs and the descriptor omits, and the declared plugins that do not exist.
+
+    An omitted plugin does not stop the build on a machine whose project enables the plugin for another reason.
+    It stops a clean installation (release finding R08).
     """
+    lists = re.findall(r"DependencyModuleNames\.AddRange\((.*?)\);", build_rules, re.DOTALL)
+    modules = re.findall(r'^\s*"(\w+)"', "\n".join(lists), re.MULTILINE)
+    declared = {entry["Name"] for entry in descriptor.get("Plugins", [])}
+    problems = ["TurboMCP.Build.cs uses the module %s of the engine plugin %s, but TurboMCP.uplugin does not "
+                "declare %s." % (module, owners[module], owners[module])
+                for module in modules if owners.get(module) and owners[module] not in declared]
+    problems += ["TurboMCP.uplugin declares %s, but the engine has no such plugin with a module." % name
+                 for name in sorted(declared - set(owners.values()))]
+    return modules, problems
+
+
+def check_declared_dependencies(report):
     report.section("declared plugin dependencies")
-
-    descriptor = os.path.join(REPO, "Plugins", "TurboMCP", "TurboMCP.uplugin")
-    if not os.path.isfile(descriptor):
-        report.fail("TurboMCP.uplugin is missing, so no dependency can be declared")
+    if not ENGINE:
+        report.fail("no engine, so the owners of the modules are unknown. Set TURBOMCP_ENGINE")
         return
-    try:
-        with open(descriptor, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except ValueError as error:
-        report.fail("TurboMCP.uplugin is not valid JSON: %s" % error)
-        return
-
-    declared = set()
-    for entry in data.get("Plugins", []):
-        name = entry.get("Name")
-        if name:
-            declared.add(name)
-
-    # `Engine/Plugins/<group>/<PluginName>/Source/<Module>/...` - the plugin directory name IS the plugin name
-    # in the descriptor, which is why the path is enough.
-    pattern = re.compile(r"Engine[/\\]Plugins[/\\][^/\\]+[/\\]([^/\\]+)[/\\]Source[/\\]")
-    used = {}
-    for extension in (".h", ".cpp", ".cs"):
-        for path in plugin_files(extension):
-            with open(path, "r", encoding="utf-8", errors="replace") as handle:
-                for name in pattern.findall(handle.read()):
-                    used.setdefault(name, set()).add(os.path.basename(path))
-
-    if not used:
-        report.ok("no engine-plugin module is referenced from a plugin include path")
-    else:
-        undeclared = sorted(name for name in used if name not in declared)
-        if undeclared:
-            for name in undeclared:
-                report.fail(
-                    "%s is used by %s but is not declared in TurboMCP.uplugin. A fresh project resolves "
-                    "declared dependencies only, so this fails on an installation that does not happen to "
-                    "enable it already."
-                    % (name, ", ".join(sorted(used[name])[:3])))
-        else:
-            report.ok("%d engine plugin(s) referenced from includes are all declared: %s"
-                      % (len(used), ", ".join(sorted(used))))
-
-    # And the reverse direction, which is what could break NEXT: a declared plugin whose descriptor does not
-    # exist in the engine. That is a hard load failure on a clean install, not a warning.
-    #
-    # THE SEARCH IS RECURSIVE, AND IT HAS TO BE. MEASURED: the first version looked only at
-    # `Engine/Plugins/<group>/<Name>/<Name>.uplugin` and reported `SlateInspectorToolset` as having no
-    # descriptor, while it is at `Engine/Plugins/Experimental/Toolsets/SlateInspectorToolset/`. A false
-    # positive in a blocking gate is a reason to bypass the gate, so the depth is not assumed.
-    if ENGINE:
-        for name in sorted(declared):
-            found = globmodule.glob(
-                os.path.join(ENGINE, "Engine", "Plugins", "**", name, name + ".uplugin"),
-                recursive=True)
-            if not found:
-                report.fail("TurboMCP.uplugin declares '%s' and no engine descriptor was found for it" % name)
-        report.ok("every declared plugin has an engine descriptor under %s" % ENGINE)
+    with open(os.path.join(PLUGIN_SRC, "TurboMCP.Build.cs"), "r", encoding="utf-8") as handle:
+        build_rules = handle.read()
+    with open(os.path.join(REPO, "Plugins", "TurboMCP", "TurboMCP.uplugin"), "r", encoding="utf-8") as handle:
+        descriptor = json.load(handle)
+    modules, problems = dependency_problems(build_rules, descriptor, engine_plugin_modules(ENGINE))
+    for problem in problems:
+        report.fail(problem)
+    if not modules:
+        report.fail("TurboMCP.Build.cs gave no module name, so the check found nothing to compare")
+    elif not problems:
+        report.ok("the descriptor declares the engine plugins of all %d module dependencies" % len(modules))
 
 
 def main():

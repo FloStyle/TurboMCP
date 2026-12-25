@@ -8,11 +8,12 @@ import subprocess
 import sys
 import time
 from unittest.mock import patch
+import execution_recovery
 from execution_runtime import ResourceLocks, canonical
 from pathlib import Path
 import tempfile
 import unittest
-from execution_recovery import snapshot,restore,pending,collect_failure,restored_side_effects
+from execution_recovery import snapshot,planned,restore,displaced,pending,collect_failure,restored_side_effects,restore_after_stop
 
 
 class RecoveryTests(unittest.TestCase):
@@ -71,6 +72,91 @@ with ResourceLocks(root/'locks',['shared-engine']):
         self.assertFalse((self.content/'new').exists())
         self.assertEqual(unrelated.read_bytes(),b'untouched')
         self.assertEqual(pending(self.repo),[])
+
+    def test_changed_files_keep_a_copy(self):
+        config=self.repo/'TestProject/Config';config.mkdir(parents=True)
+        (self.content/'same').write_bytes(b'same');(self.content/'deleted').write_bytes(b'keep')
+        snapshot(self.repo,self.run)
+        self.assertEqual(planned(self.repo,self.run),{})
+        (self.content/'fixture').write_bytes(b'later work');(self.content/'deleted').unlink()
+        (self.content/'sub').mkdir();(self.content/'sub/new').write_bytes(b'new asset')
+        (config/'DefaultEditor.ini').write_bytes(b'user setting')
+        self.assertEqual(planned(self.repo,self.run),{
+            'TestProject/Config/DefaultEditor.ini':'delete','TestProject/Content/deleted':'recreate',
+            'TestProject/Content/fixture':'replace','TestProject/Content/sub/new':'delete'})
+        restore(self.repo,self.run)
+        kept={name:(self.run/name).read_bytes() for name in displaced(self.run)}
+        self.assertEqual(kept,{'displaced/TestProject/Config/DefaultEditor.ini':b'user setting',
+            'displaced/TestProject/Content/fixture':b'later work','displaced/TestProject/Content/sub/new':b'new asset'})
+
+    def test_second_attempt_keeps_the_copies_of_the_first(self):
+        snapshot(self.repo,self.run)
+        (self.content/'fixture').write_bytes(b'first')
+        # The copy of the backup fails, so the record stays pending.
+        real=execution_recovery.shutil.copyfile
+        def fail(source,target):
+            if 'fixture-backup' in str(source):raise OSError('disk')
+            return real(source,target)
+        with patch.object(execution_recovery.shutil,'copyfile',side_effect=fail),self.assertRaises(OSError):
+            restore(self.repo,self.run)
+        (self.content/'fixture').write_bytes(b'second')
+        restore(self.repo,self.run)
+        self.assertEqual([(self.run/name).read_bytes() for name in displaced(self.run)],[b'first',b'second'])
+
+    def recover(self,pid,*arguments):
+        """Run the real recover-tests.py entry point on this checkout. Returns its output."""
+        run=self.repo/'.local/executions'/('a'*32)
+        if not run.exists():
+            self.run.rename(run)
+            (run/'owner.json').write_text(json.dumps({'engine':canonical(self.repo),'owner':'executor:1','pid':pid}))
+        self.run=run
+        spec=importlib.util.spec_from_file_location('recoverer',Path(__file__).with_name('recover-tests.py'))
+        recoverer=importlib.util.module_from_spec(spec);spec.loader.exec_module(recoverer)
+        output=io.StringIO()
+        with (patch.object(recoverer,'ROOT',self.repo),patch.object(recoverer,'find_engine',return_value=self.repo),
+              patch.object(recoverer,'preflight'),patch.dict(os.environ,{'LOCALAPPDATA':str(self.repo/'local')}),
+              patch.object(sys,'argv',['recover-tests.py','a'*32,*arguments]),contextlib.redirect_stdout(output)):
+            self.assertEqual(recoverer.main(),0)
+        return output.getvalue()
+
+    @unittest.skipUnless(os.name=='nt','Windows process query')
+    def test_recovery_command_names_the_files_and_the_copies(self):
+        snapshot(self.repo,self.run)
+        (self.content/'fixture').write_bytes(b'later work')
+        gone=subprocess.Popen([sys.executable,'-c','pass']);gone.wait()
+        plan=self.recover(gone.pid)
+        self.assertIn('PLAN: replace TestProject/Content/fixture',plan)
+        self.assertEqual((self.content/'fixture').read_bytes(),b'later work')
+        done=self.recover(gone.pid,'--execute')
+        copy=self.run/'displaced/TestProject/Content/fixture'
+        self.assertIn('KEPT COPY: '+str(copy),done)
+        self.assertEqual(copy.read_bytes(),b'later work')
+        self.assertEqual((self.content/'fixture').read_bytes(),b'original')
+
+    def test_settings_are_restored_when_the_editor_stop_fails(self):
+        config=self.repo/'settings.ini';backup=self.repo/'settings.backup'
+        for original in (b'first\r\n',None):
+            for error in (RuntimeError('the editor did not stop'),None):
+                backup.write_bytes(b'first\r\n')
+                def stop():
+                    config.write_bytes(b'changed')
+                    if error:raise error
+                output=io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    if error:
+                        with self.assertRaises(RuntimeError):restore_after_stop(stop,config,original,backup)
+                    else:restore_after_stop(stop,config,original,backup)
+                self.assertEqual(config.read_bytes() if config.exists() else None,original)
+                self.assertEqual(backup.exists(),bool(error))
+                self.assertEqual(str(backup) in output.getvalue(),bool(error and original))
+
+    @unittest.skipUnless(os.name=='nt','Windows process query')
+    def test_recovery_ignores_a_reused_owner_process_id(self):
+        snapshot(self.repo,self.run)
+        with self.assertRaisesRegex(RuntimeError,'owner PID is alive'):self.recover(os.getpid(),'--execute')
+        # The live process then started after the run wrote its record, so it is another process.
+        os.utime(self.run/'owner.json',(0,1_000_000_000))
+        self.assertIn('RECOVERED',self.recover(os.getpid(),'--execute'))
 
     def test_completed_recovery_cannot_overwrite_later_work(self):
         snapshot(self.repo,self.run)

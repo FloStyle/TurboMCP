@@ -23,10 +23,12 @@ WHAT EACH CASE DISCRIMINATES
 """
 
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import sys
+import urllib.error
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "Tools" / "tmcp.py"
@@ -206,6 +208,24 @@ def main():
         record("C03 unknown outcome exception required", False)
     record("C03 after-effect evidence retains successful reconnect",
            raised.diagnostic["reconnect"] == "succeeded" and raised.diagnostic["replayed"] is False)
+
+    # A rejection before the tool ran is not an unknown outcome: the caller gets the server text.
+    class RejectedProbe(DroppingMutationProbe):
+        def _rpc_once(self, method, params=None, request_id=1):
+            self.requests += 1
+            raise urllib.error.HTTPError("http://test", 400, "Bad Request", {}, io.BytesIO(
+                b'{"error":{"code":-32602,"message":"Unknown tool: call_tool"}}'))
+    rejected = RejectedProbe()
+    try:
+        rejected.call(tmcp.EDIT_TOOLSET, "EditTurboMCPGraphRepoint", {})
+    except RuntimeError as error:
+        record("C03 an HTTP 400 is a failure with the server text, not an unknown outcome",
+               not isinstance(error, tmcp.UnknownOutcomeError) and "Unknown tool: call_tool" in str(error),
+               str(error)[:160])
+        record("C03 a rejected request is not repeated, and the session reconnects",
+               rejected.requests == 1 and rejected.reconnects == 1)
+    else:
+        record("C03 a rejected request raises", False)
 
     # --- C04: a slow task refusal is repeated, a modal dialog refusal is not -----------------------
     # The 5.9 server refuses every tool while a slow task runs and states that nothing ran, so the

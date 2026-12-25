@@ -7,6 +7,7 @@ import shutil
 import uuid
 import os
 import json
+from execution_recovery import restore_after_stop
 from tmcp import Session, READ_TOOLSET, describe_toolset
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 # Test only this checkout's supervised project, never another running editor.
@@ -99,13 +100,6 @@ try:
         editor(stop=True)
 finally:
     # Stop before restoring, preventing editor shutdown from overwriting restoration.
-    editor(stop=True)
-    if original is None:
-        config.unlink(missing_ok=True)
-    else:
-        config.write_bytes(original)
-        if config.read_bytes() != original:
-            raise RuntimeError("Personal preference restoration failed; backup retained")
-    backup.unlink(missing_ok=True)
+    restore_after_stop(lambda: editor(stop=True), config, original, backup)
     editor()
 print("RESULT: PASS")
