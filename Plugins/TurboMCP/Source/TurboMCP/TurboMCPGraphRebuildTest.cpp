@@ -4,6 +4,7 @@
 #include "TurboMCPGraphTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "K2Node_IfThenElse.h"
+#include "K2Node_VariableSet.h"
 #include "Misc/AutomationTest.h"
 
 // The link edits next to a node that rebuilds its pins when a pin loses its last link: a macro node or an Enum to
@@ -20,6 +21,12 @@ namespace TurboMCPGraphRebuildTest
 	FString Swap(const FTurboMCPGraphTestFixture& F, const UEdGraphNode* Node, const FString& TypeId)
 	{
 		return UTurboMCPEditToolset::EditTurboMCPGraphSwapCall(F.Asset(), F.Graph->GetName(), F.Id(Node), TypeId, TEXT("false"));
+	}
+
+	FString Repoint(const FTurboMCPGraphTestFixture& F, const UEdGraphNode* Source, const TCHAR* SourcePin, const UEdGraphNode* Target, const TCHAR* TargetPin)
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphRepoint(F.Asset(), F.Graph->GetName(), F.Id(Source), SourcePin,
+			F.Id(Target), TEXT(""), TargetPin, TEXT("true"));
 	}
 
 	/** The one node that the pin links to, or null. */
@@ -93,6 +100,64 @@ bool FTurboMCPSwapRebuildSplitTest::RunTest(const FString& Parameters)
 	UEdGraphNode* New = Peer(Loop, TEXT("LoopBody"));
 	TestTrue(TEXT("Both links moved"), New != nullptr && New != Print && F.Linked(New, TEXT("then"), User, TEXT("Run")));
 	TestTrue(TEXT("The pins stay split"), F.IsSplit(Loop, TEXT("Array Element")) && F.IsSplit(User, TEXT("Out")));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPRepointRebuildTest, "TurboMCP.GraphLinks.RepointMacroReader",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPRepointRebuildTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphRebuildTest;
+	FTurboMCPGraphTestFixture F(TEXT("RepointRebuild"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_VariableGet* Points = F.AddGetter(TEXT("Points"));
+	UK2Node_VariableGet* OtherPoints = F.AddGetter(TEXT("OtherPoints"));
+	UK2Node_MacroInstance* Loop = F.AddStockMacro(TEXT("ForEachLoop"));
+	if (!TestNotNull(TEXT("ForEachLoop"), Loop)) return false;
+	UK2Node_VariableSet* Store = F.Add<UK2Node_VariableSet>([](UK2Node_VariableSet* Node) { Node->VariableReference.SetSelfMember(TEXT("OtherPoints")); });
+	TestTrue(TEXT("Fixture linked"), F.Link(Points, TEXT("Points"), Store, TEXT("OtherPoints")) && F.Link(Points, TEXT("Points"), Loop, TEXT("Array")));
+	const FString Changed = Repoint(F, Points, TEXT("Points"), OtherPoints, TEXT("OtherPoints"));
+	AddInfo(Changed);
+	TestTrue(TEXT("Repoint of two readers"), Changed.StartsWith(TEXT("changed: repointed 2 reader(s)")));
+	TestTrue(TEXT("Both readers moved"), F.Linked(OtherPoints, TEXT("OtherPoints"), Loop, TEXT("Array")) && F.Linked(OtherPoints, TEXT("OtherPoints"), Store, TEXT("OtherPoints")));
+
+	UK2Node_VariableGet* ModeA = F.AddGetter(TEXT("ModeA"));
+	UK2Node_VariableGet* ModeB = F.AddGetter(TEXT("ModeB"));
+	UK2Node_GetEnumeratorNameAsString* Text = F.AddEnumToString();
+	TestTrue(TEXT("Enum fixture linked"), F.Link(ModeA, TEXT("ModeA"), Text, TEXT("Enumerator")));
+	const FString EnumChanged = Repoint(F, ModeA, TEXT("ModeA"), ModeB, TEXT("ModeB"));
+	AddInfo(EnumChanged);
+	TestTrue(TEXT("Repoint of an Enum to String node"), EnumChanged.StartsWith(TEXT("changed:")) && F.Linked(ModeB, TEXT("ModeB"), Text, TEXT("Enumerator")));
+
+	// The source is a Gate, which loses its last link.
+	UK2Node_MacroInstance* Gate = F.AddStockMacro(TEXT("Gate"));
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* Print = F.AddPrint();
+	if (!TestNotNull(TEXT("Gate"), Gate)) return false;
+	TestTrue(TEXT("Gate fixture linked"), F.Link(Gate, TEXT("Exit"), Print, TEXT("execute")));
+	const FString GateChanged = Repoint(F, Gate, TEXT("Exit"), Event, TEXT("then"));
+	AddInfo(GateChanged);
+	TestTrue(TEXT("Repoint away from a Gate"), GateChanged.StartsWith(TEXT("changed:")) && F.Linked(Event, TEXT("then"), Print, TEXT("execute")));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPRepointRebuildSplitTest, "TurboMCP.GraphLinks.RepointSplitMacroReader",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPRepointRebuildSplitTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphRebuildTest;
+	FTurboMCPGraphTestFixture F(TEXT("RepointRebuildSplit"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_VariableGet* Points = F.AddGetter(TEXT("Points"));
+	UK2Node_VariableGet* OtherPoints = F.AddGetter(TEXT("OtherPoints"));
+	UK2Node_MacroInstance* Loop = F.AddStockMacro(TEXT("ForEachLoop"));
+	if (!TestNotNull(TEXT("ForEachLoop"), Loop)) return false;
+	TestTrue(TEXT("Fixture linked"), F.Link(Points, TEXT("Points"), Loop, TEXT("Array")));
+	TestTrue(TEXT("Array element split"), F.Split(Loop, TEXT("Array Element")));
+	const FString Changed = Repoint(F, Points, TEXT("Points"), OtherPoints, TEXT("OtherPoints"));
+	AddInfo(Changed);
+	TestTrue(TEXT("Repoint of a loop with a split pin"), Changed.StartsWith(TEXT("changed:")) && F.Linked(OtherPoints, TEXT("OtherPoints"), Loop, TEXT("Array")));
+	TestTrue(TEXT("The pin stays split"), F.IsSplit(Loop, TEXT("Array Element")));
 	return !HasAnyErrors();
 }
 

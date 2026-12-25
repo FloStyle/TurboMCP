@@ -8,6 +8,8 @@ NAMES = (
     "TurboMCP.GraphLinks.Relink",
     "TurboMCP.GraphLinks.SwapNextToMacro",
     "TurboMCP.GraphLinks.SwapNextToSplitMacro",
+    "TurboMCP.GraphLinks.RepointMacroReader",
+    "TurboMCP.GraphLinks.RepointSplitMacroReader",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
 )
 session = Session()

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPGraphRepoint.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
@@ -390,6 +391,11 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 		return false;
 	}
 
+	// One call moves all readers, because a reader can rebuild its pins after each separate change.
+	TArray<TurboMCPGraphLinks::FLink> OldLinks;
+	TArray<TurboMCPGraphLinks::FLink> NewLinks;
+	OldLinks.Reserve(P.Readers.Num());
+	NewLinks.Reserve(P.Readers.Num());
 	for (const FReader& Item : P.Readers)
 	{
 		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
@@ -402,17 +408,21 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 			Out.Code = TEXT("reader_missing");
 			return false;
 		}
-		G->GetSchema()->BreakSinglePinLink(SourceOut, ConsumerPin);
-		if (G->GetSchema()->CanCreateConnection(TargetOut, ConsumerPin).Response != CONNECT_RESPONSE_MAKE
-            || !G->GetSchema()->TryCreateConnection(TargetOut, ConsumerPin))
-		{
-			Error = FString::Printf(TEXT("connection refused for reader %s.%s"), *Item.ConsumerNodeId, *Item.ConsumerPin);
-			FailEdit();
-			Out.Outcome = ETurboMCPResultOutcome::Failed;
-			Out.Code = TEXT("connection_refused");
-			return false;
-		}
+		OldLinks.Emplace(SourceOut, ConsumerPin);
+		NewLinks.Emplace(TargetOut, ConsumerPin);
 	}
+	FString LinkError;
+	if (!TurboMCPGraphLinks::Relink(*G->GetSchema(), OldLinks, NewLinks, LinkError))
+	{
+		Error = TEXT("connection refused: ") + LinkError;
+		FailEdit();
+		Out.Outcome = ETurboMCPResultOutcome::Failed;
+		Out.Code = TEXT("connection_refused");
+		return false;
+	}
+	// The move can rebuild the pins of the source and of the target.
+	SourceOut = FindPin(Source, P.SourcePin, EGPD_Output);
+	TargetOut = FindPin(Target, P.TargetPin, EGPD_Output);
 
 	// Step 11: compare the REQUESTED state with the ACTUAL one, before claiming success. A readback that does
 	// not contain the new link is a failure even though every engine call returned true.
@@ -420,7 +430,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	{
 		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
 		UEdGraphPin* ConsumerPin = FindPin(Consumer, Item.ConsumerPin, EGPD_Input);
-		if (!ConsumerPin || !ConsumerPin->LinkedTo.Contains(TargetOut)
+		if (!ConsumerPin || !SourceOut || !TargetOut || !ConsumerPin->LinkedTo.Contains(TargetOut)
             || !TargetOut->LinkedTo.Contains(ConsumerPin)
             || (SourceOut != TargetOut && ConsumerPin->LinkedTo.Contains(SourceOut)))
 		{
