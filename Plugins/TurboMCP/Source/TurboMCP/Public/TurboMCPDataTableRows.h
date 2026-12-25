@@ -141,6 +141,15 @@ namespace FTurboMCPDataTableRows
 		bool bAcceptable() const { return Refusals.Num() == 0; }
 	};
 
+	/**
+	 * The table that holds the values of a row: Table itself, or for a composite table the parent table that supplies
+	 * the row, through each composite parent. Null when no table supplies the row.
+	 */
+	const UDataTable* FindRowSource(const UDataTable* Table, FName RowName);
+
+	/** Report lines that name the parent tables of a composite table. Empty for another table. */
+	FString DescribeParentTables(const UDataTable* Table);
+
 	/** Parse the caller's operation text into operations, or return an error naming the accepted spelling. */
 	FString Parse(const TArray<FString>& Lines, TArray<FRowOp>& Out);
 
@@ -149,6 +158,7 @@ namespace FTurboMCPDataTableRows
 	 *
 	 * The operations apply in the given order. A set on an absent row adds the row from the
 	 * struct defaults. A removal of a row that is absent at that point of the sequence is refused.
+	 * A composite table is refused: its rows are copies of the rows of its parent tables.
 	 */
 	FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out);
 

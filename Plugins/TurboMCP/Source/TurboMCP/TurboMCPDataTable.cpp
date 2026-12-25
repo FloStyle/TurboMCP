@@ -28,6 +28,7 @@
 #include "UObject/UnrealType.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataTableRows.h"
 #include "TurboMCPResult.h"
 
 /**
@@ -232,6 +233,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 	}
 	FString Out = FString::Printf(TEXT("read: data table %s"), *Resolved.ObjectPath);
 	if (TextStyle == TEXT("display")) Out += TEXT("\ntext mode: display; localized text is inspection-only, not a lossless write-back literal.");
+	const FString ParentTables = FTurboMCPDataTableRows::DescribeParentTables(Table);
+	if (!ParentTables.IsEmpty())
+		Out += TEXT("\ncomposite table: it has no rows of its own; edit a row in the parent table that supplies it") + ParentTables;
 
 	if (Mode != 1)
 	{
@@ -389,6 +393,20 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 		Out += FString::Printf(TEXT("\npage: total=%d matched=%d shown=%d offset=%d next_offset=%d omitted_value_rows=%d\nrevision: %s"),
 			RowMap.Num(), RowNames.Num(), ShownRows, Offset,
 			Offset + ShownRows < RowNames.Num() ? Offset + ShownRows : -1, OmittedValues, *CurrentRevision);
+		if (!ParentTables.IsEmpty() && ShownRows > 0)
+		{
+			// One line for each table, because most rows of a page have the same source.
+			TMap<const UDataTable*, FString> RowsBySource;
+			for (int32 RowIndex = Offset; RowIndex < Offset + ShownRows; ++RowIndex)
+			{
+				FString& Names = RowsBySource.FindOrAdd(FTurboMCPDataTableRows::FindRowSource(Table, RowNames[RowIndex]));
+				if (!Names.IsEmpty()) Names += TEXT(", ");
+				Names += RowNames[RowIndex].ToString();
+			}
+			Out += TEXT("\nsource tables of the shown rows:");
+			for (const TPair<const UDataTable*, FString>& Source : RowsBySource)
+				Out += FString::Printf(TEXT("\n  %s: %s"), Source.Key != nullptr ? *Source.Key->GetPathName() : TEXT("(no parent table has the row now)"), *Source.Value);
+		}
 
 		if (SelectedColumns.IsEmpty())
 			Out += TEXT("\n; row names only; pass Columns=* or a comma-separated field list to read values.");
