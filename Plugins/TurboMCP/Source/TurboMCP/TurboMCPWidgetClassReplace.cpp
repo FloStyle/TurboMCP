@@ -63,6 +63,7 @@ namespace TurboMCPWidgetClassReplace
 {
 #if WITH_DEV_AUTOMATION_TESTS
 bool bFailNextEditForTest = false;
+bool bFailNextEditMidwayForTest = false;
 #endif
 }
 
@@ -1296,6 +1297,13 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 	}
 	else
 		Tree->RootWidget = New;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest)
+	{
+		TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = false;
+		return {TEXT("test failpoint in the middle of the edit")};
+	}
+#endif
 
 	UPanelWidget* OldPanel = Cast<UPanelWidget>(Plan.Old);
 	UPanelWidget* NewPanel = Cast<UPanelWidget>(New);

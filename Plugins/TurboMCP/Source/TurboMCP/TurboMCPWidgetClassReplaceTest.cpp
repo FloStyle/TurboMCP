@@ -43,6 +43,7 @@
 #include "Tracks/MovieSceneEventTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "TurboMCPEngineCompat.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPWidgetClassReplace.h"
 #include "TurboMCPWidgetOps.h"
 #include "UObject/Package.h"
@@ -154,6 +155,7 @@ namespace TurboMCPWidgetClassReplaceTest
 		~FFixture()
 		{
 			TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
+			TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = false;
 			if (BP != nullptr)
 			{
 				BP->ClearFlags(RF_Public | RF_Standalone);
@@ -890,6 +892,111 @@ bool FTurboMCPWidgetClassReplaceBindingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Viewmodel fixture"), ViewPath(TEXT("")));
 	const FString WholeWidget = Fixture.Preview(TEXT("Title"), EditableText);
 	TestTrue(TEXT("A viewmodel binding of the widget itself refuses"), WholeWidget.StartsWith(TEXT("refused:")) && WholeWidget.Contains(TEXT("names the widget 1 times")));
+	return !HasAnyErrors();
+}
+
+// Accepted conversions: a CommonUI class, and a child Blueprint of the placed Blueprint class.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceChildClassTest,
+	"TurboMCP.Widget.ClassReplaceChildClasses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceChildClassTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
+	FFixture Parent;
+	if (!TestNotNull(TEXT("Parent fixture"), Parent.Root)) return false;
+	FEdGraphPinType IntType;
+	IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+	TestTrue(TEXT("Parent variable"), FBlueprintEditorUtils::AddMemberVariable(Parent.BP, TEXT("Level"), IntType));
+	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(Parent.BP, TEXT("Level"), false);
+	Parent.Compile();
+	FFixture Middle(Parent.BP->GeneratedClass);
+	Middle.Compile();
+	FFixture Child(Middle.BP->GeneratedClass);
+	Child.Compile();
+	FFixture Fixture;
+	if (!TestTrue(TEXT("Child fixtures"), Child.Root && Fixture.Root && Child.IsCompiled())) return false;
+	UTextBlock* Title = Fixture.Place<UTextBlock>(TEXT("Title"), true);
+	Title->SetText(FText::FromString(TEXT("Hello")));
+	Title->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.f, 0.f)));
+	UUserWidget* Card = Fixture.Place<UUserWidget>(TEXT("Card"), true, Parent.BP->GeneratedClass);
+	const FIntProperty* Level = FindFProperty<FIntProperty>(Parent.BP->GeneratedClass, TEXT("Level"));
+	if (!TestNotNull(TEXT("Level property"), Level)) return false;
+	Level->SetPropertyValue_InContainer(Card, 5);
+	Fixture.Compile();
+	UK2Node_VariableGet* ReadLevel = Fixture.AddNode<UK2Node_VariableGet>([&Parent](UK2Node_VariableGet* Node) { Node->VariableReference.SetExternalMember(TEXT("Level"), Parent.BP->GeneratedClass); });
+	Fixture.AddGetter(TEXT("Card"))->MakeLinkTo(ReadLevel->FindPinChecked(UEdGraphSchema_K2::PN_Self));
+
+	const FString CommonEdit = Fixture.Edit(TEXT("Title"), TEXT("/Script/CommonUI.CommonTextBlock"));
+	AddInfo(CommonEdit);
+	const UTextBlock* Common = Cast<UTextBlock>(Fixture.Find(TEXT("Title")));
+	TestTrue(TEXT("A text block becomes a CommonUI text block with its values"), CommonEdit.StartsWith(TEXT("edited:")) && Common && Common != Title
+		&& Common->GetText().ToString() == TEXT("Hello") && Common->GetColorAndOpacity() == Title->GetColorAndOpacity());
+
+	const FString ChildEdit = Fixture.Edit(TEXT("Card"), Child.Asset);
+	AddInfo(ChildEdit);
+	const UWidget* NewCard = Fixture.Find(TEXT("Card"));
+	TestTrue(TEXT("A grandchild Blueprint keeps the value that the parent Blueprint declares"), ChildEdit.StartsWith(TEXT("edited:")) && NewCard
+		&& NewCard->GetClass() == Child.BP->GeneratedClass && Level->GetPropertyValue_InContainer(NewCard) == 5);
+	Fixture.Compile();
+	TestTrue(TEXT("The accepted conversions compile"), Fixture.IsCompiled());
+
+	// The other direction loses nothing here, but the graph node names a class that the new class is not a child of.
+	FFixture Unrelated;
+	Unrelated.Compile();
+	const FString Refused = Fixture.Preview(TEXT("Card"), Unrelated.Asset);
+	AddInfo(Refused);
+	TestTrue(TEXT("An unrelated Blueprint refuses and names the value"), Refused.StartsWith(TEXT("refused:")) && Refused.Contains(TEXT("Level")));
+	return !HasAnyErrors();
+}
+
+// A failure after the new widget enters the tree and before the content moves, with and without a host undo capture.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceMidwayFailureTest,
+	"TurboMCP.Widget.ClassReplaceMidwayFailure", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceMidwayFailureTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.Root)) return false;
+	UHorizontalBox* Row = Fixture.Place<UHorizontalBox>(TEXT("Row"), true);
+	UTextBlock* First = Fixture.Make<UTextBlock>(TEXT("First"), false);
+	UTextBlock* Second = Fixture.Make<UTextBlock>(TEXT("Second"), false);
+	Row->AddChildToHorizontalBox(First);
+	Row->AddChildToHorizontalBox(Second);
+	UPanelSlot* const RowSlot = Row->Slot;
+	Fixture.Compile();
+	Fixture.Package->SetDirtyFlag(false);
+	const FString StackBox = TEXT("/Script/UMG.VerticalBox");
+	const FString TreeBefore = UTurboMCPReadToolset::ReadTurboMCPWidgetTree(Fixture.Asset);
+	auto TestRestored = [&](const TCHAR* What)
+	{
+		TestTrue(What, Fixture.Find(TEXT("Row")) == Row && Row->Slot == RowSlot && RowSlot->Content == Row && Row->GetChildAt(0) == First && Row->GetChildAt(1) == Second
+			&& UTurboMCPReadToolset::ReadTurboMCPWidgetTree(Fixture.Asset) == TreeBefore);
+	};
+
+	TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = true;
+	const FString Failed = Fixture.Edit(TEXT("Row"), StackBox);
+	AddInfo(Failed);
+	TestTrue(TEXT("The failure reports a complete rollback"), Failed.StartsWith(TEXT("failed:")) && Failed.Contains(TEXT("\"rollback\": \"complete\""))
+		&& Failed.Contains(TEXT("test failpoint in the middle of the edit")));
+	TestRestored(TEXT("The rollback restores the panel and its children"));
+	TestFalse(TEXT("The rollback restores the clean package"), Fixture.Package->IsDirty());
+
+#if TURBOMCP_UE59_OR_LATER
+	const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+	TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = true;
+	bool bError = false;
+	const FString Captured = Fixture.EditInCapture(TEXT("Row"), StackBox, Capture.Get(), bError);
+	AddInfo(Captured);
+	TestTrue(TEXT("The failure inside the capture reaches the caller"), Captured.Contains(TEXT("failed:")) && Captured.Contains(TEXT("test failpoint in the middle of the edit"))
+		&& !Captured.Contains(TEXT("rollback\\\": \\\"complete")));
+	// The registry escapes the line break of the answer.
+	TestTrue(TEXT("The answer asks for the undo of the host"), Captured.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
+	TestTrue(TEXT("The capture has one closed step"), Capture->GetQueueLength() == 1 && !Capture->IsActive());
+	TestTrue(TEXT("One host undo runs"), HostUndo(Capture.Get()));
+	TestRestored(TEXT("The host undo restores the panel and its children"));
+#endif
 	return !HasAnyErrors();
 }
 #endif
