@@ -123,6 +123,39 @@ bool FTurboMCPMemberRenameUsersTest::RunTest(const FString&)
     return true;
 }
 
+// "Convert Function to Event" gives a child an event node in place of an override graph.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberChildEventTest, "TurboMCP.Members.ChildEvent",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberChildEventTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Owner = Fixture.Make(TEXT("BP_EventOwner"));
+    if (!TestNotNull(TEXT("Owner"), Owner)) return false;
+    const UEdGraph* Function = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("OpenDoor"));
+    if (!TestTrue(TEXT("Owner compiles"), Function && Compiles(Owner))) return false;
+    UBlueprint* Child = Fixture.Make(TEXT("BP_EventChild"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("Child"), Child)) return false;
+    UK2Node_Event* Event = AddNode<UK2Node_Event>(Child->UbergraphPages[0], [Owner](UK2Node_Event& Node)
+        { Node.EventReference.SetExternalMember(TEXT("OpenDoor"), Owner->GeneratedClass); Node.bOverrideFunction = true; });
+    if (!TestTrue(TEXT("Child compiles"), Compiles(Child))) return false;
+    const FString Asset = Owner->GetPathName();
+    for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")),
+            UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")),
+            UTurboMCPPreviewToolset::PreviewTurboMCPFunctionFlags(Asset, TEXT("OpenDoor"), TEXT("keep"), TEXT("true")),
+            UTurboMCPEditToolset::EditTurboMCPFunctionFlags(Asset, TEXT("OpenDoor"), TEXT("keep"), TEXT("true"))})
+    {
+        AddInfo(Answer);
+        TestTrue(TEXT("The child event is refused by name"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(Event->GetPathName()));
+    }
+    TestEqual(TEXT("The function keeps its name"), Function->GetFName(), FName(TEXT("OpenDoor")));
+    TestTrue(TEXT("The child still compiles"), Compiles(Child));
+    FBlueprintEditorUtils::RemoveNode(Child, Event, true);
+    TestTrue(TEXT("Child without the event compiles"), Compiles(Child));
+    TestTrue(TEXT("The rename runs without the event"), UTurboMCPEditToolset::EditTurboMCPFunctionRename(Asset, TEXT("OpenDoor"), TEXT("OpenGate")).StartsWith(TEXT("edited:")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberDefaultsTest, "TurboMCP.Members.VariableDefaults",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
