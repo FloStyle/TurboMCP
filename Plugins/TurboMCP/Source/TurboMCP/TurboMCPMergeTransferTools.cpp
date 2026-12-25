@@ -433,7 +433,7 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         if(auto* D=Cast<UK2Node_CreateDelegate>(N))
         {
             const UClass* Scope=D->GetScopeClass(); const FName DelegateFunction=D->GetFunctionName();
-            if(Scope && Scope->ClassGeneratedBy==S && !DelegateFunction.IsNone() && !IncomingEvents.Contains(DelegateFunction) && !HasFunction(T,DelegateFunction))Missing+=TEXT("\ndelegate function: ")+DelegateFunction.ToString();
+            if(Scope && Scope->ClassGeneratedBy==S && !DelegateFunction.IsNone() && DelegateFunction!=G->GetFName() && !IncomingEvents.Contains(DelegateFunction) && !HasFunction(T,DelegateFunction))Missing+=TEXT("\ndelegate function: ")+DelegateFunction.ToString();
         }
         if(auto* M=Cast<UK2Node_MacroInstance>(N))if(UEdGraph* MG=M->GetMacroGraph())
         {if(MG->GetOuter()==S && !T->MacroGraphs.Contains(GraphByName(T,MG->GetName())))Missing+=TEXT("\nmacro: ")+MG->GetName();}

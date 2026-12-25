@@ -505,7 +505,7 @@ bool FTurboMCPLocalVars::Plan(const FString& InAsset, const FString& InGraphName
 		TArray<FString> Names;
 		for (UEdGraph* Candidate : FunctionGraphs) { Names.Add(Candidate->GetName()); }
 		Names.Sort();
-		// D-008: an empty graph name never means "take the first graph".
+		// An empty name is refused, because a silent choice of a graph can edit the wrong function.
 		OutError = OutPlan.GraphName.IsEmpty()
 			? FString::Printf(TEXT("graph_name_required: GraphName is empty. The functions of %s are: %s."),
 				*Resolved.ObjectPath, *FString::Join(Names, TEXT(", ")))

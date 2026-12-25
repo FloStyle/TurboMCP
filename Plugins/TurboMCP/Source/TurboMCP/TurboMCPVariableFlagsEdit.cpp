@@ -25,12 +25,6 @@ FString Flags(const FBPVariableDescription& Variable)
         (Variable.PropertyFlags&CPF_DisableEditOnInstance)?TEXT("false"):TEXT("true"),
         TurboMCPDescribe::IsExposedOnSpawn(Variable)?TEXT("true"):TEXT("false"),PrivateFlag(Variable)?TEXT("true"):TEXT("false"));
 }
-// True when only the property flag says Expose on Spawn. An older TurboMCP version wrote variables like this.
-// The compiler exposes such a variable, but the check box of the editor stays off and cannot clear the flag.
-bool HasStraySpawnFlag(const FBPVariableDescription& Variable)
-{
-    return (Variable.PropertyFlags&CPF_ExposeOnSpawn)!=0 && !Variable.HasMetaData(FBlueprintMetadata::MD_ExposeOnSpawn);
-}
 FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FString& InstanceEditable,const FString& ExposeOnSpawn,const FString& Private)
 {
     if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
@@ -58,7 +52,8 @@ FString ChangeFlags(bool Edit,const FString& Asset,const FString& Name,const FSt
         else Planned.PropertyFlags|=CPF_DisableEditOnInstance;
     }
     // The metadata is the source, as in the details panel. The compiler makes the property flag from it.
-    const bool bStraySpawnFlag=HasStraySpawnFlag(Before);
+    // With only the flag, which TurboMCP 2.0.0 wrote, the editor check box stays off and cannot clear the flag.
+    const bool bStraySpawnFlag=(Before.PropertyFlags&CPF_ExposeOnSpawn)!=0 && !Before.HasMetaData(FBlueprintMetadata::MD_ExposeOnSpawn);
     const bool bSpawnBefore=TurboMCPDescribe::IsExposedOnSpawn(Before);
     const bool bSpawnAfter=ExposeOnSpawn.IsEmpty()?bSpawnBefore:ExposeOnSpawn==TEXT("true");
     if (bStraySpawnFlag || bSpawnBefore!=bSpawnAfter)
