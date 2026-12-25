@@ -712,8 +712,12 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         if (!Map || Key.IsEmpty()) return Refuse(TEXT("Map operations require a map property and a nonempty Key."));
         const bool Remove = Operation == TEXT("map_remove");
         if (Remove && !Value.IsEmpty()) return Refuse(TEXT("Value must be empty for map_remove."));
-        FValue ParsedKey(Map->KeyProp), ParsedValue(Map->ValueProp);
+        FValue ParsedKey(Map->KeyProp);
         if (!Parse(Map->KeyProp, Key, true, ParsedKey.Get(), HeldKey)) return Refuse(Error);
+        // A partial struct value must keep the other members of the entry that has this key.
+        FScriptMapHelper Entries(Map, Target.Address);
+        const int32 Existing = Entries.FindMapIndexWithKey(ParsedKey.Get());
+        FValue ParsedValue(Map->ValueProp, Existing == INDEX_NONE ? nullptr : Entries.GetValuePtr(Existing));
         if (!Remove && !Parse(Map->ValueProp, Value, false, ParsedValue.Get(), HeldValue)) return Refuse(Error);
         TurboMCPDataAssetValues::PlanMapEntry(Map, Target.Address, ParsedKey.Get(), ParsedValue.Get(), Remove, Planned.Get());
     }
@@ -761,7 +765,8 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
                 FProperty* Field = FindFProperty<FProperty>(Class, *Item.Key);
                 FString Input;
                 if (!Editable(Field) || !Item.Value->TryGetString(Input)) return Refuse(TEXT("Each initial field must be an editable reflected field with a string value: ") + FString(*Item.Key));
-                FValue Parsed(Field);
+                // A partial struct value must keep the members that the class sets, so start from the class default.
+                FValue Parsed(Field, Field->ContainerPtrToValuePtr<void>(Class->GetDefaultObject()));
                 if (!TurboMCPDataAssetValues::ParseValue(Field, Input, Parsed.Get(), Error, &Notes)) return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
                 ChildInitialFields.Add({nullptr, Field, MakeUnique<FValue>(Field, Parsed.Get())});
             }

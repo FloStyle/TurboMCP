@@ -78,7 +78,9 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
             Property->HasAnyPropertyFlags(CPF_EditConst | CPF_Transient | CPF_Deprecated | CPF_DisableEditOnTemplate) ||
             !Item.Value->TryGetString(Value))
             return Refuse(TEXT("Each initial field must be editable and have a string value: ") + FString(*Item.Key));
-        FInitialField Planned{Property, MakeUnique<TurboMCPDataAssetValues::FValue>(Property), TStrongObjectPtr<UObject>()};
+        // A partial struct value must keep the members that the class sets, so start from the class default.
+        FInitialField Planned{Property, MakeUnique<TurboMCPDataAssetValues::FValue>(Property,
+            Property->ContainerPtrToValuePtr<void>(Class->GetDefaultObject(false))), TStrongObjectPtr<UObject>()};
         if (CastField<FObjectPropertyBase>(Property))
         {
             // A new asset cannot yet own an instanced reference. Never import external

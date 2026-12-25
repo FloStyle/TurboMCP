@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/PackageName.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPValueFixture.h"
 #include "UObject/UnrealType.h"
@@ -125,6 +129,55 @@ bool FTurboMCPValueImportTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("ParseValue refuses an unknown member"), TurboMCPDataAssetValues::ParseValue(Stats, TEXT("(Cuont=5,Weight=3)"), &Row.Stats, Error));
     TestTrue(TEXT("ParseValue names the unknown member"), Error.Contains(TEXT("Cuont")));
     TestFalse(TEXT("ParseValue refuses a bad member"), TurboMCPDataAssetValues::ParseValue(Stats, TEXT("(Count=abc)"), &Row.Stats, Error));
+    return !HasAnyErrors();
+}
+
+// R4 finding 12: a partial struct value must keep the members that the class or the current entry sets.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPartialStructTest,
+    "TurboMCP.DataAsset.PartialStructValues", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPartialStructTest::RunTest(const FString& Parameters)
+{
+    using FEdit = UTurboMCPEditToolset;
+    UTurboMCPValueAsset::StaticClass()->GetDefaultObject();
+    const FString PackagePath = TEXT("/Game/Tests/TurboMCPPartial_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Created = FEdit::EditTurboMCPDataAssetCreate(UTurboMCPValueAsset::StaticClass()->GetPathName(), PackagePath,
+        TEXT("{\"Stats\":\"(Weight=2)\"}"), false, false);
+    AddInfo(Created);
+    const FString Path = PackagePath + TEXT(".") + FPackageName::GetLongPackageAssetName(PackagePath);
+    UTurboMCPValueAsset* Asset = FindObject<UTurboMCPValueAsset>(nullptr, *Path);
+    if (!TestNotNull(TEXT("The asset exists"), Asset)) return false;
+    TestEqual(TEXT("The named member has the requested value"), Asset->Stats.Weight, 2.f);
+    TestEqual(TEXT("The other member has the class default"), Asset->Stats.Count, 40);
+
+    Asset->Entries.Add(TEXT("A")).Count = 8;
+    const FString Upsert = FEdit::EditTurboMCPDataAssetProperty(Path, TEXT("Entries"), TEXT("map_upsert"), TEXT("A"), TEXT("(Weight=3)"),
+        TurboMCPDataAssetValues::Revision(Asset));
+    AddInfo(Upsert);
+    TestTrue(TEXT("The map entry keeps its other member"), Asset->Entries.FindRef(TEXT("A")).Count == 8 && Asset->Entries.FindRef(TEXT("A")).Weight == 3.f);
+    const FString Unknown = FEdit::EditTurboMCPDataAssetProperty(Path, TEXT("Stats"), TEXT("set"), TEXT(""), TEXT("(Cuont=5,Weight=3)"),
+        TurboMCPDataAssetValues::Revision(Asset));
+    TestTrue(TEXT("The property edit refuses an unknown member"), Unknown.StartsWith(TEXT("refused:")) && Unknown.Contains(TEXT("Cuont")));
+    TestEqual(TEXT("The refusal keeps the value"), Asset->Stats.Weight, 2.f);
+
+    const FString OwnerPackage = PackagePath + TEXT("_Owner");
+    UTurboMCPDataAssetSafetyFixture* Owner = NewObject<UTurboMCPDataAssetSafetyFixture>(CreatePackage(*OwnerPackage), TEXT("Owner"),
+        RF_Public | RF_Standalone | RF_Transactional);
+    FAssetRegistryModule::AssetCreated(Owner);
+    const FString Child = FEdit::EditTurboMCPDataAssetProperty(Owner->GetPathName(), TEXT("Child"), TEXT("create_child"), TEXT(""),
+        TEXT("{\"class\":\"/Script/TurboMCP.TurboMCPValueChild\",\"fields\":{\"Stats\":\"(Weight=2)\"}}"), TurboMCPDataAssetValues::Revision(Owner));
+    AddInfo(Child);
+    const UTurboMCPValueChild* Value = Cast<UTurboMCPValueChild>(Owner->Child);
+    if (TestNotNull(TEXT("The owned child exists"), Value))
+        TestTrue(TEXT("The child keeps the class default of the other member"), Value->Stats.Count == 40 && Value->Stats.Weight == 2.f);
+
+    // Only the disposable, never-saved fixtures of this test.
+    for (UObject* Object : TArray<UObject*>{Asset, Owner})
+    {
+        FAssetRegistryModule::AssetDeleted(Object);
+        Object->GetPackage()->SetDirtyFlag(false);
+        Object->ClearFlags(RF_Public | RF_Standalone);
+        Object->MarkAsGarbage();
+    }
     return !HasAnyErrors();
 }
 #endif
