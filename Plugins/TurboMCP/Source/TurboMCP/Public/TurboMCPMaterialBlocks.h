@@ -138,6 +138,9 @@ public:
 		/** Expressions that sit in no block, reported because a block view that dropped them would lie. */
 		int32 UnboxedExpressions = 0;
 
+		/** Unlabelled links into a block from another block or from outside all blocks. Counted when nothing changes. */
+		int32 RawWiresLeft = 0;
+
 		/** Every change this pass would make, in the three lists the spec names. */
 		TArray<FCrossing> Crossings;
 		TArray<FMerge> Merges;

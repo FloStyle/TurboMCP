@@ -221,6 +221,24 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         }
     }
 
+    // A value that one other block reads keeps its wire, and the answer does not deny the wire.
+    {
+        FFixture Fixture;
+        Fixture.AddBox(-50, -50, 500, 500, TEXT("Producer"));
+        Fixture.AddBox(1000, -50, 500, 500, TEXT("Consumer"));
+        auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(0, 0);
+        Value->ParameterName = TEXT("Channels");
+        auto* Reader = Fixture.Add<UMaterialExpressionAdd>(1050, 0);
+        Reader->A.Connect(1, Value);
+        const FString Asset = Fixture.Finish(Reader);
+        const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPMaterialBlocks(Asset);
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+        TestTrue(TEXT("One reader block needs no label"), Edit.StartsWith(TEXT("unchanged:")) && Preview.Contains(TEXT("already follows the block rules")));
+        TestTrue(TEXT("Preview and edit report the wire that stays"), Edit.Contains(TEXT("1 unlabelled wire(s)")) && Preview.Contains(TEXT("1 unlabelled wire(s)")));
+        TestFalse(TEXT("The preview does not deny the crossing"), Preview.Contains(TEXT("no value crosses a block")));
+        TestTrue(TEXT("The blocks reader reports the same wire"), UTurboMCPReadToolset::ReadTurboMCPMaterialBlocks(Asset, 0).Contains(TEXT("1 value(s) cross between boxes")));
+    }
+
     // Two values with one caption, and a label that already has the first name: each name of a preview and of an
     // answer is a declared label.
     for (const bool bBlocks : {false, true})
