@@ -46,6 +46,19 @@ struct FTurboMCPSourceSnapshot
 	 */
 	FString FailureStatus(ETurboMCPUndo Undo) const;
 
+	/**
+	 * The full answer of a tool whose edit failed after its first change: `unchanged` for a verified restoration or
+	 * `partial`, then `Cause`, the status of `VerifyUndo` and one result line with `Code`.
+	 */
+	FString FailureAnswer(ETurboMCPRefusal Code, const FString& Cause, ETurboMCPUndo Undo) const;
+
+	/**
+	 * Test only: `TakeTestFailure` returns true one time after a test sets this flag. A tool asks after its last
+	 * change, so the test proves the restoration of a complete edit.
+	 */
+	static bool bFailNextEditForTest;
+	static bool TakeTestFailure(FString& OutCause);
+
 	bool IsDirtyBefore() const { return bDirtyBefore; }
 
 private:

@@ -5,6 +5,7 @@
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPResult.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
@@ -203,24 +204,17 @@ FString Run(const FString& Asset,const FString& GraphName,bool Edit,const FOpera
         +TEXT("\ncompile/save=deferred");
     UTransBuffer* Buffer=Cast<UTransBuffer>(GEditor->Trans);
     if(!Buffer || !GEditor->CanTransact()) return TEXT("unchanged\nrefused: undo unavailable");
+    const FTurboMCPSourceSnapshot Snapshot(BP,Graph);
     TUniquePtr<FScopedTransaction> Tx=MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","GraphRefactor","TurboMCP graph refactor"), nullptr);
     // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
     if(!Tx->IsOutstanding() || Buffer->ActiveCount!=TurboMCPTransactionGuard::OwnedTransactionDepth() || Buffer->UndoBuffer.IsEmpty()) return TEXT("unchanged\nrefused: owned transaction unavailable");
     const FGuid Owned=Buffer->UndoBuffer.Last()->GetId();
     BP->Modify(); Graph->Modify(); for(UEdGraphNode* N:Graph->Nodes) if(N) N->Modify();
     Report.Reset();
-    if(!Operation(Graph,Graph,Report,Error))
+    if(!Operation(Graph,Graph,Report,Error) || FTurboMCPSourceSnapshot::TakeTestFailure(Error))
     {
-        Tx.Reset(); const int32 Index=Buffer->GetQueueLength()-Buffer->GetUndoCount()-1;
-        const FTransaction* Record=Index>=0?Buffer->GetTransaction(Index):nullptr;
-        const bool UndoApplied=Record && Record->GetId()==Owned && GEditor->UndoTransaction(false);
-        if(!UndoApplied) TurboMCPTransactionGuard::NoteHostUndo();
-        // Undo success does not prove complete restoration of properties or callback effects.
-        // Do not clear dirty state or report unchanged without a complete comparison.
-        return TurboMCPFail(ETurboMCPRefusal::EngineError, FString(UndoApplied
-            ? TEXT("partial\nrollback=applied; restoration=unverified\n")
-            : TEXT("partial\nrollback=failed; restoration=unverified\n"))
-            + Error + TEXT("\ncompile=not_run; save=not_requested\nInspect the asset before retrying or saving."), ETurboMCPResultRollback::Failed);
+        Tx.Reset();
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, Error, FTurboMCPRollback::UndoEndedTransaction(Owned));
     }
     Graph->NotifyGraphChanged(); FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
     return TEXT("changed\n")+Report+TEXT("\nundo=one\ncompile/save=deferred\nInspect layout after structural edits; tidy only the affected nodes if needed.");

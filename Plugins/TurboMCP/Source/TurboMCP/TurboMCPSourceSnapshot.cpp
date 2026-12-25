@@ -181,3 +181,25 @@ FString FTurboMCPSourceSnapshot::FailureStatus(ETurboMCPUndo Undo) const
 	return bRestored ? Status : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Status,
 		Undo == ETurboMCPUndo::LeftToHost ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed);
 }
+
+FString FTurboMCPSourceSnapshot::FailureAnswer(ETurboMCPRefusal Code, const FString& Cause, ETurboMCPUndo Undo) const
+{
+	bool bRestored = false;
+	const FString Status = VerifyUndo(Undo, bRestored);
+	const ETurboMCPResultRollback Rollback = bRestored ? ETurboMCPResultRollback::Complete
+		: Undo == ETurboMCPUndo::LeftToHost ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed;
+	return TurboMCPFail(Code, FString(bRestored ? TEXT("unchanged") : TEXT("partial")) + TEXT("\nerror: ") + Cause + TEXT("\n") + Status, Rollback);
+}
+
+bool FTurboMCPSourceSnapshot::bFailNextEditForTest = false;
+
+bool FTurboMCPSourceSnapshot::TakeTestFailure(FString& OutCause)
+{
+	if (!bFailNextEditForTest)
+	{
+		return false;
+	}
+	bFailNextEditForTest = false;
+	OutCause = TEXT("A test forced this failure after the last change.");
+	return true;
+}
