@@ -27,9 +27,10 @@ namespace
 
 		virtual bool ShouldSkipProperty(const FProperty* Property) const override
 		{
-			// An undo invalidates the compile status on purpose. The source can be equal while the compiled code is not.
-			return (bBlueprint && Property != nullptr && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBlueprint, Status)
-				&& Property->GetOwnerClass() == UBlueprint::StaticClass()) || FObjectWriter::ShouldSkipProperty(Property);
+			// The transient properties of a Blueprint are compile state, for example `Status` and the dependency cache.
+			// Each undo invalidates them on purpose, so they differ while the source is equal.
+			return (bBlueprint && Property != nullptr && Property->HasAnyPropertyFlags(CPF_Transient))
+				|| FObjectWriter::ShouldSkipProperty(Property);
 		}
 
 	private:

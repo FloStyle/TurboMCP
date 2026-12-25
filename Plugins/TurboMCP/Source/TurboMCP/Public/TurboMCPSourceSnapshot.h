@@ -13,7 +13,8 @@ class UEdGraph;
 /**
  * The serialized source state of a Blueprint before an edit, to verify the restoration after a failure (ARC05).
  *
- * It covers source objects only. It does not certify the generated class, compiled code or the saved file.
+ * It covers source objects only, without the transient compile state of the Blueprint. It does not certify the
+ * generated class, compiled code or the saved file.
  * The strong references keep a deleted node available for the comparison after the undo.
  */
 struct FTurboMCPSourceSnapshot
