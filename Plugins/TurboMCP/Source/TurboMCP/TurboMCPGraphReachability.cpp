@@ -11,25 +11,15 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
-#include "K2Node_CustomEvent.h"
+#include "K2Node.h"
 #include "K2Node_Event.h"
 #include "K2Node_EventNodeInterface.h"
 #include "K2Node_FunctionEntry.h"
+#include "K2Node_Timeline.h"
 #include "K2Node_Tunnel.h"
 
 namespace
 {
-	bool IsEntryNode(const UEdGraphNode* InNode)
-	{
-		// Enhanced Input events implement the stock event interface without deriving
-		// from UK2Node_Event. Do not infer entry status from pins or display names.
-		return (InNode && InNode->GetClass()->ImplementsInterface(UK2Node_EventNodeInterface::StaticClass()))
-			|| Cast<UK2Node_Event>(InNode) != nullptr
-			|| Cast<UK2Node_CustomEvent>(InNode) != nullptr
-			|| Cast<UK2Node_FunctionEntry>(InNode) != nullptr
-			|| Cast<UK2Node_Tunnel>(InNode) != nullptr;
-	}
-
 	bool HasExecPin(const UEdGraphNode* InNode)
 	{
 		if (InNode == nullptr)
@@ -62,13 +52,62 @@ namespace
 	}
 }
 
-void TurboMCPGraphReachability::MarkReachable(const UEdGraph* InGraph,
+bool TurboMCPGraphReachability::IsEntryNode(const UEdGraphNode* InNode)
+{
+	const UK2Node* Node = Cast<UK2Node>(InNode);
+	if (Node == nullptr)
+	{
+		return false;
+	}
+	// Enhanced Input events implement the stock event interface without deriving
+	// from UK2Node_Event. The compiler expands a tunnel, so its body can be live.
+	if (Node->IsA<UK2Node_Event>() || Node->IsA<UK2Node_FunctionEntry>() || Node->IsA<UK2Node_Timeline>()
+		|| Node->IsA<UK2Node_Tunnel>() || Node->GetClass()->ImplementsInterface(UK2Node_EventNodeInterface::StaticClass())
+		|| Node->IsNodeRootSet())
+	{
+		return true;
+	}
+	if (Node->IsNodePure())
+	{
+		return false;
+	}
+	// The compiler also keeps an impure node that has no input pin, because the node can expand
+	// into a root, and an impure node that has no execution pin (GatherRootSet, PruneIsolatedNodes).
+	bool bHasInput = false;
+	for (const UEdGraphPin* Pin : Node->Pins)
+	{
+		bHasInput |= Pin != nullptr && Pin->Direction == EGPD_Input;
+	}
+	return !bHasInput || !HasExecPin(Node);
+}
+
+bool TurboMCPGraphReachability::CanExamine(const UEdGraph* InGraph)
+{
+	const UEdGraphSchema_K2* Schema = InGraph != nullptr ? Cast<UEdGraphSchema_K2>(InGraph->GetSchema()) : nullptr;
+	if (Schema == nullptr)
+	{
+		return false;
+	}
+	const EGraphType Type = Schema->GetGraphType(InGraph);
+	return Type == GT_Ubergraph || Type == GT_Function || Type == GT_Macro;
+}
+
+bool TurboMCPGraphReachability::MarkReachable(const UEdGraph* InGraph,
 	TSet<const UEdGraphNode*>& OutReachable)
 {
 	OutReachable.Reset();
 	if (InGraph == nullptr)
 	{
-		return;
+		return false;
+	}
+	if (!CanExamine(InGraph))
+	{
+		OutReachable.Reserve(InGraph->Nodes.Num());
+		for (const UEdGraphNode* Node : InGraph->Nodes)
+		{
+			if (Node != nullptr) { OutReachable.Add(Node); }
+		}
+		return false;
 	}
 
 	TArray<const UEdGraphNode*> Stack;
@@ -120,4 +159,5 @@ void TurboMCPGraphReachability::MarkReachable(const UEdGraph* InGraph,
 			}
 		}
 	}
+	return true;
 }

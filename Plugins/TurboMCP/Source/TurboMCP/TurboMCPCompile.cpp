@@ -343,13 +343,18 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
         TSet<const UEdGraph*> SeenGraphs;
         int32 UnreachableExecNodes = 0;
         int32 ShownExecNodes = 0;
+        int32 UnexaminedGraphs = 0;
         FString ReachabilityDetails;
         for (const UEdGraph* Graph : Graphs)
         {
-            if (!Graph || SeenGraphs.Contains(Graph) || !Cast<UEdGraphSchema_K2>(Graph->GetSchema())) continue;
+            if (!Graph || SeenGraphs.Contains(Graph)) continue;
             SeenGraphs.Add(Graph);
             TSet<const UEdGraphNode*> Reachable;
-            TurboMCPGraphReachability::MarkReachable(Graph, Reachable);
+            if (!TurboMCPGraphReachability::MarkReachable(Graph, Reachable))
+            {
+                ++UnexaminedGraphs;
+                continue;
+            }
             for (const UEdGraphNode* Node : Graph->Nodes)
             {
                 if (!Node || Reachable.Contains(Node)) continue;
@@ -368,6 +373,8 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
         Lines += ReachabilityDetails;
         if (UnreachableExecNodes > 20)
             Lines += FString::Printf(TEXT("\n  %d more; use ReadTurboMCPGraphLoad for graph detail"), UnreachableExecNodes - 20);
+        if (UnexaminedGraphs > 0)
+            Lines += FString::Printf(TEXT("\n  %d graph(s) not examined for reachability: not an event, function or macro graph"), UnexaminedGraphs);
 
 		// THE COMPILER'S OWN MESSAGES ARE TIED TO THEIR NODE IDS; THE ENGINE'S ARE TIED TO THEIR SPAN.
 		// Both are listed, because a count with no text cannot be acted on and `T04` asks for each one.
