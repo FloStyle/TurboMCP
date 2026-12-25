@@ -43,6 +43,8 @@ namespace
 		{
 			TArray<FString> Categories = FAutomationTestBase::GetSuppressedLogCategories();
 			Categories.AddUnique(TEXT("LogTurboMCPLogCaptureFixture"));
+			// The compiler message fixture must use the category of the Blueprint compiler.
+			Categories.AddUnique(TEXT("LogBlueprint"));
 			return Categories;
 		}
 	};
