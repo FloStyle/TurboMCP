@@ -576,10 +576,11 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
 	if (Remaining.Num() != Expected.Num() || !Remaining.Includes(Expected))
 	{
 		const bool bUndone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(
 			TEXT("partial: the nodes that stay in %s : %s after the removal are not the planned nodes; rollback=%s; restoration=unverified. ")
 			TEXT("Inspect the graph before you retry or save; compile=not_run; save=not_requested."),
-			*Resolved.ObjectPath, *Graph->GetName(), bUndone ? TEXT("applied") : TEXT("not_confirmed"));
+			*Resolved.ObjectPath, *Graph->GetName(), bUndone ? TEXT("applied") : TEXT("not_confirmed")),
+			ETurboMCPResultRollback::Failed);
 	}
 
 	FString Out = FString::Printf(TEXT("changed: removed %d node(s) from %s : %s"),
