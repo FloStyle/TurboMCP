@@ -27,6 +27,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPSourceSnapshot.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
