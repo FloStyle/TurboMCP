@@ -8,6 +8,7 @@
 #include "TurboMCPStruct.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
+#include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "TurboMCPTypeParser.h"
 
@@ -16,6 +17,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "K2Node_FunctionEntry.h"
 #include "K2Node_StructOperation.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
@@ -33,14 +35,18 @@
 
 namespace
 {
-    // Successful setters may normalize literals (for example 2 to 2.000000).
-    // A false return is also valid when the exact default is already present.
     void ApplyFieldDefault(UUserDefinedStruct* Struct, const FGuid& Guid,
         const FTurboMCPStruct::FField& Field, TArray<FString>& Failures)
     {
-        if (FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default)) return;
         const FStructVariableDescription* Observed = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid);
-        if (!Observed || Observed->DefaultValue != Field.Default)
+        if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::CaseSensitive)) return;
+        // The engine setter ignores a change of only the letter case, so clear the old value first. A type
+        // without an empty default keeps the old value, and for such a type the letter case has no effect.
+        if (Observed && Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase))
+            FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, FString());
+        FStructureEditorUtils::ChangeVariableDefaultValue(Struct, Guid, Field.Default);
+        Observed = FStructureEditorUtils::GetVarDescByGuid(Struct, Guid);
+        if (!Observed || !Observed->DefaultValue.Equals(Field.Default, ESearchCase::IgnoreCase))
             Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
     }
     // The `Category` member of a field description is its pin type. The display category is metadata, as in C++.
@@ -197,8 +203,9 @@ namespace
 		if (!Change.bTypeChanges || !Change.Field.Default.IsEmpty() || Existing->DefaultValue.IsEmpty()) return;
 		// Single and double precision read the same default text. Other type pairs do not, so their default is
 		// cleared as in the struct editor.
+		FString Kept = Existing->DefaultValue;
 		Change.bKeepsDefault = OldType.PinCategory == UEdGraphSchema_K2::PC_Real && NewType.PinCategory == UEdGraphSchema_K2::PC_Real
-			&& !OldType.IsContainer() && !NewType.IsContainer();
+			&& !OldType.IsContainer() && !NewType.IsContainer() && FTurboMCPTypeParser::NormalizeDefault(NewType, Kept).IsEmpty();
 		Change.OldDefault = Existing->DefaultValue;
 	}
 
@@ -301,8 +308,21 @@ void FTurboMCPStruct::FindReaders(const UUserDefinedStruct* InStruct,
 	}
 
 	// Readers are loaded assets, not a complete registry-wide dependency scan.
-	// Count member declarations and graph nodes carrying the struct (including
-	// make/break operations and map-value pin types), then list each asset once.
+	// Count member declarations, local variables, fields of other structs and graph nodes that carry the
+	// struct (including make/break operations and map-value pin types), then list each asset once.
+	// A user struct can be a member only of a Blueprint class, so the Blueprint stands for its data assets.
+	auto Carries = [InStruct](const FEdGraphPinType& Type)
+	{
+		return Type.PinSubCategoryObject == InStruct || Type.PinValueType.TerminalSubCategoryObject == InStruct;
+	};
+	auto AddReader = [&OutReaders](const UObject* Object, int32 Uses)
+	{
+		if (Uses == 0) { return; }
+		FReader& Reader = OutReaders.AddDefaulted_GetRef();
+		Reader.Path = Object->GetPathName();
+		Reader.Class = Object->GetClass()->GetName();
+		Reader.Uses = Uses;
+	};
 	for (TObjectIterator<UObject> It; It; ++It)
 	{
 		UObject* Object = *It;
@@ -316,11 +336,7 @@ void FTurboMCPStruct::FindReaders(const UUserDefinedStruct* InStruct,
 			int32 Uses = 0;
 			for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
 			{
-				if (Variable.VarType.PinSubCategoryObject == InStruct
-					|| Variable.VarType.PinValueType.TerminalSubCategoryObject == InStruct)
-				{
-					++Uses;
-				}
+				if (Carries(Variable.VarType)) { ++Uses; }
 			}
 			TArray<UEdGraph*> Graphs;
 			Blueprint->GetAllGraphs(Graphs);
@@ -336,37 +352,40 @@ void FTurboMCPStruct::FindReaders(const UUserDefinedStruct* InStruct,
 					bool bUsesStruct = Operation != nullptr && Operation->StructType == InStruct;
 					for (const UEdGraphPin* Pin : Node->Pins)
 					{
-						if (Pin != nullptr && (Pin->PinType.PinSubCategoryObject == InStruct
-							|| Pin->PinType.PinValueType.TerminalSubCategoryObject == InStruct))
+						if (Pin != nullptr && Carries(Pin->PinType))
 						{
 							bUsesStruct = true;
 							break;
 						}
 					}
 					if (bUsesStruct) { ++Uses; }
+					if (const UK2Node_FunctionEntry* Entry = Cast<UK2Node_FunctionEntry>(Node))
+					{
+						for (const FBPVariableDescription& Local : Entry->LocalVariables)
+						{
+							if (Carries(Local.VarType)) { ++Uses; }
+						}
+					}
 				}
 			}
-			if (Uses > 0)
-			{
-				FReader Reader;
-				Reader.Path = Object->GetPathName();
-				Reader.Class = Object->GetClass()->GetName();
-				Reader.Uses = Uses;
-				OutReaders.Add(MoveTemp(Reader));
-			}
+			AddReader(Object, Uses);
 			continue;
 		}
 
 		if (const UDataTable* Table = Cast<UDataTable>(Object))
 		{
-			if (Table->GetRowStruct() == InStruct)
+			AddReader(Object, Table->GetRowStruct() == InStruct ? 1 : 0);
+		}
+		// The compiler of user structs makes transient copies. A copy is not an asset.
+		else if (const UUserDefinedStruct* Other = Cast<UUserDefinedStruct>(Object);
+			Other != nullptr && Other != InStruct && Other->IsAsset() && Other->EditorData != nullptr)
+		{
+			int32 Uses = 0;
+			for (const FStructVariableDescription& Description : FStructureEditorUtils::GetVarDesc(Other))
 			{
-				FReader Reader;
-				Reader.Path = Object->GetPathName();
-				Reader.Class = Object->GetClass()->GetName();
-				Reader.Uses = 1;
-				OutReaders.Add(MoveTemp(Reader));
+				if (Carries(Description.ToPinType())) { ++Uses; }
 			}
+			AddReader(Object, Uses);
 		}
 	}
 
@@ -514,6 +533,12 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 			OutError = FString::Printf(
 				TEXT("field '%s' has type '%s', which cannot be used: %s."),
 				*Name, *Field.TypeText, *TypeWhy);
+			return false;
+		}
+		const FString DefaultWhy = FTurboMCPTypeParser::NormalizeDefault(PinType, Field.Default);
+		if (!DefaultWhy.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("field '%s' has an invalid default: %s"), *Name, *DefaultWhy);
 			return false;
 		}
 
@@ -1074,6 +1099,17 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 				PlanTypeChange(Struct, PinType, Change);
 			}
 		}
+		else if (Change.Op == EFieldOp::Change && !Change.Field.Default.IsEmpty())
+		{
+			// ParseFields cannot check this default, because the declaration names no type.
+			const FStructVariableDescription* Existing = FStructureEditorUtils::GetVarDescByGuid(Struct, GuidOfField(Struct, Name));
+			const FString DefaultWhy = Existing ? FTurboMCPTypeParser::NormalizeDefault(Existing->ToPinType(), Change.Field.Default) : FString();
+			if (!DefaultWhy.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("field '%s' has an invalid default: %s"), *Name, *DefaultWhy);
+				return false;
+			}
+		}
 
 		if (Change.Op != EFieldOp::Add)
 		{
@@ -1272,7 +1308,7 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 		}
 	}
 
-	Out += TEXT("\nThe edit checks field names again; later failures may leave earlier changes applied. ")
+	Out += TEXT("\nThe edit checks field names again; a failure rolls the complete edit back. ")
 		TEXT("This preview does not reserve the struct or prove dependent assets will compile.");
 	return Out;
 }
@@ -1293,7 +1329,18 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
+	const bool bWasDirty = Struct->GetOutermost()->IsDirty();
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
+	// One failed operation takes back the whole list, so the caller never gets a half-edited struct.
+	auto RollBack = [Struct, bWasDirty](const FString& Reason) -> FString
+	{
+		if (!FTurboMCPRollback::EndAndUndoActiveTransaction())
+			return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: ") + Reason
+				+ TEXT(" The rollback failed, so other changes may remain. Inspect the unsaved struct before retrying or saving."), ETurboMCPResultRollback::Failed);
+		Struct->GetOutermost()->SetDirtyFlag(bWasDirty);
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("unchanged: ") + Reason
+			+ TEXT(" The complete edit was rolled back; save=not_requested."), ETurboMCPResultRollback::Complete);
+	};
 
 	int32 Added = 0;
 	int32 Changed = 0;
@@ -1484,13 +1531,12 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 			SeenNames.Add(Field.Name);
 		}
 
-		return FString::Printf(
-			TEXT("partial: these field operations could not be completed: %s. ")
-			TEXT("Observed fields: %s. Completed operation counts: %d added, %d changed, %d moved, %d removed. ")
-			TEXT("Other partial changes may remain; no rollback was attempted. Inspect before retrying or saving."),
+		return RollBack(FString::Printf(
+			TEXT("these field operations could not be completed: %s. ")
+			TEXT("Observed fields: %s. Completed operation counts: %d added, %d changed, %d moved, %d removed."),
 			*FString::Join(Vanished, TEXT(", ")),
 			SeenNames.Num() > 0 ? *FString::Join(SeenNames, TEXT(", ")) : TEXT("(none)"),
-			Added, Changed, Moved, Removed);
+			Added, Changed, Moved, Removed));
 	}
 
 	// Field changes may have succeeded even when an option setter rejected a value.
@@ -1498,7 +1544,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan)
 		if (Change.Op == EFieldOp::Add || Change.Op == EFieldOp::Change)
 			VerifyFieldOptions(Struct, GuidOfField(Struct, Change.Field.Name), Change.Field, Vanished);
 	if (!Vanished.IsEmpty())
-		return FString::Printf(TEXT("partial: requested settings were not applied: %s; other field changes may remain; inspect the unsaved struct before retrying or saving; no rollback was attempted"), *FString::Join(Vanished, TEXT(", ")));
+		return RollBack(FString::Printf(TEXT("requested settings were not applied: %s."), *FString::Join(Vanished, TEXT(", "))));
 
 	// Compile the final field list; individual editor operations may also compile.
 	FStructureEditorUtils::CompileStructure(Struct);
