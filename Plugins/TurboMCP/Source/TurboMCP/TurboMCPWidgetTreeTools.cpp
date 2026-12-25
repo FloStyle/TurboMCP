@@ -257,10 +257,13 @@ FString RemoveDesignerWidget(const FString& Asset, const FString& Widget, bool b
     const FString Scope = FString::Printf(TEXT("asset: %s\nwidgets (%d): %s\nChecks cover graph references, designer bindings, animation bindings and explicit widget navigation in this Blueprint. External assets, dynamic string lookups and custom reference systems are not verified."), *Resolved.ObjectPath, RemovedNames.Num(), *FString::Join(RemovedNames, TEXT(", ")));
     if (!bApply)
         return TEXT("preview: Remove the named widget and its descendants. No changes made.\n") + Scope + TEXT("\nEdit replans from current state. Removing the root leaves an empty designer tree. Compile and inspect the result before saving.");
-    // The engine owns the undo transaction, tree detachment and structural refresh.
-    // All supported reference checks above run before that destructive operation.
+    // The engine owns the tree detachment and the structural refresh. Its transaction nests in this one, so
+    // EditTurboMCPAssetUndo accepts the step. All reference checks above run before that destructive operation.
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRemove", "Remove designer widget"), nullptr);
     FText Failure;
-    if (!UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure))
+    const bool bRemoved = UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Target, Failure);
+    if (!bRemoved && Blueprint->WidgetTree->FindWidget(Target->GetFName()) == Target) TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
+    if (!bRemoved)
         return TEXT("error: Unreal did not confirm widget removal: ") + Failure.ToString() + TEXT(". Inspect the tree before retrying; no save was requested.");
     for (const FName Name : Names)
         if (Blueprint->WidgetTree->FindWidget(Name))
