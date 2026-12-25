@@ -83,6 +83,33 @@ struct FLink
 };
 
 /**
+ * Makes one link as the graph editor does: the schema first, then one notification for each node that got or lost a
+ * link. A Select node, for example, gets its option pins in that notification. Pin pointers on these nodes are stale
+ * after the call.
+ *
+ * @return False when the schema refuses the link, or when a node removes the link again.
+ */
+inline bool Connect(const UEdGraphSchema& Schema, UEdGraphPin* From, UEdGraphPin* To)
+{
+	const FLink Link(From, To);
+	TArray<UEdGraphNode*, TInlineAllocator<4>> Nodes;
+	for (const UEdGraphPin* End : {From, To})
+	{
+		Nodes.AddUnique(End->GetOwningNode());
+		for (const UEdGraphPin* Other : End->LinkedTo)
+		{
+			if (Other != nullptr) Nodes.AddUnique(Other->GetOwningNode());
+		}
+	}
+	const bool bMade = Schema.TryCreateConnection(From, To);
+	if (bMade)
+	{
+		for (UEdGraphNode* Node : Nodes) Node->NodeConnectionListChanged();
+	}
+	return bMade && Link.Exists();
+}
+
+/**
  * Breaks the links of `Break`, then makes the links of `Make`, and notifies each node one time at the end. A node
  * never sees the state between the break and the make, so a macro node keeps its resolved type and its split pins.
  *
