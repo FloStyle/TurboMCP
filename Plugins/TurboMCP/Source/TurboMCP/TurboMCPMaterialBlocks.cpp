@@ -256,7 +256,8 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			continue;
 		}
 
-		if (IsDeclaration(Link.Reader) || IsUsage(Link.Reader))
+		// A declaration names its value, and a usage carries this name, so a reader of either one has a label.
+		if (IsDeclaration(Link.Reader) || IsUsage(Link.Reader) || IsDeclaration(Link.Source) || IsUsage(Link.Source))
 		{
 			continue;
 		}

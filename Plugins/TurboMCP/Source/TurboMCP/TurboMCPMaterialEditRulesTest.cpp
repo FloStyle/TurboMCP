@@ -364,6 +364,38 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
             && Instance->GetTextureParameterValue(FMaterialParameterInfo(TEXT("FunctionSurface")), Effective) && Effective == Replacement);
     }
 
+    // Readers in two boxes read one usage node, or the declaration. The value has a label, so it gets no second one.
+    for (const bool bReadUsage : {false, true})
+    {
+        FFixture Fixture;
+        Fixture.AddBox(0, 0, 600, 600, TEXT("First"));
+        Fixture.AddBox(1000, 0, 600, 600, TEXT("Second"));
+        auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(-1200, 0);
+        Value->ParameterName = TEXT("Channels");
+        auto* Declaration = Fixture.Add<UMaterialExpressionNamedRerouteDeclaration>(-900, 0);
+        Declaration->SetEditableName(TEXT("Red"));
+        Declaration->Input.Connect(1, Value);
+        UMaterialExpression* Label = Declaration;
+        if (bReadUsage)
+        {
+            auto* Usage = Fixture.Add<UMaterialExpressionNamedRerouteUsage>(-600, 0);
+            Usage->Declaration = Declaration;
+            Usage->DeclarationGuid = Declaration->VariableGuid;
+            Label = Usage;
+        }
+        auto* Near = Fixture.Add<UMaterialExpressionAdd>(300, 100);
+        Near->A.Connect(0, Label);
+        auto* Far = Fixture.Add<UMaterialExpressionAdd>(1300, 100);
+        Far->A.Connect(0, Label);
+        Far->B.Connect(0, Near);
+        const FString Asset = Fixture.Finish(Far);
+        const int32 Count = Fixture.Material->GetExpressions().Num();
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialBlocks(Asset);
+        AddInfo(Edit);
+        TestTrue(TEXT("A value with a label gets no second label"), Edit.StartsWith(TEXT("unchanged:"))
+            && Fixture.Material->GetExpressions().Num() == Count && Near->A.Expression == Label && Far->A.Expression == Label);
+    }
+
     return !HasAnyErrors();
 }
 #endif
