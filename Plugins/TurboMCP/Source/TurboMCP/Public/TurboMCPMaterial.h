@@ -158,6 +158,14 @@ public:
 	 */
 	static FString ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout = true);
 
+	/**
+	 * Undoes the open transaction of a failed graph edit, then reads the material again and compares it.
+	 *
+	 * Returns the line for the answer: what the undo did, and whether the graph is the same as before the edit.
+	 * InSnapshotBefore is a `ConnectionSnapshot` with the layout. Parameter values are not in it.
+	 */
+	static FString UndoFailedEdit(const FString& InAsset, const FString& InSnapshotBefore);
+
 	/** A caption as a label name. Each other character becomes an underscore, so `A + B` stays readable. */
 	static FString LabelNameFrom(const FString& InCaption);
 

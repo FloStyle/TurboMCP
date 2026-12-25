@@ -120,7 +120,9 @@ bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
         FFixture Fixture;
         auto* Sample = Fixture.Add<UMaterialExpressionTextureSampleParameter2D>(0, 0);
         Sample->ParameterName = TEXT("Surface");
-        Sample->Texture = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+        UTexture* Texture = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+        if (Texture == nullptr) { AddError(TEXT("The engine texture is missing")); return false; }
+        Sample->Texture = Texture;
         auto* Reroute = Fixture.Add<UMaterialExpressionReroute>(300, 0);
         Reroute->Input.Connect(2, Sample);
         auto* Sum = Fixture.Add<UMaterialExpressionAdd>(600, 0);
@@ -334,7 +336,7 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         FFixture Fixture;
         UTexture* Original = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
         UTexture* Replacement = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"));
-        if (!TestNotNull(TEXT("Original texture"), Original) || !TestNotNull(TEXT("Replacement texture"), Replacement)) return false;
+        if (Original == nullptr || Replacement == nullptr) { AddError(TEXT("The engine textures are missing")); return false; }
         auto* Function = NewObject<UMaterialFunction>(Fixture.Package.Get(), TEXT("MF_Surface"), RF_Public | RF_Transactional);
         auto* Sample = NewObject<UMaterialExpressionTextureSampleParameter2D>(Function, NAME_None, RF_Transactional);
         Sample->Function = Function;

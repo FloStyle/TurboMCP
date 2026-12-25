@@ -7,7 +7,6 @@
 
 #include "TurboMCPMaterialLabelsPromote.h"
 
-#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
@@ -394,6 +393,10 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	// Group edits in one transaction; failure paths request undo without verifying restoration.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialLabelsPromote",
 		"TurboMCP: promote values to labels"), nullptr);
+	auto Failed = [&InPlan](const FString& InReason)
+	{
+		return InReason + FTurboMCPMaterial::UndoFailedEdit(InPlan.Asset, InPlan.ConnectionSnapshot);
+	};
 
 	UMaterial* Material = InPlan.Material;
 	// The new expressions change the collection of the material, so one undo must restore the material too.
@@ -432,10 +435,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 			Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Created);
 			if (Declaration == nullptr)
 			{
-				FTurboMCPRollback::EndAndUndoActiveTransaction();
-				return FString::Printf(
+				return Failed(FString::Printf(
 					TEXT("FAILED: the declaration for @%s could not be created, so the whole edit was ")
-					TEXT("submitted for undo; restoration was not verified. Inspect the material before retrying or saving."), *Promotion.ProposedName);
+					TEXT("submitted for undo; see the rollback check below."), *Promotion.ProposedName));
 			}
 			++DeclarationsAdded;
 		}
@@ -491,10 +493,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 				Usage = Cast<UMaterialExpressionNamedRerouteUsage>(CreatedUsage);
 				if (Usage == nullptr)
 				{
-					FTurboMCPRollback::EndAndUndoActiveTransaction();
-					return FString::Printf(
+					return Failed(FString::Printf(
 						TEXT("FAILED: the usage node for @%s could not be created, so the whole edit was ")
-						TEXT("submitted for undo; restoration was not verified. Inspect the material before retrying or saving."), *Promotion.ProposedName);
+						TEXT("submitted for undo; see the rollback check below."), *Promotion.ProposedName));
 				}
 
 				Usage->Declaration = Declaration;
@@ -551,10 +552,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 
 	if (!bReadBack)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
+		return Failed(FString::Printf(
 			TEXT("FAILED: the material could not be read back after the edit (%s), so the compiled result ")
-			TEXT("could NOT be verified and undo was requested; restoration was not verified. Inspect the material before retrying or saving."), *ReadError);
+			TEXT("could NOT be verified and the edit was submitted for undo; see the rollback check below."), *ReadError));
 	}
 
 	TSet<FString> Before(InPlan.KeysBefore);
@@ -565,14 +565,12 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
     {
         if (!After.Contains(Key))
         {
-            FTurboMCPRollback::EndAndUndoActiveTransaction();
-            return TEXT("FAILED: a planned label node is missing after the edit. Undo was requested; restoration was not verified. Inspect before retrying or saving.");
+            return Failed(TEXT("FAILED: a planned label node is missing after the edit. The edit was submitted for undo; see the rollback check below."));
         }
     }
     if (InputsRetargeted != InPlan.InputsToRetarget || UsagesCreated != InPlan.UsagesToAdd)
     {
-        FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return TEXT("FAILED: not all planned label connections were created. Undo was requested; restoration was not verified. Inspect before retrying or saving.");
+        return Failed(TEXT("FAILED: not all planned label connections were created. The edit was submitted for undo; see the rollback check below."));
     }
 
 	TArray<FString> Lost;
@@ -608,29 +606,26 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 
 	if (NewErrors.Num() > 0)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
+		return Failed(FString::Printf(
 			TEXT("FAILED: promoting labels introduced %d compile error(s) that were not there before, so ")
-			TEXT("undo was requested; restoration was not verified. Inspect the material before retrying or saving. A declaration forwards to its input, so it cannot legitimately ")
-			TEXT("change what a material computes. First: %s"), NewErrors.Num(), *NewErrors[0]);
+			TEXT("the edit was submitted for undo; see the rollback check below. A declaration forwards to its input, so it cannot legitimately ")
+			TEXT("change what a material computes. First: %s"), NewErrors.Num(), *NewErrors[0]));
 	}
 
 	if (Lost.Num() > 0)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the edit LOST %d expression(s), so undo was requested; restoration was not verified. Inspect the material before retrying or saving. This pass adds a ")
+		return Failed(FString::Printf(
+			TEXT("FAILED: the edit LOST %d expression(s), so the edit was submitted for undo; see the rollback check below. This pass adds a ")
 			TEXT("declaration and re-points inputs at it; it never removes anything. First lost: %s"),
-			Lost.Num(), *Lost[0]);
+			Lost.Num(), *Lost[0]));
 	}
 
 	if (GainedUnexpected.Num() > 0)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the edit GAINED %d expression(s) it did not plan, so undo was requested; restoration was not verified. Inspect the material before retrying or saving. The ")
+		return Failed(FString::Printf(
+			TEXT("FAILED: the edit GAINED %d expression(s) it did not plan, so the edit was submitted for undo; see the rollback check below. The ")
 			TEXT("only expressions this pass may add are the declarations it lists. First unexpected: %s"),
-			GainedUnexpected.Num(), *GainedUnexpected[0]);
+			GainedUnexpected.Num(), *GainedUnexpected[0]));
 	}
 
 	FString Out = FString::Printf(TEXT("changed: promoted labels in %s"), *InPlan.Asset);

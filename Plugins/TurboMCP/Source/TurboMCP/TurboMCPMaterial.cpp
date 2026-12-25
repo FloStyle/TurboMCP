@@ -7,6 +7,7 @@
 
 #include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialInstance.h"
+#include "TurboMCPRollback.h"
 
 #include "Containers/UnrealString.h"
 #include "Editor.h"
@@ -826,6 +827,28 @@ FString FTurboMCPMaterial::ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout
 	}
 	Entries.Sort();
 	return FString::Join(Entries, TEXT("\n"));
+}
+
+FString FTurboMCPMaterial::UndoFailedEdit(const FString& InAsset, const FString& InSnapshotBefore)
+{
+	const FString Undo = FTurboMCPRollback::Describe(FTurboMCPRollback::EndAndUndo());
+	FPlan Reread;
+	FString Error;
+	FString State;
+	if (!Plan(InAsset, ERead::Blocks, FString(), /*bInIncludeInstanceOverrides=*/false, Reread, Error))
+	{
+		State = FString::Printf(TEXT("The material could not be read again (%s), so its state is not verified."), *Error);
+	}
+	else if (ConnectionSnapshot(Reread) == InSnapshotBefore)
+	{
+		State = TEXT("The expressions, connections, labels, positions and comment boxes are the same as before the edit. ")
+			TEXT("Parameter values were not compared.");
+	}
+	else
+	{
+		State = TEXT("The material is NOT the same as before the edit. Inspect it before you save or retry.");
+	}
+	return FString::Printf(TEXT("\nROLLBACK CHECK: %s. %s"), *Undo, *State);
 }
 
 FString FTurboMCPMaterial::LabelNameFrom(const FString& InCaption)
