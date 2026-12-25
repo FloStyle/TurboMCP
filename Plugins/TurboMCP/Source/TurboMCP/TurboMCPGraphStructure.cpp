@@ -32,6 +32,12 @@
 #include "K2Node_MacroInstance.h"
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_Timeline.h"
+#include "K2Node_DoOnceMultiInput.h"
+#include "K2Node_ExecutionSequence.h"
+#include "K2Node_ForEachElementInEnum.h"
+#include "K2Node_MultiGate.h"
+#include "K2Node_Switch.h"
+#include "K2Node_SwitchEnum.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "EdGraphNode_Comment.h"
@@ -662,6 +668,153 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 	return true;
 }
 
+namespace
+{
+	bool IsExecPin(const UEdGraphPin* InPin)
+	{
+		return InPin != nullptr && InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+	}
+
+	/** Names a pin in a refusal or a warning. */
+	FString DescribePin(const UEdGraphPin* InPin)
+	{
+		return FString::Printf(TEXT("'%s' of node '%s'"), *InPin->PinName.ToString(), *KeyOf(InPin->GetOwningNode()));
+	}
+
+	/**
+	 * Refuses a collapse that changes which nodes execute.
+	 *
+	 * The new function returns to its call when a path ends inside it, and the call then always runs the node that
+	 * follows. So each path from the entry must end at the continuation, and only there. A Sequence runs its next
+	 * output when a path ends, so only its last linked output may reach the continuation.
+	 */
+	class FCollapseFlow
+	{
+	public:
+		FCollapseFlow(const TSet<UEdGraphNode*>& InSelected, TArray<FString>& OutRefusals)
+			: Selected(InSelected), Refusals(OutRefusals)
+		{
+			// Walk back from the continuation, so that one pass finds each node that can reach it.
+			TArray<UEdGraphNode*> Pending;
+			for (UEdGraphNode* Node : Selected)
+			{
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
+					if (Pin->LinkedTo.ContainsByPredicate([this](const UEdGraphPin* Linked) { return Linked && !Selected.Contains(Linked->GetOwningNode()); }))
+					{
+						Reaching.Add(Node);
+						Pending.Add(Node);
+						break;
+					}
+				}
+			}
+			while (!Pending.IsEmpty())
+			{
+				for (const UEdGraphPin* Pin : Pending.Pop(EAllowShrinking::No)->Pins)
+				{
+					if (!IsExecPin(Pin) || Pin->Direction != EGPD_Input) continue;
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						UEdGraphNode* Source = Linked ? Linked->GetOwningNode() : nullptr;
+						bool bKnown = !Source || !Selected.Contains(Source);
+						if (!bKnown) Reaching.Add(Source, &bKnown);
+						if (!bKnown) Pending.Add(Source);
+					}
+				}
+			}
+		}
+
+		void Check(UEdGraphNode* InEntry, const UEdGraphPin* InContinuation)
+		{
+			Next = DescribePin(InContinuation);
+			TArray<UEdGraphNode*> Pending{InEntry};
+			TSet<UEdGraphNode*> Visited{InEntry};
+			TArray<const UEdGraphPin*> Outputs;
+			while (!Pending.IsEmpty())
+			{
+				UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+				const bool bInOrder = Node->IsA<UK2Node_ExecutionSequence>() || Node->IsA<UK2Node_ForEachElementInEnum>();
+				Outputs.Reset();
+				bool bHasOutput = false;
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
+					bHasOutput = true;
+					if (!Pin->LinkedTo.IsEmpty()) Outputs.Add(Pin);
+					else if (!bInOrder) RefuseEnd(FString::Printf(TEXT("Execution output %s has no link"), *DescribePin(Pin)));
+				}
+				if (bInOrder)
+				{
+					if (Outputs.IsEmpty())
+					{
+						RefuseEnd(FString::Printf(TEXT("No execution output of node '%s' has a link"), *KeyOf(Node)));
+						continue;
+					}
+					// The loop body of a ForEach node runs again, so it never may leave the function either.
+					const bool bLoopBodyIsLast = Node->IsA<UK2Node_ForEachElementInEnum>()
+						&& Outputs.Last()->PinName == UK2Node_ForEachElementInEnum::InsideLoopPinName;
+					if (bLoopBodyIsLast)
+					{
+						RefuseEnd(FString::Printf(TEXT("Execution output '%s' of node '%s' has no link"),
+							*UEdGraphSchema_K2::PN_Then.ToString(), *KeyOf(Node)));
+						continue;
+					}
+					for (int32 Index = 0; Index + 1 < Outputs.Num(); ++Index)
+					{
+						if (Leaves(Outputs[Index]))
+						{
+							Refusals.Add(FString::Printf(TEXT("Execution output %s reaches %s, which follows the selection. The new function returns there, so output %s would never execute. Select the nodes of one output only."),
+								*DescribePin(Outputs[Index]), *Next, *DescribePin(Outputs[Index + 1])));
+						}
+					}
+					Outputs.RemoveAt(0, Outputs.Num() - 1);
+				}
+				else if (!bHasOutput)
+				{
+					RefuseEnd(FString::Printf(TEXT("Node '%s' has no execution output"), *KeyOf(Node)));
+				}
+				else if (const UK2Node_Switch* Switch = Cast<UK2Node_Switch>(Node))
+				{
+					// An enum switch has one output for each value. Another switch stops for a value that has no output.
+					if (!Switch->bHasDefaultPin && !Node->IsA<UK2Node_SwitchEnum>())
+						RefuseEnd(FString::Printf(TEXT("Switch node '%s' has no Default output"), *KeyOf(Node)));
+				}
+				for (const UEdGraphPin* Pin : Outputs)
+				{
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						UEdGraphNode* Target = Linked ? Linked->GetOwningNode() : nullptr;
+						if (!Target || !Selected.Contains(Target)) continue;
+						bool bVisited = false;
+						Visited.Add(Target, &bVisited);
+						if (!bVisited) Pending.Add(Target);
+					}
+				}
+			}
+		}
+
+	private:
+		bool Leaves(const UEdGraphPin* InOutput) const
+		{
+			return InOutput->LinkedTo.ContainsByPredicate([this](const UEdGraphPin* Linked)
+			{
+				return Linked && (!Selected.Contains(Linked->GetOwningNode()) || Reaching.Contains(Linked->GetOwningNode()));
+			});
+		}
+
+		void RefuseEnd(const FString& InEnd)
+		{
+			Refusals.Add(FString::Printf(TEXT("%s, so the flow stops there. After the collapse, the flow would continue to %s, which follows the selection. Link the pin to the node that must follow, or change the selection so that no node follows it."), *InEnd, *Next));
+		}
+
+		const TSet<UEdGraphNode*>& Selected;
+		TArray<FString>& Refusals;
+		TSet<UEdGraphNode*> Reaching;
+		FString Next;
+	};
+}
+
 bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString& InGraphName,
 	const TArray<FString>& InNodeKeys, const FString& InMemberName, const FString& InMemberKind,
 	FPlan& OutPlan, FString& OutError)
@@ -843,6 +996,8 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 				OutPlan.Refusals.Add(TEXT("Local-variable captures require explicit parameters; select the value-producing nodes without local variable nodes."));
 		if (Cast<UK2Node_BaseAsyncTask>(Node) || Cast<UK2Node_Timeline>(Node))
 			OutPlan.Refusals.Add(TEXT("Async-task and timeline nodes require an event graph and cannot be extracted into a function."));
+		if (Node->IsA<UK2Node_MultiGate>() || Node->IsA<UK2Node_DoOnceMultiInput>())
+			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' keeps its state between two executions. A function resets that state at each call. Leave the node out of the selection."), *KeyOf(Node)));
 		if (Cast<UK2Node_MacroInstance>(Node))
 			OutPlan.Refusals.Add(TEXT("Macro instances require expanded-body analysis and cannot be collapsed by this tool yet."));
 		if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
@@ -866,6 +1021,8 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	}
 	if (HasExecution && (ExecutionInputs.Num() != 1 || ExecutionContinuations.Num() > 1))
 		OutPlan.Refusals.Add(TEXT("Execution collapse requires exactly one incoming execution pin and at most one external continuation. Select a single connected flow."));
+	else if (HasExecution && ExecutionContinuations.Num() == 1)
+		FCollapseFlow(SelectedSet, OutPlan.Refusals).Check((*ExecutionInputs.CreateConstIterator())->GetOwningNode(), *ExecutionContinuations.CreateConstIterator());
 	TMap<UEdGraphPin*, FName> SignatureNames;
 	int32 SignatureIndex = 0;
 	for (UEdGraphNode* Node : Selected) for (UEdGraphPin* Pin : Node->Pins) if (Pin)
@@ -887,6 +1044,10 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 			}
 		}
 	}
+	if (HasExecution && ExecutionContinuations.IsEmpty())
+		for (const TPair<UEdGraphPin*, FName>& Output : SignatureNames)
+			if (Output.Key->Direction == EGPD_Output)
+				OutPlan.Refusals.Add(FString::Printf(TEXT("Output %s feeds a node outside the selection, but no execution output leaves the selection. The new function would never return that value. Leave the node out, or select its consumer too."), *DescribePin(Output.Key)));
 	OutPlan.Signature.Insert(HasExecution?TEXT("execution: one input and at most one continuation"):TEXT("pure: data evaluation remains consumer-driven"),0);
 	if (OutPlan.ReLinkable.IsEmpty())
 		OutPlan.Refusals.Add(TEXT("The selection has no external input or output connections. There is no connected behavior to replace."));
