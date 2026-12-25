@@ -14,62 +14,13 @@ class FString;
 class UObject;
 
 /**
- * `L-CAPTURE-ASSET`: a picture of ANY asset editor, not only a Blueprint graph.
+ * Captures the editor of an asset as a picture, and lists the editor kinds that this process can open.
  *
- * WHY THIS IS A SEPARATE FILE FROM `TurboMCPCapture.cpp` AND
- * `TurboMCPCaptureSelector.cpp`
- * -----------------------------------------------------------------------
- * `WORKING_PLAN.md` row 2.2 extends `L-CAPTURE` with a second axis. Row 2.1 added
- * SELECTORS, which decide WHICH NODES of one Blueprint graph are framed, and it put
- * them in `TurboMCPCaptureSelector.cpp` for exactly one reason: `TurboMCPCapture.cpp`
- * already owned the frame arithmetic and the PNG contract, and a change there would
- * move the pictures the tracked `Tools/test-capture.py` already measures.
- *
- * This row asks a question those selectors cannot answer: WHICH EDITORS EXIST AS A
- * SLATE WIDGET AT ALL. That is a different axis (an editor tab, not a graph frame),
- * it needs different engine headers, and it must not disturb the node-frame path. So
- * it is a third file, and `TurboMCPCapture.cpp` gains one mode that delegates here.
- *
- * THE SHAPE: SOME KINDS BUILT, AND EVERY OTHER KIND REFUSED BY NAME
- * -----------------------------------------------------------------
- * `03_TOOLS.md` section 18 (`L-CAPTURE-ASSET`) requires each editor kind to be
- * "either supported or REFUSED BY NAME, listed in the tool's own answer, so 'which
- * editors can this capture' is never a guess", and `T-LOOK-8` requires the same
- * sentence in the acceptance row.
- *
- * A tool that CLAIMS ten kinds and renders four is worse than one that renders four
- * and names the six it cannot, so the catalogue below carries one ENTRY PER KIND with
- * the module that owns its editor, and the decision is taken from what is actually
- * loaded in this process rather than from a guess about what should be.
- *
- * *** WHAT DECIDES EACH KIND IS A MODULE, AND THAT IS WHY IT IS MEASURABLE. ***
- * An asset editor in this engine is published by an editor module through an
- * `AssetTypeActions` registration, and `UAssetEditorSubsystem::OpenEditorForAsset`
- * finds nothing to open when that module is not loaded. So the test
- * `FModuleManager::Get().IsModuleLoaded(OwnerModule)` is a REAL measurement of whether
- * the kind is reachable here, taken in the running editor, and it is the same test
- * that decides whether this tool attempts a capture or refuses. The output prints
- * which module was checked and whether it answered.
- *
- * THE ONE KIND THAT IS NOT AN ASSET EDITOR AT ALL
- * ----------------------------------------------
- * `L-WIDGET-PREVIEW` is a different tool with a different contract (`03_TOOLS.md`
- * section 18): it instantiates a widget off screen with sample values and renders it.
- * It is named in the catalogue because a caller looking for a picture of a widget
- * should be sent to it rather than told only that this tool cannot help.
+ * The node selectors of TurboMCPCaptureSelector.cpp frame one Blueprint graph. This file captures a whole editor tab.
  */
 namespace TurboMCPCaptureAsset
 {
-	/**
-	 * The three answers a kind can get, and why there are three rather than a boolean.
-	 *
-	 * A tool that collapsed these into true and false could not say WHICH TOOL to use
-	 * instead, which `03_TOOLS.md` section 18 requires of a refused kind.
-	 *
-	 * THIS IS DECLARED OUTSIDE `FKind` ON PURPOSE: a nested type used as the type of a
-	 * member of its own enclosing class is an incomplete type at that point, and MSVC
-	 * rejects it. THAT IS A COMPILER RULE ABOUT INCOMPLETE TYPES, NOT A PREFERENCE.
-	 */
+	/** Whether the editor of a kind is available. Outside FKind, because FKind has a member of this type. */
 	enum class EStatus : uint8
 	{
 		/**
@@ -77,12 +28,6 @@ namespace TurboMCPCaptureAsset
 		 * This is measured, by loading the module, not declared.
 		 */
 		BuiltHere,
-
-		/**
-		 * This tool cannot, but another tool in this plugin can, and `AlternativeTool`
-		 * names it.
-		 */
-		CapturedByAnotherTool,
 
 		/**
 		 * The editor module could not be loaded in this process, so there is no editor to
@@ -94,13 +39,7 @@ namespace TurboMCPCaptureAsset
 	/** One editor kind this tool knows about, and what was decided about it. */
 	struct FKind
 	{
-		/**
-		 * The name the CONTRACT uses, spelled as `03_TOOLS.md` section 18 spells it.
-		 *
-		 * It is matched case insensitively against the `kind` argument, so a caller can
-		 * ask "can you capture a DataTable" without knowing which spelling this row
-		 * chose.
-		 */
+		/** The name of the kind. The `kind` argument matches it case insensitively. */
 		FString Name;
 
 		/** The asset class this kind is, for the caller's benefit. */
@@ -114,37 +53,18 @@ namespace TurboMCPCaptureAsset
 		 */
 		FString OwnerModule;
 
-		/**
-		 * Whether this kind's editor really can be captured HERE, and why.
-		 *
-		 * Taken from `Reachability`, which is measured, and never from a guess.
-		 */
+		/** The measured answer. DescribeKinds fills it. */
 		EStatus Status = EStatus::Refused;
 
 		/** MEASURED: the module that publishes this kind's editor, and how it answered. */
 		FString Reachability;
 
-		/**
-		 * The tool that CAN capture this kind when this one cannot, or empty.
-		 *
-		 * `03_TOOLS.md` section 18 requires a refused kind to say "which tool can capture
-		 * it instead, if any", and an empty string here is the "if any" case stated as
-		 * itself rather than left out.
-		 */
+		/** Another tool or mode that also covers this kind, or empty. Information only: it does not change Status. */
 		FString AlternativeTool;
 
 		/** Why this kind is or is not supported, naming the file and line that decides it. */
 		FString Reason;
 	};
-
-	/**
-	 * The kinds this tool knows about, whether or not they can be captured HERE.
-	 *
-	 * Returns every kind the row was written for, including the ones whose editor module
-	 * is not loaded in this process, because "which editors can this capture" is
-	 * answered by the SET and the reason, not by the survivors alone.
-	 */
-	void CollectKinds(TArray<FKind>& OutKinds);
 
 	/**
 	 * Writes the whole support table: one line per kind, BUILT or REFUSED, and why.
