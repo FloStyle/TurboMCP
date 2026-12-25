@@ -217,6 +217,8 @@ FString UTurboMCPTestCompileFixture::CompileWithQueuedRequest(
 
 	GEditor->OnBlueprintPreCompile().Remove(Handle);
 	bHookArmed = false;
+	// The engine leaves the refused request in its queue, and the next compile then raises another ensure.
+	FBlueprintCompilationManager::FlushCompilationQueueAndReinstance();
 
 	// THE ANSWER SAYS WHETHER THE CONDITION WAS EVEN BUILT, because a suite that measured nothing would
 	// otherwise look exactly like a suite that measured silence. `queuedFromHook` is the number of compile
