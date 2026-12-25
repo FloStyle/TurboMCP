@@ -19,6 +19,7 @@
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -159,6 +160,43 @@ bool FTurboMCPReadAnswersCastTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("The ID with an owner creates a cast"), Cast))
 		TestEqual(TEXT("The cast has the requested class"), Cast->TargetType.Get(), Second->GeneratedClass.Get());
 	if (Probe) FTurboMCPNodeType::RetireProbe(Probe);
+
+	// The reader prints an ID that the write tools accept, for each cast class.
+	auto PlaceCast = [Graph](UClass* NodeClass, UClass* Target)
+	{
+		UK2Node_DynamicCast* Node = NewObject<UK2Node_DynamicCast>(Graph, NodeClass, NAME_None, RF_Transactional);
+		Node->TargetType = Target;
+		Graph->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->AllocateDefaultPins();
+		return Node;
+	};
+	FBlueprintActionDatabase::Get().RefreshAssetActions(User);
+	for (UClass* NodeClass : { UK2Node_DynamicCast::StaticClass(), UK2Node_ClassDynamicCast::StaticClass() })
+	{
+		for (const UBlueprint* Target : { First, Second })
+		{
+			const FString Id = TurboMCPNodeId::GetNodeTypeId(PlaceCast(NodeClass, Target->GeneratedClass));
+			TestTrue(TEXT("The reader names the owner: ") + Id, Id.EndsWith(TEXT("@") + Target->GetPathName()));
+			UEdGraphNode* Copy = FTurboMCPNodeType::BuildProbeNode(User, Graph, Id, Note);
+			const UK2Node_DynamicCast* CopiedCast = ::Cast<UK2Node_DynamicCast>(Copy);
+			if (TestNotNull(TEXT("The printed ID creates a node: ") + Note, CopiedCast))
+				TestTrue(TEXT("The new node has the class of the original"), CopiedCast->TargetType.Get() == Target->GeneratedClass.Get() && CopiedCast->GetClass() == NodeClass);
+			if (Copy) FTurboMCPNodeType::RetireProbe(Copy);
+		}
+		const FString Unique = TurboMCPNodeId::GetNodeTypeId(PlaceCast(NodeClass, User->GeneratedClass));
+		TestTrue(TEXT("A unique cast keeps its short ID: ") + Unique, Unique.Contains(User->GetName()) && !Unique.Contains(TEXT("@")));
+	}
+
+	// A form with a node ID can give the short ID, because the node ID selects the node.
+	const UEdGraphNode* Placed = PlaceCast(UK2Node_DynamicCast::StaticClass(), Second->GeneratedClass);
+	const FString Full = TurboMCPNodeId::GetNodeTypeId(Placed);
+	for (const FString& Written : { Full, Full.Left(Full.Find(TEXT("@"))) })
+	{
+		const FString Checked = UTurboMCPPreviewToolset::PreviewTurboMCPGraphCheck(User->GetPathName(), Graph->GetName(),
+			FString::Printf(TEXT("(%s ; %s\n)"), *Written, *TurboMCPNodeId::MakeForNode(Placed, true)));
+		TestTrue(TEXT("The check accepts the type of the existing node: ") + Checked, Checked.Contains(TEXT("1 node form(s)")) && Checked.Contains(TEXT("0 finding(s)")));
+	}
 	return true;
 }
 
