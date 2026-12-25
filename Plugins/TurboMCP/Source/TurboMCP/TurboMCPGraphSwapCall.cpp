@@ -475,8 +475,7 @@ bool FTurboMCPGraphSwapCall::Apply(const FPlan& InPlan, FString& OutReport, FStr
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         Transaction.Reset();
-        bool bRestored = false;
-        OutError += TEXT("\n") + Snapshot.VerifyUndo(FTurboMCPRollback::UndoEndedTransaction(OwnedId), bRestored);
+        OutError += TEXT("\n") + Snapshot.FailureStatus(FTurboMCPRollback::UndoEndedTransaction(OwnedId));
         OutReport.Empty();
 		return false;
 	}

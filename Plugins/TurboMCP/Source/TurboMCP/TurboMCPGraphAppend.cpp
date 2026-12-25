@@ -1126,8 +1126,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     {
         if (bScratch) return true;
         const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
-        bool bRestored = false;
-        RollbackText = TEXT("\n") + Snapshot->VerifyUndo(Undo, bRestored);
+        RollbackText = TEXT("\n") + Snapshot->FailureStatus(Undo);
         return Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
     };
 	// Use one transaction for live edits. A failure undoes it and compares the graph with the snapshot.

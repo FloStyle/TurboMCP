@@ -3,6 +3,7 @@
 import json
 import sys
 
+from engine_network_warnings import unexpected_warnings
 from tmcp import READ_TOOLSET, Session
 
 
@@ -41,7 +42,7 @@ def main():
     require(len(entries) == 1 and entries[0]["name"] == TEST, repr(entries))
     require((report["passed"], report["failed"], report["skipped"], report["total"]) == (1, 0, 0, 1),
             json.dumps(report))
-    require(entries[0]["state"] == "Success" and not entries[0]["errors"] and not entries[0]["warnings"],
+    require(entries[0]["state"] == "Success" and not entries[0]["errors"] and not unexpected_warnings(entries[0]["warnings"]),
             json.dumps(entries[0]))
     print(f"RESULT: PASS ({entries[0]['duration']:.3f} s native automation)")
     return 0

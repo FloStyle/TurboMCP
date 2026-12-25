@@ -37,6 +37,12 @@ struct FTurboMCPSourceSnapshot
 	 */
 	FString VerifyUndo(ETurboMCPUndo Undo, bool& bOutRestored) const;
 
+	/**
+	 * `VerifyUndo` for the end of an error answer: a state that is not back also gets a result line with the code
+	 * `verify_failed`. Put no text after it, because only the last line is authoritative (ARC02).
+	 */
+	FString FailureStatus(ETurboMCPUndo Undo) const;
+
 	bool IsDirtyBefore() const { return bDirtyBefore; }
 
 private:

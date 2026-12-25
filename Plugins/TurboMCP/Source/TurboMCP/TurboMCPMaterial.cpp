@@ -1420,7 +1420,7 @@ FString FTurboMCPMaterial::RenderTree(FPlan& InPlan, bool bTraceOnly, int32 InTo
 	}
 
 	Out += BudgetNote(Out, InTokenBudget,
-		bTraceOnly ? TEXT("R-MAT-TRACE") : TEXT("R-MAT-LOAD"));
+		bTraceOnly ? TEXT("ReadTurboMCPMaterialTrace") : TEXT("ReadTurboMCPMaterialLoad"));
 	return Out;
 }
 
@@ -1807,7 +1807,7 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 		}
 	}
 
-	Out += BudgetNote(Out, InTokenBudget, TEXT("R-MAT-BLOCKS"));
+	Out += BudgetNote(Out, InTokenBudget, TEXT("ReadTurboMCPMaterialBlocks"));
 	return Out;
 }
 

@@ -21,6 +21,7 @@
 #include "UObject/PackageResourceManager.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 namespace
 {
@@ -832,7 +833,12 @@ namespace
 		}
 		Result += FString::Printf(TEXT("\ncounts: out=%s, in=%s"), *Counts[0], *Counts[1]);
 		Result += TEXT("\nScope: direct registry edges. Engine, script, temporary and unresolved virtual packages are filtered. Unsaved or dynamic references may be missing; zero is not permission to delete an asset.");
-		return Result + TEXT("\n; refs-page: ") + Serialize(Metadata);
+		Result += TEXT("\n; refs-page: ") + Serialize(Metadata);
+		if (!Traversal.IsComplete())
+		{
+			return TurboMCPPartial(Traversal.bCapped ? ETurboMCPRefusal::Budget : ETurboMCPRefusal::EngineError, Result, /*bChanged=*/false);
+		}
+		return Result;
 	}
 
 	FString ReadReferences(const FRegistryReads& Registry, const TArray<FSeed>& Seeds, const FOptions& Options,

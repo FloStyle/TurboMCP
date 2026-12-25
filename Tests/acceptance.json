@@ -1899,7 +1899,7 @@
       "action": "Delay or refuse PIE startup past startup deadline",
       "expected": "startup_failed, zero observed played duration",
       "status": "mapped_pending",
-      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd. Current contract: the report says NEVER REACHED A RUNNING WORLD and gives no play time; there is no startup_failed token. The test covers a refused start, not the 60 second deadline.",
+      "existingEquivalent": "TurboMCP.Workflow.PlayCheckStartEnd and TurboMCP.Workflow.PlayCheckLateStart. Current contract: the report says NEVER REACHED A RUNNING WORLD and gives no play time; there is no startup_failed token. PlayCheckStartEnd covers a refused start. TurboMCP.Workflow.PlayCheckLateStart covers the report of a start after the deadline, with a deadline of 0 s in place of 60 s.",
       "command": [
         "python",
         "Tools/execute-tests.py",
@@ -1909,7 +1909,7 @@
         "test-play-check",
         "--execute"
       ],
-      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R05T section)",
+      "selector": "TurboMCP.Workflow.PlayCheckStartEnd (R05T section) and TurboMCP.Workflow.PlayCheckLateStart",
       "dependencyFiles": [
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheck.cpp",
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPPlayCheckTest.cpp",

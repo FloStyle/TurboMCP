@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPResult.h"
 
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
@@ -99,4 +100,12 @@ FString FTurboMCPSourceSnapshot::VerifyUndo(ETurboMCPUndo Undo, bool& bOutRestor
 	Package->SetDirtyFlag(bDirtyBefore);
 	bOutRestored = true;
 	return FString(TEXT("unchanged: rollback=complete; the graph and the dirty flag are restored and verified")) + End;
+}
+
+FString FTurboMCPSourceSnapshot::FailureStatus(ETurboMCPUndo Undo) const
+{
+	bool bRestored = false;
+	const FString Status = VerifyUndo(Undo, bRestored);
+	return bRestored ? Status : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Status,
+		Undo == ETurboMCPUndo::LeftToHost ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed);
 }
