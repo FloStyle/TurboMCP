@@ -12,6 +12,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Curves/CurveFloat.h"
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -32,6 +33,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
@@ -299,9 +301,9 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 	AddExpectedErrorPlain(TEXT("package was marked as deleted in editor"), EAutomationExpectedErrorFlags::Contains, -1);
 
 	const FString Folder = TEXT("/Game/Tests/SavedSearch_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-	const FString MapName = Folder / TEXT("Map"), TableName = Folder / TEXT("ST_Probe"),
+	const FString MapName = Folder / TEXT("Map"), LinkName = Folder / TEXT("Link"), TableName = Folder / TEXT("ST_Probe"),
 		CandidateName = Folder / TEXT("BP_A_Candidate"), GapName = Folder / TEXT("BP_B_StringTable"), EmptyName = Folder / TEXT("BP_C_Empty");
-	const FString PackageNames[] = {MapName, TableName, CandidateName, GapName, EmptyName};
+	const FString PackageNames[] = {MapName, LinkName, TableName, CandidateName, GapName, EmptyName};
 	auto FileOf = [&MapName](const FString& Name)
 	{
 		return FPackageName::LongPackageNameToFilename(Name, Name == MapName
@@ -327,25 +329,38 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 		World->SetFlags(RF_Public | RF_Standalone);
 		UStringTable* Table = NewObject<UStringTable>(CreatePackage(*TableName), TEXT("ST_Probe"), RF_Public | RF_Standalone);
 		Table->GetMutableStringTable()->SetSourceString(TEXT("Key"), TEXT("table probe"), TEXT(""));
-		UBlueprint* Candidate = MakeBlueprint(CandidateName, INVTEXT("literal probe text"), World);
-		UBlueprint* Gap = MakeBlueprint(GapName, FText::FromStringTable(Table->GetStringTableId(), TEXT("Key")), World);
-		UBlueprint* Empty = MakeBlueprint(EmptyName, INVTEXT("literal probe text"), World);
+		// The engine refuses to save a Blueprint with a direct map reference. So each Blueprint refers to an asset
+		// that a redirector to the map replaces after the save.
+		UCurveFloat* Link = NewObject<UCurveFloat>(CreatePackage(*LinkName), TEXT("Link"), RF_Public | RF_Standalone);
+		UBlueprint* Candidate = MakeBlueprint(CandidateName, INVTEXT("literal probe text"), Link);
+		UBlueprint* Gap = MakeBlueprint(GapName, FText::FromStringTable(Table->GetStringTableId(), TEXT("Key")), Link);
+		UBlueprint* Empty = MakeBlueprint(EmptyName, INVTEXT("literal probe text"), Link);
 		if (!TestTrue(TEXT("Blueprint fixtures"), Candidate && Gap && Empty)) { World->DestroyWorld(false); return false; }
 		FFindInBlueprintSearchManager& Manager = FFindInBlueprintSearchManager::Get();
 		TArray<UPackage*> Packages;
 		bool bSaved = true;
+		auto Save = [&](UObject* Asset)
+		{
+			FSavePackageArgs SaveArgs;
+			SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+			bSaved &= UPackage::SavePackage(Asset->GetPackage(), Asset, *FileOf(Asset->GetPackage()->GetName()), SaveArgs);
+			Asset->GetPackage()->SetDirtyFlag(false);
+			Packages.Add(Asset->GetPackage());
+		};
 		for (UObject* Asset : TArray<UObject*>{World, Table, Candidate, Gap, Empty})
 		{
 			UBlueprint* Blueprint = Cast<UBlueprint>(Asset);
 			if (Blueprint && Blueprint != Empty) Manager.QuerySingleBlueprint(Blueprint, true);
 			// A new cache entry without a gathered value gives the empty tag of the engine.
 			if (Blueprint == Empty && Empty) Manager.AddOrUpdateBlueprintSearchMetadata(Empty, EAddOrUpdateBlueprintSearchMetadataFlags::ClearCachedValue);
-			FSavePackageArgs SaveArgs;
-			SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-			bSaved &= UPackage::SavePackage(Asset->GetPackage(), Asset, *FileOf(Asset->GetPackage()->GetName()), SaveArgs);
-			Asset->GetPackage()->SetDirtyFlag(false);
-			Packages.Add(Asset->GetPackage());
+			Save(Asset);
 		}
+		UPackage* LinkPackage = Link->GetPackage();
+		Link->ClearFlags(RF_Public | RF_Standalone);
+		Link->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		UObjectRedirector* Redirector = NewObject<UObjectRedirector>(LinkPackage, TEXT("Link"), RF_Public | RF_Standalone);
+		Redirector->DestinationObject = World;
+		Save(Redirector);
 		World->DestroyWorld(false);
 		UPackageTools::FUnloadPackageParams Unload(Packages);
 		Unload.bUnloadDirtyPackages = true;
