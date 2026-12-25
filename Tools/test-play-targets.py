@@ -32,7 +32,7 @@ for name, evidence_name in (("TurboMCP.Workflow.PlayClients", "play-clients.txt"
             print("IGNORED TELEMETRY WARNINGS:", check_play_reports(text))
     except (RuntimeError, ValueError) as error:
         failures.append("%s: %s" % (name, error))
-for name in ("TurboMCP.Workflow.SlateVisibility", "TurboMCP.Workflow.FocusGuard"):
+for name in ("TurboMCP.Workflow.SlateVisibility", "TurboMCP.Workflow.FocusGuard", "TurboMCP.Workflow.PIEStop"):
     answer = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(answer)
     try:

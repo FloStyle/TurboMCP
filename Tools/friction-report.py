@@ -377,14 +377,9 @@ def from_refusal_text(text):
     return "other"
 
 
-#: FindLegacyRefusal: `error:`, `refused:`, `failed:` in any case, and `unchanged` only before `refused`.
-LEGACY_REFUSAL = re.compile(r"\s*(?:(?i:error|refused|failed):|unchanged: *refused(?:[;:,. ]|$)"
-                            r"|unchanged(?:\r?\n|\\r\\n|\\n)refused:)")
-
-
 def legacy_refusal_body(text):
     """The text after the refusal token of an answer without a result line, or None."""
-    match = LEGACY_REFUSAL.match(text or "")
+    match = tmcp_result.LEGACY_REFUSAL.match(text or "")
     return text[match.end():] if match else None
 
 

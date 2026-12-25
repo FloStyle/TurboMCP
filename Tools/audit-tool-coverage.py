@@ -16,10 +16,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(REPO, "Plugins", "TurboMCP", "Source", "TurboMCP", "Public", "Tools", "TurboMCPToolsets.h")
 TOOLS_DIR = os.path.join(REPO, "Tools")
-
-# Suites that are not acceptance tests of a tool, so a tool named only there is not covered.
-NON_ACCEPTANCE = {"tmcp.py", "check-includes.py", "check-mcp-server.py", "test-helper.py",
-                  "make-acceptance-asset.ps1", "start-editor.ps1", "make-test-blueprint.py"}
+SOURCE_DIR = os.path.join(REPO, "Plugins", "TurboMCP", "Source")
 
 
 def split_parameters(params_text):
@@ -144,14 +141,57 @@ def read_calls(tools_dir=TOOLS_DIR):
     return calls
 
 
-def local_keys_for(entry, tools_dir=TOOLS_DIR):
-    """Every `"key":` that appears anywhere in one suite, so a call assembled through a helper is covered."""
-    path = os.path.join(tools_dir, entry)
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            return set(re.findall(r'"(\w+)"\s*:', handle.read()))
-    except OSError:
-        return set()
+def suite_words(entry, tools_dir=TOOLS_DIR):
+    """The argument names and the tool names of one suite and of the modules of this folder that it imports.
+
+    A suite can assemble a call through a helper, so the names are read from the whole file.
+    """
+    with open(os.path.join(tools_dir, entry), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read(), filename=entry)
+    keys, names = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and "TurboMCP" in node.value:
+            names.add(node.value)
+        elif isinstance(node, ast.Dict):
+            keys |= {key.value.lower() for key in node.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+        elif isinstance(node, ast.keyword) and node.arg:
+            keys.add(node.arg.lower())
+        elif isinstance(node, ast.ImportFrom) and node.module != "tmcp":
+            module = "%s.py" % node.module
+            if os.path.isfile(os.path.join(tools_dir, module)):
+                module_keys, module_names = suite_words(module, tools_dir)
+                keys |= module_keys
+                names |= module_names
+    return keys, names
+
+
+def read_native_calls(source_dir=SOURCE_DIR):
+    """The largest number of arguments that a C++ automation test gives to each tool function.
+
+    C++ arguments are positional, so N arguments are a sample for the first N parameters.
+    """
+    calls = {}
+    for folder, _, names in os.walk(source_dir):
+        for name in names:
+            if not name.endswith(".cpp"):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8-sig") as handle:
+                text = handle.read()
+            if "_AUTOMATION_TEST(" not in text:
+                continue
+            text = re.sub(r"(?m)//.*$", "", text)
+            for match in re.finditer(r"(?:Toolset::|->)((?:Read|Look|Preview|Edit)TurboMCP\w+)\(", text):
+                # The arguments end at the bracket that closes the call. A string can hold a bracket.
+                depth, index = 1, match.end()
+                while depth and index < len(text):
+                    if text[index] == '"':
+                        index = re.compile(r'"(?:\\.|[^"\\])*"').match(text, index).end()
+                        continue
+                    depth += {"(": 1, ")": -1}.get(text[index], 0)
+                    index += 1
+                pieces = [piece for piece in split_parameters(text[match.end():index - 1]) if piece.strip()]
+                calls[match.group(1)] = max(calls.get(match.group(1), 0), len(pieces))
+    return calls
 
 
 def parameter_missing_reason(missing, tool_name, every_suite_that_calls_it):
@@ -171,7 +211,7 @@ def parameter_missing_reason(missing, tool_name, every_suite_that_calls_it):
                ", ".join(sorted(every_suite_that_calls_it)) or "(none)"))
 
 
-def audit(headers=None, tools_dir=TOOLS_DIR):
+def audit(headers=None, tools_dir=TOOLS_DIR, source_dir=SOURCE_DIR):
     """The audit's findings as data. `failures` is empty only when every check passed.
 
     `headers` is a list of header paths; the default is the one real header. A fixture header is accepted so
@@ -194,6 +234,7 @@ def audit(headers=None, tools_dir=TOOLS_DIR):
     # them as uncalled tools was two false positives - which is exactly the failure mode an audit
     # must not have, because a false positive makes a real finding look like noise.
     calls = {name: info for name, info in calls.items() if name in tools}
+    native = read_native_calls(source_dir)
 
     failures = []
     notes = []
@@ -233,9 +274,9 @@ def audit(headers=None, tools_dir=TOOLS_DIR):
     seen_unparsed = []
     for name in sorted(tools):
         info = calls.get(name)
-        if not info:
+        if not info and name not in native:
             uncalled.append(name)
-        elif info.get("named") and not info.get("parsed") and not info.get("in_call"):
+        elif info and info.get("named") and not info.get("parsed") and not info.get("in_call"):
             seen_unparsed.append(name)
     # THIS IS THE CHECK THE USER'S REQUIREMENT TURNS INTO. A tool no suite calls has never been run,
     # which is how a registered tool that answers nothing survives.
@@ -244,26 +285,21 @@ def audit(headers=None, tools_dir=TOOLS_DIR):
 
     # A tool that is called but whose parameter is never supplied is called in only one shape.
     blank = {}
+    words = {entry: suite_words(entry, tools_dir) for entry in os.listdir(tools_dir)
+             if entry.startswith("test-") and entry.endswith(".py")}
     for name in sorted(tools):
-        if name not in calls:
+        if name in uncalled:
             continue
-        supplied = calls[name]["keys"]
-        # A PARAMETER COUNTS AS SUPPLIED WHEN ITS NAME APPEARS AS A KEY IN A FILE THAT CALLS THE
-        # TOOL. Not "anywhere in any suite" - that would let the key `Asset`, which appears in a dozen
-        # unrelated helpers, satisfy every tool's `Asset` parameter and make the check worthless.
-        # Scoped to the calling files, a tool driven through a helper or a loop IS covered, because
-        # its own suite spells the keys.
-        local_keys = set()
-        for entry in calls[name]["files"]:
-            local_keys |= local_keys_for(entry, tools_dir)
-        supplied_lower = {k.lower() for k in supplied} | {k.lower() for k in local_keys}
-        missing = [p for p in tools[name]["params"]
-                   if p not in supplied and p.lower() not in supplied_lower]
-        if missing and len(supplied) < len(tools[name]["params"]):
+        # A name counts only in a file that calls the tool. Another file can use the same name for another tool.
+        files = [entry for entry, (_, names) in words.items() if name in names]
+        supplied = {key for entry in files for key in words[entry][0]}
+        missing = [parameter for index, parameter in enumerate(tools[name]["params"])
+                   if index >= native.get(name, 0) and parameter.lower() not in supplied]
+        if missing:
             blank[name] = missing
     check("no called tool leaves a parameter with no sample anywhere",
           len(blank) == 0,
-          "; ".join(parameter_missing_reason(blank[n], n, calls[n]["files"]) for n in sorted(blank)))
+          "; ".join(parameter_missing_reason(blank[n], n, [entry for entry in words if n in words[entry][1]]) for n in sorted(blank)))
 
     per_file = {}
     for name, info in calls.items():

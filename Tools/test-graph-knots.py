@@ -24,18 +24,12 @@ SANE_GRAPH = "SaneProbe"
 CROSSED_GRAPH = "LayoutProbe"
 
 failures = []
-skipped = []
 
 
 def check(name, ok, detail=""):
     print("  %-4s %s%s" % ("ok" if ok else "FAIL", name, ("  " + detail) if detail else ""))
     if not ok:
         failures.append(name)
-
-
-def skip(name, why):
-    print("  SKIP %s  (%s)" % (name, why))
-    skipped.append(name)
 
 
 def repo_root():
@@ -216,12 +210,12 @@ def main():
               "preview=%s edit=%s" % (preview_answer[:60], edit_answer[:60]))
 
     print()
-    print("=== 5. the fifth probe graph, which the other workstream is adding ===")
+    print("=== 5. the crossing graph ===")
     crossed = session.call(PREVIEW_TOOLSET, "PreviewTurboMCPGraphKnots",
                            {"asset": ASSET, "graphName": CROSSED_GRAPH})
     if crossed.startswith("error:") and "not a graph" in crossed:
-        # SKIPPED AND NAMED, never silently passed. A check that cannot run must say so.
-        skip("the crossing checks", "%s is not in the asset yet" % CROSSED_GRAPH)
+        # The acceptance commandlet makes this graph, so its absence is a fixture defect.
+        check("the crossing graph %s is in the asset" % CROSSED_GRAPH, False, crossed[:200])
     else:
         print(crossed[:1400])
         print()
@@ -311,8 +305,6 @@ def main():
         check("the acceptance asset was rebuilt at the end", True)
 
     print()
-    if skipped:
-        print("SKIPPED (%d): %s" % (len(skipped), ", ".join(skipped)))
     if failures:
         print("RESULT: FAIL (%d) -> %s" % (len(failures), ", ".join(failures)))
         return 1

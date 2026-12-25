@@ -240,7 +240,7 @@ def run_rules_checks(session, field):
 def run_one_call_checks(session, field):
     """Set the same scratch row twice in one call, then remove it by name."""
     print()
-    print("=== add, change and remove in ONE call, proved through the READER ===")
+    print("=== the same row set twice in ONE call, then removed ===")
 
     # START FROM A CLEAN TABLE, for the same measured reason as above: the baseline this function compares against
     # must not include a row a previous run left behind.

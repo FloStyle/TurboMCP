@@ -50,6 +50,9 @@ bool FTurboMCPBindFunctionReviewTest::RunTest(const FString& Parameters)
     const FString Preview=UTurboMCPPreviewToolset::PreviewTurboMCPBindFunction(Asset,Graph->GetName(),Target,TEXT("Delegate"),TEXT("OnTimer")); AddInfo(Preview);
     TestTrue(TEXT("Preview succeeds"),Preview.Contains(TEXT("preview (transient graph)")));
     TestFalse(TEXT("Preview clean"),Package->IsDirty()); TestEqual(TEXT("Preview node count"),Graph->Nodes.Num(),Count); TestTrue(TEXT("Preview leaves input empty"),Input->LinkedTo.IsEmpty());
+    const FString ObjectPreview=UTurboMCPPreviewToolset::PreviewTurboMCPBindFunction(Asset,Graph->GetName(),Target,TEXT("Delegate"),TEXT("OnTimer"),SelfId,TEXT("self")); AddInfo(ObjectPreview);
+    TestTrue(TEXT("Preview accepts an explicit object"),ObjectPreview.Contains(TEXT("preview (transient graph)")));
+    TestFalse(TEXT("Object preview clean"),Package->IsDirty()); TestTrue(TEXT("Object preview leaves input empty"),Input->LinkedTo.IsEmpty());
     const FString First=Edit(TEXT("OnTimer")); AddInfo(First); TestTrue(TEXT("Self edit succeeds"),First.StartsWith(TEXT("changed\n")));
     if(!TestEqual(TEXT("Delegate input connected once"),Input->LinkedTo.Num(),1)) return false;
     auto* Delegate=Cast<UK2Node_CreateDelegate>(Input->LinkedTo[0]->GetOwningNode());

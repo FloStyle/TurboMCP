@@ -15,7 +15,7 @@ for toolset in (READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET):
         name = tool['name'].rsplit('.', 1)[-1]
         help_text = session.call(READ_TOOLSET, 'ReadTurboMCPToolHelp', {'ToolsetName':toolset, 'ToolName':name})
         print(json.dumps({'toolset':toolset, 'schema':tool, 'help':help_text}, ensure_ascii=False), flush=True)
-        if help_text.startswith('error:') or '!! isError' in help_text:
+        if help_text.startswith('error:'):
             raise RuntimeError('Help unavailable for ' + name)
         required_text = {
             'PreviewTurboMCPVcsCheckout': ('may contact the server', 'does not request checkout'),

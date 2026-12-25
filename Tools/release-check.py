@@ -1,6 +1,14 @@
 """Refuse publication unless every required acceptance case has current, intact evidence."""
-import argparse,hashlib,json,pathlib,subprocess,sys
+import argparse,hashlib,json,pathlib,subprocess,sys,zipfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+def package_record(archive):
+    """The record that the packaging tool wrote beside the ZIP: manifest.json (package-plugin.ps1) or <zip>.json (binary_package.py)."""
+    for path in (archive.with_name('manifest.json'),archive.with_name(archive.name+'.json')):
+        if path.is_file():
+            record=json.loads(path.read_text(encoding='utf-8-sig'))
+            if isinstance(record,dict) and record.get('archive')==archive.name:return record
+    raise ValueError('The tested artifact has no package manifest beside it')
+
 def validate_evidence(report,required,commit,engine,base):
     if report.get('schema')!=1 or report.get('source_commit')!=commit or report.get('engine_commit')!=engine:
         raise ValueError('Evidence schema/source/engine identity mismatch')
@@ -17,6 +25,12 @@ def validate_evidence(report,required,commit,engine,base):
     artifact=report.get('artifact',{});p=(base/artifact.get('path','')).resolve()
     if not p.is_relative_to(base.resolve()) or not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest()!=artifact.get('sha256'):
         raise ValueError('Missing or changed tested artifact')
+    if not zipfile.is_zipfile(p):raise ValueError('The tested artifact is not a package ZIP')
+    record=package_record(p)
+    if record.get('archive_sha256')!=artifact['sha256']:raise ValueError('The package manifest names other archive bytes')
+    if record.get('source_commit')!=commit:raise ValueError('The tested package was built from another source commit')
+    # A Launcher-engine package records a changelist and a BuildId in place of an engine commit.
+    if record.get('engine_commit',engine)!=engine:raise ValueError('The tested package was built with another engine commit')
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--evidence',required=True);args=parser.parse_args()

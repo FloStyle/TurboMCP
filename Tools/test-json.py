@@ -286,17 +286,18 @@ def main():
                   one.get("flags", "") in sig_text, "%r" % one.get("flags"))
 
         # Events and functions: the JSON list must match the text list IN ORDER. The text
-        # may cap a long list, so the JSON is required to be a prefix rather than equal.
+        # can cut a long list and still print its count, so the text is the prefix and the count is the JSON length.
         for label, key in (("events", "events"), ("functions", "functions")):
             in_text = text_names(sig_text, label, keep_decoration=True)
             in_json = list(sig.get(key, []))
             print("    %-9s text=%s" % (label, in_text))
             print("    %-9s json=%s" % ("", in_json))
             check("%s: the JSON matches the text in order" % label,
-                  in_json == in_text[:len(in_json)],
+                  len(in_text) > 0 and in_text == in_json[:len(in_text)],
                   "json=%s text=%s" % (in_json, in_text))
-            check("%s: the JSON invents nothing" % label,
-                  all(one in in_text for one in in_json))
+            check("%s: the JSON has as many entries as the text counts" % label,
+                  re.search(r"(?m)^\s*%s: %d$" % (label, len(in_json)), sig_text) is not None,
+                  "%d in the JSON" % len(in_json))
 
         # Components gain their class at this level, in both renderings.
         comp = {one.get("name"): one for one in sig.get("component_details", [])}

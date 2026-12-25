@@ -33,6 +33,7 @@ CASES
     E07  the client's identity for a lost response-> an unknown-outcome error, never a silent replay
 """
 
+import importlib.util
 import json
 import os
 import pathlib
@@ -40,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 from execution_runtime import canonical
 
@@ -313,6 +315,11 @@ def main():
         record("E01 the -Project=<path> form is also recognised",
                field(payload, "Owned") is True, out.strip()[-120:])
 
+        spaced = work / "My Projects" / "TurboMCPTest.uproject"
+        _owns_rc, out = owns('"%s" "%s" -unattended' % (editor_exe, spaced), editor_exe, spaced, engine)
+        record("E01 the quoted project path that start-editor.ps1 passes can hold a space",
+               field(last_json(out), "Owned") is True, out.strip()[-120:])
+
         _owns_rc, out = owns(theirs, editor_exe, repo_project, engine)
         payload = last_json(out)
         record("E01 a FOREIGN editor is NOT owned", field(payload, "Owned") is False,
@@ -335,6 +342,37 @@ def main():
         payload = last_json(out)
         record("E01 an editor from a different engine path is NOT owned",
                field(payload, "Owned") is False, str(field(payload, "Reason", ""))[:140])
+
+        # --- E01: a foreign editor blocks a stop only when it holds a shared resource ---------------------
+        body_stop = (
+            "$c = Get-TurboMCPForeignEditorConflict -CommandLine $env:TMCPARG_COMMANDLINE "
+            "-ExecutablePath $env:TMCPARG_EXE -Project $env:TMCPARG_PROJECT -Engine $env:TMCPARG_ENGINE_ROOT; "
+            "$owned = @(); if ($env:TMCPARG_OWNED) { $owned = @([pscustomobject]@{Id=1}) }; "
+            "$d = Get-TurboMCPStopDecision -Owned $owned -Foreign @([pscustomobject]@{Id=42;Conflict=$c}); "
+            "@{Permitted=$d.Permitted;Reason=$d.Reason;Conflict=$c} | ConvertTo-Json -Compress")
+        elsewhere = work / "OtherEngine" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
+        for label, commandline, exe, owned, permitted in (
+                ("another project on another engine", '"%s" "%s"' % (elsewhere, foreign_project), elsewhere, "", True),
+                ("another project on this engine", theirs, editor_exe, "", False),
+                ("this project on another engine", '"%s" %s' % (elsewhere, repo_project), elsewhere, "", False),
+                ("an unreadable command line", "", elsewhere, "", False),
+                ("no project on the command line", '"%s"' % elsewhere, elsewhere, "", False),
+                ("a relative project path", '"%s" -Project=TurboMCPTest.uproject' % elsewhere, elsewhere, "", False),
+                ("another project on this engine, with an owned editor", theirs, editor_exe, "1", True)):
+            _rc, out = ps_json(body_stop, {"commandline": commandline, "exe": str(exe), "owned": owned,
+                                           "project": str(repo_project), "engine_root": str(engine)})
+            payload = last_json(out)
+            record("E01 stop decision for %s: %s" % (label, "permitted" if permitted else "refused"),
+                   field(payload, "Permitted") is permitted
+                   and (permitted or "pid 42" in str(field(payload, "Reason"))), out.strip()[-200:])
+
+        # No argument of the real launcher overrides that decision.
+        launcher = subprocess.run([PWSH, "-NoProfile", "-File", str(ROOT / "Tools" / "start-editor.ps1"),
+                                   "-Stop", "-StopForeignEditors"], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120)
+        record("E01 start-editor.ps1 has no flag that stops a foreign editor",
+               launcher.returncode != 0 and "RESULT: PASS" not in launcher.stdout
+               and "StopForeignEditors" in launcher.stderr, launcher.stderr.strip()[:120])
 
         # --- E02: the lease is exclusive ---------------------------------------------------------------
         body_lease = (
@@ -371,6 +409,18 @@ def main():
                    bool(field(payload, "Project")) and bool(field(payload, "Engine"))
                    and field(payload, "McpPort") == 8000 and bool(field(payload, "FixtureDir")),
                    json.dumps({k: field(payload, k) for k in ("Project", "Engine", "McpPort")})[:150])
+
+        # A reused process id: the live process is this test, which is no editor.
+        held = json.loads(staged.read_text(encoding="utf-8"))
+        held["EditorPid"] = os.getpid()
+        staged.write_text(json.dumps(held), encoding="utf-8")
+        code, out = take_lease("owner-B", repo_project)
+        record("E03 a live process that the lease recorded blocks a second owner",
+               '"State":"held-by-editor"' in out, out.strip()[-200:])
+        os.utime(staged, (0, 1000000000))
+        code, out = take_lease("owner-B", repo_project)
+        record("E03 a process that started after the lease does not hold it",
+               '"Ok":true' in out, out.strip()[-200:])
 
         staged.write_text("this is not json", encoding="utf-8")
         code, out = ps_json(            "Get-TurboMCPLeaseConflict -RepoRoot $env:TMCPARG_REPO -OwnerId 'owner-C' -Project $env:TMCPARG_PROJECT "
@@ -460,6 +510,27 @@ def main():
         code, out = ps_json(            "$t = Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT; Write-Output ('HITS:' + $t.Count)",
             {"text": setup_text})
         record("E04 setup-engine.ps1 no longer instructs a token in a URL", "HITS:0" in out, out.strip()[-140:])
+
+        # --- E07: the probe names a foreign editor of another checkout ---------------------------------
+        def probe_owner(lines, exit_code=0):
+            """owner_check of check-mcp-server.py, with the answer of its process query replaced."""
+            def query(_command, stdout, **_options):
+                stdout.write(lines)
+                return subprocess.CompletedProcess(_command, exit_code)
+            with patch.object(probe.subprocess, "run", query):
+                return probe.owner_check(str(repo_project))
+
+        spec = importlib.util.spec_from_file_location("probe", ROOT / "Tools" / "check-mcp-server.py")
+        probe = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / "Tools"))
+        spec.loader.exec_module(probe)
+        slashes = str(repo_project).replace("\\", "/").upper()
+        record("E07 the probe accepts the editor of this checkout",
+               probe_owner('12|"UnrealEditor.exe" "%s"\n' % slashes)[0] is True)
+        ok, why = probe_owner('12|"UnrealEditor.exe" "%s"\n' % foreign_project)
+        record("E07 the probe refuses the same project file name in another checkout", ok is False, why[:120])
+        ok, why = probe_owner("", exit_code=1)
+        record("E07 the probe refuses when the process query fails", ok is False, why[:120])
 
         # --- E07: the client's identity for an ambiguous mutation --------------------------------------
         client = ROOT / "Tools" / "tmcp.py"
