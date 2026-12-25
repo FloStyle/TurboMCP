@@ -7,6 +7,7 @@ support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py"
 session = Session()
 session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+failures = []
 for name in ("TurboMCP.Workflow.CollapseFunction", "TurboMCP.Workflow.CollapseFlow",
              "TurboMCP.Workflow.CollapseCycle", "TurboMCP.Workflow.CollapseNodes",
              "TurboMCP.Workflow.CollapseUndo", "TurboMCP.Workflow.CopyMembers",
@@ -14,7 +15,12 @@ for name in ("TurboMCP.Workflow.CollapseFunction", "TurboMCP.Workflow.CollapseFl
              "TurboMCP.Workflow.CollapseThreadSafe"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
-    support["parse_run_tests_report"](raw, name)
+    try:
+        support["parse_run_tests_report"](raw, name)
+    except ValueError as error:
+        failures.append(f"{name}: {error}")
+if failures:
+    raise RuntimeError("; ".join(failures))
 for toolset, mode in ((PREVIEW_TOOLSET, "Preview"), (EDIT_TOOLSET, "Edit")):
     help_text = session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"ToolsetName": toolset, "ToolName": mode + "TurboMCPGraphCollapse"})
     print(help_text)
