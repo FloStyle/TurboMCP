@@ -81,9 +81,6 @@ namespace TurboMCPTrace
 
 		/** True when the action was understood and its arguments were usable. */
 		bool bAccepted = false;
-
-		/** Why the action was refused, when it was. */
-		FString Reason;
 	};
 
 	/**
