@@ -4,7 +4,7 @@ from pathlib import Path
 from tmcp import Session
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-NAMES = ("TurboMCP.Members.FunctionRenameUsers",)
+NAMES = ("TurboMCP.Members.FunctionRenameUsers", "TurboMCP.Members.VariableDefaults")
 session = Session()
 session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})

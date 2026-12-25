@@ -104,4 +104,45 @@ bool FTurboMCPMemberRenameUsersTest::RunTest(const FString&)
     TestEqual(TEXT("The compiled property calls the new function"), Property ? Property->RepNotifyFunc : NAME_None, FName(TEXT("OnRep_Life")));
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberDefaultsTest, "TurboMCP.Members.VariableDefaults",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Source = Fixture.Make(TEXT("BP_DefaultSource"));
+    UBlueprint* Target = Fixture.Make(TEXT("BP_DefaultTarget"));
+    if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target)) return false;
+    // Property text, which the compiler does not read for these types without a conversion.
+    const FString Added = UTurboMCPEditToolset::EditTurboMCPVarsAdd(Source->GetPathName(), TEXT("Place: transform default=(Translation=(X=100,Y=2,Z=3),Scale3D=(X=2,Y=2,Z=2)), ")
+        TEXT("Offset: vector default=(X=100), Turn: rotator default=(Pitch=90), Tint: linearcolor default=(R=1,G=0.5,B=0,A=0.25), Count: int default=010, Kind: name default=Plain"));
+    AddInfo(Added);
+    if (!TestTrue(TEXT("Variables added"), Added.StartsWith(TEXT("changed")))) return false;
+    TestTrue(TEXT("Source compiles"), Compiles(Source));
+    const FString Merged = UTurboMCPEditToolset::EditTurboMCPMergeMembers(Source->GetPathName(), Target->GetPathName(), FString());
+    AddInfo(Merged);
+    TestTrue(TEXT("Members merged"), Merged.StartsWith(TEXT("edited:")));
+    TestTrue(TEXT("Target compiles"), Compiles(Target));
+    for (UBlueprint* Blueprint : {Source, Target})
+    {
+        UObject* Defaults = Blueprint->GeneratedClass->GetDefaultObject();
+        auto Value = [&]<typename T>(const TCHAR* Name, const T& Fallback)
+        {
+            const FProperty* Property = FindFProperty<FProperty>(Blueprint->GeneratedClass, Name);
+            return Property ? *Property->ContainerPtrToValuePtr<T>(Defaults) : Fallback;
+        };
+        const FTransform Place = Value(TEXT("Place"), FTransform::Identity);
+        TestEqual(Blueprint->GetName() + TEXT(" transform translation"), Place.GetTranslation(), FVector(100, 2, 3));
+        TestEqual(Blueprint->GetName() + TEXT(" transform scale"), Place.GetScale3D(), FVector(2));
+        TestEqual(Blueprint->GetName() + TEXT(" vector"), Value(TEXT("Offset"), FVector::ZeroVector), FVector(100, 0, 0));
+        TestEqual(Blueprint->GetName() + TEXT(" rotator"), Value(TEXT("Turn"), FRotator::ZeroRotator), FRotator(90, 0, 0));
+        TestEqual(Blueprint->GetName() + TEXT(" color"), Value(TEXT("Tint"), FLinearColor::Transparent), FLinearColor(1, 0.5f, 0, 0.25f));
+        TestEqual(Blueprint->GetName() + TEXT(" decimal integer"), Value(TEXT("Count"), int32(0)), 10);
+        TestEqual(Blueprint->GetName() + TEXT(" name"), Value(TEXT("Kind"), FName()), FName(TEXT("Plain")));
+    }
+    for (const TCHAR* Bad : {TEXT("Bad: vector default=(X=abc)"), TEXT("Bad: object</Script/Engine.StaticMesh> default=/Game/Typo.Typo"), TEXT("Bad: float default=1e-20")})
+        TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
+    return true;
+}
 #endif

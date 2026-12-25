@@ -8,11 +8,6 @@
 #include "TurboMCPVarsAdd.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
-#include "KismetCompilerMisc.h"
-#include "Kismet2/CompilerResultsLog.h"
-#include "Serialization/ArchiveUObject.h"
-#include "Misc/OutputDevice.h"
-#include "Internationalization/Regex.h"
 #include "UObject/UnrealType.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "TurboMCPTypeParser.h"
@@ -189,78 +184,6 @@ namespace
 			Loaded != nullptr ? *Loaded->GetClass()->GetName() : TEXT("missing object"));
 		return false;
 	}
-    struct FDefaultImportMessages : FOutputDevice
-    {
-        FString Text;
-        void Serialize(const TCHAR* Message, ELogVerbosity::Type, const FName&) override
-        {
-            if (!Text.IsEmpty()) Text += TEXT("; ");
-            Text += Message;
-        }
-    };
-
-    // Build an unlinked property in transient storage, then import the default into a
-    // temporary value. No target Blueprint or generated class is modified by validation.
-    FString ValidateVariableDefault(const FEdGraphPinType& Type, const FString& Default)
-    {
-        if (Default.IsEmpty()) return FString();
-        UScriptStruct* Scope = NewObject<UScriptStruct>(GetTransientPackage());
-        FCompilerResultsLog Messages;
-        TUniquePtr<FProperty> Property(FKismetCompilerUtilities::CreatePropertyOnScope(
-            Scope, TEXT("Value"), Type, nullptr, CPF_None, GetDefault<UEdGraphSchema_K2>(), Messages));
-        if (!Property || Messages.NumErrors > 0)
-            return TEXT("the declared type could not be represented as a variable property.");
-        // Integer import accepts globally registered enum names. Numeric variables
-        // require numeric text so an unrelated enum cannot silently choose their value.
-        if (const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get()))
-        {
-            if (!CastField<FByteProperty>(Property.Get()) || !CastField<FByteProperty>(Property.Get())->Enum)
-            {
-                const FString Pattern = Numeric->IsInteger()
-                    ? TEXT("^[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)$")
-                    : TEXT("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[fF]?$");
-                FRegexMatcher Matcher(FRegexPattern(Pattern), Default);
-                if (!Matcher.FindNext()) return TEXT("provide a numeric literal for this numeric variable, not an enum name or malformed number.");
-                if (Numeric->IsInteger())
-                {
-                    int32 Index = (Default[0] == TEXT('+') || Default[0] == TEXT('-')) ? 1 : 0;
-                    const bool Negative = Default[0] == TEXT('-');
-                    const bool Hex = Default.Mid(Index).StartsWith(TEXT("0x"), ESearchCase::IgnoreCase);
-                    if (Hex) Index += 2;
-                    const uint64 Base = Hex ? 16 : 10;
-                    uint64 Magnitude = 0;
-                    for (; Index < Default.Len(); ++Index)
-                    {
-                        const TCHAR C = FChar::ToLower(Default[Index]);
-                        const uint64 Digit = C >= TEXT('a') ? C - TEXT('a') + 10 : C - TEXT('0');
-                        if (Magnitude > (MAX_uint64 - Digit) / Base)
-                            return TEXT("integer default exceeds the supported numeric range.");
-                        Magnitude = Magnitude * Base + Digit;
-                    }
-                    if (Negative)
-                    {
-                        if (Magnitude > static_cast<uint64>(MAX_int64) + 1)
-                            return TEXT("integer default exceeds the supported numeric range.");
-                        const int64 Signed = Magnitude == static_cast<uint64>(MAX_int64) + 1 ? MIN_int64 : -static_cast<int64>(Magnitude);
-                        if (!Numeric->CanHoldValue(Signed)) return TEXT("integer default is outside the declared type's range.");
-                    }
-                    else if (!Numeric->CanHoldValue(Magnitude)) return TEXT("integer default is outside the declared type's range.");
-                }
-            }
-        }
-        FArchiveUObject Archive;
-        Property->LinkWithoutChangingOffset(Archive);
-        FDefaultConstructedPropertyElement Temporary(Property.Get());
-        FDefaultImportMessages ImportMessages;
-        const TCHAR* End = Property->ImportText_Direct(*Default, Temporary.GetObjAddress(), nullptr, PPF_None, &ImportMessages);
-        if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !ImportMessages.Text.IsEmpty())
-            return TEXT("provide complete Unreal property text with no trailing characters. ") + ImportMessages.Text;
-        if (const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get()))
-            if (Numeric->IsFloatingPoint() && !FMath::IsFinite(Numeric->GetFloatingPointPropertyValue(Temporary.GetObjAddress())))
-                return TEXT("floating-point default must be finite and fit the declared type.");
-        return FString();
-    }
-
     FString ResolveVariableTypes(const FTurboMCPVarsAdd::FPlan& InPlan, TArray<FEdGraphPinType>& ResolvedTypes)
     {
 	const int32 Added = 0;
@@ -348,11 +271,6 @@ namespace
 			}
 			else if (UEnum* Enum = Cast<UEnum>(TypeObject))
 			{
-				// THERE IS NO `GetEnumType`. The engine's library carries basic, struct,
-				// class-reference and object-reference helpers and nothing for an enum, so
-				// an enum variable's pin type is assembled directly: its category is the
-				// byte category and the enum itself is the sub-category object, which is
-				// the shape `EdGraphSchema_K2` reads back.
 				PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
 				PinType.PinSubCategoryObject = Enum;
 			}
@@ -402,9 +320,6 @@ namespace
 			}
 		}
 
-        const FString DefaultError = ValidateVariableDefault(PinType, Variable.Default);
-        if (!DefaultError.IsEmpty())
-            return FString::Printf(TEXT("'%s' has an invalid default: %s"), *Variable.Name, *DefaultError);
         ResolvedTypes.Add(PinType);
     }
 
@@ -698,6 +613,13 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 
     TArray<FEdGraphPinType> ResolvedTypes;
     OutError = ResolveVariableTypes(OutPlan, ResolvedTypes);
+    for (int32 Index = 0; OutError.IsEmpty() && Index < OutPlan.Variables.Num(); ++Index)
+    {
+        FVar& Variable = OutPlan.Variables[Index];
+        const FString DefaultError = FTurboMCPTypeParser::NormalizeDefault(ResolvedTypes[Index], Variable.Default);
+        if (!DefaultError.IsEmpty())
+            OutError = FString::Printf(TEXT("'%s' has an invalid default: %s"), *Variable.Name, *DefaultError);
+    }
     if (!OutError.IsEmpty()) { OutPlan.Variables.Reset(); return false; }
     return true;
 }

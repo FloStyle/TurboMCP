@@ -8,9 +8,66 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "Internationalization/Regex.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "KismetCompilerMisc.h"
+#include "Misc/OutputDevice.h"
+#include "Serialization/ArchiveUObject.h"
 
 namespace
 {
+	struct FDefaultImportMessages : FOutputDevice
+	{
+		FString Text;
+		void Serialize(const TCHAR* Message, ELogVerbosity::Type, const FName&) override
+		{
+			if (!Text.IsEmpty()) Text += TEXT("; ");
+			Text += Message;
+		}
+	};
+
+	/** Refuses text that the numeric importer accepts by accident, for example the name of an unrelated enum. */
+	FString CheckNumericText(const FNumericProperty* Numeric, const FString& Default)
+	{
+		// Integer import accepts globally registered enum names. Numeric variables
+		// require numeric text so an unrelated enum cannot silently choose their value.
+		if (!CastField<FByteProperty>(Numeric) || !CastField<FByteProperty>(Numeric)->Enum)
+		{
+			const FString Pattern = Numeric->IsInteger()
+				? TEXT("^[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)$")
+				: TEXT("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[fF]?$");
+			FRegexMatcher Matcher(FRegexPattern(Pattern), Default);
+			if (!Matcher.FindNext()) return TEXT("provide a numeric literal for this numeric variable, not an enum name or malformed number.");
+			if (Numeric->IsInteger())
+			{
+				int32 Index = (Default[0] == TEXT('+') || Default[0] == TEXT('-')) ? 1 : 0;
+				const bool Negative = Default[0] == TEXT('-');
+				const bool Hex = Default.Mid(Index).StartsWith(TEXT("0x"), ESearchCase::IgnoreCase);
+				if (Hex) Index += 2;
+				const uint64 Base = Hex ? 16 : 10;
+				uint64 Magnitude = 0;
+				for (; Index < Default.Len(); ++Index)
+				{
+					const TCHAR C = FChar::ToLower(Default[Index]);
+					const uint64 Digit = C >= TEXT('a') ? C - TEXT('a') + 10 : C - TEXT('0');
+					if (Magnitude > (MAX_uint64 - Digit) / Base)
+						return TEXT("integer default exceeds the supported numeric range.");
+					Magnitude = Magnitude * Base + Digit;
+				}
+				if (Negative)
+				{
+					if (Magnitude > static_cast<uint64>(MAX_int64) + 1)
+						return TEXT("integer default exceeds the supported numeric range.");
+					const int64 Signed = Magnitude == static_cast<uint64>(MAX_int64) + 1 ? MIN_int64 : -static_cast<int64>(Magnitude);
+					if (!Numeric->CanHoldValue(Signed)) return TEXT("integer default is outside the declared type's range.");
+				}
+				else if (!Numeric->CanHoldValue(Magnitude)) return TEXT("integer default is outside the declared type's range.");
+			}
+		}
+		return FString();
+	}
+
 	FString Trim(const FString& In) { return In.TrimStartAndEnd(); }
 
 	bool BracketsBalance(const FString& In, FString& OutWhy)
@@ -189,4 +246,66 @@ bool FTurboMCPTypeParser::Resolve(const FString& InType, FEdGraphPinType& OutPin
 		return true;
 	}
 	return ResolveBare(Text, OutPinType, OutWhy);
+}
+
+FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FString& InOutDefault)
+{
+	if (InOutDefault.IsEmpty()) return FString();
+	if (!Type.IsContainer() && Type.PinCategory == UEdGraphSchema_K2::PC_String) return FString();
+	if (!Type.IsContainer() && Type.PinCategory == UEdGraphSchema_K2::PC_Name)
+		return InOutDefault.Len() < NAME_SIZE ? FString()
+			: FString::Printf(TEXT("a name has at most %d characters."), NAME_SIZE - 1);
+
+	// An unlinked property in transient storage. The check changes no Blueprint, struct or generated class.
+	UScriptStruct* Scope = NewObject<UScriptStruct>(GetTransientPackage());
+	FCompilerResultsLog Messages;
+	TUniquePtr<FProperty> Property(FKismetCompilerUtilities::CreatePropertyOnScope(
+		Scope, TEXT("Value"), Type, nullptr, CPF_None, GetDefault<UEdGraphSchema_K2>(), Messages));
+	if (!Property || Messages.NumErrors > 0)
+		return TEXT("the declared type could not be represented as a variable property.");
+	const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get());
+	if (Numeric)
+	{
+		const FString NumericError = CheckNumericText(Numeric, InOutDefault);
+		if (!NumericError.IsEmpty()) return NumericError;
+	}
+	FArchiveUObject Archive;
+	Property->LinkWithoutChangingOffset(Archive);
+
+	// Two readers exist. ImportText reads the property text that the engine exports, for example (X=100).
+	// The compiler reads a default with PropertyValueFromString_Direct. For Vector, Rotator, Transform and
+	// LinearColor it reads another form, for an integer it reads a leading zero as octal, and on a failure it
+	// keeps the type default without an error. So the stored text must be a text that the compiler reads.
+	FDefaultConstructedPropertyElement Compiled(Property.Get());
+	const bool bCompilerReads = FBlueprintEditorUtils::PropertyValueFromString_Direct(
+		Property.Get(), InOutDefault, static_cast<uint8*>(Compiled.GetObjAddress()), nullptr, PPF_None);
+	const FStructProperty* Struct = CastField<FStructProperty>(Property.Get());
+	if (bCompilerReads && Struct && (Struct->Struct == TBaseStructure<FVector>::Get() || Struct->Struct == TBaseStructure<FRotator>::Get()
+		|| Struct->Struct == TBaseStructure<FTransform>::Get() || Struct->Struct == TBaseStructure<FLinearColor>::Get()))
+		return FString();
+
+	FDefaultConstructedPropertyElement Imported(Property.Get());
+	FDefaultImportMessages ImportMessages;
+	const TCHAR* End = Property->ImportText_Direct(*InOutDefault, Imported.GetObjAddress(), nullptr, PPF_None, &ImportMessages);
+	if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !ImportMessages.Text.IsEmpty())
+		return TEXT("provide complete Unreal property text with no trailing characters. ") + ImportMessages.Text;
+	if (Numeric && Numeric->IsFloatingPoint() && !FMath::IsFinite(Numeric->GetFloatingPointPropertyValue(Imported.GetObjAddress())))
+		return TEXT("floating-point default must be finite and fit the declared type.");
+	// The importer stores None for an object that it cannot find, and it reports no message.
+	if (const FObjectProperty* Object = CastField<FObjectProperty>(Property.Get());
+		Object && !Object->GetObjectPropertyValue(Imported.GetObjAddress())
+		&& InOutDefault != TEXT("None") && InOutDefault != TEXT("()"))
+		return TEXT("the referenced object was not found, or it does not have the declared class.");
+	// Text values carry localization keys that each import creates again, so equal texts do not compare equal.
+	if (bCompilerReads && (CastField<FTextProperty>(Property.Get()) || Property->Identical(Compiled.GetObjAddress(), Imported.GetObjAddress())))
+		return FString();
+
+	FString Canonical;
+	FDefaultConstructedPropertyElement ReadBack(Property.Get());
+	if (!FBlueprintEditorUtils::PropertyValueToString_Direct(Property.Get(), static_cast<const uint8*>(Imported.GetObjAddress()), Canonical, nullptr)
+		|| !FBlueprintEditorUtils::PropertyValueFromString_Direct(Property.Get(), Canonical, static_cast<uint8*>(ReadBack.GetObjAddress()), nullptr, PPF_None)
+		|| !Property->Identical(ReadBack.GetObjAddress(), Imported.GetObjAddress()))
+		return FString::Printf(TEXT("the Blueprint compiler cannot read this value exactly; the nearest text that it reads is '%s'."), *Canonical);
+	InOutDefault = MoveTemp(Canonical);
+	return FString();
 }
