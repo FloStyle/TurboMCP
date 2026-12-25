@@ -1661,9 +1661,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 };
 
 /**
- * Edit tools: make the change. Every Edit is one undo (`P4`).
- *
- * Phase 4 fills this class with the Edit half of every P/E pair.
+ * Edit tools: make the change. The help of each tool states its undo and rollback limits.
  */
 UCLASS()
 class UTurboMCPEditToolset : public UToolsetDefinition

@@ -53,9 +53,9 @@
  * `Graph->Nodes`. The same text linked a different node after the same block was inserted in a different
  * order, and nothing refused.
  *
- * WHAT THIS TEST DOES: it builds disposable Blueprints and graphs IN MEMORY, never saves them and never calls
- * `Apply`, forces the GUIDs so the collision is deterministic, and calls the production
- * `FTurboMCPGraphAppend::Plan`. The fixture is resolved through the same asset resolver a tool call uses, by
+ * WHAT THIS TEST DOES: it builds disposable Blueprints and graphs IN MEMORY and never saves them, forces the
+ * GUIDs so the collision is deterministic, and calls the production `FTurboMCPGraphAppend::Plan` and the edit
+ * tools. The fixture is resolved through the same asset resolver a tool call uses, by
  * its full object path, so the in-memory Blueprint must be addressable exactly like a loaded asset.
  *
  * WHY AN IN-MEMORY FIXTURE: a saved collision asset would be a committed binary and a fixture generator;
@@ -64,10 +64,8 @@
  * cannot collide, the package and Blueprint are marked transient, and a scoped cleanup retires only the
  * fixture's own objects on every return. The package is never added to the asset registry or saved.
  *
- * WHAT IT DOES NOT PROVE: the MCP tool text (`unchanged:`), `Apply`, compilation, saving, or a reopened
- * editor. Those are editor acceptance steps for the integrator, not claims of this file, and the test
- * records the dirty flag rather than asserting it is untouched because `Plan` builds and removes probe
- * nodes through the engine's own spawner.
+ * WHAT IT DOES NOT PROVE: saving, or a reopened editor. The test records the dirty flag of a plan and does not
+ * check it, because `Plan` builds and removes probe nodes through the engine's own spawner.
  */
 
 namespace
