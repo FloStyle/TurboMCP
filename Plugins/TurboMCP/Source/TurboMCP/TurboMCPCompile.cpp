@@ -298,6 +298,8 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
 		const TurboMCPCompileBaseline::FComparison Comparison = TurboMCPCompileBaseline::CompareAndRefresh(
 			Blueprint->GetPathName(), Blueprint->GetBlueprintGuid(), CompileLog.Messages);
+		// The compiler messages are reported from CompileLog below.
+		Capture.RemoveCompilerMessages(CompileMark, CompileErrorMark, CompileLog.Messages);
 
 		const bool bHasErrors = CompileLog.NumErrors > 0;
 		// *** THE SENTENCE BELOW WAS DECIDED BY `CompileLog` ALONE, AND `FCompilerResultsLog` CARRIES ONLY WHAT THE
