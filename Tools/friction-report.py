@@ -501,7 +501,8 @@ def to_call(record):
         if refusal is None:
             refusal = classify_result(record.get("result"), error)
     elif source == "engine":
-        if bare_name(toolset).startswith("TurboMCP"):
+        # The record of the tool that ran already counts a dispatch.
+        if bare_name(toolset).startswith("TurboMCP") or (toolset, tool) == ("(top-level)", "call_tool"):
             return None
         origin = "Engine"
         if refusal is None and error:

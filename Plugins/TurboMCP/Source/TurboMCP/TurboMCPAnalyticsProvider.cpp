@@ -18,11 +18,13 @@
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Serialization/JsonSerializer.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
 #include "TurboMCPCallLog.h"
 
 FCriticalSection FTurboMCPAnalyticsProvider::RegistryMutex;
+std::atomic<bool> FTurboMCPAnalyticsProvider::bNamesStale{ true };
 
 TMap<FString, FString>& FTurboMCPAnalyticsProvider::Registry()
 {
@@ -57,148 +59,68 @@ void FTurboMCPAnalyticsProvider::RegisterKnownName(const FString& InName)
 
 void FTurboMCPAnalyticsProvider::RegisterServedToolsetsAndTools()
 {
-	// THE ENGINE'S OWN LIST, WHICH IS THE ONLY SOURCE THAT CAN NAME AN ENGINE TOOL, AND IT CLOSES Q-10.
-	//
-	// A HAND-KEPT TABLE OF THIS PLUGIN'S TOOL NAMES CANNOT NAME AN ENGINE TOOL AT ALL, because
-	// `UToolsetRegistry` exposes no list of served toolsets or tools. That is still
-	// true of `UToolsetRegistry` — but it was the wrong place to look. `IModelContextProtocolModule
-	// ::GetTools()` returns every registered tool with its identifier, and it is exactly what the
-	// engine's own `ModelContextProtocolToolHashMappingCommandlet` uses to build the very mapping
-	// this provider needs. Reading it is strictly better than a hand-kept table: a tool added
-	// anywhere resolves without this file being touched.
-	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
-	if (Module == nullptr)
+	// Cleared first, so a registry change during this function is not lost.
+	bNamesStale = false;
+
+	// The empty prefix is the toolset of a top-level tool. The module gives no list of the meta-tools
+	// of the tool search mode, so the engine's own hash commandlet also adds them by name.
+	TSet<FString> Names = {
+		FString(), TEXT("list_toolsets"), TEXT("describe_toolsets"), TEXT("describe_tools"), TEXT("call_tool") };
+
+	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 	{
-		return;
+		for (const TSharedRef<IModelContextProtocolTool>& Tool : Module->GetTools())
+		{
+			const FString Name = Tool->GetName();
+			Names.Add(UE::ModelContextProtocol::Analytics::ParseToolsetName(Name));
+			Names.Add(Name);
+		}
 	}
 
-	TSet<FString> Names;
-	for (const TSharedRef<IModelContextProtocolTool>& Tool : Module->GetTools())
+	// In tool search mode, `call_tool` runs a toolset tool that the module does not list. The event of
+	// that tool has the hash of its full registry name, so the registry is the source of these names.
+	if (const UE::ToolsetRegistry::FToolsetRegistry* Toolsets = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
-		Names.Add(Tool->GetName());
+		Toolsets->ForEachToolset([&Names](const FString& Name, const UE::ToolsetRegistry::FToolset& Toolset)
+		{
+			Names.Add(Name);
+			Names.Append(Toolset.ListToolNames());
+		});
 	}
-
-	// THE META-TOOLS ARE NOT IN `GetTools()`, AND THAT WAS THE OTHER HALF OF Q-10.
-	//
-	// In tool-search mode `call_tool` receives the call and then emits a SECOND event for the
-	// inner tool it dispatched — measured at `ModelContextProtocolServer.cpp:887` and `:907`,
-	// where the comment says the second emission exists so per-toolset analytics for the real
-	// target stay visible. So each of this plugin's calls produced TWO lines: one for `call_tool`,
-	// whose hashes did not resolve, and one for the inner tool, whose did.
-	//
-	// `call_tool`, `list_toolsets`, `describe_toolsets` and `describe_tools`
-	// never appear in `GetTools()` because the
-	// tool-search adapter registers them, which is precisely why the engine's own commandlet adds
-	// the same three by hand (`ModelContextProtocolToolHashMappingCommandlet.cpp` lines 54-56).
-	Names.Add(TEXT("list_toolsets"));
-	Names.Add(TEXT("describe_toolsets"));
-	Names.Add(TEXT("describe_tools"));
-	Names.Add(TEXT("call_tool"));
 
 	for (const FString& Name : Names)
 	{
 		RegisterKnownName(Name);
-
-		// The TOOLSET PREFIX, through the engine's own parser, which splits at the LAST dot. A
-		// top-level tool has no dot, so its prefix is the empty string — and that empty entry is
-		// what makes `call_tool`'s own toolset resolve.
-		RegisterKnownName(UE::ModelContextProtocol::Analytics::ParseToolsetName(Name));
 	}
-
-	// THE TOOLSETS THE SERVER ACTUALLY SERVES, UNDER BOTH NAMES THEY GO BY.
-	//
-	// `GetTools()` DID NOT HELP WITH THESE, and that is measured rather than assumed: in
-	// tool-search mode it returns only the meta-tools, all with an empty toolset prefix — because in that mode the toolset's own
-	// tools are DISPATCHED THROUGH `call_tool` rather than registered. The engine says so itself in
-	// `ModelContextProtocolToolsetRegistryAdapter.h`: "In tool-search mode ... toolset tools are
-	// dispatched through call_tool without being registered."
-	//
-	// So the inner event's toolset hash is over the string the CALLER passed as `toolset_name`, and
-	// that is the bare toolset name. Measured: with `TurboMCP.TurboMCPReadToolset` registered, the
-	// event's toolset hash `025927b6f59b` did not resolve, and with the bare `TurboMCPReadToolset`
-	// it does. Both forms are registered, because a caller may pass either and the qualified form
-	// is what `describe_toolsets` reports.
-	//
-	// `UToolsetRegistry` still exposes no list of served toolsets, so these four are named — but
-	// they are the plugin's own, and `check-mcp-server.py` fails if a fifth toolset is registered
-	// without a line here, so the list cannot silently drift.
-	static const TCHAR* const OwnToolsets[] = {
-		TEXT("TurboMCPReadToolset"),
-		TEXT("TurboMCPLookToolset"),
-		TEXT("TurboMCPPreviewToolset"),
-		TEXT("TurboMCPEditToolset"),
-	};
-	for (const TCHAR* Toolset : OwnToolsets)
-	{
-		RegisterKnownName(Toolset);
-		RegisterKnownName(FString::Printf(TEXT("TurboMCP.%s"), Toolset));
-	}
-
-	// THE INNER TOOL IS HASHED OVER ITS FULL NAME, NOT ITS BARE ONE.
-	//
-	// `ModelContextProtocolServer.cpp:904` builds `ResolvedFullName` as
-	// `toolset_name + "." + tool_name` and passes THAT to `RecordToolCallEvent`, so the tool slot
-	// of an inner event holds the hash of the whole qualified string. Registering the bare tool
-	// name is not enough, and measured it was not: the slot stayed unresolved with the bare names
-	// registered and the toolsets resolved.
-	//
-	// Every combination is registered, because the `toolset_name` a caller passes may be either
-	// form and the pairing between a tool and its toolset is not discoverable here for the same
-	// reason the toolset list is not. The combinations are cheap: one hash each, once at startup.
-	static const TCHAR* const OwnToolNames[] = {
-		TEXT("ReadTurboMCPStatus"), TEXT("ReadTurboMCPToolIndex"), TEXT("ReadTurboMCPToolHelp"),
-		TEXT("ReadTurboMCPAssetSearch"), TEXT("ReadTurboMCPAssetDescribe"),
-		TEXT("ReadTurboMCPTypeFind"), TEXT("ReadTurboMCPDirtyList"),
-		TEXT("ReadTurboMCPNodeResolve"), TEXT("ReadTurboMCPNodeFind"),
-		TEXT("ReadTurboMCPGraphLoad"), TEXT("ReadTurboMCPBlueprintLoad"),
-		TEXT("ReadTurboMCPRefs"), TEXT("ReadTurboMCPRefsBatch"), TEXT("ReadTurboMCPOverrides"),
-		TEXT("ReadTurboMCPWidgetInventory"),
-		TEXT("ReadTurboMCPCommentList"), TEXT("ReadTurboMCPDataTable"),
-		TEXT("ReadTurboMCPCallLog"),
-		TEXT("LookTurboMCPLayoutReport"), TEXT("LookTurboMCPWidgetPreview"),
-		TEXT("LookTurboMCPCapture"),
-		TEXT("PreviewTurboMCPEnumAdd"), TEXT("PreviewTurboMCPVarsAdd"),
-		TEXT("PreviewTurboMCPOverrideAdd"), TEXT("PreviewTurboMCPWidgetRetarget"),
-		TEXT("EditTurboMCPCompile"), TEXT("EditTurboMCPSave"),
-		TEXT("EditTurboMCPSaveWithoutThumbnail"),
-		TEXT("EditTurboMCPEnumAdd"), TEXT("EditTurboMCPVarsAdd"),
-		TEXT("EditTurboMCPWidgetsAsVars"), TEXT("EditTurboMCPOverrideAdd"),
-		TEXT("EditTurboMCPOverrideRemove"), TEXT("EditTurboMCPFunctionAdd"),
-		TEXT("EditTurboMCPFunctionRemove"), TEXT("EditTurboMCPWidgetRetarget"),
-		TEXT("EditTurboMCPWidgetBindAdd"), TEXT("EditTurboMCPCallLog"),
-		TEXT("EditTurboMCPCallLogClear"),
-	};
-	for (const TCHAR* Tool : OwnToolNames)
-	{
-		RegisterKnownName(Tool);
-		for (const TCHAR* Toolset : OwnToolsets)
-		{
-			// The qualified form FIRST, because that is the one the server builds.
-			RegisterKnownName(FString::Printf(TEXT("TurboMCP.%s.%s"), Toolset, Tool));
-			// The bare-toolset form, which is what a caller passes as `toolset_name`.
-			RegisterKnownName(FString::Printf(TEXT("%s.%s"), Toolset, Tool));
-		}
-	}
-
-	// Registered explicitly so the entry exists even if the set above came out empty.
-	RegisterKnownName(FString());
 
 	UE_LOG(LogTurboMCP, Log,
-		TEXT("TurboMCP call log: registered %d tool identifier(s) and their toolsets for hash resolution"),
-		Names.Num());
+		TEXT("TurboMCP call log: registered %d tool and toolset name(s) for hash resolution"), Names.Num());
+}
 
-	// The identifiers are logged, bounded, because the SHAPE of an identifier is the thing that had
-	// to be discovered here. A reader of the next puzzle wants it without rebuilding.
+bool FTurboMCPAnalyticsProvider::ResolveName(const FString& InHash, FString& OutName)
+{
+	const auto Find = [&InHash, &OutName]()
 	{
-		TArray<FString> Sorted = Names.Array();
-		Sorted.Sort();
-		for (int32 Index = 0; Index < Sorted.Num() && Index < 12; ++Index)
+		FScopeLock Lock(&RegistryMutex);
+		const FString* Found = Registry().Find(InHash);
+		if (Found != nullptr)
 		{
-			UE_LOG(LogTurboMCP, Log, TEXT("  identifier[%d]: '%s' -> toolset '%s'"),
-				Index, *Sorted[Index],
-				*UE::ModelContextProtocol::Analytics::ParseToolsetName(Sorted[Index]));
+			OutName = *Found;
 		}
+		return Found != nullptr;
+	};
+	if (Find())
+	{
+		return true;
 	}
+	// The name list costs one schema of each toolset, and the registry sends one event for each toolset
+	// at startup. So the list is made again only when a name is missing after a change.
+	if (!bNamesStale || !IsInGameThread())
+	{
+		return false;
+	}
+	RegisterServedToolsetsAndTools();
+	return Find();
 }
 
 FString FTurboMCPAnalyticsProvider::AttributeValue(
@@ -221,6 +143,9 @@ namespace
 
 	/** The provider this one wrapped, kept so Uninstall can put it back. */
 	TSharedPtr<IAnalyticsProviderET, ESPMode::ThreadSafe> GWrapped;
+
+	/** The subscription that marks the known names as out of date. */
+	FDelegateHandle GRegistryChangedHandle;
 }
 
 void FTurboMCPAnalyticsProvider::Install()
@@ -247,15 +172,26 @@ void FTurboMCPAnalyticsProvider::Install()
 	Provider->Wrapped = GWrapped;
 	GInstalled = Provider;
 
-	// The names are registered BEFORE the provider is installed, so the very first event already
-	// resolves rather than being written as a hash.
-	RegisterServedToolsetsAndTools();
+	bNamesStale = true;
+	if (UE::ToolsetRegistry::FToolsetRegistry* Toolsets = UE::ToolsetRegistry::FToolsetRegistry::Get())
+	{
+		GRegistryChangedHandle = Toolsets->OnToolsetRegistered().AddStatic(&FTurboMCPAnalyticsProvider::MarkNamesStale);
+	}
 
 	Module->SetAnalyticsProvider(Provider);
 }
 
 void FTurboMCPAnalyticsProvider::Uninstall()
 {
+	if (GRegistryChangedHandle.IsValid())
+	{
+		if (UE::ToolsetRegistry::FToolsetRegistry* Toolsets = UE::ToolsetRegistry::FToolsetRegistry::Get())
+		{
+			Toolsets->OnToolsetRegistered().Remove(GRegistryChangedHandle);
+		}
+		GRegistryChangedHandle.Reset();
+	}
+
 	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
 	if (Module == nullptr || !GInstalled.IsValid())
 	{
@@ -311,21 +247,8 @@ void FTurboMCPAnalyticsProvider::RecordEvent(FString&& EventName,
 		// whether the key was FOUND, not by whether the value is empty.
 		FString ToolsetName;
 		FString ToolName;
-		bool bToolsetResolved = false;
-		bool bToolResolved = false;
-		{
-			FScopeLock Lock(&RegistryMutex);
-			if (const FString* Found = Registry().Find(ToolsetHash))
-			{
-				ToolsetName = *Found;
-				bToolsetResolved = true;
-			}
-			if (const FString* Found = Registry().Find(ToolHash))
-			{
-				ToolName = *Found;
-				bToolResolved = true;
-			}
-		}
+		const bool bToolsetResolved = ResolveName(ToolsetHash, ToolsetName);
+		const bool bToolResolved = ResolveName(ToolHash, ToolName);
 
 		if (!bToolsetResolved)
 		{

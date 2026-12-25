@@ -57,6 +57,7 @@ FTurboMCPAnalyticsProvider (engine) --/            |
 | `phase=end`, `source=plugin` | One TurboMCP call | Full detail from the recorder |
 | `phase=end`, `source=engine`, toolset is not a TurboMCP toolset | One engine call | Engine event only |
 | `phase=end`, `source=engine`, TurboMCP toolset | Skipped | The plugin record already counts the call |
+| `phase=end`, `source=engine`, `(top-level).call_tool` | Skipped | The engine writes a second record for the tool that the dispatcher ran |
 | `phase=start`, `phase=rotate` | Skipped | Not a completed call |
 
 ### 3.2 Threads and locks

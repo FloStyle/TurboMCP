@@ -104,9 +104,8 @@ void FTurboMCPModule::ShutdownModule()
 void FTurboMCPModule::RegisterToolsets()
 {
     if (!bEnabledForSession) return;
-	// A toolset can only be registered once the registry exists. IsAvailable is
-	// the engine's own check for that, and it returns false when there is no
-	// editor (for example in a commandlet), which is not an error here.
+	// A toolset can only be registered when the registry exists. IsAvailable checks only that the
+	// registry object exists, so it also returns true in a commandlet.
 	if (!UToolsetRegistry::IsAvailable())
 	{
 		UE_LOG(LogTurboMCP, Warning,
