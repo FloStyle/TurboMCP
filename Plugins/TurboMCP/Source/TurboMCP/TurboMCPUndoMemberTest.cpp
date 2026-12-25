@@ -25,9 +25,9 @@ namespace TurboMCPUndoMemberTest
 		return Found ? Found->Get() : nullptr;
 	}
 
-	void AddSelfCall(UEdGraph* Graph, const TCHAR* Function)
+	UK2Node_CallFunction* AddSelfCall(UEdGraph* Graph, const TCHAR* Function)
 	{
-		FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Graph, 300, [Function](UK2Node_CallFunction* Node)
+		return FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Graph, 300, [Function](UK2Node_CallFunction* Node)
 		{
 			Node->FunctionReference.SetSelfMember(Function);
 		});
@@ -74,7 +74,7 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	{
 		Node->VariableReference.SetLocalMember(TEXT("LocalUsed"), TEXT("Compute"), LocalGuid);
 	});
-	AddSelfCall(Owner->UbergraphPages[0], TEXT("Refresh"));
+	UK2Node_CallFunction* const Call = AddSelfCall(Owner->UbergraphPages[0], TEXT("Refresh"));
 	FKismetEditorUtilities::CompileBlueprint(Owner);
 
 	UBlueprint* const Child = Fixture.NewBlueprint(Owner->GeneratedClass, TEXT("BP_MemberChild"));
@@ -103,12 +103,18 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	Fixture.Prove(TEXT("FunctionFlags"), Source, [&] { return FTools::EditTurboMCPFunctionFlags(Asset, TEXT("Compute"), TEXT("true"), TEXT("true")); }, Asset);
 	Fixture.ProveWithFailure(TEXT("DispatcherAdd"), Source, [&] { return FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("OnScored"), TEXT("Value:int,Label:string")); }, Asset);
 	Fixture.ProveWithFailure(TEXT("FunctionAdd"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Measure"), TEXT("Value:int"), TEXT("Result:bool")); }, Asset);
+	Fixture.bCompileAfterRedo = true;
 	Fixture.ProveWithFailure(TEXT("FunctionRename"), Source, [&] { return FTools::EditTurboMCPFunctionRename(Asset, TEXT("Refresh"), TEXT("Reload")); });
+	Fixture.bCompileAfterRedo = false;
 	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh")); }, Asset);
 	// A call node without its function exists after this removal, so the add must refresh that node.
 	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"));
 	TestTrue(TEXT("The function of the call is absent: ") + Removed, Removed.StartsWith(TEXT("changed")) && !FunctionNamed(Owner, TEXT("Refresh")));
+	// The engine clears the GUID of an absent function when an undo loads its call, so start without that GUID.
+	Call->FunctionReference.SetSelfMember(TEXT("Refresh"));
+	Fixture.bCompileAfterRedo = true;
 	Fixture.ProveWithFailure(TEXT("FunctionAdd for an existing call"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Refresh")); }, Asset);
+	Fixture.bCompileAfterRedo = false;
 	TestTrue(TEXT("The removal can be undone after the add was undone"), GEditor->UndoTransaction() && FunctionNamed(Owner, TEXT("Refresh")) == Refresh);
 
 	// A string default keeps its letter case, so a different case is a different default.
