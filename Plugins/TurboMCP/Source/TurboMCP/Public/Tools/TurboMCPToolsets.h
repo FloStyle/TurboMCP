@@ -241,7 +241,7 @@ public:
 
 	/**
 	 * Search Blueprint nodes by text; may load assets, without requesting edits, compile or save.
-	 * Returns up to PageSize matches with continuation; scans at most 16 assets and 10000 nodes per call. Searches local graphs, including nested graphs when unscoped, but not inherited assets or native implementations. This is not a gameplay-tag reference search or proof of runtime execution.
+	 * Returns up to PageSize matches with continuation; scans at most 16 assets and 10000 nodes per call. Searches local graphs, including nested graphs when unscoped, but not Level Blueprints, inherited assets or native implementations. This is not a gameplay-tag reference search or proof of runtime execution.
 	 * @param Asset Blueprint path for asset scope, content folder such as /Game/UI for folder scope, or empty for project scope. With Scope auto, this value selects the scope.
 	 * @param Words Required search terms separated by whitespace, commas or pipes, e.g. Print String. Each term must match a title, function, variable, class, comment or pin name as a case-insensitive substring. A double-quoted phrase such as "Print String" is one term and matches only that phrase in one field, in all and any modes. Empty input or an unterminated quote is refused.
 	 * @param GraphName Required string; pass an empty string to search all local graphs, or one exact unique graph name such as EventGraph. Missing or ambiguous names are refused. Graph paths are not accepted selectors.
