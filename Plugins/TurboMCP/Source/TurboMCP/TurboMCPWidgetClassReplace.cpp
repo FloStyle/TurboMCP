@@ -53,6 +53,7 @@
 #include "ScopedTransaction.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
@@ -729,6 +730,72 @@ void PlanAnimations(FPlan& Plan)
 	}
 }
 
+/** Plans a designer binding whose source path goes through the variable of the widget, for example Title.Text. */
+void PlanBindingSource(FPlan& Plan, const FDelegateEditorBinding& Binding, FName Name)
+{
+	// The first segment is a member of the user widget itself.
+	const TArray<FEditorPropertyPathSegment>& Segments = Binding.SourcePath.Segments;
+	if (Segments.IsEmpty() || Segments[0].GetMemberName() != Name) return;
+	const FString Label = FString::Printf(TEXT("designer binding of %s.%s reads the widget (%s)"), *Binding.ObjectName, *Binding.PropertyName.ToString(), *Binding.SourcePath.GetDisplayText().ToString());
+	if (Segments.Num() == 1)
+		Plan.Block(IncompatibleCode, Label + TEXT(": the binding gives the widget itself, and this tool cannot check its use"));
+	else if (IsDeclaredByAncestorOf(Cast<UClass>(Segments[1].GetStruct()), Plan.NewClass))
+		Plan.Add(Label + TEXT(": kept, the new class has the same member"));
+	else
+		Plan.Block(IncompatibleCode, Label + FString::Printf(TEXT(": %s does not inherit the member %s"), *Plan.NewClass->GetName(), *Segments[1].GetMemberName().ToString()));
+}
+
+/** Plans the bindings of one Blueprint extension, for example the view bindings of a viewmodel. */
+void PlanExtension(FPlan& Plan, const UBlueprintExtension& Extension, FName Name)
+{
+	const FString Owner = Extension.GetClass()->GetName();
+	// Read by reflection: the module of an extension is optional, and an extension can name a widget and not report it.
+	int32 Named = 0;
+	int32 Whole = 0;
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(&Extension, Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+	Objects.Add(const_cast<UBlueprintExtension*>(&Extension));
+	for (const UObject* Object : Objects)
+	{
+		for (TPropertyValueIterator<FNameProperty> It(Object->GetClass(), Object); It; ++It)
+		{
+			const FNameProperty* Property = It.Key();
+			// Only these two names hold a widget name. A viewmodel field can have the name of the widget too.
+			if (Property->GetFName() != TEXT("WidgetName") && Property->GetFName() != TEXT("TargetName")) continue;
+			if (Property->GetPropertyValue(It.Value()) != Name) continue;
+			++Named;
+			// A property path of a view binding has a list of members. An empty list means the widget itself.
+			const FArrayProperty* Members = FindFProperty<FArrayProperty>(Property->GetOwnerStruct(), TEXT("Paths"));
+			if (Members == nullptr) continue;
+			const uint8* Container = static_cast<const uint8*>(It.Value()) - Property->GetOffset_ForInternal();
+			Whole += FScriptArrayHelper_InContainer(Members, Container).Num() == 0 ? 1 : 0;
+		}
+	}
+	TSet<FName> Properties;
+	TSet<FName> Functions;
+	if (const UWidgetBlueprintExtension* WidgetExtension = Cast<UWidgetBlueprintExtension>(&Extension))
+		WidgetExtension->GatherWidgetMemberReferences(Name, Plan.OldClass, Properties, Functions);
+	if (Whole > 0 || (Named > 0 && Properties.IsEmpty() && Functions.IsEmpty()))
+		Plan.Block(IncompatibleCode, FString::Printf(TEXT("extension %s names the widget %d times without a member that this tool can check"), *Owner, Whole > 0 ? Whole : Named));
+	// The extension stores the class that declares the member, so a member with the same name on another class is no match.
+	auto PlanMember = [&Plan, &Owner](FName Member, const UClass* Declaring)
+	{
+		const FString Label = FString::Printf(TEXT("extension %s uses %s"), *Owner, *Member.ToString());
+		if (IsDeclaredByAncestorOf(Declaring, Plan.NewClass)) Plan.Add(Label + TEXT(": kept, the new class inherits it"));
+		else Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s does not inherit this member of %s"), *Label, *Plan.NewClass->GetName(), *GetNameSafe(Declaring)));
+	};
+	for (const FName Member : Properties)
+	{
+		const FProperty* Property = Plan.OldClass->FindPropertyByName(Member);
+		PlanMember(Member, Property ? Property->GetOwnerClass() : nullptr);
+	}
+	for (const FName Member : Functions)
+	{
+		const UFunction* Function = Plan.OldClass->FindFunctionByName(Member);
+		PlanMember(Member, Function ? Function->GetOwnerClass() : nullptr);
+	}
+}
+
 /** Plans designer bindings, animations, navigation, desired focus and extension references. */
 void PlanDesignerReferences(FPlan& Plan)
 {
@@ -736,6 +803,7 @@ void PlanDesignerReferences(FPlan& Plan)
 	const FString NameText = Name.ToString();
 	for (const FDelegateEditorBinding& Binding : Plan.Blueprint->Bindings)
 	{
+		PlanBindingSource(Plan, Binding, Name);
 		if (Binding.ObjectName != NameText) continue;
 		// A property binding sets the delegate <Property>Delegate; an event binding sets the delegate <Property>.
 		const FName Bindable(*(Binding.PropertyName.ToString() + TEXT("Delegate")));
@@ -744,6 +812,9 @@ void PlanDesignerReferences(FPlan& Plan)
 		const FDelegateProperty* NewDelegate = OldDelegate ? FindFProperty<FDelegateProperty>(Plan.NewClass, OldDelegate->GetFName()) : nullptr;
 		const FString Label = FString::Printf(TEXT("designer binding %s -> %s"), *Binding.PropertyName.ToString(),
 			Binding.FunctionName.IsNone() ? *Binding.SourcePath.GetDisplayText().ToString() : *Binding.FunctionName.ToString());
+		// The line shows the display text only. The token needs the kind, the guid and the full source path.
+		FDelegateEditorBinding::StaticStruct()->ExportText(Plan.State, &Binding, nullptr, nullptr, PPF_None, nullptr);
+		Plan.State += TEXT("\n");
 		if (NewDelegate != nullptr && NewDelegate->SameType(OldDelegate))
 			Plan.Add(Label + TEXT(": kept, the new class has the same bindable delegate"));
 		else
@@ -751,41 +822,22 @@ void PlanDesignerReferences(FPlan& Plan)
 	}
 	PlanAnimations(Plan);
 	int32 Navigation = 0;
-	Plan.Blueprint->WidgetTree->ForEachWidget([&Navigation, Name](UWidget* Item)
+	Plan.Blueprint->WidgetTree->ForEachWidget([&Plan, &Navigation, Name](UWidget* Item)
 	{
 		if (Item->Navigation == nullptr) return;
 		for (const FWidgetNavigationData* Rule : {&Item->Navigation->Up, &Item->Navigation->Down, &Item->Navigation->Left,
 			&Item->Navigation->Right, &Item->Navigation->Next, &Item->Navigation->Previous})
 		{
-			if (Rule->Rule == EUINavigationRule::Explicit && Rule->WidgetToFocus == Name) ++Navigation;
+			if (Rule->Rule != EUINavigationRule::Explicit || Rule->WidgetToFocus != Name) continue;
+			++Navigation;
+			Plan.State += TEXT("navigation ") + Item->GetName() + TEXT("\n");
 		}
 	});
 	if (Navigation > 0) Plan.Add(FString::Printf(TEXT("explicit navigation rules that name the widget: %d, kept by name"), Navigation));
 	const UUserWidget* Defaults = Plan.Blueprint->GeneratedClass ? Cast<UUserWidget>(Plan.Blueprint->GeneratedClass->GetDefaultObject(false)) : nullptr;
 	if (Defaults != nullptr && Defaults->GetDesiredFocusWidgetName() == Name) Plan.Add(TEXT("desired focus widget: kept by name"));
 	for (const TObjectPtr<UBlueprintExtension>& Extension : Plan.Blueprint->GetExtensions())
-	{
-		const UWidgetBlueprintExtension* WidgetExtension = Cast<UWidgetBlueprintExtension>(Extension);
-		if (WidgetExtension == nullptr) continue;
-		TSet<FName> Properties;
-		TSet<FName> Functions;
-		WidgetExtension->GatherWidgetMemberReferences(Name, Plan.OldClass, Properties, Functions);
-		const FString Owner = WidgetExtension->GetClass()->GetName();
-		for (const FName Member : Properties)
-		{
-			const FProperty* Property = Plan.OldClass->FindPropertyByName(Member);
-			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
-			if (Why.IsEmpty()) Plan.Add(FString::Printf(TEXT("extension %s uses %s: kept by name, check it with a compile"), *Owner, *Member.ToString()));
-			else Plan.Block(IncompatibleCode, FString::Printf(TEXT("extension %s uses %s: %s"), *Owner, *Member.ToString(), *Why));
-		}
-		for (const FName Member : Functions)
-		{
-			const UFunction* Function = Plan.OldClass->FindFunctionByName(Member);
-			const FString Why = WhyFunctionDiffers(Function, Plan.NewClass);
-			if (Why.IsEmpty()) Plan.Add(FString::Printf(TEXT("extension %s calls %s: kept by name, check it with a compile"), *Owner, *Member.ToString()));
-			else Plan.Block(IncompatibleCode, FString::Printf(TEXT("extension %s calls %s: %s"), *Owner, *Member.ToString(), *Why));
-		}
-	}
+		if (Extension != nullptr) PlanExtension(Plan, *Extension, Name);
 }
 
 /** Blocks a view that game code fills at run time when the new class has no such view. The tool never invents a migration of its data. */

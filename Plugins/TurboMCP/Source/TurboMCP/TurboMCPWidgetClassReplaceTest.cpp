@@ -47,6 +47,7 @@
 #include "TurboMCPWidgetOps.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintExtension.h"
 #if TURBOMCP_UE59_OR_LATER
 #include "Dom/JsonObject.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -799,6 +800,96 @@ bool FTurboMCPWidgetClassReplaceDataViewTest::RunTest(const FString& Parameters)
 	const FString SameFamily = Fixture.Preview(TEXT("Items"), TEXT("/Script/UMG.TileView"));
 	AddInfo(SameFamily);
 	TestTrue(TEXT("A list into a tile view is planned"), SameFamily.StartsWith(TEXT("preview:")));
+	return !HasAnyErrors();
+}
+
+// Designer property bindings, binding functions and the bindings of a viewmodel extension.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceBindingTest,
+	"TurboMCP.Widget.ClassReplaceBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceBindingTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.Root)) return false;
+	Fixture.Place<UTextBlock>(TEXT("Title"), true);
+	Fixture.Place<UTextBlock>(TEXT("Header"), true);
+	Fixture.Place<UTextBlock>(TEXT("Mirror"), true);
+	Fixture.Compile();
+	const FString EditableText = TEXT("/Script/UMG.EditableText");
+	auto Bind = [&Fixture](const TCHAR* Widget, const TCHAR* Property) -> FDelegateEditorBinding&
+	{
+		FDelegateEditorBinding& Binding = Fixture.BP->Bindings.AddDefaulted_GetRef();
+		Binding.ObjectName = Widget;
+		Binding.PropertyName = Property;
+		Binding.Kind = EBindingKind::Function;
+		return Binding;
+	};
+
+	// The binding function is found by name. The property decides: the new class must have the same bindable delegate.
+	Bind(TEXT("Title"), TEXT("Text")).FunctionName = TEXT("GetTitleText");
+	const FString Kept = Fixture.Preview(TEXT("Title"), EditableText);
+	AddInfo(Kept);
+	TestTrue(TEXT("A binding function is kept"), Kept.StartsWith(TEXT("preview:")) && Kept.Contains(TEXT("designer binding Text -> GetTitleText: kept")));
+	Fixture.BP->Bindings.Last().Kind = EBindingKind::Property;
+	TestTrue(TEXT("Another binding kind makes the token stale"), HasCode(UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Fixture.Asset, TEXT("Title"), EditableText, TokenOf(Kept)), TEXT("stale_preview")));
+	Fixture.BP->Bindings.Last().Kind = EBindingKind::Function;
+	Bind(TEXT("Title"), TEXT("ColorAndOpacity")).FunctionName = TEXT("GetTitleColor");
+	const FString Lost = Fixture.Preview(TEXT("Title"), EditableText);
+	AddInfo(Lost);
+	TestTrue(TEXT("A binding function without a bindable property refuses"), Lost.StartsWith(TEXT("refused:")) && Lost.Contains(TEXT("designer binding ColorAndOpacity -> GetTitleColor"))
+		&& HasCode(Lost, TEXT("widget_class_incompatible")));
+	Fixture.BP->Bindings.Reset();
+
+	// A property binding of another widget that reads a member of the replaced widget.
+	const FProperty* TitleVariable = Fixture.BP->SkeletonGeneratedClass->FindPropertyByName(TEXT("Title"));
+	if (!TestNotNull(TEXT("Title variable"), TitleVariable)) return false;
+	auto Read = [&](const TCHAR* Member)
+	{
+		TArray<FFieldVariant> Chain;
+		Chain.Add(FFieldVariant(TitleVariable));
+		Chain.Add(FFieldVariant(UTextBlock::StaticClass()->FindPropertyByName(Member)));
+		return FEditorPropertyPath(Chain);
+	};
+	FDelegateEditorBinding& Mirror = Bind(TEXT("Mirror"), TEXT("Text"));
+	Mirror.Kind = EBindingKind::Property;
+	Mirror.SourcePath = Read(TEXT("Text"));
+	const FString LostMember = Fixture.Preview(TEXT("Title"), EditableText);
+	AddInfo(LostMember);
+	TestTrue(TEXT("A binding that reads a member of the old class refuses"), LostMember.StartsWith(TEXT("refused:")) && LostMember.Contains(TEXT("designer binding of Mirror.Text reads the widget"))
+		&& LostMember.Contains(TEXT("does not inherit the member Text")));
+	Mirror.SourcePath = Read(TEXT("ToolTipText"));
+	const FString KeptMember = Fixture.Preview(TEXT("Title"), EditableText);
+	TestTrue(TEXT("A binding that reads an inherited member is kept"), KeptMember.StartsWith(TEXT("preview:")) && KeptMember.Contains(TEXT("designer binding of Mirror.Text reads the widget")));
+	Fixture.BP->Bindings.Reset();
+
+	// The viewmodel module is optional for the plugin, so the fixture uses reflection. The test project loads the module.
+	UClass* ExtensionClass = LoadClass<UWidgetBlueprintExtension>(nullptr, TEXT("/Script/ModelViewViewModelBlueprint.MVVMWidgetBlueprintExtension_View"));
+	UClass* ViewClass = LoadClass<UObject>(nullptr, TEXT("/Script/ModelViewViewModelBlueprint.MVVMBlueprintView"));
+	const FObjectProperty* ViewProperty = ExtensionClass ? FindFProperty<FObjectProperty>(ExtensionClass, TEXT("BlueprintView")) : nullptr;
+	const FProperty* ViewBindings = ViewClass ? ViewClass->FindPropertyByName(TEXT("Bindings")) : nullptr;
+	if (!TestTrue(TEXT("The viewmodel editor module is loaded"), ViewProperty && ViewBindings)) return false;
+	UWidgetBlueprintExtension* Extension = UWidgetBlueprintExtension::RequestExtension(Fixture.BP, ExtensionClass);
+	UObject* View = NewObject<UObject>(Extension, ViewClass, NAME_None, RF_Transactional);
+	ViewProperty->SetObjectPropertyValue_InContainer(Extension, View);
+	auto ViewPath = [&](const TCHAR* Paths)
+	{
+		const FString Text = FString::Printf(TEXT("((SourcePath=(%sWidgetName=\"Title\",Source=Widget)))"), Paths);
+		return ViewBindings->ImportText_InContainer(*Text, View, View, PPF_None) != nullptr;
+	};
+	TestTrue(TEXT("Viewmodel fixture"), ViewPath(TEXT("Paths=((BindingReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/UMG.Widget'\",MemberName=\"RenderOpacity\"),BindingKind=Property)),")));
+	const FString KeptView = Fixture.Preview(TEXT("Title"), EditableText);
+	AddInfo(KeptView);
+	TestTrue(TEXT("A viewmodel binding of an inherited member is kept"), KeptView.StartsWith(TEXT("preview:")) && KeptView.Contains(TEXT("uses RenderOpacity: kept")));
+	TestTrue(TEXT("Viewmodel fixture"), ViewPath(TEXT("Paths=((BindingReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/UMG.TextBlock'\",MemberName=\"Text\"),BindingKind=Property)),")));
+	const FString LostView = Fixture.Preview(TEXT("Title"), EditableText);
+	AddInfo(LostView);
+	TestTrue(TEXT("A viewmodel binding of a member of the old class refuses"), LostView.StartsWith(TEXT("refused:")) && LostView.Contains(TEXT("MVVMWidgetBlueprintExtension_View uses Text")));
+	TestTrue(TEXT("A changed viewmodel binding makes the token stale"), TokenOf(KeptView).Len() == 32
+		&& UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(Fixture.Asset, TEXT("Title"), EditableText, TokenOf(KeptView)).StartsWith(TEXT("refused:")));
+	TestTrue(TEXT("Viewmodel fixture"), ViewPath(TEXT("")));
+	const FString WholeWidget = Fixture.Preview(TEXT("Title"), EditableText);
+	TestTrue(TEXT("A viewmodel binding of the widget itself refuses"), WholeWidget.StartsWith(TEXT("refused:")) && WholeWidget.Contains(TEXT("names the widget 1 times")));
 	return !HasAnyErrors();
 }
 #endif
