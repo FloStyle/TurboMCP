@@ -25,6 +25,7 @@
 #include "Misc/ScopeExit.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGraphRefactorFailureTest,
@@ -36,20 +37,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGraphRefactorFailureTest,
 // engine writes derived state in them during the undo.
 bool FTurboMCPGraphRefactorFailureTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* const Package = CreatePackage(*(TEXT("/Game/Tests/RefactorFailure_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* const Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("RefactorFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPRefactorTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FTurboMCPSourceSnapshot::bFailNextEditForTest = false;
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        // The undo buffer keeps the Create Event node. Do not mark the Blueprint as garbage: the garbage collector then
-        // clears the owner of the skeleton class, and the engine stops on it when it looks at each such node.
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-    };
+    ON_SCOPE_EXIT { FTurboMCPSourceSnapshot::bFailNextEditForTest = false; };
     for (const TCHAR* const Name : {TEXT("FirstHandler"), TEXT("SecondHandler")})
     {
         UEdGraph* const Function = FBlueprintEditorUtils::CreateNewGraph(Blueprint, FName(Name), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());

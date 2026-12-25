@@ -112,6 +112,12 @@ TArray<UPackage*> FTurboMCPTestAssets::NewPackages() const
 
 FTurboMCPTestAssets::~FTurboMCPTestAssets()
 {
+	// The undo buffer keeps the nodes of a released Blueprint alive. The engine stops on such a Create Event node when the
+	// collector has cleared the owner of its skeleton class. An empty list still resets, for a test that releases its own assets.
+	if (GEditor != nullptr && !GEditor->IsTransactionActive())
+	{
+		GEditor->ResetTransaction(NSLOCTEXT("TurboMCP", "ReleaseTestAssets", "Release the assets of a test"));
+	}
 	UAssetEditorSubsystem* const Editors = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
 	for (UPackage* Package : NewPackages())
 	{
