@@ -8,7 +8,7 @@
 #include "TurboMCPFunction.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "ScopedTransaction.h"
 #include "TurboMCPBlueprintRead.h"
 
@@ -532,7 +532,7 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
         if (!Graph->bAllowDeletion)
             return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: function '%s' is protected against deletion; no graph was removed; save=not_requested"), *Graph->GetName()));
         const FString RemovedGraph = Graph->GetName();
-		const bool bWasDirty = Blueprint->GetOutermost()->IsDirty();
+		const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 		const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveFunction", "TurboMCP remove function"), nullptr);
 		Blueprint->Modify();
 		Graph->Modify();
@@ -544,13 +544,10 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
         bool bStillPresent = Blueprint->FunctionGraphs.Contains(Graph);
         for (UEdGraph* Candidate : Blueprint->FunctionGraphs)
             if (Candidate && NameMatches(Candidate->GetFName(), Wanted)) bStillPresent = true;
-        if (bStillPresent)
-        {
-            if (!FTurboMCPRollback::EndAndUndoActiveTransaction())
-                return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: function removal did not remove '%s', and the rollback failed; inspect the graph before retrying; save=not_requested"), *Wanted), ETurboMCPResultRollback::Failed);
-            Blueprint->GetOutermost()->SetDirtyFlag(bWasDirty);
-            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("unchanged: Unreal did not remove function '%s'; the edit was rolled back; save=not_requested"), *Wanted), ETurboMCPResultRollback::Complete);
-        }
+        FString Failure;
+        if (bStillPresent) Failure = FString::Printf(TEXT("Unreal did not remove function '%s'."), *Wanted);
+        if (bStillPresent || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+            return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 		const FNameCheck AfterCheck = CheckName(Blueprint, Wanted);
 
 		FString Out = FString::Printf(TEXT("changed: removed function '%s' from %s"),
