@@ -6,6 +6,8 @@ from tmcp import Session
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NAMES = (
     "TurboMCP.GraphLinks.Relink",
+    "TurboMCP.GraphLinks.SwapNextToMacro",
+    "TurboMCP.GraphLinks.SwapNextToSplitMacro",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
 )
 session = Session()
