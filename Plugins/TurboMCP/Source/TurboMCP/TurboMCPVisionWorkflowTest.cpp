@@ -563,6 +563,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  auto* CopiedPanel=Cast<UCanvasPanel>(WidgetTarget->WidgetTree->FindWidget(Subtree->GetFName()));
  if(CopiedPanel){TestEqual(TEXT("All ten child widgets copied"),CopiedPanel->GetChildrenCount(),10);auto* RootSlot=Cast<UCanvasPanelSlot>(CopiedPanel->Slot);if(RootSlot){TestEqual(TEXT("Subtree root position preserved"),RootSlot->GetPosition(),SubtreeSlot->GetPosition());TestEqual(TEXT("Subtree root size preserved"),RootSlot->GetSize(),SubtreeSlot->GetSize());}}
  TestNotNull(TEXT("Subtree panel exists"),CopiedPanel);
+ WidgetTarget->WidgetTree->ForEachWidget([&](UWidget* W){TestTrue(TEXT("Copied tree keeps a variable GUID for ")+W->GetName(),WidgetTarget->WidgetVariableNameToGuidMap.Contains(W->GetFName()));});
  auto* CopiedLabel=Cast<UTextBlock>(WidgetTarget->WidgetTree->FindWidget(Label->GetFName()));
  if(TestNotNull(TEXT("Copied label"),CopiedLabel)){
   TestTrue(TEXT("Copied root belongs to target tree"),CopiedLabel->GetOuter()==WidgetTarget->WidgetTree);
@@ -733,10 +734,16 @@ bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
 {
  const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
  UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetReference_") + Suffix));
- ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
  UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
   BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("Reference"), false);
  if (!TestNotNull(TEXT("Disposable Widget Blueprint"), BP)) return false;
+ ON_SCOPE_EXIT
+ {
+  // A dirty fixture stays loaded, and the next play session compiles it and reports its missing widget GUIDs.
+  BP->ClearFlags(RF_Public | RF_Standalone);
+  BP->MarkAsGarbage();
+  Package->SetDirtyFlag(false);
+ };
  UCanvasPanel* Root = Cast<UCanvasPanel>(BP->WidgetTree->RootWidget);
  if (!TestNotNull(TEXT("Disposable canvas"), Root)) return false;
  UImage* Image = BP->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ReferenceImage"));

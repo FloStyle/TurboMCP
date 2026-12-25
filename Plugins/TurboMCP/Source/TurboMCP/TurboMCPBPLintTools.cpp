@@ -10,6 +10,7 @@
 #include "Containers/UnrealString.h"
 
 #include "TurboMCPBPLint.h"
+#include "TurboMCPResult.h"
 
 // Discover check names without loading assets, or report each requested Blueprint separately.
 FString UTurboMCPReadToolset::ReadTurboMCPBPLint(
@@ -74,6 +75,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPBPLint(
 	FString Out;
 	int32 Linted = 0;
 	TArray<FString> Refused;
+	ETurboMCPRefusal FirstRefusal = ETurboMCPRefusal::None;
 
 	for (FString& One : Requested)
 	{
@@ -87,6 +89,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPBPLint(
 			// REFUSED BY NAME, AND THE REFUSAL IS KEPT rather than turning the whole call into an error:
 			// an agent that asked about five Blueprints and got one wrong should still learn about the other
 			// four, and `P1` says the empty answer states its reason.
+			if (Refused.IsEmpty()) { FirstRefusal = TurboMCPRefusal::FromRefusalText(Error); }
 			Refused.Add(FString::Printf(TEXT("%s: %s"), *Name, *Error));
 			continue;
 		}
@@ -112,5 +115,6 @@ FString UTurboMCPReadToolset::ReadTurboMCPBPLint(
 			TEXT("error: no asset could be linted.\n%s"), *Out.TrimStartAndEnd());
 	}
 
-	return Refused.Num() > 0 ? TEXT("partial: Some requested assets could not be linted.\n") + Out : Out;
+	return Refused.Num() == 0 ? Out : TurboMCPPartial(FirstRefusal,
+		TEXT("partial: Some requested assets could not be linted.\n") + Out, /*bChanged=*/false);
 }

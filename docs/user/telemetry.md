@@ -139,6 +139,10 @@ a `refusal` key with one code: `policy`, `play_session`, `foreign_transaction`, 
 `engine_error` or `other`. The human text of the refusal does not change. Many tools do not write a
 result line yet; their refusals count as `other`.
 
+An answer that starts with `partial:` also ends with a result line. When the rest of the work was not
+possible, the outcome is `partial` and the `code` key holds one of the same codes. When a write
+stopped or is not verified, the line carries the `refusal` key.
+
 ## Limits
 
 * When no engine telemetry session runs, TurboMCP drops each window and counts the drops in

@@ -4924,7 +4924,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 
 	if (InPlan.UnreachableCount > 0)
 	{
-		Lines.Add(FString::Printf(TEXT("unreachable: %d node(s) are NOT moved, because disconnected groups are left where they are. R-GRAPH-DEAD removes them."), InPlan.UnreachableCount));
+		Lines.Add(FString::Printf(TEXT("unreachable: %d node(s) are NOT moved, because disconnected groups are left where they are. EditTurboMCPGraphDead removes them."), InPlan.UnreachableCount));
 	}
 
 	// `Plan` refuses before reaching this point unless the graph panel has measured every outline.

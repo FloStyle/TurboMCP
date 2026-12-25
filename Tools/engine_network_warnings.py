@@ -1,11 +1,12 @@
 # Copyright (c) 2026 FloStyle
 # SPDX-License-Identifier: MPL-2.0
-"""Separate one known engine network warning from the warnings that a suite must report.
+"""Separate two known engine network warnings from the warnings that a suite must report.
 
 The engine sends its own analytics to datarouter.ol.epicgames.com. When the machine cannot resolve
-that host, LogHttp prints several warnings for the one failed request. The game and TurboMCP did
-nothing wrong, and a suite cannot prevent the request. Every other warning stays unexpected: another
-host, another error, or a request that the text shows only in part.
+that host, LogHttp prints several warnings for the one failed request. The editor Home Screen also
+checks the connection after a start (SHomeScreen.cpp), and LogHttp prints one warning when that check
+times out. The game and TurboMCP did nothing wrong, and a suite cannot prevent the requests. Every
+other warning stays unexpected: another URL, another error, or a request that the text shows only in part.
 """
 import re
 
@@ -14,6 +15,8 @@ FAILED = re.compile(r"(?:LogHttp: )?([0-9A-Fa-f]{8,16}): request failed, libcurl
 DETAIL = re.compile(r"(?:LogHttp: )?([0-9A-Fa-f]{8,16}): libcurl info message cache \d+ \(.*\)")
 DONE = re.compile(r"(?:LogHttp: )?([0-9A-Fa-f]{8,16}) [A-Z]+ (\S+) completed with reason '(\w+)' after [\d.]+s")
 RESOLVE_ERROR = "6"  # CURLE_COULDNT_RESOLVE_HOST
+HOME_SCREEN_TIMEOUT = re.compile(
+    r"LogHttp: HTTP request timed out after [0-9]+\.[0-9]{2} seconds URL=https://www\.google\.com/generate_204")
 
 TOTALS = re.compile(r"(\d+) warning\(s\) and (\d+) error\(s\) in the window")
 CATEGORY = re.compile(r"  (\w+): \d+ warning\(s\), \d+ error\(s\)")
@@ -21,10 +24,13 @@ LISTED = "      warn  "
 
 
 def unexpected_warnings(warnings):
-    """The warnings that are not part of a telemetry request that failed to resolve its host."""
+    """The warnings that are neither a telemetry request without its host nor a Home Screen timeout."""
     unexpected = set(range(len(warnings)))
     requests = {}
     for index, text in enumerate(warnings):
+        if HOME_SCREEN_TIMEOUT.fullmatch(text):
+            unexpected.discard(index)
+            continue
         match = FAILED.fullmatch(text)
         if match:
             # The engine can use the address of a finished request again, so each failure starts a group.

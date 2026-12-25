@@ -125,7 +125,7 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
     const bool UndoSucceeded = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
     if (!UndoSucceeded) TurboMCPTransactionGuard::NoteHostUndo();
-    return UndoSucceeded
+    return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, UndoSucceeded
         ? TEXT("partial: pin default read-back failed; undo succeeded but restoration was not verified; inspect the Blueprint before saving or retrying; rollback=not_confirmed; save=not_requested")
-        : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested");
+        : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested"), ETurboMCPResultRollback::Failed);
 }

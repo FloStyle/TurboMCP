@@ -9,7 +9,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -472,6 +472,10 @@ bool FTurboMCPGraphSwapCall::Apply(const FPlan& InPlan, FString& OutReport, FStr
 	}
     if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
     { OutReport.Empty(); OutError = TEXT("unchanged: swap requires an idle editor outside an active transaction"); return false; }
+    FTurboMCPAssetResolver::FResolved Resolved;
+    UBlueprint* Blueprint = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved).IsEmpty() ? LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath) : nullptr;
+    if (!Blueprint) { OutReport.Empty(); OutError = TEXT("swap Blueprint could not be loaded"); return false; }
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint, TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.GraphName));
     TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, FText::FromString(TEXT("TurboMCP swap call node")), nullptr);
 	FApplyContext Context;
 	if (!ApplyCore(InPlan, Context, OutReport, OutError))
@@ -479,13 +483,7 @@ bool FTurboMCPGraphSwapCall::Apply(const FPlan& InPlan, FString& OutReport, FStr
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
         const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
         Transaction.Reset();
-        const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
-        const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-        const bool Undone = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-        if (!Undone) TurboMCPTransactionGuard::NoteHostUndo();
-        // A successful undo call does not verify properties, callbacks or dirty state.
-        OutError = (Undone ? TEXT("partial: rollback=applied; restoration=unverified; ") : TEXT("partial: rollback=not_confirmed; restoration=unverified; ")) + OutError
-            + TEXT("\nInspect the asset before retrying or saving; compile=not_run; save=not_requested.");
+        OutError += TEXT("\n") + Snapshot.FailureStatus(FTurboMCPRollback::UndoEndedTransaction(OwnedId));
         OutReport.Empty();
 		return false;
 	}

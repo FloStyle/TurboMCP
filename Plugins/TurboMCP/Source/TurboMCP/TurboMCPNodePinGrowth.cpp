@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphScratch.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
@@ -114,7 +115,8 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     if (!Grow(BP,Node,Desired,Added))
     {
         const bool Undone=FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return Undone?TEXT("error: pin growth failed; undo requested. Inspect the graph before retrying; restoration is not verified."):TEXT("partial: pin growth failed and undo failed. Inspect the graph; do not save blindly.");
+        return Undone?TEXT("error: pin growth failed; undo requested. Inspect the graph before retrying; restoration is not verified."):TurboMCPFail(ETurboMCPRefusal::EngineError,
+            TEXT("partial: pin growth failed and undo failed. Inspect the graph; do not save blindly."), ETurboMCPResultRollback::Failed);
     }
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
     Graph->NotifyGraphChanged();
