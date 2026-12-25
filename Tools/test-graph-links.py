@@ -14,6 +14,7 @@ NAMES = (
     "TurboMCP.GraphLiterals.Case",
     "TurboMCP.GraphLiterals.NamedNode",
     "TurboMCP.GraphLiterals.AppendOnExistingNode",
+    "TurboMCP.GraphLiterals.SplitPin",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
 )
 session = Session()
