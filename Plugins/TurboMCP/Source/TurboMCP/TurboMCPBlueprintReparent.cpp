@@ -7,6 +7,8 @@
 #include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPLogCapture.h"
@@ -70,6 +72,11 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
     for (const FBPVariableDescription& Variable:BP->NewVariables)
         if (FindFProperty<FProperty>(Parent,Variable.VarName))
             return Refuse(TEXT("Owned variable conflicts with a new inherited property: ")+Variable.VarName.ToString());
+    if (BP->SimpleConstructionScript)
+        for (const USCS_Node* Node:BP->SimpleConstructionScript->GetAllNodes())
+            // The engine removes the default root of the child when the parent has a root, so this name is no conflict.
+            if (Node && Node!=BP->SimpleConstructionScript->GetDefaultSceneRootNode() && FindFProperty<FProperty>(Parent,Node->GetVariableName()))
+                return Refuse(TEXT("Owned component conflicts with a new inherited property: ")+Node->GetVariableName().ToString());
     for (const FBPInterfaceDescription& Interface:BP->ImplementedInterfaces)
         if (Interface.Interface && Parent->ImplementsInterface(Interface.Interface))
             return Refuse(TEXT("NewParent already implements an owned interface: ")+Interface.Interface->GetPathName());

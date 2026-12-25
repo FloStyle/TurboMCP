@@ -286,3 +286,14 @@ FString TurboMCPFail(ETurboMCPRefusal Code, const FString& Body, ETurboMCPResult
 	Result.OperationId = FTurboMCPResult::NewOperationId();
 	return Result.AppendTo(Body);
 }
+
+FString TurboMCPPartial(ETurboMCPRefusal Code, const FString& Body, bool bChanged)
+{
+	FTurboMCPResult Result;
+	Result.Outcome = ETurboMCPResultOutcome::Partial;
+	Result.Code = TurboMCPRefusal::ToToken(Code);
+	Result.SetChanged(bChanged);
+	Result.bComplete = false;
+	Result.OperationId = FTurboMCPResult::NewOperationId();
+	return Result.AppendTo(Body);
+}

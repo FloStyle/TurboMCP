@@ -62,9 +62,6 @@ public:
 		/** The guess, as written. */
 		FString Guess;
 
-		/** True when the caller supplied a node type id rather than plain words. */
-		bool bLooksLikeTypeId = false;
-
 		/** The matches, best first, capped at the caller's limit. */
 		TArray<FMatch> Matches;
 
@@ -91,14 +88,6 @@ public:
 	static TArray<FString> AvailableTypeIds(UBlueprint* InBlueprint, UEdGraph* InGraph);
 
 	/**
-	 * The ID of a node type, in the form `TurboMCPNodeId::GetNodeTypeId` produces.
-	 *
-	 * Exposed so `P-NODE-PINS` can label the node it built with the id the caller gave, and so
-	 * a test can compare the two generators rather than trust that they agree.
-	 */
-	static FString CanonicalIdOf(const UEdGraphNode* InNode);
-
-	/**
 	 * Builds a node of this type in a THROWAWAY graph and returns it, or null.
 	 *
 	 * The node is created in a transient graph, so the real graph's node count does not change
@@ -123,8 +112,6 @@ public:
 		Spawned,
 		/** No node type in this graph has that id. */
 		NoSuchTypeId,
-		/** The id exists but the engine's action filter rejects it HERE. */
-		FilteredOut,
 		/** The id matched and passed the filter, but the spawner declined to build. */
 		SpawnerDeclined,
 	};
@@ -225,12 +212,6 @@ public:
 		 * `UK2Node_LatentGameplayNode`, so the class ancestry is what is asked.
 		 */
 		bool bLatent = false;
-
-		/** True when this graph kind accepts the node. */
-		bool bAllowedHere = true;
-
-		/** Why it is not allowed here, when it is not. */
-		FString DisallowedReason;
 	};
 
 	/** Builds the node in a transient graph, reads its pins, and never touches the real graph. */

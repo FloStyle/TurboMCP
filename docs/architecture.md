@@ -120,27 +120,30 @@ Complete migration and consistency tests for every exposed TurboMCP tool before 
 
 ## ARC03 — Mutation coordination
 
-Use one plugin-local coordinator for asset edits.
-The coordinator runs engine mutations on the game thread.
-It owns readiness checks, transaction lifetime, compile verification, rollback, and result construction.
+No coordinator class exists. Each edit path uses the same three parts:
+
+- `TurboMCPTransactionGuard` tells if other work holds a transaction, gives the transaction context, and handles a host undo capture.
+- `FScopedTransaction` opens the one owned transaction of the edit.
+- `FTurboMCPRollback` ends and undoes the owned transaction after a failure.
+
+Tool calls run on the game thread, one after the other. An open transaction is the only mutation guard: an edit that finds one refuses.
+Each edit path checks readiness, verifies its change and builds its result.
 Family-specific cores own validation and the actual object changes.
 
 Use this sequence:
 
-1. Acquire the plugin mutation guard without blocking another request indefinitely.
-2. Resolve every target unambiguously.
-3. Reject PIE, simulation, shutdown, conflicting compilation, or an unrelated active transaction.
-4. Validate the complete request without changing the live asset.
-5. Capture the current fingerprint and initial dirty state.
-6. Require an appropriate compile baseline for compilable assets.
-7. Start one owned editor transaction.
-8. Call Modify on every participating object before its first mutation.
-9. Apply the family core.
-10. Compile once per affected compilable asset.
-11. Compare requested and actual state.
-12. Commit success or restore the owned transaction.
-13. Verify restoration before reporting rollback complete.
-14. Release the guard.
+1. Resolve every target unambiguously.
+2. Reject PIE, simulation, shutdown, conflicting compilation, or an active transaction that is not the host capture.
+3. Validate the complete request without changing the live asset.
+4. Capture the current state and the initial dirty flag.
+5. Start one owned editor transaction.
+6. Call Modify on every participating object before its first mutation.
+7. Apply the family core.
+8. Compare requested and actual state.
+9. Commit success or restore the owned transaction.
+10. Verify restoration before reporting rollback complete.
+
+Compilation is a separate explicit operation (ARC04).
 
 Do not acquire several independent transactions inside one public edit.
 Do not call a public writer from another writer.
@@ -151,6 +154,9 @@ Do not use global Undo to recover an unrelated transaction.
 Track transaction ownership explicitly through the available engine API.
 End a transaction exactly once. A scoped destructor must not end it a second time.
 Canceling a transaction record is not restoration.
+The engine drops a finished transaction that has no effective change. A record that is not in the undo buffer means that no change was recorded, so there is nothing to undo.
+That case is not a failed rollback, and it must not block later edits. Compare the captured state when an object can change without a record.
+`FTurboMCPRollback` applies this rule and returns one of four results: undone, nothing to undo, left to the host, failed.
 Open every TurboMCP transaction with the context `TurboMCPTransactionGuard::TransactionContext`.
 `EditTurboMCPAssetUndo` accepts only a transaction with this context. A title is display text, not a marker.
 
@@ -238,7 +244,7 @@ Include class, graph/node GUIDs, pin identity/direction/types, links, defaults, 
 Do not include transient pointers, timestamps, UI selection, or log contents.
 Include layout fields when the requested operation depends on layout.
 
-Calls are serialized within the coordinator.
+Tool calls are serialized on the game thread.
 Serialization does not replace stale-state validation against human editor changes.
 
 ## ARC07 — Graph text and destructive replacement

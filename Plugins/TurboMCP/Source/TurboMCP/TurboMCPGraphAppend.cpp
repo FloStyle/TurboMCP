@@ -9,15 +9,18 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPGraphCheck.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPGraphScratch.h"
 #include "CoreGlobals.h"
 #include "Templates/UnrealTemplate.h"
 #include "TurboMCPGraphReachability.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPNameLength.h"
+#include "TurboMCPPinLiteral.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -85,7 +88,7 @@ namespace
         return State;
     }
 
-    bool SetLiteral(UEdGraph* Graph, UEdGraphPin* Pin, const FString& Value, bool& Changed, FString& Error)
+    bool SetLiteral(UEdGraph* Graph, UEdGraphPin* Pin, const FString& Value, bool& Changed, FString& Error, TArray<FString>& Notes)
     {
         Changed = false;
         const UEdGraphSchema_K2* Schema = Graph ? Cast<UEdGraphSchema_K2>(Graph->GetSchema()) : nullptr;
@@ -93,6 +96,7 @@ namespace
             || Pin->bDefaultValueIsReadOnly || Pin->bDefaultValueIsIgnored || Pin->LinkedTo.Num()
             || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
         { Error = TEXT("pin cannot accept a literal default"); return false; }
+        if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
         FString Literal = Value;
         if (const UEnum* Enum = Cast<UEnum>(Pin->PinType.PinSubCategoryObject.Get()))
         {
@@ -103,11 +107,11 @@ namespace
             if (Index == INDEX_NONE || Enum->HasMetaData(TEXT("Hidden"), Index)) { Error = TEXT("invalid enumerant"); return false; }
             Literal = Enum->GetNameStringByIndex(Index);
         }
-        FString Parsed; TObjectPtr<UObject> Object = nullptr; FText Text;
-        Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Literal, Parsed, Object, Text, false);
-        Error = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-        if (!Error.IsEmpty()) return false;
-        if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text)) return true;
+        TurboMCPPinLiteral::FValue Parsed;
+        if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Literal, Parsed, Error)) return false;
+        const FString Note = TurboMCPPinLiteral::MissingAssetNote(*Pin, Literal);
+        if (!Note.IsEmpty()) Notes.Add(Note);
+        if (Parsed.Matches(*Pin)) return true;
         const FGuid NodeGuid = Pin->GetOwningNode()->NodeGuid;
         const FName PinName = Pin->PinName;
         Pin->GetOwningNode()->Modify();
@@ -115,9 +119,7 @@ namespace
         for (UEdGraphNode* Node : Graph->Nodes)
             if (Node && Node->NodeGuid == NodeGuid)
                 for (UEdGraphPin* Current : Node->Pins)
-                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text))
+                    if (Current && Current->Direction == EGPD_Input && Current->PinName == PinName && Parsed.Matches(*Current))
                     { Changed = true; return true; }
         Error = TEXT("pin default read-back failed after schema callback");
         return false;
@@ -565,7 +567,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 	{
 		// The forms this text creates, by the key a link may name. A created form has no id yet, so it is
 		// addressed by ITS TYPE ID - which is what a caller writing a block by hand can actually know.
-		TMap<FString, int32> FormByTypeId;
+		TMap<FString, TArray<int32>> FormsByTypeId;
 		TMap<FString, int32> FormByLocalLabel;
 		for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
 		{
@@ -574,10 +576,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 			{
 				continue;
 			}
-			if (!FormByTypeId.Contains(Form.TypeId))
-			{
-				FormByTypeId.Add(Form.TypeId, Index);
-			}
+			FormsByTypeId.FindOrAdd(Form.TypeId).Add(Index);
 			if (!Form.LocalLabel.IsEmpty())
 			{
 				if (FormByLocalLabel.Contains(Form.LocalLabel))
@@ -596,6 +595,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 		// Resolves one end of a wire to either an existing node or a created form. Returns false and fills
 		// `OutReason` when neither can supply it, so the refusal names what was wrong rather than only that
 		// something was.
+		int32 LinkingForm = INDEX_NONE;
 		auto ResolveEnd = [&](const FString& InName, int32 InLine, int32 InColumn, const TCHAR* InSide,
 			FString& OutKey, int32& OutFormIndex, UEdGraphNode*& OutNode, TArray<FString>& OutKnownPins,
 			FString& OutReason) -> bool
@@ -652,12 +652,25 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 				return true;
 			}
 
-			if (const int32* Found = FormByTypeId.Find(InName))
+			if (const TArray<int32>* SameType = FormsByTypeId.Find(InName))
 			{
+				// A form does not link to itself, so a second form of the type can name the first one.
+				TArray<int32, TInlineAllocator<4>> Others;
+				for (const int32 Index : *SameType)
+				{
+					if (Index != LinkingForm) Others.Add(Index);
+				}
+				if (Others.Num() > 1)
+				{
+					OutReason = FString::Printf(TEXT("line %d, column %d: the link's %s names the type '%s', which matches more than one new node of this text (%d). ")
+						TEXT("Write '; label Name' after the form that you mean, and use that label in the link."), InLine, InColumn, InSide, *InName, Others.Num());
+					return false;
+				}
+				const int32 Found = Others.IsEmpty() ? LinkingForm : Others[0];
 				OutNode = nullptr;
 				OutKey.Reset();
-				OutFormIndex = *Found;
-				OutKnownPins = OutPlan.Nodes[*Found].ProbePinNames;
+				OutFormIndex = Found;
+				OutKnownPins = OutPlan.Nodes[Found].ProbePinNames;
 				return true;
 			}
 
@@ -687,6 +700,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 
 		for (FNewNode& Form : OutPlan.Nodes)
 		{
+			LinkingForm = static_cast<int32>(&Form - OutPlan.Nodes.GetData());
 			for (const TurboMCPGraphTextLex::FPinForm& Pin : Form.Pins)
 			{
 				if (!TurboMCPGraphTextLex::ValueIsALink(Pin.Value))
@@ -754,7 +768,43 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 					continue;
 				}
 
+				// Only an existing node can have a split pin. A created end has no node here.
+				auto SplitIssueOf = [](const UEdGraphNode* Node, const FString& Name, EEdGraphPinDirection Direction)
+				{
+					const UEdGraphPin* End = Node != nullptr ? Node->FindPin(FName(*Name), Direction) : nullptr;
+					return End != nullptr ? TurboMCPPinLiteral::SplitPinIssue(*End) : FString();
+				};
+				FString SplitIssue = SplitIssueOf(ToNode, NewLink.ToPin, EGPD_Input);
+				if (SplitIssue.IsEmpty()) SplitIssue = SplitIssueOf(FromNode, NewLink.FromPin, EGPD_Output);
+				if (!SplitIssue.IsEmpty())
+				{
+					OutPlan.Refusals.Add(FString::Printf(TEXT("line %d, column %d: %s"), Pin.Line, Pin.Column, *SplitIssue));
+					continue;
+				}
+
 				OutPlan.Links.Add(MoveTemp(NewLink));
+			}
+		}
+	}
+
+	// Append never writes a value on an existing node. Refuse a value that differs from the node, because the caller
+	// expects it. Only the Append tools request placement. Patch shares this plan, and it writes these values.
+	if (bRequestPlacement)
+	{
+		const UEdGraphSchema_K2* K2Schema = Cast<UEdGraphSchema_K2>(Graph->GetSchema());
+		for (const FNewNode& Form : OutPlan.Nodes)
+		{
+			UEdGraphNode* Existing = Form.bLinksToExisting && K2Schema != nullptr ? TurboMCPGraphScratch::Find(Graph, Form.ExistingNodeId) : nullptr;
+			if (Existing == nullptr) continue;
+			for (const TurboMCPGraphTextLex::FPinForm& Pin : Form.Pins)
+			{
+				if (TurboMCPGraphTextLex::ValueIsALink(Pin.Value) || Pin.Value.IsEmpty() || Pin.Value == TEXT("self")) continue;
+				const UEdGraphPin* Current = Existing->FindPin(FName(*Pin.Name), EGPD_Input);
+				TurboMCPPinLiteral::FValue Value;
+				FString Unused;
+				if (Current != nullptr && TurboMCPPinLiteral::Parse(*K2Schema, *Current, Unquote(Pin.Value), Value, Unused) && Value.Matches(*Current)) continue;
+				OutPlan.Refusals.Add(FString::Printf(TEXT("line %d, column %d: the form names the existing node '%s', and Append does not support a new value on its pin '%s'. ")
+					TEXT("Use PreviewTurboMCPGraphPatch to change a value of an existing node."), Pin.Line, Pin.Column, *Form.ExistingNodeId, *Pin.Name));
 			}
 		}
 	}
@@ -795,6 +845,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
     {
         FString ScratchReport, MeasureError;
         if (!Preflight(OutPlan, ScratchReport, MeasureError, &OutPlan)) OutPlan.Refusals.Add(MeasureError);
+        else if (!OutPlan.bInsertion) OutPlan.ScratchReport = MoveTemp(ScratchReport);
     }
     if (OutPlan.bPlacementRequested && OutPlan.bAcceptable())
     {
@@ -956,13 +1007,13 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
 	}
 
     if (InPlan.bPlacementRequested && (InPlan.PlacementSourceState.IsEmpty()
-        || InPlan.PlacementSourceState != PlacementSourceState(Graph)))
+        || !InPlan.PlacementSourceState.Equals(PlacementSourceState(Graph), ESearchCase::CaseSensitive)))
     {
         OutError = TEXT("placement plan is stale: graph geometry, nodes, pins, defaults or connections changed. Preview again. NOTHING was written.");
         return false;
     }
     FString PreflightReport;
-    if (!Preflight(InPlan, PreflightReport, OutError)) return false;
+    if (InPlan.ScratchReport.IsEmpty() && !Preflight(InPlan, PreflightReport, OutError)) return false;
     return ExecuteGraph(InPlan, Blueprint, Graph, OutReport, OutError, false, bJoinCallerTransaction);
 }
 
@@ -1118,30 +1169,18 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     // object. The same guard runs against live and scratch graph identities.
     if (!ValidateInsertionGeometry(InPlan, Graph, OutError)) return false;
     // Scratch failures discard the entire transient graph, without touching undo.
-    const FString BeforeInsertion = !bScratch && InPlan.bInsertion ? PlacementSourceState(Graph) : FString();
-    const bool WasDirty = Blueprint->GetOutermost()->IsDirty();
-    bool bInsertionRestored = false;
+    TOptional<FTurboMCPSourceSnapshot> Snapshot;
+    if (!bScratch) Snapshot.Emplace(Blueprint, Graph);
+    // An error puts this status after the cause, because the first line of an error gives its refusal code.
+    FString RollbackText = TEXT("scratch execution failed; live graph unchanged");
     auto Rollback = [&]()
     {
         if (bScratch) return true;
-        const bool Undone = FTurboMCPRollback::EndAndUndoActiveTransaction();
-        // Do not infer restoration from Undo's return value. Compare every node,
-        // frame rectangle, pin/default and connection used by insertion planning.
-        bInsertionRestored = Undone && InPlan.bInsertion
-            && PlacementSourceState(Graph) == BeforeInsertion
-            && Blueprint->GetOutermost()->IsDirty() == WasDirty;
-        return Undone;
+        const ETurboMCPUndo Undo = FTurboMCPRollback::EndAndUndo();
+        RollbackText = TEXT("\n") + Snapshot->FailureStatus(Undo);
+        return Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
     };
-    auto RollbackStatus = [&](bool bUndone) -> const TCHAR*
-    {
-        if (bScratch) return TEXT("scratch execution failed; live graph unchanged");
-        if (bInsertionRestored)
-            return TEXT("unchanged: insertion graph geometry, pins, defaults, links and package dirty state restored; compile=not_run; save=not_requested");
-        return bUndone
-            ? TEXT("partial: undo completed; restoration is unverified; inspect the graph before retrying; compile=not_run; save=not_requested")
-            : TEXT("partial: undo did not complete; inspect the graph before retrying; compile=not_run; save=not_requested");
-    };
-	// Use one transaction for live edits. Failure attempts undo; restoration remains unverified.
+	// Use one transaction for live edits. A failure undoes it and compares the graph with the snapshot.
 	TUniquePtr<FScopedTransaction> Transaction;
 	if (!bScratch && !bJoinCallerTransaction)
 		Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphAppend", "TurboMCP append to graph"), nullptr);
@@ -1178,7 +1217,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     TArray<TPair<int32,FString>> DeferredDefaults;
 	int32 LinksMade = 0;
 	TArray<FString> MovedLinkReports;
-    TArray<TPair<UEdGraphNode*,UEdGraphPin*>> PendingContinuations;
+	TArray<FString> Notes;
+    TArray<TPair<UEdGraphNode*,TurboMCPGraphLinks::FPinRef>> PendingContinuations;
 	TArray<UEdGraphNode*> Created;
     TArray<UEdGraphNode*> EngineCreated;
     TSet<UEdGraphNode*> GeneratedDelegateEvents;
@@ -1194,6 +1234,19 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			}
 		}
 	}
+
+	// Resolve each existing end once, before the new nodes exist.
+	TMap<FString, UEdGraphNode*> ExistingByKey;
+	for (const FNewLink& Link : InPlan.Links)
+	{
+		if (Link.FromFormIndex == INDEX_NONE && !ExistingByKey.Contains(Link.FromNodeKey)) ExistingByKey.Add(Link.FromNodeKey, TurboMCPGraphScratch::Find(Graph, Link.FromNodeKey));
+		if (Link.ToFormIndex == INDEX_NONE && !ExistingByKey.Contains(Link.ToNodeKey)) ExistingByKey.Add(Link.ToNodeKey, TurboMCPGraphScratch::Find(Graph, Link.ToNodeKey));
+	}
+	auto EndNode = [&](int32 FormIndex, const FString& Key) -> UEdGraphNode*
+	{
+		if (FormIndex == INDEX_NONE) return ExistingByKey.FindRef(Key);
+		return CreatedByForm.IsValidIndex(FormIndex) ? CreatedByForm[FormIndex] : nullptr;
+	};
 
 	for (int32 FormIndex = 0; FormIndex < InPlan.Nodes.Num(); ++FormIndex)
 	{
@@ -1222,7 +1275,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted '%s' but the graph refused it at apply time: %s. ")
 				TEXT("%s"),
-				Form.Line, *Form.TypeId, *SpawnNote, RollbackStatus(true));
+				Form.Line, *Form.TypeId, *SpawnNote, *RollbackText);
 			return false;
 		}
 
@@ -1251,7 +1304,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 }
 				OutError = FString::Printf(
 					TEXT("placement: form %d has no planned position at apply time. %s"),
-					FormIndex, RollbackStatus(true));
+					FormIndex, *RollbackText);
 				return false;
 			}
 			Made->NodePosX = Position->X;
@@ -1291,7 +1344,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 }
 				OutError = FString::Printf(
 					TEXT("line %d: '%s' has no pin named '%s' at apply time. %s"),
-					Pin.Line, *Form.TypeId, *Pin.Name, RollbackStatus(true));
+					Pin.Line, *Form.TypeId, *Pin.Name, *RollbackText);
 				return false;
 			}
 
@@ -1305,10 +1358,10 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
             }
 			const FString Literal = Unquote(Pin.Value);
             bool Changed = false; FString PinError;
-            if (!SetLiteral(Graph, Target, Literal, Changed, PinError))
+            if (!SetLiteral(Graph, Target, Literal, Changed, PinError, Notes))
             {
-                const bool Undone = Rollback();
-                OutError = FString::Printf(TEXT("%s: invalid pin default '%s': %s"), RollbackStatus(Undone), *Pin.Name, *PinError);
+                Rollback();
+                OutError = FString::Printf(TEXT("invalid pin default '%s': %s. %s"), *Pin.Name, *PinError, *RollbackText);
                 return false;
             }
             ++LiteralAssignmentsAccepted;
@@ -1323,40 +1376,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 	// see a wire that was never made, which is exactly why the making is checked as it happens.
 	for (const FNewLink& Link : InPlan.Links)
 	{
-		UEdGraphNode* FromNode = nullptr;
-		if (Link.FromFormIndex != INDEX_NONE)
-		{
-			FromNode = CreatedByForm.IsValidIndex(Link.FromFormIndex)
-				? CreatedByForm[Link.FromFormIndex] : nullptr;
-		}
-		else
-		{
-			for (UEdGraphNode* Node : Graph->Nodes)
-			{
-				if (Node != nullptr && TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true) == Link.FromNodeKey)
-				{
-					FromNode = Node;
-					break;
-				}
-			}
-		}
-
-		UEdGraphNode* ToNode = nullptr;
-		if (Link.ToFormIndex != INDEX_NONE)
-		{
-			ToNode = CreatedByForm.IsValidIndex(Link.ToFormIndex) ? CreatedByForm[Link.ToFormIndex] : nullptr;
-		}
-		else
-		{
-			for (UEdGraphNode* Node : Graph->Nodes)
-			{
-				if (Node != nullptr && TurboMCPNodeId::MakeForNode(Node, /*bLongForm=*/true) == Link.ToNodeKey)
-				{
-					ToNode = Node;
-					break;
-				}
-			}
-		}
+		UEdGraphNode* FromNode = EndNode(Link.FromFormIndex, Link.FromNodeKey);
+		UEdGraphNode* ToNode = EndNode(Link.ToFormIndex, Link.ToNodeKey);
 
 		if (FromNode == nullptr || ToNode == nullptr)
 		{
@@ -1368,7 +1389,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link from '%s' to '%s', but one end was not in the graph ")
 				TEXT("at apply time. %s"),
-				Link.Line, *Link.FromNodeKey, *Link.ToPin, RollbackStatus(true));
+				Link.Line, *Link.FromNodeKey, *Link.ToPin, *RollbackText);
 			return false;
 		}
 
@@ -1397,6 +1418,13 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 
 		if (FromPin == nullptr || ToPin == nullptr)
 		{
+			// An earlier link can rebuild the node, for example an enum on the index of a Select node.
+			TArray<FString> PinNames;
+			for (const UEdGraphPin* Pin : (FromPin == nullptr ? FromNode : ToNode)->Pins)
+			{
+				if (Pin != nullptr && Pin->Direction == (FromPin == nullptr ? EGPD_Output : EGPD_Input)) PinNames.Add(Pin->PinName.ToString());
+			}
+			const FString NowPins = FString::Printf(TEXT("The node has now: %s. "), *FString::Join(PinNames, TEXT(", ")));
 			if (!Rollback())
                 {
                     OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
@@ -1404,9 +1432,9 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 }
 			OutError = FString::Printf(
 				TEXT("line %d: the plan accepted a link '%s' -> '%s', but a pin was missing at apply time ")
-				TEXT("(%s). %s"),
+				TEXT("(%s). %s%s"),
 				Link.Line, *Link.FromPin, *Link.ToPin,
-				FromPin == nullptr ? TEXT("source") : TEXT("target"), RollbackStatus(true));
+				FromPin == nullptr ? TEXT("source") : TEXT("target"), *NowPins, *RollbackText);
 			return false;
 		}
 
@@ -1422,8 +1450,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                 const FString Reason = FString::Printf(TEXT("line %d: cannot connect '%s' (%s) to '%s' (%s): %s"),
                     Link.Line, *Link.FromPin, *UEdGraphSchema_K2::TypeToText(FromPin->PinType).ToString(),
                     *Link.ToPin, *UEdGraphSchema_K2::TypeToText(ToPin->PinType).ToString(), *Response.Message.ToString());
-                const bool Undone = Rollback();
-                OutError = FString(RollbackStatus(Undone)) + TEXT(". ") + Reason;
+                Rollback();
+                OutError = Reason + TEXT(". ") + RollbackText;
                 return false;
             }
 			if (Response.Response == CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE)
@@ -1436,48 +1464,43 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 					OutError = TEXT("partial: conversion link refused and rollback failed; inspect graph before retrying; save=not_requested. ") + Reason;
 					return false;
 				}
-				OutError = (FString(RollbackStatus(true)) + TEXT(". ")) + Reason;
+				OutError = Reason + TEXT(" ") + RollbackText;
 				return false;
 			}
 		}
-		const TArray<UEdGraphPin*> OriginalTargets = FromPin->LinkedTo;
+		using TurboMCPGraphLinks::FPinRef;
+		const FPinRef From(FromPin);
+		const FPinRef To(ToPin);
+		const bool bExecLink = FromPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec && ToPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+		TArray<FPinRef> OriginalTargets;
+		TArray<FPinRef> OriginalSources;
+		for (const UEdGraphPin* Pin : FromPin->LinkedTo) OriginalTargets.Emplace(Pin);
+		for (const UEdGraphPin* Pin : ToPin->LinkedTo) OriginalSources.Emplace(Pin);
 		const bool bSchemaMadeLink = Schema != nullptr && Schema->TryCreateConnection(FromPin, ToPin);
-		if (!bSchemaMadeLink || !HasLink(FromPin, ToPin))
+		if (!bSchemaMadeLink || !HasLink(From.Find(), To.Find()))
 		{
-			// A schema is allowed to reject a replacement after it has changed its pin state. Restore the exact
-			// pre-link chain before ending the transaction, then verify the restoration rather than trusting it.
-			bool bRestored = Schema != nullptr;
-			if (Schema != nullptr && HasLink(FromPin, ToPin))
-			{
-				Schema->BreakSinglePinLink(FromPin, ToPin);
-			}
-			if (Schema != nullptr)
-			{
-				for (UEdGraphPin* OriginalTarget : OriginalTargets)
-				{
-					if (OriginalTarget != nullptr && !HasLink(FromPin, OriginalTarget))
-					{
-						bRestored = Schema->TryCreateConnection(FromPin, OriginalTarget)
-							&& HasLink(FromPin, OriginalTarget) && bRestored;
-					}
-				}
-			}
+			// The undo restores the chain. A restore by hand here breaks a link, which can rebuild the node of
+			// `FromPin` and leave that pointer stale.
 			if (!Rollback())
                 {
                     OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
                     return false;
                 }
 			OutError = FString::Printf(
-				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. ")
-				TEXT("The original chain was %s before rollback; %s"),
-				Link.Line, *Link.FromPin, *Link.ToPin, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), RollbackStatus(true));
+				TEXT("line %d: the engine refused the link '%s' -> '%s', or did not retain it. %s"),
+				Link.Line, *Link.FromPin, *Link.ToPin, *RollbackText);
 			return false;
 		}
 
-		TArray<UEdGraphPin*> ReplacedTargets;
-		for (UEdGraphPin* OriginalTarget : OriginalTargets)
+		// The nodes that got or lost a link. Each one gets its notification after the continuation is linked, because
+		// a macro node that has no link at that moment loses its resolved type.
+		TArray<UEdGraphNode*> Touched;
+		Touched.Add(FromNode);
+		Touched.AddUnique(ToNode);
+		TArray<FPinRef> ReplacedTargets;
+		for (const FPinRef& OriginalTarget : OriginalTargets)
 		{
-			if (OriginalTarget != nullptr && !HasLink(FromPin, OriginalTarget))
+			if (!HasLink(From.Find(), OriginalTarget.Find()))
 			{
 				ReplacedTargets.Add(OriginalTarget);
 			}
@@ -1486,92 +1509,69 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		// A tail has no displaced target and is the ordinary append case. A non-empty replacement is safe only
 		// for exec wires: value pins have no unambiguous continuation output, so refusing is safer than cutting
 		// an existing data path.
-		TArray<TPair<UEdGraphPin*, UEdGraphPin*>> Continuations;
-		auto RestoreOriginalChain = [&]() -> bool
-		{
-			bool bRestored = true;
-			if (HasLink(FromPin, ToPin))
-			{
-				Schema->BreakSinglePinLink(FromPin, ToPin);
-			}
-			for (const TPair<UEdGraphPin*, UEdGraphPin*>& Continuation : Continuations)
-			{
-				if (HasLink(Continuation.Key, Continuation.Value))
-				{
-					Schema->BreakSinglePinLink(Continuation.Key, Continuation.Value);
-				}
-			}
-			for (UEdGraphPin* OriginalTarget : ReplacedTargets)
-			{
-				bRestored = OriginalTarget != nullptr
-					&& Schema->TryCreateConnection(FromPin, OriginalTarget)
-					&& HasLink(FromPin, OriginalTarget)
-					&& bRestored;
-			}
-			return bRestored;
-		};
-
 		if (ReplacedTargets.Num() > 0)
 		{
-			UEdGraphPin* Continuation = FromPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec
-				&& ToPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec
-				? FindExecContinuation(ToNode) : nullptr;
+			const FPinRef Continuation(bExecLink ? FindExecContinuation(ToNode) : nullptr);
 			bool bContinued = true;
-            for (UEdGraphPin* OriginalTarget : ReplacedTargets)
+            for (const FPinRef& OriginalTarget : ReplacedTargets)
             {
+                const UEdGraphPin* TargetPin = OriginalTarget.Find();
+                const bool bExecTarget = TargetPin && TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
                 // A named link in the submitted plan owns this target. Do not also
                 // invent a first-output continuation: that makes both branch arms run.
                 bool ExplicitTarget=false;
-                if(OriginalTarget && OriginalTarget->PinType.PinCategory==UEdGraphSchema_K2::PC_Exec)
+                if(bExecTarget)
                     for(const FNewLink& Requested:InPlan.Links)
-                    {
-                        UEdGraphNode* RequestedTarget=nullptr;
-                        if(Requested.ToFormIndex!=INDEX_NONE)
-                            RequestedTarget=CreatedByForm.IsValidIndex(Requested.ToFormIndex)?CreatedByForm[Requested.ToFormIndex]:nullptr;
-                        else for(UEdGraphNode* N:Graph->Nodes)
-                            if(N && TurboMCPNodeId::MakeForNode(N,true)==Requested.ToNodeKey) { RequestedTarget=N; break; }
-                        if(RequestedTarget==OriginalTarget->GetOwningNode() && Requested.ToPin==OriginalTarget->PinName.ToString())
+                        if(EndNode(Requested.ToFormIndex,Requested.ToNodeKey)==OriginalTarget.Node && Requested.ToPin==OriginalTarget.Name.ToString())
                         { ExplicitTarget=true; break; }
-                    }
                 if(ExplicitTarget)
                 {
+                    Touched.AddUnique(OriginalTarget.Node);
                     MovedLinkReports.Add(FString::Printf(TEXT("displaced wire target %s:%s uses its explicitly requested incoming link(s); Continuation='%s' is skipped for this target. No additional execution path is added. To use that continuation, remove the explicit incoming link from the submitted text."),
-                        *TurboMCPNodeId::MakeForNode(OriginalTarget->GetOwningNode(),true),*OriginalTarget->PinName.ToString(), *InPlan.Continuation));
+                        *TurboMCPNodeId::MakeForNode(OriginalTarget.Node,true),*OriginalTarget.Name.ToString(), *InPlan.Continuation));
                     continue;
                 }
-                if (InPlan.Continuation != TEXT("auto") && OriginalTarget && OriginalTarget->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
+                if (InPlan.Continuation != TEXT("auto") && bExecTarget)
                 {
-                    PendingContinuations.Add(TPair<UEdGraphNode*,UEdGraphPin*>(ToNode,OriginalTarget));
+                    PendingContinuations.Emplace(ToNode, OriginalTarget);
                     continue;
                 }
-                if (Continuation == nullptr || OriginalTarget == nullptr || !Schema->TryCreateConnection(Continuation, OriginalTarget)
-					|| !HasLink(Continuation, OriginalTarget))
+                Touched.AddUnique(OriginalTarget.Node);
+                if (Continuation.Find() == nullptr || TargetPin == nullptr || !Schema->TryCreateConnection(Continuation.Find(), OriginalTarget.Find())
+					|| !HasLink(Continuation.Find(), OriginalTarget.Find()))
 				{
 					bContinued = false;
 					break;
 				}
-				Continuations.Add(TPair<UEdGraphPin*, UEdGraphPin*>(Continuation, OriginalTarget));
 				MovedLinkReports.Add(FString::Printf(TEXT("moved existing wire: %s:%s -> %s:%s; now %s:%s -> %s:%s"),
-					*TurboMCPNodeId::MakeForNode(FromNode, true), *FromPin->PinName.ToString(),
-					*TurboMCPNodeId::MakeForNode(OriginalTarget->GetOwningNode(), true), *OriginalTarget->PinName.ToString(),
-					*TurboMCPNodeId::MakeForNode(Continuation->GetOwningNode(), true), *Continuation->PinName.ToString(),
-					*TurboMCPNodeId::MakeForNode(OriginalTarget->GetOwningNode(), true), *OriginalTarget->PinName.ToString()));
+					*TurboMCPNodeId::MakeForNode(FromNode, true), *From.Name.ToString(),
+					*TurboMCPNodeId::MakeForNode(OriginalTarget.Node, true), *OriginalTarget.Name.ToString(),
+					*TurboMCPNodeId::MakeForNode(Continuation.Node, true), *Continuation.Name.ToString(),
+					*TurboMCPNodeId::MakeForNode(OriginalTarget.Node, true), *OriginalTarget.Name.ToString()));
 			}
 			if (!bContinued)
 			{
-				const bool bRestored = RestoreOriginalChain();
 				if (!Rollback())
                 {
                     OutError = TEXT("partial: graph write failed and rollback failed; inspect the graph before retrying; save=not_requested");
                     return false;
                 }
 				OutError = FString::Printf(
-					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. ")
-					TEXT("The original chain was %s before rollback; %s"),
-					Link.Line, bRestored ? TEXT("restored") : TEXT("NOT fully restored"), RollbackStatus(true));
+					TEXT("line %d: the new link replaced an existing chain but its continuation could not be made unambiguously. Name the old target and desired branch output explicitly in the append text. %s"),
+					Link.Line, *RollbackText);
 				return false;
 			}
 		}
+		for (const FPinRef& Source : OriginalSources)
+		{
+			if (Source == From || HasLink(Source.Find(), To.Find())) continue;
+			Touched.AddUnique(Source.Node);
+			MovedLinkReports.Add(FString::Printf(TEXT("replaced existing wire: %s:%s -> %s:%s; the input holds one link, and its source is now %s:%s"),
+				*TurboMCPNodeId::MakeForNode(Source.Node, true), *Source.Name.ToString(),
+				*TurboMCPNodeId::MakeForNode(ToNode, true), *To.Name.ToString(),
+				*TurboMCPNodeId::MakeForNode(FromNode, true), *From.Name.ToString()));
+		}
+		for (UEdGraphNode* Node : Touched) Node->NodeConnectionListChanged();
 		++LinksMade;
 	}
 
@@ -1587,10 +1587,10 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         for(const auto& Candidate:InPlan.Nodes[Deferred.Key].Pins)
             if(Candidate.Name==Deferred.Value) { FormPin=&Candidate; break; }
         bool Changed=false; FString Why;
-        if(!Target || !FormPin || !SetLiteral(Graph,Target,Unquote(FormPin->Value),Changed,Why))
+        if(!Target || !FormPin || !SetLiteral(Graph,Target,Unquote(FormPin->Value),Changed,Why,Notes))
         {
-            const bool Undone=Rollback();
-            OutError=FString::Printf(TEXT("%s: deferred default '%s' failed after type propagation: %s"),RollbackStatus(Undone),*Deferred.Value,*Why);
+            Rollback();
+            OutError=FString::Printf(TEXT("deferred default '%s' failed after type propagation: %s. %s"),*Deferred.Value,*Why,*RollbackText);
             return false;
         }
         ++LiteralAssignmentsAccepted;
@@ -1631,41 +1631,40 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
                         if(P && P->Direction==EGPD_Output && P->PinType.PinCategory==UEdGraphSchema_K2::PC_Exec && P->PinName.ToString()==PinName) Exits.AddUnique(P);
         }
         bool Connected=!Exits.IsEmpty();
+        TArray<UEdGraphNode*> Touched;
+        Touched.Add(Pending.Value.Node);
         for(UEdGraphPin* Exit:Exits)
         {
-            if(!Exit->LinkedTo.IsEmpty() || !Graph->GetSchema()->TryCreateConnection(Exit,Pending.Value) || !HasLink(Exit,Pending.Value)) { Connected=false; break; }
+            UEdGraphPin* Target=Pending.Value.Find();
+            if(!Target || !Exit->LinkedTo.IsEmpty() || !Graph->GetSchema()->TryCreateConnection(Exit,Target) || !HasLink(Exit,Target)) { Connected=false; break; }
+            Touched.AddUnique(Exit->GetOwningNode());
             MovedLinkReports.Add(FString::Printf(TEXT("explicit continuation %s:%s -> %s:%s"),
                 *TurboMCPNodeId::MakeForNode(Exit->GetOwningNode(),true),*Exit->PinName.ToString(),
-                *TurboMCPNodeId::MakeForNode(Pending.Value->GetOwningNode(),true),*Pending.Value->PinName.ToString()));
+                *TurboMCPNodeId::MakeForNode(Pending.Value.Node,true),*Pending.Value.Name.ToString()));
         }
         if(!Connected)
         {
-            const bool Undone=Rollback();
-            OutError=(FString(RollbackStatus(Undone)) + TEXT(": "))+TEXT("explicit continuation requires reachable unconnected exec exits or one valid label:pin");
+            Rollback();
+            OutError=FString(TEXT("explicit continuation requires reachable unconnected exec exits or one valid label:pin. "))+RollbackText;
             return false;
         }
+        for (UEdGraphNode* Node : Touched) Node->NodeConnectionListChanged();
     }
 
     // Verify the final graph, not only each intermediate connection. A later
     // schema connection may replace a wire that an earlier step successfully made.
     for(const FNewLink& Requested:InPlan.Links)
     {
-        auto ResolveEnd=[&](int32 Form,const FString& Key)->UEdGraphNode*
-        {
-            if(Form!=INDEX_NONE) return CreatedByForm.IsValidIndex(Form)?CreatedByForm[Form]:nullptr;
-            for(UEdGraphNode* N:Graph->Nodes) if(N && TurboMCPNodeId::MakeForNode(N,true)==Key) return N;
-            return nullptr;
-        };
-        UEdGraphNode* Source=ResolveEnd(Requested.FromFormIndex,Requested.FromNodeKey);
-        UEdGraphNode* Target=ResolveEnd(Requested.ToFormIndex,Requested.ToNodeKey);
+        UEdGraphNode* Source=EndNode(Requested.FromFormIndex,Requested.FromNodeKey);
+        UEdGraphNode* Target=EndNode(Requested.ToFormIndex,Requested.ToNodeKey);
         UEdGraphPin* Output=nullptr; UEdGraphPin* Input=nullptr;
         if(Source) for(UEdGraphPin* Pin:Source->Pins) if(Pin && Pin->Direction==EGPD_Output && Pin->PinName.ToString()==Requested.FromPin) Output=Pin;
         if(Target) for(UEdGraphPin* Pin:Target->Pins) if(Pin && Pin->Direction==EGPD_Input && Pin->PinName.ToString()==Requested.ToPin) Input=Pin;
         if(!HasLink(Output,Input))
         {
-            const bool Undone=Rollback();
-            OutError=FString::Printf(TEXT("%s: requested wire at line %d did not survive the complete edit; inspect conflicting output connections"),
-                RollbackStatus(Undone),Requested.Line);
+            Rollback();
+            OutError=FString::Printf(TEXT("requested wire at line %d did not survive the complete edit; inspect conflicting output connections. %s"),
+                Requested.Line,*RollbackText);
             return false;
         }
     }
@@ -1728,6 +1727,10 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 	for (const FString& MovedLink : MovedLinkReports)
 	{
 		Out += TEXT("\n") + MovedLink;
+	}
+	for (const FString& Note : Notes)
+	{
+		Out += TEXT("\n") + Note;
 	}
 	// THE WIRE COUNT IS REPORTED because a wire is the part most easily dropped in silence, and a caller
 	// comparing this against the number of link lines it submitted is the cheapest way to notice that.
@@ -1807,8 +1810,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 	Out += TEXT("\ncompile=not_run; save=not_requested; run EditTurboMCPCompile explicitly after editing");
     if (Unmatched.Num() > 0)
     {
-        const bool Undone = Rollback();
-        OutError = FString(RollbackStatus(Undone)) + TEXT("; node-set verification failed");
+        Rollback();
+        OutError = FString(TEXT("node-set verification failed. ")) + RollbackText;
         OutReport = TEXT("save=not_requested; attempted read-back is not final state");
         return false;
     }
@@ -1847,9 +1850,9 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
     if (!UnreachableCreated.IsEmpty())
     {
         const FString NodeList = FString::Join(UnreachableCreated, TEXT(", "));
-        const bool Undone = Rollback();
-        OutError = FString::Printf(TEXT("%s: newly created execution nodes have no path from recognized entries: %s"),
-            RollbackStatus(Undone), *NodeList);
+        Rollback();
+        OutError = FString::Printf(TEXT("newly created execution nodes have no path from recognized entries: %s. %s"),
+            *NodeList, *RollbackText);
         OutReport = TEXT("compile=not_run; save=not_requested; connect each impure node through its execution input to a recognized event or function entry; data links alone do not execute it");
         return false;
     }
@@ -1882,8 +1885,8 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
         }
         if (!GeometryMismatch.IsEmpty())
         {
-            const bool Undone = Rollback();
-            OutError = FString(RollbackStatus(Undone)) + TEXT("; insertion geometry did not match the plan: ") + GeometryMismatch;
+            Rollback();
+            OutError = TEXT("insertion geometry did not match the plan: ") + GeometryMismatch + TEXT(". ") + RollbackText;
             OutReport = TEXT("compile=not_run; save=not_requested; attempted geometry is not final state");
             return false;
         }

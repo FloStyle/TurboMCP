@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
@@ -13,6 +14,7 @@
 #include "EdGraph/EdGraph.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
+#include "K2Node_Variable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "UObject/UObjectIterator.h"
@@ -24,6 +26,16 @@ bool DerivesFrom(UClass* Class, UBlueprint* Owner)
     for(UClass* Current=Class; Current; Current=Current->GetSuperClass())
         if(Current->ClassGeneratedBy==Owner) return true;
     return false;
+}
+// The variables whose RepNotify function has this name. The compiler clears an unresolved name without a message.
+void ForEachRepNotify(const TArray<UBlueprint*>& Blueprints, FName Function, TFunctionRef<void(UBlueprint&, FBPVariableDescription&)> Visit)
+{
+    for(UBlueprint* BP:Blueprints) for(FBPVariableDescription& Variable:BP->NewVariables)
+        if(Variable.RepNotifyFunc==Function) Visit(*BP,Variable);
+}
+void GetGraphAndChildren(UEdGraph* Graph, TArray<UEdGraph*>& Out)
+{
+    Graph->GetAllChildrenGraphs(Out); Out.Add(Graph);
 }
 FString RenameFunction(const FString& Asset,const FString& Function,const FString& NewName,bool Apply,bool bFailAfterRename=false)
 {
@@ -55,6 +67,10 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     TArray<UBlueprint*> Affected; Affected.Add(Owner);
     TArray<UK2Node_CallFunction*> Calls;
     TArray<UK2Node_CreateDelegate*> Delegates;
+    // The function graph and its overrides, each with its collapsed graphs.
+    TArray<UEdGraph*> FunctionPages; GetGraphAndChildren(Graph,FunctionPages);
+    TArray<TPair<UBlueprint*,UEdGraph*>> Overrides;
+    FString NameTexts;
     for(TObjectIterator<UBlueprint> It;It;++It)
     {
         UBlueprint* BP=*It;
@@ -66,6 +82,8 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
             if(ChildValidator.IsValid(NewName)!=EValidatorResult::Ok)
                 return TEXT("error: NewName conflicts in child Blueprint: ")+BP->GetPathName()+TEXT(". Nothing renamed.");
             Affected.AddUnique(BP);
+            for(UEdGraph* Override:BP->FunctionGraphs) if(Override && Override->GetFName()==Graph->GetFName())
+            { Overrides.Emplace(BP,Override); GetGraphAndChildren(Override,FunctionPages); }
         }
         TArray<UEdGraph*> Graphs; BP->GetAllGraphs(Graphs);
         for(UEdGraph* Page:Graphs) if(Page) for(UEdGraphNode* Node:Page->Nodes)
@@ -75,6 +93,10 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
                 UClass* Scope=Call->FunctionReference.IsSelfContext()?BP->GeneratedClass.Get():Call->FunctionReference.GetMemberParentClass();
                 if(Call->FunctionReference.GetMemberName()==FName(*Function) && DerivesFrom(Scope,Owner))
                 { Calls.Add(Call); Affected.AddUnique(BP); }
+                // Timer nodes name their function as text. The target object is not known, so report and do not edit.
+                const UEdGraphPin* NamePin=(Child || BP==Owner)?Call->FindPin(TEXT("FunctionName"),EGPD_Input):nullptr;
+                if(NamePin && NamePin->LinkedTo.IsEmpty() && NamePin->DefaultValue.Equals(Function,ESearchCase::IgnoreCase))
+                    NameTexts+=TEXT("\nfunction name text not updated: ")+Call->GetPathName()+TEXT(" | ")+Call->NodeGuid.ToString();
             }
             if(auto* Delegate=Cast<UK2Node_CreateDelegate>(Node))
                 if(Delegate->GetFunctionName()==FName(*Function) && DerivesFrom(Delegate->GetScopeClass(),Owner))
@@ -86,6 +108,10 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     for(UBlueprint* BP:Affected) Summary+=TEXT("\naffected asset: ")+BP->GetPathName();
     for(auto* Call:Calls) Summary+=TEXT("\ncall node: ")+Call->GetPathName()+TEXT(" | ")+Call->NodeGuid.ToString();
     for(auto* Delegate:Delegates) Summary+=TEXT("\ndelegate node: ")+Delegate->GetPathName()+TEXT(" | ")+Delegate->NodeGuid.ToString();
+    ForEachRepNotify(Affected,Graph->GetFName(),[&Summary](UBlueprint& BP,FBPVariableDescription& Variable)
+        { Summary+=TEXT("\nRepNotify variable: ")+BP.GetPathName()+TEXT(":")+Variable.VarName.ToString(); });
+    for(const auto& Override:Overrides) Summary+=TEXT("\nchild override: ")+Override.Value->GetPathName();
+    Summary+=NameTexts;
     const FString Limits=TEXT("\nScope: direct registered referencers of the defining Blueprint and derived Blueprint classes, plus loaded Blueprint graphs. Unrelated transitive consumers are excluded. Dynamic strings, native code and unregistered/unavailable content are not verified. Preview loads candidates and may trigger engine load callbacks. Rename can refresh dependent classes. The edit is one undo step; a failed edit undoes it and reports whether the references were restored. No automatic save. Compile and inspect all listed assets before saving.");
     if(!Apply) return TEXT("preview: Rename function and update discovered Blueprint references. No rename performed.")+Summary+Limits;
     const FName OldName=Graph->GetFName();
@@ -94,13 +120,28 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","FunctionRename","TurboMCP rename function"),nullptr);
     for(UBlueprint* BP:Affected) BP->Modify();
     // RenameGraph rewrites local variable scopes without Modify, so record the function nodes first.
-    TArray<UEdGraph*> Pages; Graph->GetAllChildrenGraphs(Pages); Pages.Add(Graph);
-    for(UEdGraph* Page:Pages) if(Page) for(UEdGraphNode* Node:Page->Nodes) if(Node) Node->Modify();
+    for(UEdGraph* Page:FunctionPages) if(Page) for(UEdGraphNode* Node:Page->Nodes) if(Node) Node->Modify();
     for(auto* Call:Calls) Call->Modify();
     // Delegate references use a stored function name; update them explicitly in
     // addition to the stock graph rename's call-node and local-scope handling.
     for(auto* Delegate:Delegates) {Delegate->Modify();Delegate->SetFunction(FName(*NewName));}
+    // Before RenameGraph, because it refreshes the skeleton classes from these names.
+    ForEachRepNotify(Affected,OldName,[&NewName](UBlueprint&,FBPVariableDescription& Variable){Variable.RepNotifyFunc=FName(*NewName);});
     FBlueprintEditorUtils::RenameGraph(Graph,NewName);
+    // The engine renames the override graphs, but it moves the scope of the local variables only in the parent graph.
+    TArray<UK2Node_Variable*> OverrideLocals;
+    for(const auto& Override:Overrides) if(Override.Value->GetFName()==FName(*NewName))
+    {
+        TArray<UEdGraph*> Pages; GetGraphAndChildren(Override.Value,Pages);
+        for(UEdGraph* Page:Pages) if(Page) for(UEdGraphNode* Node:Page->Nodes)
+            if(auto* Variable=Cast<UK2Node_Variable>(Node); Variable && Variable->VariableReference.IsLocalScope())
+            {
+                Variable->VariableReference.SetLocalMember(Variable->VariableReference.GetMemberName(),NewName,Variable->VariableReference.GetMemberGuid());
+                OverrideLocals.Add(Variable);
+            }
+        // The skeleton of the child was made with the old scope.
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Override.Key);
+    }
     FString Failure;
     if(Graph->GetFName()!=FName(*NewName)) Failure=TEXT("Unreal did not rename the function");
     else
@@ -113,6 +154,14 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
         for(auto* Delegate:Delegates)
             if(Failure.IsEmpty() && (!IsValid(Delegate) || Delegate->GetFunctionName()!=FName(*NewName)))
                 Failure=TEXT("Function renamed, but a discovered delegate reference could not be verified");
+        for(const auto& Override:Overrides)
+            if(Failure.IsEmpty() && Override.Value->GetFName()!=FName(*NewName))
+                Failure=TEXT("Function renamed, but a child override kept the old name");
+        for(auto* Variable:OverrideLocals)
+            if(Failure.IsEmpty() && (!IsValid(Variable) || !Variable->GetPropertyForVariable()))
+                Failure=TEXT("Function renamed, but a local variable of a child override could not be resolved");
+        ForEachRepNotify(Affected,OldName,[&Failure](UBlueprint&,FBPVariableDescription&)
+            { if(Failure.IsEmpty()) Failure=TEXT("Function renamed, but a RepNotify variable kept the old name"); });
         if(Failure.IsEmpty() && bFailAfterRename) Failure=TEXT("injected post-rename failure");
     }
     if(!Failure.IsEmpty())
@@ -122,8 +171,10 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
         bool bRestored=bUndone && Graph->GetFName()==OldName;
         for(auto* Call:Calls) bRestored=bRestored && IsValid(Call) && Call->FunctionReference.GetMemberName()==OldName;
         for(auto* Delegate:Delegates) bRestored=bRestored && IsValid(Delegate) && Delegate->GetFunctionName()==OldName;
+        for(const auto& Override:Overrides) bRestored=bRestored && Override.Value->GetFName()==OldName;
+        ForEachRepNotify(Affected,FName(*NewName),[&bRestored](UBlueprint&,FBPVariableDescription&){bRestored=false;});
         if(!bRestored)
-            return TEXT("partial: ")+Failure+TEXT(". The rollback ")+(bUndone?TEXT("did not restore every discovered reference"):TEXT("could not run"))+TEXT("; rollback=failed. Inspect and compile the listed assets before saving. Nothing saved.")+Summary;
+            return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: ")+Failure+TEXT(". The rollback ")+(bUndone?TEXT("did not restore every discovered reference"):TEXT("could not run"))+TEXT("; rollback=failed. Inspect and compile the listed assets before saving. Nothing saved.")+Summary, ETurboMCPResultRollback::Failed);
         for(const TPair<UPackage*,bool>& Package:WasDirty) Package.Key->SetDirtyFlag(Package.Value);
         return TEXT("error: ")+Failure+TEXT(". The owned undo restored the function name and the discovered references; rollback=complete. Nothing saved.")+Summary;
     }

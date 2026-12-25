@@ -46,6 +46,26 @@ The merge to `main` closes #4, #64 and #69. Each other issue stays open, because
 - `EditTurboMCPDataTableRows` applies a set and a remove of one row in the given order. The edit refuses a table that changed after planning.
 - A failed batch edit inside a host undo capture reports `rollback=host_undo_required` and does not block later edits.
 - `EditTurboMCPWidgetClassReplace` needs the confirmation of its preview. It refuses each authored value, reference or child that has no match on the new class.
+- A struct field edit reads types as the struct creation does. `float` is single precision and `double` is double precision. In 2.0.0, a field edit with `float` stored double precision. Such a field stays double until an edit names `float`. The preview then reports the change of precision, and the default stays.
+- A struct field edit can omit the type, for example `Weight: tooltip=Kg`. The field then keeps its exact type.
+- A struct field edit that fails is rolled back. The preview refuses a default that does not fit the type.
+- Expose on Spawn uses the metadata of the details panel. A variable that 2.0.0 exposed shows a `repair` line in the preview. The next edit of its Expose on Spawn value makes it visible in the details panel.
+- Variable defaults are stored in the form that the compiler reads. A default that the compiler cannot read exactly is refused. The integer `010` is ten.
+- A name or a path has at most 896 characters. Before, a name of 1024 characters stopped the editor.
+- `EditTurboMCPVariableRemove` and `EditTurboMCPVariableRename` refuse a variable that a bound event uses.
+- `EditTurboMCPFunctionRename` updates RepNotify variables and the local variables of child overrides. It lists text that names the function, for example in a timer node.
+- `PreviewTurboMCPLocalVars` and `EditTurboMCPLocalVars` refuse an empty graph name and list the functions.
+- One undo restores a function that `EditTurboMCPFunctionRemove` removed.
+
+### Repair struct fields that 2.0.0 edited with `category=`
+
+The option `category=` of `EditTurboMCPStructNew` and `EditTurboMCPStructFields` damaged fields in 2.0.0. It wrote the category text over the type of the field. Unreal then compiles the field as an integer, and the next edit of the struct can clear its default. 2.1.0 writes the category correctly, but it does not repair a saved struct.
+
+1. Find the fields. Each field that got `category=` from 2.0.0 is damaged. `PreviewTurboMCPStructFields` lists all fields of the struct, needs one change as input, and changes nothing. It marks each damaged field with `DAMAGED` and gives the stored text and the repair. One case has no mark: a category text that is also a type name, for example `Name` or `Text`. If the call log was on, search `TurboMCPCalls.jsonl` for `category=` to find such a field.
+2. Set the type, the default and the category again with `EditTurboMCPStructFields`, for example `Count: int, default=5, category=Item`. The tool cannot recover the old type or default, so take them from source control or from your notes.
+3. Save the struct, then compile the Blueprints that use it.
+
+`TurboMCP.Struct.Quality` does this repair on an integer field and on a string field.
 
 ## Evidence
 

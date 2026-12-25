@@ -293,6 +293,13 @@ namespace TurboMCPGraphTextLex
 			OutValue.LeftChopInline(1);
 			OutValue.TrimEndInline();
 		}
+		// The reader marks the default of a text pin as `(text "...")`. Give its literal, so that no caller takes the
+		// parenthesis for a link.
+		const FString TextMark = TEXT("(text \"");
+		if (OutValue.StartsWith(TextMark, ESearchCase::CaseSensitive))
+		{
+			OutValue.RightChopInline(TextMark.Len() - 1);
+		}
 
 		return true;
 	}

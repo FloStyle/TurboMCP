@@ -26,6 +26,7 @@ The suite removes its own boxes and leaves the nodes alone, so it is re-runnable
 
 import os
 import re
+import runpy
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -364,6 +365,15 @@ def main():
     print()
     print(session.call(EDIT_TOOLSET, "EditTurboMCPSave",
                        {"assets": ASSET})[:60].replace("\n", " "))
+
+    # The color round trip and the fit of nested boxes need a graph of their own.
+    support = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                          "test-widget-roundtrip.py"))
+    name = "TurboMCP.Comment.ColorAndFit"
+    session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 
     print()
     if failures:

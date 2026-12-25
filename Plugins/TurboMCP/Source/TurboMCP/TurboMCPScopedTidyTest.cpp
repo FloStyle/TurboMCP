@@ -727,8 +727,10 @@ bool FTurboMCPKnotsReviewTest::RunTest(const FString& Parameters)
     const FString Asset = BP->GetPathName();
     FTurboMCPGraphKnots::FPlan Plan; FString Error;
     TestTrue(TEXT("Plan fanout routing"), FTurboMCPGraphKnots::Plan(Asset, Graph->GetName(), Plan, Error));
-    AddInfo(FTurboMCPGraphKnots::RenderPreview(Plan));
+    const FString Preview = FTurboMCPGraphKnots::RenderPreview(Plan);
+    AddInfo(Preview);
     TestEqual(TEXT("Plan both crossing wires"), Plan.AcceptedIndices.Num(), 2);
+    TestTrue(TEXT("The first and the last count are the number of knots"), Preview.Contains(TEXT("would place 1 knot(s) for 2 wire(s)")) && Preview.Contains(TEXT("the edit would place 1 knot(s)")));
     TestFalse(TEXT("Preview stays clean"), Package->IsDirty());
     TestEqual(TEXT("Preview preserves original links"), Output->LinkedTo.Num(), 2);
     const FString Edit = UTurboMCPEditToolset::EditTurboMCPGraphKnots(Asset, Graph->GetName()); AddInfo(Edit);

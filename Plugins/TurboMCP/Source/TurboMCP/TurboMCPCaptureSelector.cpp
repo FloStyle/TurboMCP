@@ -21,11 +21,10 @@
 #include "Input/HittestGrid.h"
 #include "K2Node_Knot.h"
 #include "Misc/App.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "RHI.h"
 #include "Slate/WidgetRenderer.h"
 #include "TurboMCPLayoutReport.h"
 #include "TurboMCPNodeId.h"
@@ -212,7 +211,7 @@ namespace
 			}
 			// THE SMALLEST BOX WINS, so a nested box owns its own nodes and a node
 			// is never in two boxes at once. Two boxes reported as one region is a
-			// different tool's job (`L-LAYOUT-REPORT` reports nesting).
+			// different tool's job (`LookTurboMCPLayoutReport` reports nesting).
 			const double Area = (Box.MaxX - Box.MinX) * (Box.MaxY - Box.MinY);
 			if (Best == INDEX_NONE || Area < BestArea)
 			{
@@ -270,7 +269,7 @@ void TurboMCPCaptureSelector::CollectCommentBoxes(UEdGraph* InGraph, TArray<FBox
 	});
 
 	// The index is assigned AFTER the sort, because an index has to mean the same
-	// thing in `L-CAPTURE` as it does in `L-LAYOUT-REPORT`, and that listing is
+	// thing in `L-CAPTURE` as it does in `LookTurboMCPLayoutReport`, and that listing is
 	// ordered top to bottom then left to right.
 	for (int32 Index = 0; Index < OutBoxes.Num(); ++Index)
 	{
@@ -386,7 +385,7 @@ bool TurboMCPCaptureSelector::Resolve(
 		{
 			OutWhy = FString::Printf(
 				TEXT("mode neighbours needs a target node ID. Pass one in the form ")
-				TEXT("AssetName:GraphName:NodeKey, or an ID printed by R-NODE-FIND."));
+				TEXT("AssetName:GraphName:NodeKey, or an ID printed by ReadTurboMCPNodeFind."));
 			return false;
 		}
 
@@ -434,7 +433,7 @@ bool TurboMCPCaptureSelector::Resolve(
 		{
 			OutWhy = FString::Printf(
 				TEXT("mode box-neighbours needs a target. Pass a comment box index, the ")
-				TEXT("index from L-LAYOUT-REPORT, in Target, and the number of linked boxes ")
+				TEXT("index from LookTurboMCPLayoutReport, in Target, and the number of linked boxes ")
 				TEXT("in Size. Pass size 0 for the box alone."));
 			return false;
 		}
@@ -442,7 +441,7 @@ bool TurboMCPCaptureSelector::Resolve(
 		{
 			OutWhy = FString::Printf(
 				TEXT("'%s' is not a comment box index. Mode box-neighbours takes a whole ")
-				TEXT("number, the index from L-LAYOUT-REPORT."), *InTarget);
+				TEXT("number, the index from LookTurboMCPLayoutReport."), *InTarget);
 			return false;
 		}
 
@@ -457,7 +456,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			// this mode uses. Never a silent fallback to the whole graph.
 			OutWhy = FString::Printf(
 				TEXT("asked for box %d, this graph has %d comment box(es). Boxes are ")
-				TEXT("numbered from 0 in the order L-LAYOUT-REPORT lists them, top to ")
+				TEXT("numbered from 0 in the order LookTurboMCPLayoutReport lists them, top to ")
 				TEXT("bottom then left to right."),
 				Wanted, Boxes.Num());
 			return false;
@@ -578,7 +577,7 @@ bool TurboMCPCaptureSelector::Resolve(
 
 		OutSelection.Definition = FString::Printf(
 			TEXT("box-neighbours: the space and the bounds are the GRAPH SPACE rectangles of ")
-			TEXT("the comment boxes, taken from the same rectangle L-LAYOUT-REPORT uses for a ")
+			TEXT("the comment boxes, taken from the same rectangle LookTurboMCPLayoutReport uses for a ")
 			TEXT("node. A node belongs to the SMALLEST box that contains it, so a node is ")
 			TEXT("never in two boxes at once. Two boxes are neighbours when at least one node ")
 			TEXT("in one is linked to a node in the other, a knot does not count as a step ")
@@ -590,7 +589,7 @@ bool TurboMCPCaptureSelector::Resolve(
 			TEXT("\n%s")
 			TEXT("\nrefused combinations: a box derived from the CURRENT SELECTION and a box ")
 			TEXT("derived from a PRIOR CAPTURE are both refused, because neither is a box ")
-			TEXT("index L-LAYOUT-REPORT printed and an index that means something else is a ")
+			TEXT("index LookTurboMCPLayoutReport printed and an index that means something else is a ")
 			TEXT("silent lie. Pass the index in Target."),
 			Wanted, InHops, InBoxes.Num(), NodeCount,
 			*FString::Join(BoxLines, TEXT(", ")));
@@ -606,33 +605,8 @@ bool TurboMCPCaptureSelector::Resolve(
 
 void TurboMCPCaptureSelector::DescribeRenderingState(FString& InOutDescription)
 {
-	// *** WHY THE `-nullrhi` TEST IS NOT `GUsingNullRHI`, MEASURED. ***
-	//
-	// `GUsingNullRHI` is `GRHIGlobals.UsingNullRHI` (`RHIGlobals.h:894`), and it is the
-	// exact flag `LaunchEngineLoop.cpp:3343` tests before choosing the Slate NULL
-	// renderer at `:3345-3347`. READING IT FROM HERE DOES NOT LINK:
-	//
-	//     error LNK2019: unresolved external symbol
-	//     "__declspec(dllimport) struct FRHIGlobals GRHIGlobals"
-	//     referenced in function DescribeRenderingState
-	//
-	// `TurboMCP.Build.cs` does not list the `RHI` module. `RenderCore` lists it as a
-	// PUBLIC dependency (`RenderCore.Build.cs:12`), which makes the HEADER visible
-	// through `RenderCore` but does NOT export the symbol through `RenderCore`.
-	//
-	// So the answer is taken from flags that ARE reachable, and each one is printed as
-	// the thing it actually is rather than relabelled:
-	//
-	//   `-nullrhi` on the command line  - `FParse::Param`, which is the same call the
-	//                                     engine itself makes (`App.h:405`).
-	//   FApp::CanEverRender()           - `App.h:400-408`, which returns false when
-	//                                     that flag is set, in a commandlet and on a
-	//                                     dedicated server.
-	//   FSlateApplication::IsInitialized()
-	//
-	// NO DEPENDENCY WAS ADDED for this, and the limit is stated in the output because a
-	// reader who wants the engine's own flag deserves to know this is not it.
-	const bool bNullRhiFlag = FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
+	// `GUsingNullRHI` is the flag that `LaunchEngineLoop.cpp` reads to choose the Slate null renderer.
+	const bool bNullRhi = GUsingNullRHI;
 	const bool bAppRendering = FApp::CanEverRender();
 	const bool bSlate = FSlateApplication::IsInitialized();
 
@@ -640,43 +614,32 @@ void TurboMCPCaptureSelector::DescribeRenderingState(FString& InOutDescription)
 	// `TEXT` LITERALS INSIDE THE VARIADIC CALL. That form is rejected by the engine's
 	// compile time format checker with `error C7595` on this project's UE 5.8.3, which is
 	// a trap the brief names and which has now fired twice in this file.
-	const TCHAR* const NullRhiLabel = bNullRhiFlag ? TEXT("true") : TEXT("false");
+	const TCHAR* const NullRhiLabel = bNullRhi ? TEXT("true") : TEXT("false");
 	const TCHAR* const AppRenderingLabel = bAppRendering ? TEXT("true") : TEXT("false");
 	const TCHAR* const SlateLabel = bSlate ? TEXT("true") : TEXT("false");
 
 	InOutDescription += TEXT("\nrendering state, measured in this process rather than assumed:");
 	InOutDescription += FString::Printf(
-		TEXT("\n-nullrhi on the command line: %s  (FParse::Param, the call App.h:405 makes)"),
+		TEXT("\nGUsingNullRHI: %s  (the engine flag that selects the Slate null renderer)"),
 		NullRhiLabel);
 	InOutDescription += FString::Printf(
-		TEXT("\nFApp::CanEverRender(): %s  (App.h:400-408)"),
+		TEXT("\nFApp::CanEverRender(): %s"),
 		AppRenderingLabel);
 	InOutDescription += FString::Printf(
-		TEXT("\nSlate initialized: %s  (LaunchEngineLoop.cpp:3343 installs the renderer)"),
+		TEXT("\nSlate initialized: %s"),
 		SlateLabel);
-	InOutDescription += TEXT(
-		"\n; GUsingNullRHI (RHIGlobals.h:894) is the engine flag LaunchEngineLoop.cpp:3343 ")
-		TEXT("tests, and this plugin CANNOT read it: the RHI module is not in TurboMCP.Build.cs ")
-		TEXT("and RenderCore does not re-export the symbol. The three lines above are what ")
-		TEXT("was measured instead, so this is a measured proxy and NOT the engine's own ")
-		TEXT("flag. No dependency was added for it.");
 
-	if (bNullRhiFlag || !bAppRendering)
+	if (bNullRhi || !bAppRendering)
 	{
 		InOutDescription += TEXT(
-			"\n; this process does not render, so the engine installs the Slate NULL ")
-			TEXT("renderer (LaunchEngineLoop.cpp:3345-3347 chose it because the null RHI path ")
-			TEXT("was taken). There is no rendered pixel to read: mode screen is REFUSED ")
-			TEXT("rather than returning a black image. This is the state every -nullrhi run ")
-			TEXT("is in.");
+			"\n; this process does not render, so there is no rendered pixel to read: mode screen is ")
+			TEXT("REFUSED rather than returning a black image. This is the state of every -nullrhi run.");
 	}
 	else if (!bSlate)
 	{
 		InOutDescription += TEXT(
 			"\n; the RHI is the real one but Slate is not initialized, which is the state ")
-			TEXT("of a commandlet: LaunchEngineLoop.cpp:3343 guards ")
-			TEXT("FSlateApplication::Get().InitializeRenderer(...) with !IsRunningCommandlet(). ")
-			TEXT("mode screen is REFUSED for that reason.");
+			TEXT("of a commandlet. mode screen is REFUSED for that reason.");
 	}
 	else
 	{
@@ -855,8 +818,7 @@ bool TurboMCPCaptureSelector::ProbeSelection(
 void TurboMCPCaptureSelector::DescribeScreenAvailability(FString& InOutDescription){
 	InOutDescription += TEXT("\ncan mode screen work here: ");
 
-	const bool bRenders = FApp::CanEverRender()
-		&& !FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
+	const bool bRenders = FApp::CanEverRender() && !GUsingNullRHI;
 	if (!bRenders)
 	{
 		InOutDescription += TEXT("NO, and the reason is the renderer rather than the window");
@@ -891,35 +853,19 @@ bool TurboMCPCaptureSelector::RenderScreen(
 	OutImagePath.Empty();
 	OutError.Empty();
 
-	// *** THE NO-RENDER REFUSAL, WITH THE LINE THAT DECIDES IT. ***
-	//
-	// `LaunchEngineLoop.cpp:3343` tests `GUsingNullRHI` and `:3345-3347` installs the
-	// Slate NULL renderer when it is set, so `:3354` initializes a renderer that draws
-	// nothing. WITH NO RENDERED PIXEL THERE IS NOTHING TO READ: a screen capture in that
-	// state would hand back a black rectangle, and a black rectangle looks exactly like
-	// a successful capture of a dark window. So it is REFUSED BY NAME, here, before any
-	// render target is created.
-	//
-	// The flag is read from the command line rather than from `GUsingNullRHI` for the
-	// reason stated at length in `DescribeRenderingState`: the RHI module is not linked,
-	// so that symbol does not resolve. The limit is printed by `mode rhi-state`, and the
-	// refusal below says which signal it used.
-	const bool bNullRhiFlag = FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
-	if (bNullRhiFlag || !FApp::CanEverRender())
+	// With the null RHI the engine installs a Slate renderer that draws nothing. A capture would then be a black
+	// rectangle, which looks like a successful capture of a dark window. So refuse before any render target exists.
+	const bool bNullRhi = GUsingNullRHI;
+	if (bNullRhi || !FApp::CanEverRender())
 	{
 		// Computed into a local: a ternary of two `TEXT` literals in a variadic
 		// argument is the `error C7595` trap.
-		const TCHAR* const WhichSignal = bNullRhiFlag
-			? TEXT("-nullrhi is on the command line")
+		const TCHAR* const WhichSignal = bNullRhi
+			? TEXT("the engine uses the null RHI")
 			: TEXT("FApp::CanEverRender() is false");
 
 		OutError = FString::Printf(
-			TEXT("the editor is not rendering (%s), so Slate has the NULL renderer and ")
-			TEXT("there is no rendered pixel to read. The engine line that decides it is ")
-			TEXT("LaunchEngineLoop.cpp:3343, which installs the null Slate renderer at ")
-			TEXT(":3345-3347 when the null RHI path is taken (GUsingNullRHI, ")
-			TEXT("RHIGlobals.h:894; this plugin reads the -nullrhi command line flag and ")
-			TEXT("FApp::CanEverRender instead, because the RHI module is not linked). mode ")
+			TEXT("the editor is not rendering (%s), so there is no rendered pixel to read. mode ")
 			TEXT("screen is REFUSED rather than returning a black image. Start the editor ")
 			TEXT("WITHOUT -nullrhi to capture the screen."),
 			WhichSignal);
@@ -929,9 +875,7 @@ bool TurboMCPCaptureSelector::RenderScreen(
 	if (!FSlateApplication::IsInitialized())
 	{
 		OutError = TEXT("Slate is not initialized in this process, so there is no editor ")
-			TEXT("window to render. In a commandlet it never is: ")
-			TEXT("LaunchEngineLoop.cpp:3343 guards ")
-			TEXT("FSlateApplication::Get().InitializeRenderer(...) with !IsRunningCommandlet().");
+			TEXT("window to render. In a commandlet it never is.");
 		return false;
 	}
 

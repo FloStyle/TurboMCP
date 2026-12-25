@@ -1,20 +1,21 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPGraphRepoint.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Engine/Blueprint.h"
+#include "K2Node_ComponentBoundEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/CompilerResultsLog.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
@@ -118,6 +119,22 @@ bool FTurboMCPGraphRepoint::PlanOnGraph(UBlueprint* B,UEdGraph* G,UEdGraph* Iden
  ON_SCOPE_EXIT { if(Out.bCreateTarget) FTurboMCPNodeType::RetireProbe(Target); };
  if (!TargetNodeId.IsEmpty()) { Target=Locate(TargetNodeId); if (!Target) { Out.Refusals.Add(TEXT("target: ")+(IdError.IsEmpty()?TEXT("node is missing from the preview copy"):IdError)); return true; } }
  else { FString Note; Target=FTurboMCPNodeType::BuildProbeNode(B,G,TargetTypeId,Note); Out.bCreateTarget=true; if (!Target) { Out.Refusals.Add(FString::Printf(TEXT("could not build target type '%s': %s"),*TargetTypeId,*Note)); return true; } }
+ if (const UK2Node_ComponentBoundEvent* Wanted = Out.bCreateTarget ? Cast<UK2Node_ComponentBoundEvent>(Target) : nullptr)
+ {
+  // The edit refuses a second binding of one delegate. An earlier operation of a batch can add or remove it in the copy.
+  bool bExists = false;
+  for (const UEdGraphNode* Node : G->Nodes)
+  {
+   const UK2Node_ComponentBoundEvent* Event = Cast<UK2Node_ComponentBoundEvent>(Node);
+   bExists |= Event && Event->ComponentPropertyName == Wanted->ComponentPropertyName && Event->DelegatePropertyName == Wanted->DelegatePropertyName;
+  }
+  if (const UBlueprint* Live = FBlueprintEditorUtils::FindBlueprintForGraph(IdentityGraph); !bExists && Live)
+  {
+   const UK2Node_ComponentBoundEvent* Event = FKismetEditorUtilities::FindBoundEventForComponent(Live, Wanted->DelegatePropertyName, Wanted->ComponentPropertyName);
+   bExists = Event && Event->GetGraph() != IdentityGraph;
+  }
+  if (bExists) { Out.Refusals.Add(FString::Printf(TEXT("the Blueprint already has the bound event '%s'; pass its node ID as targetNodeId"), *TargetTypeId)); return true; }
+ }
  if (Target == Source) { Out.Refusals.Add(TEXT("source and target must be different nodes; deleting the source must not delete the target")); return true; }
  UEdGraphPin* TargetOut=FindPin(Target,TargetPin,EGPD_Output); if (!TargetOut) {
   TArray<FString> Outputs; for (UEdGraphPin* P:Target->Pins) if(P&&P->Direction==EGPD_Output) Outputs.Add(P->PinName.ToString());
@@ -161,58 +178,7 @@ FString FTurboMCPGraphRepoint::RenderPreview(const FPlan& P) {
  * The outcome is set as a named value rather than left for a caller to infer from the report's prose: `Failed`
  * means the original state was restored, `OutcomeUnknown` means it could not be verified, and `Unchanged` means
  * nothing needed doing. Only a caller with those three apart can report them honestly.
- *
- * The compile baseline is ARC04's, in its smallest honest form: the diagnostics are read BEFORE and AFTER, and
- * a NEW error or warning rolls the edit back. Comparing only the COUNT would accept a changed message at the
- * same count as success, which is the mistake ARC04 names in as many words.
  */
-TArray<FString> FTurboMCPGraphRepoint::ReadCompileDiagnostics(UBlueprint* Blueprint)
-{
-	// A public member so a caller can compare a baseline WITHOUT an edit, which is what ARC04's explicit Compile
-	// tool will need. It compiles and reads the log, and it changes nothing itself.
-	FCompilerResultsLog Log;
-	if (Blueprint != nullptr)
-	{
-		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::None, &Log);
-	}
-	return NormalizeDiagnostics(Log);
-}
-
-TArray<FString> FTurboMCPGraphRepoint::NormalizeDiagnostics(const FCompilerResultsLog& Log)
-{
-	// *** IDENTITY, NOT COUNT, AND THAT IS THE WHOLE OF ARC04's DIAGNOSTIC RULE. ***
-	//
-	// The audit's graph-safety review records that counting errors accepts a CHANGED message at the same count
-	// as success - "A changed diagnostic with the same count is still new" - so each message becomes a stable
-	// string of its severity and its text, and the two sets are compared as SETS.
-	//
-	// THE LIMIT IS STATED RATHER THAN HIDDEN: the engine's results log exposes the message and its severity,
-	// not the node that produced it, so this detects a new MESSAGE and cannot detect a message whose text is
-	// unchanged but whose target moved. ARC04 asks for a node identity "where available"; it is not available
-	// through this API on this engine revision, and the honest form is to say so.
-	TArray<FString> Out;
-	for (const TSharedRef<FTokenizedMessage>& Message : Log.Messages)
-	{
-		FString Severity;
-		switch (Message->GetSeverity())
-		{
-		case EMessageSeverity::Error:       Severity = TEXT("error"); break;
-		case EMessageSeverity::PerformanceWarning:
-		case EMessageSeverity::Warning:     Severity = TEXT("warning"); break;
-		default:                            continue;  // information and below are not diagnostics for this rule
-		}
-		Out.Add(FString::Printf(TEXT("%s: %s"), *Severity, *Message->ToText().ToString()));
-	}
-	// Sorted so the comparison does not depend on the order the compiler reported them in - the same reason
-	// ARC06 requires unordered sets to be sorted before hashing.
-	//
-	// DUPLICATES ARE KEPT. The earlier version de-duplicated here, which destroyed the MULTIPLICITY ARC04
-	// requires: an asset with one instance of a message before the edit and two after had an identical
-	// normalized set, so the second occurrence - a new diagnostic by ARC04's rule - compared as pre-existing.
-	Out.Sort();
-	return Out;
-}
-
 namespace
 {
 	/**
@@ -309,6 +275,9 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     const bool bDirtyBefore = B->GetOutermost()->IsDirty();
     Out.bDirtyBefore = bDirtyBefore;
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
+    // A joined transaction belongs to the caller, and the caller verifies its own rollback.
+    TOptional<FTurboMCPSourceSnapshot> Snapshot;
+    if (!bJoinCallerTransaction) Snapshot.Emplace(B, G);
     TUniquePtr<FScopedTransaction> Tx;
     if (!bJoinCallerTransaction)
         Tx = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphRepoint", "TurboMCP repoint graph readers"), nullptr);
@@ -327,24 +296,26 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     }
     auto FailEdit = [&]()
     {
-        bool Restored = false;
-        if (!bJoinCallerTransaction && OwnedId.IsValid() && Buffer && Buffer->ActiveCount == OwnedDepth)
+        // The state is unknown until the comparison with the snapshot.
+        Out.Rollback = ETurboMCPResultRollback::Failed;
+        Out.bChanged = true;
+        Out.Changed = 2;
+        DirtyGuard.bKeepChange = true;
+        if (bJoinCallerTransaction) return;
+        ETurboMCPUndo Undo = ETurboMCPUndo::Failed;
+        if (Buffer->ActiveCount == OwnedDepth)
         {
             Tx.Reset(); // Finalize exactly once before undoing our own record.
-            const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-            const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-            Restored = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
+            Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
         }
-        // A joined transaction belongs to the caller, and the caller reports its own rollback.
-        if (!bJoinCallerTransaction && !Restored) TurboMCPTransactionGuard::NoteHostUndo();
-        // Undo returning true does not verify restoration of graph or callback state.
-        Out.Rollback = ETurboMCPResultRollback::Failed;
-        Out.bChanged = true; // Conservatively retain potentially modified state.
-        Out.Changed = 2; // Unknown until independent read-back verifies restoration.
-        DirtyGuard.bKeepChange = true;
-        Error += Restored
-            ? TEXT("; undo completed, but restoration was not verified; changes may remain. Inspect the graph before retrying. compile=not_run; save=not_requested")
-            : TEXT("; rollback was not completed; changes may remain. Inspect and restore the graph before retrying. compile=not_run; save=not_requested");
+        bool bRestored = false;
+        Error += TEXT("\n") + Snapshot->VerifyUndo(Undo, bRestored);
+        if (bRestored)
+        {
+            Out.Rollback = ETurboMCPResultRollback::Complete;
+            Out.bChanged = false;
+            Out.Changed = 0;
+        }
     };
 	B->Modify();
 	G->Modify();
@@ -374,6 +345,10 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 			Out.Code = TEXT("target_not_created");
 			return false;
 		}
+		// The spawn uses the graph origin. Below its source, the new node is near the readers that it takes over.
+		constexpr int32 NewNodeOffsetY = 240;
+		Target->NodePosX = Source->NodePosX;
+		Target->NodePosY = Source->NodePosY + NewNodeOffsetY;
 		Out.Effects.Add(TEXT("graph_node_created"));
 	}
 	else
@@ -390,6 +365,11 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 		return false;
 	}
 
+	// One call moves all readers, because a reader can rebuild its pins after each separate change.
+	TArray<TurboMCPGraphLinks::FLink> OldLinks;
+	TArray<TurboMCPGraphLinks::FLink> NewLinks;
+	OldLinks.Reserve(P.Readers.Num());
+	NewLinks.Reserve(P.Readers.Num());
 	for (const FReader& Item : P.Readers)
 	{
 		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
@@ -402,17 +382,21 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 			Out.Code = TEXT("reader_missing");
 			return false;
 		}
-		G->GetSchema()->BreakSinglePinLink(SourceOut, ConsumerPin);
-		if (G->GetSchema()->CanCreateConnection(TargetOut, ConsumerPin).Response != CONNECT_RESPONSE_MAKE
-            || !G->GetSchema()->TryCreateConnection(TargetOut, ConsumerPin))
-		{
-			Error = FString::Printf(TEXT("connection refused for reader %s.%s"), *Item.ConsumerNodeId, *Item.ConsumerPin);
-			FailEdit();
-			Out.Outcome = ETurboMCPResultOutcome::Failed;
-			Out.Code = TEXT("connection_refused");
-			return false;
-		}
+		OldLinks.Emplace(SourceOut, ConsumerPin);
+		NewLinks.Emplace(TargetOut, ConsumerPin);
 	}
+	FString LinkError;
+	if (!TurboMCPGraphLinks::Relink(*G->GetSchema(), OldLinks, NewLinks, LinkError))
+	{
+		Error = TEXT("connection refused: ") + LinkError;
+		FailEdit();
+		Out.Outcome = ETurboMCPResultOutcome::Failed;
+		Out.Code = TEXT("connection_refused");
+		return false;
+	}
+	// The move can rebuild the pins of the source and of the target.
+	SourceOut = FindPin(Source, P.SourcePin, EGPD_Output);
+	TargetOut = FindPin(Target, P.TargetPin, EGPD_Output);
 
 	// Step 11: compare the REQUESTED state with the ACTUAL one, before claiming success. A readback that does
 	// not contain the new link is a failure even though every engine call returned true.
@@ -420,7 +404,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	{
 		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
 		UEdGraphPin* ConsumerPin = FindPin(Consumer, Item.ConsumerPin, EGPD_Input);
-		if (!ConsumerPin || !ConsumerPin->LinkedTo.Contains(TargetOut)
+		if (!ConsumerPin || !SourceOut || !TargetOut || !ConsumerPin->LinkedTo.Contains(TargetOut)
             || !TargetOut->LinkedTo.Contains(ConsumerPin)
             || (SourceOut != TargetOut && ConsumerPin->LinkedTo.Contains(SourceOut)))
 		{
@@ -503,17 +487,13 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 
 		Report = FString::Printf(TEXT("changed: repointed %d reader(s) in %s; target %s.%s; old source %s\n"
 			"nodes: before %d, created %d, removed %d, after %d\n"
-			"compile: %s%s"),
+			"compile: %s"),
 			P.Readers.Num(), *P.GraphName, *CreatedTargetId, *P.TargetPin,
 			P.bKeepSource ? TEXT("retained") : TEXT("deleted"),
 			P.NodeCountBefore, P.bCreateTarget ? 1 : 0, P.bKeepSource ? 0 : 1, NodeCountAfter,
-			*FTurboMCPResult::CompileToken(Out.Compile),
-			Out.bCompileBaselineUsed
-				? *FString::Printf(TEXT(" (compared against the whole asset's pre-edit diagnostics: %d before, "
-				                        "%d after, none new)"),
-				                   Out.BaselineDiagnosticCount, Out.AfterDiagnosticCount)
-				: TEXT(""));
+			*FTurboMCPResult::CompileToken(Out.Compile));
 	}
+	if (P.bCreateTarget) Report += FString::Printf(TEXT("\nnew node position: (%d, %d)"), Target->NodePosX, Target->NodePosY);
     // Commit only after the complete result has been checked.
     Tx.Reset();
     DirtyGuard.bKeepChange = true;

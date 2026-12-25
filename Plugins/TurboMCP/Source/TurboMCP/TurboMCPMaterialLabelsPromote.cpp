@@ -7,7 +7,6 @@
 
 #include "TurboMCPMaterialLabelsPromote.h"
 
-#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
@@ -26,44 +25,6 @@
 
 namespace
 {
-    // An expression can supply several different values. Never merge its output channels.
-    FString ConnectionKey(const FExpressionInput& Input)
-    {
-        return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"),
-            *FTurboMCPMaterial::KeyOf(Input.Expression), Input.OutputIndex,
-            Input.Mask, Input.MaskR, Input.MaskG, Input.MaskB, Input.MaskA);
-    }
-
-    FString ConnectionSnapshot(FTurboMCPMaterial::FPlan& Read)
-    {
-        TArray<FString> Entries;
-        for (UMaterialExpression* Expression : Read.Expressions)
-        {
-            if (!Expression) continue;
-            const FString Key = FTurboMCPMaterial::KeyOf(Expression);
-            Entries.Add(FString::Printf(TEXT("%s:%s:%d:%d"), *Key,
-                *Expression->GetClass()->GetName(), Expression->MaterialExpressionEditorX,
-                Expression->MaterialExpressionEditorY));
-            for (FExpressionInputIterator It{ Expression }; It; ++It)
-                if (It.Input) Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
-            if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
-                Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
-            if (const auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
-                Entries.Add(Key + TEXT("name=") + Declaration->GetEditableName());
-        }
-        if (Read.Material)
-        {
-            for (int32 Index = 0; Index < MP_MAX; ++Index)
-                if (FExpressionInput* Input = Read.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
-                    Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
-            for (const UMaterialExpressionComment* Box : Read.Material->GetExpressionCollection().EditorComments)
-                if (Box) Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"),
-                    Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
-        }
-        Entries.Sort();
-        return FString::Join(Entries, TEXT("\n"));
-    }
-
 	/** True when an expression is a label declaration, so this pass never promotes a label itself. */
 	bool IsDeclaration(const UMaterialExpression* InExpression)
 	{
@@ -76,34 +37,6 @@ namespace
 	{
 		FString Ignored;
 		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
-	}
-
-	/**
-	 * Turn a caption into something usable as a label name.
-	 *
-	 * THE UNIQUENESS OF THE RESULT IS NOT DECIDED HERE. `UMaterialExpressionNamedRerouteDeclaration`
-	 * makes its own name unique through `MakeNameUnique`
-	 * (`Runtime/Engine/Private/Materials/MaterialExpressions.cpp:18344`), which is the engine's rule and
-	 * the only one that cannot drift from it. This function only makes a caption SAFE TO OFFER.
-	 */
-	FString NameFromCaption(const FString& InCaption)
-	{
-		FString Out;
-		for (const TCHAR Character : InCaption)
-		{
-			// Anything that is not a letter or a digit becomes an underscore rather than being dropped,
-			// so `A + B` reads as `A_B` instead of `AB` - a name the caller can still recognise.
-			Out.AppendChar(FChar::IsAlnum(Character) ? Character : TEXT('_'));
-		}
-
-		// A name that begins with a digit is legal for an `FName` but reads as a number, and a caption
-		// that is entirely punctuation would produce only underscores, so both are given a prefix.
-		if (Out.IsEmpty() || FChar::IsDigit(Out[0]))
-		{
-			Out = FString(TEXT("Value_")) + Out;
-		}
-
-		return Out;
 	}
 
 	/**
@@ -138,7 +71,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 		return false;
 	}
 
-	OutPlan.ConnectionSnapshot = ConnectionSnapshot(Read);
+	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 	OutPlan.Asset = Read.Asset;
 	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
@@ -159,6 +92,10 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 	if (OutPlan.Function != nullptr)
 	{
 		OutError = TEXT("Material functions are not supported by Label Promote. Pass a Material asset.");
+		return false;
+	}
+	if (OutError = FTurboMCPMaterial::CollapsedGraphRefusal(Read); !OutError.IsEmpty())
+	{
 		return false;
 	}
 	OutPlan.StateIdBefore = OutPlan.Material->StateId;
@@ -194,7 +131,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 		{
 			continue;
 		}
-		DeclarationsBySource.Add(ConnectionKey(Declaration->Input), Declaration);
+		DeclarationsBySource.Add(FTurboMCPMaterial::ConnectionKey(Declaration->Input), Declaration);
 	}
 
 	TMap<FString, TArray<FConsumer>> ConsumersBySource;
@@ -230,7 +167,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Consumer.InputIndex = It.Index;
 			Consumer.InputName = NameOfInput(Expression, It.Index);
 
-			const FString Key = ConnectionKey(*Input);
+			const FString Key = FTurboMCPMaterial::ConnectionKey(*Input);
 			Connections.Add(Key, *Input);
 			ConsumersBySource.FindOrAdd(Key).Add(MoveTemp(Consumer));
 		}
@@ -243,6 +180,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 	Sources.Sort();
 
 	OutPlan.ValuesExamined = Sources.Num();
+	TSet<FName> NamesInUse = FTurboMCPMaterial::LabelNamesInUse(Read);
 
 	for (const FString& SourceKey : Sources)
 	{
@@ -275,7 +213,6 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Name += TEXT("_") + Outputs[OutputIndex].OutputName.ToString();
 		else
 			Name += FString::Printf(TEXT("_Output%d"), OutputIndex);
-		Promotion.ProposedName = NameFromCaption(Name);
 
 		if (UMaterialExpressionNamedRerouteDeclaration* const* Existing =
 				DeclarationsBySource.Find(SourceKey))
@@ -283,6 +220,10 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			Promotion.bAlreadyDeclared = true;
 			Promotion.ExistingDeclaration = *Existing;
 			Promotion.ProposedName = (*Existing)->GetEditableName();
+		}
+		else
+		{
+			Promotion.ProposedName = FTurboMCPMaterial::UniqueLabelName(FTurboMCPMaterial::LabelNameFrom(Name), NamesInUse);
 		}
 
 		OutPlan.InputsToRetarget += Promotion.Consumers.Num();
@@ -409,6 +350,10 @@ FString FTurboMCPMaterialLabelsPromote::RenderPreview(const FPlan& InPlan)
 		TEXT("\n\nthis edit ADDS %d declaration(s) and REWIRES %d input(s). It removes nothing, and the ")
 		TEXT("expression identities and compile errors are checked afterwards; failed checks request undo without proving restoration."),
 		NewDeclarations, InPlan.InputsToRetarget);
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		Out += TEXT("\n; The edit is refused at this time: ") + Open;
+	}
 
 	return Out;
 }
@@ -432,9 +377,14 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	FString CurrentError;
 	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Labels,
 		FString(), false, Current, CurrentError) || Current.Material != InPlan.Material ||
-		ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+		FTurboMCPMaterial::ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 	{
 		return TEXT("error: the material wiring, labels or layout changed after planning. Preview again. Nothing was changed by this call.");
+	}
+
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
 	}
 
 	// Compile only for an actual edit. Preview and unchanged calls never compile.
@@ -443,6 +393,10 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	// Group edits in one transaction; failure paths request undo without verifying restoration.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialLabelsPromote",
 		"TurboMCP: promote values to labels"), nullptr);
+	auto Failed = [&InPlan](const FString& InReason)
+	{
+		return InReason + FTurboMCPMaterial::UndoFailedEdit(InPlan.Asset, InPlan.ConnectionSnapshot);
+	};
 
 	UMaterial* Material = InPlan.Material;
 	// The new expressions change the collection of the material, so one undo must restore the material too.
@@ -457,6 +411,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 	int32 UsagesCreated = 0;
 
 	TArray<FString> PlannedDeclarations;
+	FString LabelLines;
 
 	for (const FPromotion& Promotion : InPlan.Promotions)
 	{
@@ -480,10 +435,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 			Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Created);
 			if (Declaration == nullptr)
 			{
-				FTurboMCPRollback::EndAndUndoActiveTransaction();
-				return FString::Printf(
+				return Failed(FString::Printf(
 					TEXT("FAILED: the declaration for @%s could not be created, so the whole edit was ")
-					TEXT("submitted for undo; restoration was not verified. Inspect the material before retrying or saving."), *Promotion.ProposedName);
+					TEXT("submitted for undo; see the rollback check below."), *Promotion.ProposedName));
 			}
 			++DeclarationsAdded;
 		}
@@ -504,6 +458,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 				Declaration->SetEditableName(Promotion.ProposedName);
 			}
 		}
+
+		LabelLines += FString::Printf(TEXT("\n@%s <- %s (%d reader(s))"),
+			*Declaration->GetEditableName(), *Promotion.SourceKey, Promotion.DistinctReaders);
 
 		if (!Promotion.bAlreadyDeclared)
 		{
@@ -536,10 +493,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 				Usage = Cast<UMaterialExpressionNamedRerouteUsage>(CreatedUsage);
 				if (Usage == nullptr)
 				{
-					FTurboMCPRollback::EndAndUndoActiveTransaction();
-					return FString::Printf(
+					return Failed(FString::Printf(
 						TEXT("FAILED: the usage node for @%s could not be created, so the whole edit was ")
-						TEXT("submitted for undo; restoration was not verified. Inspect the material before retrying or saving."), *Promotion.ProposedName);
+						TEXT("submitted for undo; see the rollback check below."), *Promotion.ProposedName));
 				}
 
 				Usage->Declaration = Declaration;
@@ -555,7 +511,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 			for (FExpressionInputIterator It{ Consumer.Reader }; It; ++It)
 			{
 				FExpressionInput* Input = It.Input;
-				if (Input == nullptr || ConnectionKey(*Input) != ConnectionKey(Promotion.SourceConnection))
+				if (Input == nullptr || FTurboMCPMaterial::ConnectionKey(*Input) != FTurboMCPMaterial::ConnectionKey(Promotion.SourceConnection))
 				{
 					continue;
 				}
@@ -575,8 +531,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		}
 	}
 
-	Material->PostEditChange();
-
+	// This call also runs PostEditChange. A separate PostEditChange compiles the material one more time.
 	TArray<FString> CompileErrorsAfter = UMaterialEditingLibrary::RecompileMaterial(Material);
 
 	FString ReadError;
@@ -597,10 +552,9 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 
 	if (!bReadBack)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
+		return Failed(FString::Printf(
 			TEXT("FAILED: the material could not be read back after the edit (%s), so the compiled result ")
-			TEXT("could NOT be verified and undo was requested; restoration was not verified. Inspect the material before retrying or saving."), *ReadError);
+			TEXT("could NOT be verified and the edit was submitted for undo; see the rollback check below."), *ReadError));
 	}
 
 	TSet<FString> Before(InPlan.KeysBefore);
@@ -611,14 +565,12 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
     {
         if (!After.Contains(Key))
         {
-            FTurboMCPRollback::EndAndUndoActiveTransaction();
-            return TEXT("FAILED: a planned label node is missing after the edit. Undo was requested; restoration was not verified. Inspect before retrying or saving.");
+            return Failed(TEXT("FAILED: a planned label node is missing after the edit. The edit was submitted for undo; see the rollback check below."));
         }
     }
     if (InputsRetargeted != InPlan.InputsToRetarget || UsagesCreated != InPlan.UsagesToAdd)
     {
-        FTurboMCPRollback::EndAndUndoActiveTransaction();
-        return TEXT("FAILED: not all planned label connections were created. Undo was requested; restoration was not verified. Inspect before retrying or saving.");
+        return Failed(TEXT("FAILED: not all planned label connections were created. The edit was submitted for undo; see the rollback check below."));
     }
 
 	TArray<FString> Lost;
@@ -654,29 +606,26 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 
 	if (NewErrors.Num() > 0)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
+		return Failed(FString::Printf(
 			TEXT("FAILED: promoting labels introduced %d compile error(s) that were not there before, so ")
-			TEXT("undo was requested; restoration was not verified. Inspect the material before retrying or saving. A declaration forwards to its input, so it cannot legitimately ")
-			TEXT("change what a material computes. First: %s"), NewErrors.Num(), *NewErrors[0]);
+			TEXT("the edit was submitted for undo; see the rollback check below. A declaration forwards to its input, so it cannot legitimately ")
+			TEXT("change what a material computes. First: %s"), NewErrors.Num(), *NewErrors[0]));
 	}
 
 	if (Lost.Num() > 0)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the edit LOST %d expression(s), so undo was requested; restoration was not verified. Inspect the material before retrying or saving. This pass adds a ")
+		return Failed(FString::Printf(
+			TEXT("FAILED: the edit LOST %d expression(s), so the edit was submitted for undo; see the rollback check below. This pass adds a ")
 			TEXT("declaration and re-points inputs at it; it never removes anything. First lost: %s"),
-			Lost.Num(), *Lost[0]);
+			Lost.Num(), *Lost[0]));
 	}
 
 	if (GainedUnexpected.Num() > 0)
 	{
-		FTurboMCPRollback::EndAndUndoActiveTransaction();
-		return FString::Printf(
-			TEXT("FAILED: the edit GAINED %d expression(s) it did not plan, so undo was requested; restoration was not verified. Inspect the material before retrying or saving. The ")
+		return Failed(FString::Printf(
+			TEXT("FAILED: the edit GAINED %d expression(s) it did not plan, so the edit was submitted for undo; see the rollback check below. The ")
 			TEXT("only expressions this pass may add are the declarations it lists. First unexpected: %s"),
-			GainedUnexpected.Num(), *GainedUnexpected[0]);
+			GainedUnexpected.Num(), *GainedUnexpected[0]));
 	}
 
 	FString Out = FString::Printf(TEXT("changed: promoted labels in %s"), *InPlan.Asset);
@@ -684,11 +633,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		TEXT("\n%d declaration(s) added, %d reused, %d usage node(s), %d input(s) retargeted"),
 		DeclarationsAdded, DeclarationsReused, UsagesCreated, InputsRetargeted);
 
-	for (const FPromotion& Promotion : InPlan.Promotions)
-	{
-		Out += FString::Printf(TEXT("\n@%s <- %s (%d reader(s))"),
-			*Promotion.ProposedName, *Promotion.SourceKey, Promotion.DistinctReaders);
-	}
+	Out += LabelLines;
 
 	// THE COMPILED-RESULT EVIDENCE, STATED WITH ITS OWN LIMITS RATHER THAN AS A BARE CLAIM.
 	Out += FString::Printf(
