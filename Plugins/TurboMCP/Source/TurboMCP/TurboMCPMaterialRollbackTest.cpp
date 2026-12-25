@@ -195,8 +195,8 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
     return !HasAnyErrors();
 }
 
-// Blocks deletes merged usages and in-block reroutes. An undo must give live nodes back: garbage collection clears each
-// link to a node that stays destroyed, so the links are compared after a collection.
+// Blocks deletes merged usages and in-block reroutes. An undo must give live nodes back. Garbage collection clears
+// each link to a node that stays destroyed, so the test compares the links after a collection.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialDeletedNodeUndoTest,
     "TurboMCP.Material.DeletedNodeUndo",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
