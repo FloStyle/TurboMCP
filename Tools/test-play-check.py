@@ -211,7 +211,8 @@ def main():
     check("nothing is left being watched before the suite starts",
           "pending" not in drained, drained[:200])
     # Issues #61 and #62: locked records, capture close at session end, timing from the start witness.
-    for native in ("TurboMCP.Diagnostics.PlayCheckShutdown", "TurboMCP.Workflow.PlayCheckWindow"):
+    for native in ("TurboMCP.Diagnostics.PlayCheckShutdown", "TurboMCP.Workflow.PlayCheckWindow",
+                   "TurboMCP.Workflow.PlayCheckStartEnd"):
         run_native(session, native)
 
     print()

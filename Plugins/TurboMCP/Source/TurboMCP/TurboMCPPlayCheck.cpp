@@ -260,6 +260,8 @@ namespace
 		 * those is good news.
 		 */
 		bool bNeverStarted = false;
+		/** True when the editor dropped the request before the deadline. Only read with bNeverStarted. */
+		bool bStartDropped = false;
 	};
 
 	FWatch* GWatch = nullptr;
@@ -272,6 +274,8 @@ namespace
 	 *
 	 * Separate from the play budget. The editor reaches the witness in the same frame that it starts
 	 * PIE, so a long blocking start-up does not trip this deadline; only a session that never starts does.
+	 * The deadline does not cancel the queued request. The editor can still be inside the start-up,
+	 * behind a modal dialog, and it reads the request there.
 	 */
 	constexpr double StartupDeadlineSeconds = 60.0;
 
@@ -369,8 +373,11 @@ namespace
 		const double Now = FPlatformTime::Seconds();
 		if (!GStartObserved)
 		{
-			if (Now - GWatch->RequestTime >= StartupDeadlineSeconds)
+			// The editor drops the request when it refuses the start, for example after a Blueprint error.
+			const bool bStartDropped = GEditor == nullptr || !GEditor->IsPlaySessionInProgress();
+			if (bStartDropped || Now - GWatch->RequestTime >= StartupDeadlineSeconds)
 			{
+				GWatch->bStartDropped = bStartDropped;
 				// Marked finished so the next report can say what happened rather than reading `pending`
 				// forever, and the ticker stops.
 				GWatch->bEndRequested = true;
@@ -560,11 +567,16 @@ namespace TurboMCPPlayCheck
 				Answer.Outcome = EOutcome::Refused;
 				Answer.bStartedHere = true;
 				Answer.bFinished = true;
-				Answer.Reason = FString::Printf(
-					TEXT("the play session was requested but NEVER REACHED A RUNNING WORLD within the %.0f "
-						"second start-up deadline, so there is no result to report. The editor did not "
-						"raise PostPIEStarted. Nothing is being watched now. This is NOT a clean run."),
-					StartupDeadlineSeconds);
+				Answer.Reason = GWatch->bStartDropped
+					? FString(TEXT("the play session was requested but NEVER REACHED A RUNNING WORLD: the editor "
+						"dropped the request before the world started, so there is no result to report. The "
+						"editor log holds the cause, for example a Blueprint error. Nothing is being watched "
+						"now. This is NOT a clean run."))
+					: FString::Printf(
+						TEXT("the play session was requested but NEVER REACHED A RUNNING WORLD within the %.0f "
+							"second start-up deadline, so there is no result to report. The editor did not "
+							"raise PostPIEStarted. Nothing is being watched now. This is NOT a clean run."),
+						StartupDeadlineSeconds);
 				CloseWatch();
 				GStartObserved = false;
 				return Answer;
@@ -680,6 +692,14 @@ namespace TurboMCPPlayCheck
 						"the editor can load, for example /Game/Maps/MyMap. Refusing here rather than asking "
 						"the engine for a map that is not there is deliberate: measured, an unfindable map "
 						"leaves the editor unable to answer any further request."), *MapPath);
+				return Answer;
+			}
+			// The two lookups that the engine uses for a map package, so a redirector to a map stays valid.
+			if (UWorld::FindWorldInPackage(Package) == nullptr && UWorld::FollowWorldRedirectorInPackage(Package) == nullptr)
+			{
+				Answer.Outcome = EOutcome::Refused;
+				Answer.Reason = FString::Printf(
+					TEXT("%s is not a map: the package contains no world, so the session was NOT requested."), *MapPath);
 				return Answer;
 			}
 		}

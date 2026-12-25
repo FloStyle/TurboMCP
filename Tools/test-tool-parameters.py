@@ -96,6 +96,32 @@ class ToolParameterTests(unittest.TestCase):
     def test_documented_table_matches_declarations(self):
         self.assertEqual(documented_rows(), render_rows(declared_tools()))
 
+    def test_documented_tool_lists_match_declarations(self):
+        """Z01: each toolset section states the exact count and names each declared tool one time."""
+        listed = []
+        stated = 0
+        for section in DOC.read_text(encoding="utf-8").split("\n## ")[1:]:
+            count = re.search(r"^(\d+) declared tools\.", section, re.M)
+            if count is None:
+                continue
+            rows = re.findall(r"^\| `(\w+)` \|", section.partition("\n### ")[0], re.M)
+            self.assertEqual(int(count.group(1)), len(rows), section.partition("\n")[0])
+            stated += int(count.group(1))
+            listed += rows
+        names = [name for name, _, _ in declared_tools()]
+        self.assertEqual(sorted(listed), sorted(names))
+        self.assertEqual(stated, len(names))
+
+    def test_each_declared_tool_has_a_test_that_names_it(self):
+        """Z01: a new tool without a Python suite or a native test fails here. A name alone proves no behavior."""
+        sources = [path for path in (ROOT / "Tools").glob("test-*.py") if path.name != pathlib.Path(__file__).name]
+        sources += [path for path in HEADER.parents[2].rglob("*.cpp")
+                    if path.name.endswith("Test.cpp")]
+        words = set()
+        for path in sources:
+            words.update(re.findall(r"\w+", path.read_text(encoding="utf-8-sig", errors="replace")))
+        self.assertEqual([name for name, _, _ in declared_tools() if name not in words], [])
+
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--print"]:

@@ -612,7 +612,9 @@ while ((Get-Date) -lt $Deadline) {
 }
 
 if (-not $ServerUp) {
-    Fail "the MCP server did not bind port $McpPort within $TimeoutSeconds s"
+    # The server can answer while the plugin is off, so the last probe names the cause, not this script.
+    Fail "no healthy TurboMCP server on port $McpPort within $TimeoutSeconds s; the last probe said:"
+    $ProbeOut | ForEach-Object { "    $_" }
     exit 4
 }
 Ok "MCP server listening on port $McpPort"

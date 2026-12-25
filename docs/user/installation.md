@@ -23,7 +23,7 @@ TurboMCP is editor-only. Only the plugin folder is installed into the project; r
 
 Enable Unreal's MCP server for the local editor and use its generated client configuration. Follow [Epic's connection guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8) for the engine setup.
 
-Keep the listener local. Logging can include project paths, arguments and results, so enable it only when appropriate for your project.
+Keep the listener local. The Unreal Editor also opens TCP port 1985 for its trace control on all network interfaces. This port belongs to the engine, not to TurboMCP; block it in the firewall if other computers can reach yours. Logging can include project paths, arguments and results, so enable it only when appropriate for your project.
 
 ## First use
 

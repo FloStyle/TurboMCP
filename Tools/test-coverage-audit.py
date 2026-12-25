@@ -241,6 +241,15 @@ def main():
         record("H08 a suite with no way to fail is still reported",
                any(f[0] == "NO-ASSERT" for f in found), "findings: %s" % found)
 
+        # The inline flag has the same effect as re.MULTILINE. Without a flag the anchor is still a candidate.
+        for flag, expected in (("(?m)", False), ("", True)):
+            anchored = styles / "test-style-anchor.py"
+            anchored.write_text('import re\nbody = "\\n".join(rows)\nassert re.search(r"%s^row: 1$", body)\n' % flag,
+                                encoding="utf-8")
+            found = any(f[0] == "CANNOT-MATCH" for f in quality.audit(str(anchored)))
+            record("H08 an anchor %s is %sa candidate" % ("with (?m)" if flag else "without a flag",
+                                                         "" if expected else "not "), found is expected)
+
         # Static syntax is evidence of a candidate check, never proof of execution.
         for source in [
             'assert value == expected',

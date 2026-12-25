@@ -95,22 +95,20 @@ namespace TurboMCPTrace
 			}
 
 			// Match the engine debugger: Code points just past the executed opcode.
-			if (ActiveObject == nullptr || StackFrame.Node == nullptr || StackFrame.Code == nullptr
-				|| StackFrame.Node->Script.Num() == 0)
+			const UEdGraphNode* Node = nullptr;
+			if (ActiveObject != nullptr && StackFrame.Node != nullptr)
 			{
-				return;
+				const UPTRINT ScriptStart = reinterpret_cast<UPTRINT>(StackFrame.Node->Script.GetData());
+				const UPTRINT CodeAddress = reinterpret_cast<UPTRINT>(StackFrame.Code);
+				if (CodeAddress > ScriptStart && CodeAddress - ScriptStart <= static_cast<UPTRINT>(StackFrame.Node->Script.Num()))
+				{
+					Node = FKismetDebugUtilities::FindSourceNodeForCodeLocation(ActiveObject, StackFrame.Node,
+						static_cast<int32>(CodeAddress - ScriptStart - 1), /*bAllowImpreciseHit=*/false);
+				}
 			}
-			const UPTRINT ScriptStart = reinterpret_cast<UPTRINT>(StackFrame.Node->Script.GetData());
-			const UPTRINT CodeAddress = reinterpret_cast<UPTRINT>(StackFrame.Code);
-			if (CodeAddress <= ScriptStart || CodeAddress - ScriptStart > static_cast<UPTRINT>(StackFrame.Node->Script.Num()))
-			{
-				return;
-			}
-			const int32 OpcodeOffset = static_cast<int32>(CodeAddress - ScriptStart - 1);
-			const UEdGraphNode* Node = FKismetDebugUtilities::FindSourceNodeForCodeLocation(
-				ActiveObject, StackFrame.Node, OpcodeOffset, /*bAllowImpreciseHit=*/false);
 			if (Node == nullptr)
 			{
+				// The status prints this count, so a lost event cannot look like no event.
 				GUnmappedTracepoints.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}

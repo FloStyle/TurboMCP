@@ -176,6 +176,7 @@ def main():
           fresh.startswith("trace: not subscribed"), fresh[:120])
     # Issues #56 and #57: subscription lifecycle, both ID forms and collapsed graphs, on a transient fixture.
     run_native(session, "TurboMCP.Trace.SubscriptionLifecycle")
+    run_native(session, "TurboMCP.Trace.Attribution")
 
     asset_path = os.path.join(REPO, "TestProject", "Content", "Tests", "%s.uasset" % ASSET)
     before = asset_fingerprint(asset_path) if os.path.isfile(asset_path) else None
