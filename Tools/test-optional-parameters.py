@@ -11,8 +11,7 @@ import importlib.util
 import pathlib
 import sys
 
-from tmcp import (Session, READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, describe_toolset,
-                  meta_tool_names)
+from tmcp import (Session, READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET, describe_toolset)
 
 HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("tool_parameters", HERE / "test-tool-parameters.py")
@@ -34,12 +33,11 @@ def check(name, condition, detail=""):
 
 session = Session()
 session.connect()
-names = meta_tool_names(session)
 expected = {tool: (set(required), set(optional)) for tool, required, optional in TOOL_PARAMETERS.declared_tools()}
 
 seen = set()
 for toolset in (READ_TOOLSET, LOOK_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET):
-    for tool in describe_toolset(session, toolset, names)["tools"]:
+    for tool in describe_toolset(session, toolset)["tools"]:
         name = tool["name"].rsplit(".", 1)[-1]
         if name not in expected:
             continue

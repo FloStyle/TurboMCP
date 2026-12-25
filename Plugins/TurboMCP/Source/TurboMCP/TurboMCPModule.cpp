@@ -138,13 +138,7 @@ void FTurboMCPModule::RegisterToolsets()
                 InstalledPolicyFilters.Add(Pattern);
             }
         }
-        // Unreal 5.8 names first. Unreal 5.9 moves the data table and Blueprint tools from
-        // Python to C++ toolsets with new names, so the 5.9 names are also blocked. A pattern
-        // that matches no tool has no effect, so both sets are safe on both engines.
         const TArray<FString> Patterns = {
-            TEXT("/(^|\\.)DataTableTools\\.(add_rows|set_rows|rename_rows)$/"),
-            TEXT("/(^|\\.)BlueprintTools\\.(set_pin_value|compile_blueprint)$/"),
-            TEXT("/(^|\\.)ProgrammaticToolset\\.execute_tool_script$/"),
             TEXT("/(^|\\.)DataTableToolset\\.(AddRows|SetRows|RenameRows)$/"),
             TEXT("/(^|\\.)BlueprintToolset\\.(SetPinValue|CompileBlueprint)$/")
         };
@@ -156,7 +150,7 @@ void FTurboMCPModule::RegisterToolsets()
                 InstalledSafetyFilters.Add(Pattern);
             }
         }
-        UE_LOG(LogTurboMCP, Warning, TEXT("Native DataTable JSON writes, pin setters, compile and script batches are filtered. Use TurboMCP DataTableRows, PinDefault, Compile/Save and bounded BatchEdit. Direct Python/editor code is not intercepted."));
+        UE_LOG(LogTurboMCP, Warning, TEXT("Native DataTable JSON writes, pin setters and compile are filtered. Use TurboMCP DataTableRows, PinDefault, Compile/Save and bounded BatchEdit. Direct Python/editor code is not intercepted."));
     }
 
 

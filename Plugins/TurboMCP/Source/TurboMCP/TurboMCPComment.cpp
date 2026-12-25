@@ -380,9 +380,8 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
     { OutError = TEXT("refit requires one Box and explicit Nodes. Nothing changed."); return false; }
 	if (!OutPlan.BoxKey.IsEmpty())
 	{
-		// The shared rule counts every node, so a box key that also fits an ordinary node is ambiguous.
 		FString BoxError;
-		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(Graph, OutPlan.BoxKey, BoxError);
+		UEdGraphNode* Match = TurboMCPNodeId::SelectCommentBox(Graph, OutPlan.BoxKey, BoxError);
 		if (Match != nullptr && !Match->IsA<UEdGraphNode_Comment>())
 		{
 			OutError = FString::Printf(TEXT("node ID '%s' names a node that is not a comment box."), *OutPlan.BoxKey);

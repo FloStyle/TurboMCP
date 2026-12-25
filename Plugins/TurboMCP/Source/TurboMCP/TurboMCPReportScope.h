@@ -45,7 +45,8 @@ namespace TurboMCPReportScope
         }
         else if (Mode == TEXT("node") || Mode == TEXT("box"))
         {
-            UEdGraphNode* Node = TurboMCPNodeId::SelectNode(Graph, Target, Error);
+            UEdGraphNode* Node = Mode == TEXT("box") ? TurboMCPNodeId::SelectCommentBox(Graph, Target, Error)
+                : TurboMCPNodeId::SelectNode(Graph, Target, Error);
             if (!Node) return false;
             if (Mode == TEXT("node"))
             {

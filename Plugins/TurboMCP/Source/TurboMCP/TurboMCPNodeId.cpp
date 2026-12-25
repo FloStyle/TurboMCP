@@ -12,6 +12,7 @@
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphNode_Comment.h"
 #include "Engine/Blueprint.h"
 #include "K2Node.h"
 #include "K2Node_CallParentFunction.h"
@@ -764,6 +765,35 @@ namespace TurboMCPNodeId
         return nullptr;
     }
 
+    UEdGraphNode* SelectCommentBox(const UEdGraph* InGraph, const FString& InId, FString& OutError)
+    {
+        int32 MatchCount = 0;
+        UEdGraphNode* Only = SelectNode(InGraph, InId, OutError, &MatchCount);
+        if (MatchCount < 2)
+        {
+            return Only;
+        }
+        const FIdMatcher Matcher(InId);
+        TArray<UEdGraphNode*, TInlineAllocator<2>> Boxes;
+        for (UEdGraphNode* Node : InGraph->Nodes)
+        {
+            if (Node != nullptr && Node->IsA<UEdGraphNode_Comment>() && Matcher.MatchesKey(Node->NodeGuid))
+            {
+                Boxes.Add(Node);
+            }
+        }
+        if (Boxes.Num() == 1)
+        {
+            OutError.Reset();
+            return Boxes[0];
+        }
+        if (Boxes.Num() > 1)
+        {
+            OutError = AmbiguousIdMessage(InId, Boxes);
+        }
+        return nullptr;
+    }
+
     FString AmbiguousIdMessage(const FString& InId, TConstArrayView<UEdGraphNode*> InMatches)
     {
         TArray<FString> Ids;
@@ -773,6 +803,19 @@ namespace TurboMCPNodeId
             Ids.Add(MakeForNode(Node, /*bLongForm=*/true));
         }
         const UEdGraph* Graph = InMatches.Num() > 0 && InMatches[0] ? InMatches[0]->GetGraph() : nullptr;
+        if (TSet<FString>(Ids).Num() < Ids.Num())
+        {
+            // Equal IDs cannot tell the nodes apart, so the text gives the position of each node.
+            for (int32 Index = 0; Index < Ids.Num(); ++Index)
+            {
+                Ids[Index] += FString::Printf(TEXT(" at (%d, %d)"), InMatches[Index]->NodePosX, InMatches[Index]->NodePosY);
+            }
+            return FString::Printf(TEXT("node ID '%s' is ambiguous: it fits %d nodes in graph '%s', and some of them share ")
+                TEXT("one GUID: %s. No ID selects only one of the nodes that share a GUID. In the Blueprint editor, duplicate ")
+                TEXT("one of these nodes and delete the original. The duplicate gets a new GUID. Then read the graph again."),
+                *InId.TrimStartAndEnd(), InMatches.Num(), Graph ? *Graph->GetName() : TEXT("(none)"),
+                *FString::Join(Ids, TEXT(", ")));
+        }
         return FString::Printf(TEXT("node ID '%s' is ambiguous: it fits %d nodes in graph '%s'. ")
             TEXT("Use one of these full IDs: %s."),
             *InId.TrimStartAndEnd(), InMatches.Num(), Graph ? *Graph->GetName() : TEXT("(none)"),

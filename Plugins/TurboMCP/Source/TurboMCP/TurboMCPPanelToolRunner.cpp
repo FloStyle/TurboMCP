@@ -413,8 +413,8 @@ void FTurboMCPPanelToolRunner::ReadResultIfComplete()
 	{
 		// THE VALUE IS A JSON OBJECT WRAPPING THE TOOL'S TEXT, AND READING THE FIELD IS NOT ENOUGH.
 		//
-		// MEASURED, and this comment replaces two wrong ones. `UToolCallAsyncResultString::Value` is
-		// declared `UPROPERTY(BlueprintReadOnly) FString Value;` (`ToolCallAsyncResultString.h:27`),
+		// MEASURED, and this comment replaces two wrong ones. `UAsyncFunctionResultString::Value` is
+		// declared `UPROPERTY(BlueprintReadOnly) FString Value;` (`AsyncFunctionResultString.h`),
 		// which reads like the tool's text. IT IS NOT. Measured through the panel probe commandlet:
 		//
 		//     {"returnValue":"look: editing windows, 0 visible, showing at most 6\nNo live Slate
@@ -431,8 +431,8 @@ void FTurboMCPPanelToolRunner::ReadResultIfComplete()
 		// The fallback matters as much as the fix. A result that is not an object, or an object with
 		// no `returnValue`, is shown RAW rather than as an empty pane: a caller must be able to see
 		// that something came back even when it is not a shape this code anticipated.
-		const FString RawValue = Cast<UTurboMCPAsyncResultString>(AsyncResult.Get()) != nullptr
-			? CastChecked<UTurboMCPAsyncResultString>(AsyncResult.Get())->Value
+		const FString RawValue = Cast<UAsyncFunctionResultString>(AsyncResult.Get()) != nullptr
+			? CastChecked<UAsyncFunctionResultString>(AsyncResult.Get())->Value
 			: AsyncResult->GetValueAsJsonString();
 
 		FString Extracted;
