@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "TurboMCPToolError.h"
 
@@ -35,7 +36,7 @@ FString UTurboMCPEditToolset::EditTurboMCPStructNew(
 {
 	// Refuse before type loading, source-control checkout or asset mutation.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested"));
 	// Rebuild the plan; an earlier preview does not reserve a path or freeze editor state.
 	FTurboMCPStruct::FPlanNew Plan;
 	FString Error;
@@ -73,7 +74,7 @@ FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 {
 	// Refuse before type loading, source-control checkout or asset mutation.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested"));
 	FTurboMCPStruct::FPlanFields Plan;
 	FString Error;
 	if (!FTurboMCPStruct::PlanFieldEdits(Struct, Changes, Plan, Error))

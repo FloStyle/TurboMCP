@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphKnots.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -1053,12 +1054,12 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 
 	if (Pending.Num() == 0)
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::StaleState, FString::Printf(
 			TEXT("unchanged: the graph changed since the preview, and none of the %d planned wire(s) ")
 			TEXT("still connects. Nothing was added. %s"),
 			InPlan.AcceptedIndices.Num(),
 			Skipped.Num() > 0 ? *FString::Printf(TEXT("Skipped: %s"),
-				*FString::Join(Skipped, TEXT("; "))) : TEXT(""));
+				*FString::Join(Skipped, TEXT("; "))) : TEXT("")));
 	}
 
 	// THE PASS IS MADE IN ONE TRANSACTION, because `P4` says every Edit is one undo.
