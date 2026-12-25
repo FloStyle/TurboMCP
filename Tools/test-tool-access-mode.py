@@ -8,7 +8,9 @@ Rules checked here:
 - every AICallable declaration has exactly one valid AIAccessMode;
 - Read*, Look* and Preview* tools are Read, except the listed Write and Execute readers;
 - Edit* tools are Write, except the listed Execute tools;
-- the Execute and Write-reader lists name tools that exist.
+- the Execute and Write-reader lists name tools that exist;
+- a tool with an Execution consent parameter is Execute;
+- a tool whose contract says that it opens or changes the editor UI is not Read.
 """
 
 import re
@@ -20,14 +22,19 @@ HEADER = ROOT / "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.
 
 # Tools that run game or UI logic chosen by the caller.
 EXECUTE = {"EditTurboMCPPlayInvoke", "EditTurboMCPPlayInput", "EditTurboMCPMenuActivate"}
-# Readers that write a report file or can dirty assets through package loads.
-WRITE_READERS = {"ReadTurboMCPBulkExport"}
-# Readers that start Play In Editor and run project code, so a 5.9 host must not auto-approve them.
-EXECUTE_READERS = {"ReadTurboMCPPlayCheck"}
+# Readers that write a report file, or that open an asset editor and move its view.
+# Unreal 5.9 gives its own OpenEditorForAsset and FocusOnActors tools the Write mode.
+WRITE_READERS = {"ReadTurboMCPBulkExport", "LookTurboMCPCapture", "LookTurboMCPLayoutDoneCheck"}
+# Readers that run project code, so a 5.9 host must not auto-approve them.
+EXECUTE_READERS = {"ReadTurboMCPPlayCheck", "LookTurboMCPWidgetPreview"}
 VALID = {"Read", "Write", "Execute"}
 
 DECL_RE = re.compile(r"UFUNCTION\s*\(\s*meta\s*=\s*\(([^)]*)\)\s*\)\s*static\s+\w+\s+(\w+)\s*\(")
 MODE_RE = re.compile(r'AIAccessMode\s*=\s*"(\w+)"')
+CONTRACT_RE = re.compile(
+    r"/\*\*((?:(?!\*/).)*)\*/\s*UFUNCTION\s*\(\s*meta\s*=\s*\((AICallable[^)]*)\)\s*\)"
+    r"\s*static\s+\w+\s+(\w+)\s*\(((?:(?!\);).)*)\);", re.S)
+EDITOR_UI_RE = re.compile(r"open editor UI|change editor view", re.I)
 
 failures = []
 
@@ -78,6 +85,16 @@ def main():
     check("every mode matches the naming rule and the exception lists", not wrong)
     for line in wrong[:10]:
         print("       %s" % line)
+
+    contracts = {name: (doc, MODE_RE.findall(meta), params)
+                 for doc, meta, name, params in CONTRACT_RE.findall(text)}
+    check("parser finds the contract of every tool", set(contracts) == set(tools))
+    consent = {n for n, (_, _, params) in contracts.items() if re.search(r"\bExecution\b", params)}
+    check("every tool with an Execution consent parameter is Execute",
+          bool(consent) and all(contracts[n][1] == ["Execute"] for n in consent))
+    editor_ui = {n for n, (doc, _, _) in contracts.items() if EDITOR_UI_RE.search(doc)}
+    check("no tool that opens or changes the editor UI is Read",
+          bool(editor_ui) and all(contracts[n][1] != ["Read"] for n in editor_ui))
 
     check("every Execute and Write-reader exception names an existing tool",
           (EXECUTE | WRITE_READERS | EXECUTE_READERS) <= set(tools))
