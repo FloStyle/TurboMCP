@@ -1396,6 +1396,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-widget-tree-edits",
+      "path": "Tools/test-widget-tree-edits.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-widget-tree-nested",
       "path": "Tools/test-widget-tree-nested.py",
       "tier": "offline",

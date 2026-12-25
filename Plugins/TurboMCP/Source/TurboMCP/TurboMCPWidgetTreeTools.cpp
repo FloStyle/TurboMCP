@@ -30,6 +30,9 @@
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationBinding.h"
+#include "MovieScene.h"
+#include "MovieScenePossessable.h"
 #include "EdGraph/EdGraph.h"
 #include "K2Node_Variable.h"
 #include "K2Node_ComponentBoundEvent.h"
@@ -58,6 +61,35 @@ FString UTurboMCPReadToolset::ReadTurboMCPWidgetTree(const FString& Asset)
 		: FString::Printf(TEXT("read: %s"), *Text);
 }
 
+
+namespace
+{
+/** Renames the widget in every animation binding, for the widget itself and for its slot. Needs an open transaction. */
+void RenameAnimationBindings(UWidgetBlueprint* Blueprint, FName From, FName To)
+{
+    for (UWidgetAnimation* Animation : Blueprint->Animations)
+    {
+        if (!Animation || !Animation->AnimationBindings.ContainsByPredicate([From](const FWidgetAnimationBinding& Binding) { return Binding.WidgetName == From; }))
+            continue;
+        UMovieScene* MovieScene = Animation->MovieScene;
+        Animation->SetFlags(RF_Transactional);
+        Animation->Modify();
+        if (MovieScene)
+        {
+            MovieScene->SetFlags(RF_Transactional);
+            MovieScene->Modify();
+        }
+        for (FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
+        {
+            if (Binding.WidgetName != From) continue;
+            Binding.WidgetName = To;
+            // The possessable of a slot binding does not have the name of the widget.
+            FMovieScenePossessable* Possessable = MovieScene && Binding.SlotWidgetName.IsNone() ? MovieScene->FindPossessable(Binding.AnimationGuid) : nullptr;
+            if (Possessable) Possessable->SetName(To.ToString());
+        }
+    }
+}
+}
 
 // Use the editor's rename operation so graph and designer references follow the name.
 // This does not rewrite arbitrary strings or promise a project-wide reference migration.
@@ -91,9 +123,21 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     FKismetNameValidator Validator(Blueprint, Target->GetFName());
     if (Blueprint->WidgetTree->FindWidget(FName(*Name)) || Validator.IsValid(Name) != EValidatorResult::Ok)
         return TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier. Nothing changed.");
-    // The stock operation owns its undo transaction and structural refresh. It also
-    // updates designer bindings, animation bindings, navigation and graph references.
+    // The stock operation updates designer bindings, navigation, desired focus and graph references, and
+    // requests the structural refresh. Its transaction nests in this one, so one undo reverts everything.
+    FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRename", "Rename designer widget"), nullptr);
+    const FName OldFName = Target->GetFName();
+    const bool bWasDirty = Blueprint->GetPackage()->IsDirty();
+    // The stock operation stops at the first slot binding of an animation and never records the animation.
+    // Rename every animation binding first, so that the structural refresh sees the final names.
+    RenameAnimationBindings(Blueprint, OldFName, FName(*Name));
     const bool bRenamed = TurboMCPWidgetOps::RenameWidget(Blueprint, Target, Name);
+    if (Target->GetFName() == OldFName)
+    {
+        RenameAnimationBindings(Blueprint, FName(*Name), OldFName);
+        TurboMCPTransactionGuard::CancelAfterRestore(Transaction);
+        Blueprint->GetPackage()->SetDirtyFlag(bWasDirty);
+    }
     if (!bRenamed || Target->GetFName() != FName(*Name))
         return FString::Printf(TEXT("error: Unreal did not confirm the requested rename from %s to %s. Current widget name: %s. Inspect the tree before retrying; no save was requested."), *OldName, *Name, *Target->GetName());
     return FString::Printf(TEXT("edited: Renamed widget %s to %s in %s using Unreal's editor rename operation. Graph and designer references handled by Unreal were refreshed. Dynamic string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. Compile and inspect references before saving; no full compile or save was requested."), *OldName, *Target->GetName(), *Resolved.ObjectPath);
