@@ -23,7 +23,10 @@
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "K2Node_AddDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_CreateDelegate.h"
 #include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -157,6 +160,25 @@ namespace TurboMCPWidgetClassReplaceTest
 			WidgetT* Widget = Make<WidgetT>(Name, bVariable, Class);
 			Root->AddChildToVerticalBox(Widget);
 			return Widget;
+		}
+
+		/** Adds a node to the event graph. Setup runs before the pins exist. */
+		template <typename NodeT, typename SetupT>
+		NodeT* AddNode(SetupT&& Setup)
+		{
+			UEdGraph* Graph = BP->UbergraphPages[0];
+			NodeT* Node = NewObject<NodeT>(Graph, NAME_None, RF_Transactional);
+			Setup(Node);
+			Graph->AddNode(Node, false, false);
+			Node->CreateNewGuid();
+			Node->AllocateDefaultPins();
+			return Node;
+		}
+
+		/** Adds a getter of a widget variable and gives its value pin. */
+		UEdGraphPin* AddGetter(const TCHAR* Widget)
+		{
+			return AddNode<UK2Node_VariableGet>([Widget](UK2Node_VariableGet* Node) { Node->VariableReference.SetSelfMember(Widget); })->GetValuePin();
 		}
 
 		UWidget* Find(const TCHAR* Name) const { return BP->WidgetTree->FindWidget(FName(Name)); }
@@ -452,7 +474,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 
 // Two classes with different defaults of the variable flag: the new widget must take the flag of the old one.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceVariableFlagTest,
-	"TurboMCP.Widget.ClassReplace.VariableFlag", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"TurboMCP.Widget.ClassReplaceVariableFlag", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTurboMCPWidgetClassReplaceVariableFlagTest::RunTest(const FString& Parameters)
 {
@@ -488,6 +510,81 @@ bool FTurboMCPWidgetClassReplaceVariableFlagTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("One host undo runs"), HostUndo(Capture.Get()));
 	TestTrue(TEXT("The host undo restores the button"), Fixture.Find(TEXT("Tap")) == Tap);
 #endif
+	return !HasAnyErrors();
+}
+
+// Graph references of the replaced widget: kept when the new class inherits the member, refused by name otherwise.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetClassReplaceGraphTest,
+	"TurboMCP.Widget.ClassReplaceGraphReferences", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPWidgetClassReplaceGraphTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPWidgetClassReplaceTest;
+	FFixture Fixture;
+	if (!TestNotNull(TEXT("Widget fixture"), Fixture.Root)) return false;
+	Fixture.Place<UTextBlock>(TEXT("Title"), true);
+	Fixture.Place<UTextBlock>(TEXT("Header"), true);
+	Fixture.Place<UTextBlock>(TEXT("Bound"), true);
+	Fixture.Place<UButton>(TEXT("Press"), true);
+	Fixture.Place<UButton>(TEXT("Buy"), true);
+	Fixture.Compile();
+
+	// One call with two targets: a conversion for one target would break the other.
+	UK2Node_CallFunction* Shared = Fixture.AddNode<UK2Node_CallFunction>([](UK2Node_CallFunction* Node) { Node->SetFromFunction(UTextBlock::StaticClass()->FindFunctionByName(TEXT("SetText"))); });
+	UEdGraphPin* Self = Shared->FindPinChecked(UEdGraphSchema_K2::PN_Self);
+	Fixture.AddGetter(TEXT("Title"))->MakeLinkTo(Self);
+	Fixture.AddGetter(TEXT("Header"))->MakeLinkTo(Self);
+	const FString TwoTargets = Fixture.Preview(TEXT("Title"), TEXT("/Script/UMG.EditableText"));
+	AddInfo(TwoTargets);
+	TestTrue(TEXT("A call with two targets refuses"), TwoTargets.StartsWith(TEXT("refused:")) && TwoTargets.Contains(TEXT("the node has 2 targets"))
+		&& HasCode(TwoTargets, TEXT("widget_class_incompatible")));
+	Self->BreakAllPinLinks();
+	Fixture.AddGetter(TEXT("Title"))->MakeLinkTo(Self);
+	Fixture.AddGetter(TEXT("Title"))->MakeLinkTo(Self);
+	const FString SameTarget = Fixture.Preview(TEXT("Title"), TEXT("/Script/UMG.EditableText"));
+	TestTrue(TEXT("Two getters of the same widget are converted together"), SameTarget.StartsWith(TEXT("preview:")) && SameTarget.Contains(TEXT("converted, calls EditableText.SetText")));
+	Self->BreakAllPinLinks();
+
+	// A delegate node finds its function by name on the class of the linked widget.
+	UK2Node_CreateDelegate* Create = Fixture.AddNode<UK2Node_CreateDelegate>([](UK2Node_CreateDelegate*) {});
+	Fixture.AddGetter(TEXT("Bound"))->MakeLinkTo(Create->GetObjectInPin());
+	Create->SetFunction(TEXT("SetText"));
+	const FString LostFunction = Fixture.Preview(TEXT("Bound"), TEXT("/Script/UMG.EditableText"));
+	AddInfo(LostFunction);
+	TestTrue(TEXT("A delegate node with a function of the old class refuses"), LostFunction.StartsWith(TEXT("refused:")) && LostFunction.Contains(TEXT("the node binds SetText")));
+	Create->SetFunction(TEXT("ForceLayoutPrepass"));
+	const FString KeptFunction = Fixture.Preview(TEXT("Bound"), TEXT("/Script/UMG.EditableText"));
+	TestTrue(TEXT("A delegate node with an inherited function is kept"), KeptFunction.StartsWith(TEXT("preview:")) && KeptFunction.Contains(TEXT("has the same function ForceLayoutPrepass")));
+
+	// An event dispatcher node and a bound event of a button.
+	UK2Node_AddDelegate* AddDelegate = Fixture.AddNode<UK2Node_AddDelegate>([](UK2Node_AddDelegate* Node)
+	{
+		Node->SetFromProperty(FindFProperty<FMulticastDelegateProperty>(UButton::StaticClass(), TEXT("OnClicked")), false, UButton::StaticClass());
+	});
+	Fixture.AddGetter(TEXT("Press"))->MakeLinkTo(AddDelegate->FindPinChecked(UEdGraphSchema_K2::PN_Self));
+	const FString LostDelegate = Fixture.Preview(TEXT("Press"), TEXT("/Script/UMG.Border"));
+	AddInfo(LostDelegate);
+	TestTrue(TEXT("A bind node refuses when the new class has no such dispatcher"), LostDelegate.StartsWith(TEXT("refused:")) && LostDelegate.Contains(TEXT("OnClicked")));
+	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
+	const FString CommonButton = TEXT("/Script/CommonUI.CommonButtonInternalBase");
+	const FString KeptDelegate = Fixture.Preview(TEXT("Press"), CommonButton);
+	AddInfo(KeptDelegate);
+	TestTrue(TEXT("A bind node is kept when the new class inherits the dispatcher"), KeptDelegate.StartsWith(TEXT("preview:")));
+	AddDelegate->DestroyNode();
+	Create->DestroyNode();
+	Shared->DestroyNode();
+
+	TestTrue(TEXT("Bound event fixture"), UTurboMCPEditToolset::EditTurboMCPWidgetEvent(Fixture.Asset, Fixture.BP->UbergraphPages[0]->GetName(), TEXT("Buy"), TEXT("OnClicked")).StartsWith(TEXT("changed")));
+	Fixture.Compile();
+	const UK2Node_ComponentBoundEvent* Event = nullptr;
+	for (const UEdGraphNode* Node : Fixture.BP->UbergraphPages[0]->Nodes)
+		if (const UK2Node_ComponentBoundEvent* Bound = Cast<UK2Node_ComponentBoundEvent>(Node)) Event = Bound;
+	const FString BuyEdit = Fixture.Edit(TEXT("Buy"), CommonButton);
+	AddInfo(BuyEdit);
+	TestTrue(TEXT("A bound event is kept when the new class inherits the dispatcher"), BuyEdit.StartsWith(TEXT("edited:")) && Event != nullptr
+		&& Fixture.BP->UbergraphPages[0]->Nodes.Contains(Event) && Event->ComponentPropertyName == TEXT("Buy") && Event->DelegatePropertyName == TEXT("OnClicked"));
+	Fixture.Compile();
+	TestTrue(TEXT("The kept bound event compiles"), Fixture.IsCompiled());
 	return !HasAnyErrors();
 }
 #endif
