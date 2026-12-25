@@ -116,8 +116,12 @@ bool FTurboMCPAppendFailureTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("The lost change is no restoration"), bRestored);
         TestTrue(TEXT("The status names the node that differs"), Status.StartsWith(TEXT("partial: rollback=not_confirmed; "))
             && Status.Contains(Target->GetPathName()) && !Status.Contains(TEXT("restored")));
+        const FString Answer = Snapshot.FailureStatus(ETurboMCPUndo::Undone);
+        TestTrue(TEXT("The failure status adds a result line with the code"), Answer.StartsWith(Status) && Answer.Contains(TEXT("; tmcp-result-v1:"))
+            && Answer.Contains(TEXT("\"refusal\": \"verify_failed\"")));
         Target->NodePosX = 600;
         TestTrue(TEXT("The equal state is a restoration"), Snapshot.VerifyUndo(ETurboMCPUndo::NothingToUndo, bRestored).StartsWith(TEXT("unchanged:")) && bRestored);
+        TestFalse(TEXT("A complete restoration has no result line"), Snapshot.FailureStatus(ETurboMCPUndo::Undone).Contains(TEXT("tmcp-result-v1")));
         TestTrue(TEXT("An undo that did not run is no restoration"),
             Snapshot.VerifyUndo(ETurboMCPUndo::Failed, bRestored).StartsWith(TEXT("partial:")) && !bRestored);
     }

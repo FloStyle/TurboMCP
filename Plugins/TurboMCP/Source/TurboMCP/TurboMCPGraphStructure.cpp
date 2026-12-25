@@ -1044,7 +1044,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         }
     if (!Placed)
     {
-        Error=TEXT("partial: Function extracted, but the bounded placement search found no clear position for the replacement call in the original selection region. Nothing saved. Undo or arrange the call before continuing.");
+        Error=TurboMCPFail(ETurboMCPRefusal::VerifyFailed,TEXT("partial: Function extracted, but the bounded placement search found no clear position for the replacement call in the original selection region. Nothing saved. Undo or arrange the call before continuing."),ETurboMCPResultRollback::NotSupported);
         return false;
     }
     Source->NotifyGraphChanged();
@@ -1200,8 +1200,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
     auto RollbackCopy = [&]()
     {
         Transaction.Reset();
-        bool bRestored = false;
-        return Snapshot.VerifyUndo(FTurboMCPRollback::UndoEndedTransaction(CopyUndoId), bRestored);
+        return Snapshot.FailureStatus(FTurboMCPRollback::UndoEndedTransaction(CopyUndoId));
     };
 	TargetBlueprint->Modify();
 	TargetGraph->Modify();

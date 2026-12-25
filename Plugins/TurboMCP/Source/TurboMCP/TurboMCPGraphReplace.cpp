@@ -787,8 +787,7 @@ bool FTurboMCPGraphReplace::Apply(const FPlan& Plan, FString& OutReport, FString
 			GEditor->EndTransaction();
 			Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
 		}
-		bool bRestored = false;
-		OutError = Failure + TEXT("\n") + Snapshot.VerifyUndo(Undo, bRestored);
+		OutError = Failure + TEXT("\n") + Snapshot.FailureStatus(Undo);
 		return false;
 	}
 	OutReport = FString::Printf(TEXT("changed: replaced %s in %s; %d node(s) added, %d input(s) updated, %d node(s) removed"),

@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from engine_network_warnings import unexpected_warnings  # noqa: E402
 from tmcp import Session  # noqa: E402
 
 AUTO_TOOLSET = "AutomationTestToolset.AutomationTestToolset"
@@ -94,6 +95,11 @@ def parse_run_tests_report(payload, expected_test):
     if entry["errors"]:
         raise ValueError("the requested test reported %d error(s): %s"
                          % (len(entry["errors"]), entry["errors"][0][:160]))
+    # Any suite can be the first one after an editor start, so each caller gets the filtered list.
+    warnings = unexpected_warnings(entry["warnings"])
+    if len(warnings) != len(entry["warnings"]):
+        print("Ignored %d known engine network warning(s)" % (len(entry["warnings"]) - len(warnings)))
+        entry["warnings"] = warnings
     return entry, report
 
 

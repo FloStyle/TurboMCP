@@ -213,9 +213,6 @@ UNCLASSIFIED_REFUSAL_TEXTS = {
 }
 TEXT_LITERALS = re.compile(r'TEXT\("(?:[^"\\]|\\.)*"\)(?:\s*TEXT\("(?:[^"\\]|\\.)*"\))*')
 TEXT_PART = re.compile(r'TEXT\("((?:[^"\\]|\\.)*)"\)')
-#: Files that still have such an identifier in a user text. Remove a file from the list when its text is corrected.
-SPECIFICATION_NAME_FILES = {"TurboMCPCaptureSelector.cpp", "TurboMCPGraphFixBackward.cpp", "TurboMCPGraphTidy.cpp",
-                            "TurboMCPMaterial.cpp"}
 FORMAT = re.compile(r"%[-+ 0-9.]*[sdcfiu]")
 
 
@@ -389,6 +386,87 @@ class UnchangedSiteTests(unittest.TestCase):
             self.assertEqual([kind for _, _, kind in unchanged_sites("X.cpp", source)], expected, source)
 
 
+#: `partial:` answers whose code the scan cannot see at the site: (file, start of the text) and the reason.
+UNCODED_PARTIALS = {
+    ("TurboMCPDataTableRows.cpp", "partial"): "the tool adds the restoration report, then the result line",
+    ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
+    ("TurboMCPStruct.cpp", "partial: these field operations"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: requested settings"): "the tool adds the checkout report, then the result line",
+}
+PARTIAL_CODED = re.compile(r"\bTurboMCP(?:Refuse|Fail|Partial)\(")
+
+
+def partial_sites(source):
+    """Each `partial:` or `unconfirmed:` answer in one C++ source: (line, text, class). The class is `coded`,
+    `other`, or the code that the text rules give to an error text of a tool."""
+    code = CODE_NOISE.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), source)
+    sites = []
+    for match in ANY_LITERAL.finditer(source):
+        if not code.startswith("TEXT", match.start()):
+            continue  # A comment.
+        text = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(0))).replace('\\"', '"').replace("\\n", "\n")
+        found = re.search(r"(?:^|\n)((?:partial|unconfirmed)[:\n].*)", text, re.S)
+        if found:
+            text = found.group(1)
+        elif text != "partial" or not re.search(r'\? TEXT\("\w+"\)\s*: $', source[:match.start()]):
+            continue
+        start = max(code.rfind(mark, 0, match.start()) for mark in ";{}") + 1
+        end = code.find(";", match.end())
+        if re.search(r"\b(?:StartsWith|Contains|Test\w+)\(", code[start:match.start()]):
+            continue  # An assertion of a native test in the same file.
+        # The body can be complete only some statements later, so the next return of its variable decides too.
+        variable = re.search(r"\b(\w+)(?:\s*=[^=]|\.Insert\()", code[start:match.start()])
+        answer = variable and re.compile(r"\breturn\b[^;]*\b%s\b[^;]*;" % variable.group(1)).search(code, end)
+        if PARTIAL_CODED.search(code[start:end]) or answer and PARTIAL_CODED.search(answer.group(0)):
+            kind = "coded"
+        elif re.search(r"\b(?:Out)?Error\s*=", code[start:match.start()]):
+            # A tool returns this text after `error: `, so the text rules classify the answer.
+            kind = report.from_refusal_text(FORMAT.sub("X", text))
+        else:
+            kind = "other"
+        sites.append((source.count("\n", 0, match.start()) + 1, text, kind))
+    return sites
+
+
+class PartialSiteTests(unittest.TestCase):
+    maxDiff = None
+    """The text rule reads no `partial:` or `unconfirmed:` answer, so each site must state its code."""
+
+    def test_each_partial_site_has_a_code(self):
+        missing, used, count = [], set(), 0
+        for path in sorted(SOURCE.glob("*.cpp")):
+            if path.name.endswith("Test.cpp"):
+                continue
+            for line, text, kind in partial_sites(path.read_text(encoding="utf-8")):
+                count += 1
+                if kind != "other":
+                    continue
+                allowed = [key for key in UNCODED_PARTIALS if key[0] == path.name and
+                           (text == key[1] if key[1] == "partial" else text.startswith(key[1]))]
+                used.update(allowed)
+                if not allowed:
+                    missing.append("%s:%d %s" % (path.name, line, text[:80]))
+        self.assertEqual(missing, [], "use TurboMCPPartial, TurboMCPFail or TurboMCPRefuse")
+        self.assertGreater(count, 60)
+        self.assertEqual(sorted(set(UNCODED_PARTIALS) - used), [], "stale entries in UNCODED_PARTIALS")
+
+    def test_the_scan_finds_a_new_site(self):
+        cases = (
+            ('return TEXT("partial: half of it");', ["other"]),
+            ('return TEXT("partial\\nhalf of it");', ["other"]),
+            ('return Body + TEXT("\\nadd: no\\npartial: saved only");', ["other"]),
+            ('Result = TEXT("unconfirmed: no save"); return Result;', ["other"]),
+            ('return FString::Printf(TEXT("%s: %s"), bAll ? TEXT("changed") : TEXT("partial"), *Why);', ["other"]),
+            ('return TurboMCPPartial(C, TEXT("partial: x"), false);', ["coded"]),
+            ('Out = TEXT("partial: x"); Out += Y; return bAll ? Out : TurboMCPFail(C, Out, R);', ["coded"]),
+            ('OutError = TEXT("partial: rollback failed"); return false;', ["verify_failed"]),
+            ('Json->SetBoolField(TEXT("partial"), true);', []),
+            ('Out = TEXT("; partial: graph page");', []),
+        )
+        for source, expected in cases:
+            self.assertEqual([kind for _, _, kind in partial_sites(source)], expected, source)
+
+
 class RefusalTextTests(unittest.TestCase):
     """Section 4.4: a refusal without a result line gets its code from stable words in its text."""
 
@@ -429,7 +507,7 @@ class RefusalTextTests(unittest.TestCase):
             for match in TEXT_LITERALS.finditer(code):
                 if identifier.search("".join(TEXT_PART.findall(match.group(0)))):
                     found.add(path.name)
-        self.assertEqual(sorted(found - SPECIFICATION_NAME_FILES), [])
+        self.assertEqual(sorted(found), [])
 
     def test_representative_answers(self):
         cases = (
