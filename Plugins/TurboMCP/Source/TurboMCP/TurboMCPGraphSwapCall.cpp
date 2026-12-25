@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "TurboMCPGraphSwapCall.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
@@ -400,6 +401,11 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
     if (!SpecializeOperator(Old, NewNode, InPlan.PinMap, OutError)) return false;
     if (InPlan.bTargetSelf && !ConfigureSelf(Blueprint, NewNode, OutError)) return false;
     if (!TransferDefaults(Old, NewNode, true, OutError, InPlan.PinMap, false, InPlan.bTargetSelf)) return false;
+	// One call moves all links, because a node next to the call can rebuild its pins after each separate change.
+	TArray<TurboMCPGraphLinks::FLink> OldLinks;
+	TArray<TurboMCPGraphLinks::FLink> NewLinks;
+	OldLinks.Reserve(InPlan.Links.Num());
+	NewLinks.Reserve(InPlan.Links.Num());
 	for (const FLink& Link : InPlan.Links)
 	{
 		UEdGraphPin* OldPin = PinByName(Old, Link.PinName, Link.bOldPinIsOutput ? EGPD_Output : EGPD_Input);
@@ -413,15 +419,14 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 			OutError = FString::Printf(TEXT("link migration lost pin '%s'; caller must roll back"), *Link.PinName);
 			return false;
 		}
-		if (!Link.bNewInput) Graph->GetSchema()->BreakSinglePinLink(OldPin, OtherPin);
-		if (!Graph->GetSchema()->TryCreateConnection(
-			Link.bOldPinIsOutput ? NewPin : OtherPin,
-			Link.bOldPinIsOutput ? OtherPin : NewPin)
-			|| !HasLink(NewPin, OtherPin))
-		{
-			OutError = FString::Printf(TEXT("link migration failed for pin '%s'; caller must roll back"), *Link.PinName);
-			return false;
-		}
+		if (!Link.bNewInput) OldLinks.Emplace(OldPin, OtherPin);
+		NewLinks.Emplace(NewPin, OtherPin);
+	}
+	FString LinkError;
+	if (!TurboMCPGraphLinks::Relink(*Graph->GetSchema(), OldLinks, NewLinks, LinkError))
+	{
+		OutError = FString::Printf(TEXT("link migration failed: %s; caller must roll back"), *LinkError);
+		return false;
 	}
     // Revalidate defaults after link callbacks, before deleting the source.
     if (!TransferDefaults(Old, NewNode, false, OutError, InPlan.PinMap, true, InPlan.bTargetSelf)) return false;
