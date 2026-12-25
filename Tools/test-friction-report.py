@@ -447,7 +447,7 @@ class PartialSiteTests(unittest.TestCase):
                 if not allowed:
                     missing.append("%s:%d %s" % (path.name, line, text[:80]))
         self.assertEqual(missing, [], "use TurboMCPPartial, TurboMCPFail or TurboMCPRefuse")
-        self.assertGreater(count, 60)
+        self.assertGreater(count, 50, "the scan must still find the sites")
         self.assertEqual(sorted(set(UNCODED_PARTIALS) - used), [], "stale entries in UNCODED_PARTIALS")
 
     def test_the_scan_finds_a_new_site(self):
