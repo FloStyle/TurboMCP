@@ -40,6 +40,23 @@ def digest(path):
         return hashlib.file_digest(handle,'sha256').hexdigest()
 
 
+def restore_after_stop(stop,path,original,backup):
+    """Call `stop`, then give `path` its `original` bytes back (None: no file), also when the stop fails.
+
+    An editor that survives the stop can write the file again when it closes. So the backup is deleted only
+    after a stop and a restore that both succeeded, and otherwise its path is printed.
+    """
+    try:
+        try:stop()
+        finally:
+            if original is None:path.unlink(missing_ok=True)
+            else:path.write_bytes(original)
+    except BaseException:
+        if original is not None:print('BACKUP KEPT: '+str(backup)+' holds the first bytes of '+str(path))
+        raise
+    backup.unlink(missing_ok=True)
+
+
 def snapshot(repo,run):
     repo=Path(repo).resolve();run=Path(run).resolve()
     content=repo/'TestProject/Content'

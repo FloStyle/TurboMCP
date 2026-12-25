@@ -13,7 +13,7 @@ from execution_runtime import ResourceLocks, canonical
 from pathlib import Path
 import tempfile
 import unittest
-from execution_recovery import snapshot,planned,restore,displaced,pending,collect_failure,restored_side_effects
+from execution_recovery import snapshot,planned,restore,displaced,pending,collect_failure,restored_side_effects,restore_after_stop
 
 
 class RecoveryTests(unittest.TestCase):
@@ -132,6 +132,23 @@ with ResourceLocks(root/'locks',['shared-engine']):
         self.assertIn('KEPT COPY: '+str(copy),done)
         self.assertEqual(copy.read_bytes(),b'later work')
         self.assertEqual((self.content/'fixture').read_bytes(),b'original')
+
+    def test_settings_are_restored_when_the_editor_stop_fails(self):
+        config=self.repo/'settings.ini';backup=self.repo/'settings.backup'
+        for original in (b'first\r\n',None):
+            for error in (RuntimeError('the editor did not stop'),None):
+                backup.write_bytes(b'first\r\n')
+                def stop():
+                    config.write_bytes(b'changed')
+                    if error:raise error
+                output=io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    if error:
+                        with self.assertRaises(RuntimeError):restore_after_stop(stop,config,original,backup)
+                    else:restore_after_stop(stop,config,original,backup)
+                self.assertEqual(config.read_bytes() if config.exists() else None,original)
+                self.assertEqual(backup.exists(),bool(error))
+                self.assertEqual(str(backup) in output.getvalue(),bool(error and original))
 
     @unittest.skipUnless(os.name=='nt','Windows process query')
     def test_recovery_ignores_a_reused_owner_process_id(self):
