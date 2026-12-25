@@ -84,11 +84,7 @@ namespace
 	 * ONLY WHEN IT IS NOT ZERO - the same rule the reader follows, because a line of zeroes on every widget
 	 * is noise and an agent reading two tools must see the same shape in both.
 	 *
-	 * The reflection walk is deliberately limited to `Padding` rather than dumping every property: the
-	 * dialect's `(slot ...)` clause is `P/E-WIDGET-SET`'s to expand, and THIS tool's job is to carry what the
-	 * reader prints so that a round trip is identity. Writing properties the reader does not print would make
-	 * the two disagree, which is the failure this project records under "two tools disagreeing about one
-	 * format".
+	 * The walk is limited to `Padding`. ReadTurboMCPWidgetProperty lists every slot field.
 	 */
 	void SlotAssignments(const UWidget* InWidget, TArray<TurboMCPWidgetTreeText::FAssignment>& OutSlot)
 	{
@@ -121,10 +117,7 @@ namespace
 	/**
 	 * The widget's own assignments, limited to what the reader prints, for the same reason.
 	 *
-	 * `Visibility` IS PRINTED ONLY WHEN IT IS NOT THE DEFAULT, which is the reader's own rule: the reader
-	 * prints the visibility it read, and a tree that wrote `Visibility=Visible` on every widget would
-	 * round trip into text the reader never produces. Writing the non-default ones keeps the two shapes
-	 * identical, WHICH IS THE PROPERTY `T-WIDGET-4` ASKS FOR.
+	 * `Visibility` is printed only when it is not the default, to keep the text short.
 	 */
 	void WidgetAssignments(const UWidget* InWidget, TArray<TurboMCPWidgetTreeText::FAssignment>& OutProperties)
 	{
@@ -173,10 +166,7 @@ namespace
 		OutNode.ClassName = ClassNameOf(InWidget);
 		OutNode.bIsVariable = InWidget->bIsVariable;
 
-		// DERIVED RATHER THAN AUTHORED, which is what makes it trustworthy - the parser does the same for
-		// text it reads. A path a writer invented could disagree with its own nesting.
 		OutNode.Path = JoinPath(InParentPath, OutNode.Name);
-		OutNode.StatedPath = OutNode.Path;
 
 		SlotAssignments(InWidget, OutNode.Slot);
 		WidgetAssignments(InWidget, OutNode.Properties);
@@ -338,8 +328,6 @@ FString FTurboMCPWidgetTreeSync::Read(const FString& Asset)
 			*Asset);
 	}
 
-	// THE SAME RENDERER THE WRITER'S PARSER ACCEPTS, which is `D-15`'s requirement that the reader and the
-	// writer share one code path. There is no second printer.
 	FString Context;
 	if (WidgetBlueprint->GeneratedClass)
 		Context += CommonButtonContext(WidgetBlueprint->GeneratedClass->GetDefaultObject(), TEXT("compiled class defaults; not a live instance"));
