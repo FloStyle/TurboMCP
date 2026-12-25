@@ -33,6 +33,7 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
 #include "GameFramework/PlayerController.h"
 
 // The project owns the CommonUI fixture. Reflection avoids a production plugin
@@ -585,6 +586,58 @@ class FPlayTargetProbe : public IAutomationLatentCommand
     int32 GamepadTarget=1;
     bool WasActive=false;
     bool OwnsPlay=false;
+    // Both clients show one label. SL-01: the answer must say which client shows it and which window it did not search.
+    const FString Label=TEXT("TMCPClientText_")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    TSharedPtr<FJsonObject> FindText(const FString& Text,const FString& Target=FString())
+    {
+        const FString Out=UTurboMCPReadToolset::ReadTurboMCPSlateText(Text,true,10,128,Target);Record(Out);
+        TSharedPtr<FJsonObject> Json;
+        if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Out),Json) || !Json.IsValid())
+        {Test->AddError(TEXT("Slate text answer is not JSON: ")+Out);return MakeShared<FJsonObject>();}
+        return Json;
+    }
+    static TArray<FString> Rows(const TSharedPtr<FJsonObject>& Json,const TCHAR* List,const TCHAR* Field)
+    {
+        TArray<FString> Out;const TArray<TSharedPtr<FJsonValue>>* Values=nullptr;
+        if (Json->TryGetArrayField(List,Values)) for (const TSharedPtr<FJsonValue>& Value:*Values) {FString Text;Value->AsObject()->TryGetStringField(Field,Text);Out.Add(Text);}
+        return Out;
+    }
+    void CheckClientText()
+    {
+        TArray<FString> Names;
+        for (int32 Index=0;Index<2;++Index)
+        {
+            Worlds[Index]->GetGameViewport()->AddViewportWidgetContent(SNew(STextBlock).Text(FText::FromString(Label)));
+            Names.Add(FString::Printf(TEXT("pie:%d"),GEditor->GetWorldContextFromWorld(Worlds[Index].Get())->PIEInstance));
+        }
+        const TSharedPtr<FJsonObject> Both=FindText(Label);
+        const TArray<FString> Owners=Rows(Both,TEXT("matches"),TEXT("playWorld"));
+        Test->TestTrue(TEXT("Each client text names its own play world"),Owners.Num()==2 && Owners.Contains(Names[0]) && Owners.Contains(Names[1]));
+        const TArray<FString> States=Rows(Both,TEXT("playWorlds"),TEXT("state"));
+        Test->TestTrue(TEXT("Both play worlds are searched"),States.Num()==2 && States[0]==TEXT("searched") && States[1]==TEXT("searched"));
+        for (int32 Index=0;Index<2;++Index)
+            for (const FString& Target:{Names[Index],Tokens[Index]})
+            {
+                const TArray<FString> One=Rows(FindText(Label,Target),TEXT("matches"),TEXT("playWorld"));
+                Test->TestTrue(TEXT("A target searches only its client"),One.Num()==1 && One[0]==Names[Index]);
+            }
+        Test->TestTrue(TEXT("An unknown target refuses"),UTurboMCPReadToolset::ReadTurboMCPSlateText(Label,true,10,128,TEXT("pie:999")).StartsWith(TEXT("error:")));
+    }
+    // The last check of the session: a minimized client can lose its focus.
+    void CheckMinimizedClient()
+    {
+        const TSharedPtr<SWindow> Window=FSlateApplication::Get().FindWidgetWindow(Worlds[1]->GetGameViewport()->GetGameViewportWidget().ToSharedRef());
+        if (!Test->TestTrue(TEXT("The second client has a window"),Window.IsValid())) return;
+        Window->Minimize();
+        if (!Test->TestTrue(TEXT("The second client is minimized"),Window->IsWindowMinimized())) return;
+        const FString Name=FString::Printf(TEXT("pie:%d"),GEditor->GetWorldContextFromWorld(Worlds[1].Get())->PIEInstance);
+        const TSharedPtr<FJsonObject> Json=FindText(Label+TEXT("_Absent"));
+        const FString Finding=Json->GetStringField(TEXT("finding"));
+        Test->TestTrue(TEXT("A minimized client makes the absence unknown"),Finding.StartsWith(TEXT("unknown")) && Finding.Contains(Name+TEXT(" (windowSkipped)")));
+        Test->TestTrue(TEXT("The minimized window is listed as skipped"),Rows(Json,TEXT("windows"),TEXT("skipReason")).Contains(TEXT("minimized")));
+        const TSharedPtr<FJsonObject> Targeted=FindText(Label,Name);
+        Test->TestTrue(TEXT("A minimized target is unknown, not absent"),Targeted->GetStringField(TEXT("finding")).StartsWith(TEXT("unknown")));
+    }
     void Record(const FString& Text)
     {
         Evidence+=Text+TEXT("\n");
@@ -694,6 +747,7 @@ public:
                 const FString Capture=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),Tokens[Index],TEXT(""));Record(Capture);
                 Test->TestTrue(TEXT("Client capture names its world"),Capture.Contains(TEXT("\nimage: ")) && Capture.Contains(TEXT("world: ")+Worlds[Index]->GetPathName()));
             }
+            CheckClientText();
             const FString Ambiguous=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),TEXT("pie"),TEXT(""));Record(Ambiguous);
             Test->TestTrue(TEXT("A capture that names no client refuses and names discovery"),Ambiguous.StartsWith(TEXT("error:")) && Ambiguous.Contains(TEXT("Target=list")));
             Menus.Test=Test;Menus.Record=[this](const FString& Text){Record(Text);};
@@ -704,7 +758,7 @@ public:
         {
             if (!Worlds[0].IsValid() || !Worlds[1].IsValid()) {Test->AddError(TEXT("A client ended early."));return true;}
             Next=FPlatformTime::Seconds()+0.5;
-            if (Menus.Update()) {GEditor->RequestEndPlayMap();Stage=6;}
+            if (Menus.Update()) {CheckMinimizedClient();GEditor->RequestEndPlayMap();Stage=6;}
             return false;
         }
         if (GEditor->IsPlaySessionInProgress()) return false;

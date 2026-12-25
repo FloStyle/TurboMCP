@@ -172,29 +172,9 @@ namespace TurboMCPCaptureSelector
 	void DescribeScreenAvailability(FString& InOutDescription);
 
 	/**
-	 * AN INTERNAL PROBE, NOT PART OF THE `L-CAPTURE` CONTRACT, AND IT IS THE ONE THING
-	 * IN THIS FILE THAT CHANGES THE EDITOR.
+	 * Selects the named nodes, reads the selection back, then restores the original selection.
 	 *
-	 * `selection` cannot be tested without a selection, and `P3` says a Look must not
-	 * create one: "not the editor selection that the user can see"
-	 * (`02_PRINCIPLES.md:29-33`). This probe exists so the positive branch can be
-	 * measured AT ALL, and it is written so that the invariant `P3` protects still holds
-	 * when it returns:
-	 *
-	 *   1. it reads the selection that is ALREADY there and reports it, so a caller can
-	 *      see what it changed from;
-	 *   2. it selects the named nodes through the engine's own
-	 *      `SGraphEditor::SetNodeSelection` (`GraphEditor.h:418-424`);
-	 *   3. it reads back what the engine now holds, so the caller is not told what was
-	 *      asked for but what happened;
-	 *   4. IT CLEARS THE SELECTION AND ASSERTS THAT IT IS EMPTY, so no user visible
-	 *      selection is left behind, and the report says so;
-	 *   5. it is reachable ONLY as an undocumented mode on the tool that already
-	 *      exists, and it is NOT an `AICallable` tool of its own.
-	 *
-	 * A mode that changes the editor is exactly as much of a contract deviation as
-	 * `debug-window`, which returns the whole window while the exported contract says it
-	 * frames the graph. It is named here rather than hidden.
+	 * Mode `select-nodes` calls this, so that a test can measure the `selection` mode. No tool offers it by itself.
 	 *
 	 * @param InPanel   The live graph panel. Null is a refusal, not an empty answer.
 	 * @param InGraph   The graph, for resolving keys.

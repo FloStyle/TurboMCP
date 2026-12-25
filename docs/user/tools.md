@@ -374,7 +374,7 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 | Something else changed a setting between two TurboMCP changes | That value becomes the original value. The restore returns to it. |
 | A setting changed after TurboMCP set it | TurboMCP does not restore it. The report names the current, the TurboMCP and the original value. |
 
-Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
+Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore also gives a CVar the priority that it had before the change, so later project writes work again. A scalability group (`sg.*`) stays at console priority, and the answer says so.
 
 ### Play targets
 
@@ -387,6 +387,8 @@ Unreal gives no read of the Slate event debugger state. TurboMCP assumes that th
 | `ReadTurboMCPPlayInputState` with `pie:0` | The player | Reads player 0, and the `player selection:` line says so | Refuses |
 | `LookTurboMCPCapture` with `Mode` `viewport`, `Target` `pie` | The game layer | The whole game layer. The answer lists each player, its target and its area. | Refuses |
 | `LookTurboMCPCapture` with `Mode` `viewport` and an exact target | The game layer | Only the area of that player | The game layer of that client |
+| `ReadTurboMCPSlateText` with an empty target | All visible windows. Each match names its window and its play world. | The same | The same. The answer lists a client window that it did not search. |
+| `ReadTurboMCPSlateText` with `pie:0` or an exact target | The game viewport | The game viewport, with all players | The game viewport of that client |
 
 A second local player has no input device until a second gamepad connects. The first `hold` or `sequence` for that player maps a virtual device to it, and the answer says so. TurboMCP removes the device when the play session ends. During that time, a gamepad that connects goes to another player.
 
@@ -459,7 +461,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 
 | Tool | Required | Optional |
 | --- | --- | --- |
-| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth` |
+| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth`, `target` |
 | `ReadTurboMCPPlayFunction` | `worldPath`, `objectPath`, `functionName` | - |
 | `ReadTurboMCPEditorLog` | - | `category`, `contains`, `since`, `cursor`, `limit` |
 | `ReadTurboMCPDataAssetProperty` | `asset`, `property` | `mode`, `source`, `offset`, `pageSize` |

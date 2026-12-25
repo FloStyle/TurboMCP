@@ -257,50 +257,10 @@ namespace
 		}
 	}
 
-	/**
-	 * MEASURES whether this kind's editor is reachable, by LOADING the module that
-	 * publishes it, and returns the answer as text.
-	 *
-	 * *** THIS IS THE CORRECTION THAT COST A ROUND, AND IT IS WORTH THE PARAGRAPH. ***
-	 *
-	 * ASKING `IsModuleLoaded` AND TREATING A `false` AS "this kind cannot be captured" IS
-	 * WRONG IN BOTH DIRECTIONS AGAINST A RUNNING EDITOR:
-	 *
-	 *   - it said DataTable was REFUSED while the module was loaded, because the question
-	 *     was asked before that kind's own editor had ever been opened;
-	 *   - it said Niagara was REFUSED on the reasoning that the test project's .uproject
-	 *     does not list Niagara - AND THE CAPTURE SUCCEEDED ANYWAY, 1664x849 with 13282
-	 *     distinct colours, because the engine enables Niagara by default
-	 *     (`Niagara.uplugin`, `EnabledByDefault: true`);
-	 *   - the four numbers at the end of the table therefore MOVED BETWEEN TWO CALLS OF
-	 *     THE SAME TOOL IN THE SAME PROCESS (4/3/2, then 5/3/1, then 6/3/0) as each
-	 *     editor was opened, which is the clearest possible proof that the flag was
-	 *     measuring something other than the capability it was printed as.
-	 *
-	 * An editor module is loaded on demand. `FModuleManager::QueryModule` with
-	 * `bLoadOnDemand` asks the engine to make it available, which is the same thing
-	 * `OpenEditorForAsset` does when an asset asks for an editor, and it is a much better
-	 * predictor of "can this be captured here" than "has anything loaded it yet".
-	 *
-	 * WHAT IT STILL DOES NOT PROVE, SAID PLAINLY: a module that loads is not a promise
-	 * that this particular asset's editor opens or that it draws anything. The live
-	 * attempt in `CaptureAssetEditor` is the only thing that proves that, and its result
-	 * is what the caller reads. This function answers the narrower question the table is
-	 * FOR - which editor kinds exist for this process at all - and says which module it
-	 * asked.
-	 */
+	/** Loads the editor module of the kind. A loaded module does not prove that an asset of this kind can be captured. */
 	TurboMCPCaptureAsset::EStatus ResolveReachability(
 		const TurboMCPCaptureAsset::FKind& InKind, FString& OutReachability)
 	{
-		// *** `AlternativeTool` NO LONGER DECIDES ANYTHING, AND THAT IS A CORRECTION. ***
-		//
-		// SHORT-CIRCUITING HERE REPORTS A KIND WITH A NAMED ALTERNATIVE AS OTHER-TOOL AND NEVER
-		// ASKS FOR ITS MODULE, which produces a table saying Widget Blueprint (Designer) was
-		// captured by another tool while
-		// `/Game/Tests/WBP_NodeTest` was capturing at 1664x849 with 1278 distinct colours
-		// IN THE SAME PROCESS. The alternative is INFORMATION - "this other tool also
-		// covers this kind" - and it is not evidence about this tool. So the reachability
-		// of every kind is now measured, and `AlternativeTool` is only printed.
 		if (InKind.OwnerModule.IsEmpty())
 		{
 			OutReachability = TEXT("not asked: this kind names no owner module");
@@ -350,7 +310,6 @@ namespace
 		switch (InStatus)
 		{
 		case TurboMCPCaptureAsset::EStatus::BuiltHere: return TEXT("BUILT");
-		case TurboMCPCaptureAsset::EStatus::CapturedByAnotherTool: return TEXT("OTHER-TOOL");
 		default: return TEXT("REFUSED");
 		}
 	}
@@ -358,10 +317,6 @@ namespace
 	/** The one line of the support table for one kind. */
 	FString KindLine(const TurboMCPCaptureAsset::FKind& InKind)
 	{
-		FString Reachability;
-		const TurboMCPCaptureAsset::EStatus Status =
-			ResolveReachability(InKind, Reachability);
-
 		// A TERNARY OF TWO `TEXT` LITERALS INSIDE A VARIADIC ARGUMENT IS REJECTED BY THE
 		// ENGINE'S COMPILE TIME FORMAT CHECKER (`error C7595` on this project's UE
 		// 5.8.3). It has fired twice in this project already, so every label here is
@@ -370,10 +325,10 @@ namespace
 			? TEXT("(none)") : *InKind.AlternativeTool;
 
 		FString Line = FString::Printf(TEXT("\n  %s  %s"),
-			StatusWord(Status), *InKind.Name);
+			StatusWord(InKind.Status), *InKind.Name);
 		Line += FString::Printf(TEXT("\n      asset class: %s"), *InKind.AssetClass);
 		Line += FString::Printf(TEXT("\n      editor module reachability: %s"),
-			*Reachability);
+			*InKind.Reachability);
 		Line += FString::Printf(
 			TEXT("\n      related tool or mode: %s"),
 			AlternativeLabel);
@@ -444,34 +399,23 @@ namespace
 	}
 }
 
-void TurboMCPCaptureAsset::CollectKinds(TArray<FKind>& OutKinds)
-{
-	BuildCatalogue(OutKinds);
-}
-
 void TurboMCPCaptureAsset::DescribeKinds(FString& InOutDescription)
 {
 	TArray<FKind> Kinds;
 	BuildCatalogue(Kinds);
 
 	int32 Built = 0;
-	int32 OtherTool = 0;
 	int32 Refused = 0;
 
 	FString Table = TEXT("\nAsset-editor module availability by kind. This query may load editor modules. ")
 		TEXT("It does not capture an asset or verify that an editor can render it:");
 
-	for (const FKind& Kind : Kinds)
+	for (FKind& Kind : Kinds)
 	{
-		FString Reachability;
-		const EStatus Status = ResolveReachability(Kind, Reachability);
-		if (Status == EStatus::BuiltHere)
+		Kind.Status = ResolveReachability(Kind, Kind.Reachability);
+		if (Kind.Status == EStatus::BuiltHere)
 		{
 			++Built;
-		}
-		else if (Status == EStatus::CapturedByAnotherTool)
-		{
-			++OtherTool;
 		}
 		else
 		{
@@ -481,11 +425,11 @@ void TurboMCPCaptureAsset::DescribeKinds(FString& InOutDescription)
 	}
 
 	// THE COUNTS ARE PRINTED SO THE TABLE CANNOT BE READ AS LONGER OR SHORTER THAN IT IS,
-	// and so that a suite can check the three numbers add up to the number of kinds
+	// and so that a suite can check that the numbers add up to the number of kinds
 	// rather than matching a sentence beside them.
 	Table += FString::Printf(
-		TEXT("\nkinds: %d BUILT here, %d captured by another tool, %d REFUSED, of %d named"),
-		Built, OtherTool, Refused, Kinds.Num());
+		TEXT("\nkinds: %d BUILT here, %d REFUSED, of %d named"),
+		Built, Refused, Kinds.Num());
 
 	InOutDescription += Table;
 	InOutDescription += TEXT("\n; BUILT means the editor module loaded successfully; it is not capture acceptance. ")
@@ -641,11 +585,8 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		TEXT("editor tab, uncropped");
 	TSharedPtr<SWidget> Content;
 
-	// A TOOLKIT HOST IS REQUIRED, AND ITS ABSENCE IS A REFUSAL. `FBaseToolkit` exposes
-	// `GetToolkitHost()` (BaseToolkit.h:46) and there is no asset editor without a host,
-	// so a null host means this instance is not a hosted toolkit and there is nothing to
-	// render. Saying so beats dereferencing it.
-	if (Instance != nullptr)
+	// GetToolkitHost asserts when the editor has no host.
+	if (Toolkit->IsHosted())
 	{
 		const TSharedRef<IToolkitHost> Host = Toolkit->GetToolkitHost();
 		Content = Host->GetParentWidget();

@@ -192,19 +192,19 @@ def capture(session, kind="", asset="", mode="asset-editor"):
 
 
 def catalogue_counts(out):
-    """The three counts from the table's own footer, or None when it is not there.
+    """The counts from the table's own footer, or None when it is not there.
 
     PARSED, NEVER MATCHED BESIDE: a suite that asserted the sentence "4 BUILT here"
     would break whenever an editor module's load order changed, and would not notice the
     numbers ceasing to add up. This returns the numbers so both can be checked.
     """
     match = re.search(
-        r"kinds: (\d+) BUILT here, (\d+) captured by another tool, (\d+) REFUSED, "
+        r"kinds: (\d+) BUILT here, (\d+) REFUSED, "
         r"of (\d+) named", out)
     if not match:
         return None
-    built, other, refused_n, named = (int(g) for g in match.groups())
-    return {"built": built, "other": other, "refused": refused_n, "named": named}
+    built, refused_n, named = (int(g) for g in match.groups())
+    return {"built": built, "refused": refused_n, "named": named}
 
 
 def main():
@@ -253,13 +253,12 @@ def main():
           and "related tool or mode: LookTurboMCPWidgetPreview (requires Execution=allow)" in table)
 
     counts = catalogue_counts(table)
-    check("the three counts are all reported", counts is not None, str(counts))
+    check("the counts are all reported", counts is not None, str(counts))
     if counts:
         check("the counts ADD UP to the number of kinds named",
-              counts["built"] + counts["other"] + counts["refused"] == counts["named"],
-              "%d + %d + %d != %d" % (counts["built"], counts["other"],
-                                      counts["refused"], counts["named"]))
-        check("every acceptance kind is either built here or sent to another tool",
+              counts["built"] + counts["refused"] == counts["named"],
+              "%d + %d != %d" % (counts["built"], counts["refused"], counts["named"]))
+        check("every acceptance kind is built here",
               counts["refused"] == 0,
               "%d refused of %d named: %s"
               % (counts["refused"], counts["named"],

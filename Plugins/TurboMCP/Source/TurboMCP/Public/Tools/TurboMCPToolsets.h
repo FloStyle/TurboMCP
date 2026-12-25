@@ -34,14 +34,15 @@ class UTurboMCPReadToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-    /** Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input. Searches visible top-level windows, including hidden descendants when requested. Text comes from STextBlock or available accessibility text; custom text without either source is not covered. Visibility is not proof of clipping, hit testing, enabled input or OS foreground. Results are JSON; incomplete traversal cannot prove absence.
+    /** Inspect currently mounted Slate text and ancestor visibility without waiting, focusing or sending input. Searches visible windows, windows with a PIE game viewport first, and includes hidden descendants when requested. Each match names its window and its play world. The windows and playWorlds lists name what was not searched, for example a minimized client window. Text comes from STextBlock or available accessibility text; custom text without either source is not covered. Visibility is not proof of clipping, hit testing, enabled input or OS foreground. Results are JSON; incomplete traversal cannot prove absence.
      * @param Text Required nonempty case-insensitive literal substring, at most 256 characters. No wildcard syntax.
      * @param IncludeHidden Include matches hidden by the widget or an ancestor. False returns effectively visible matches only.
      * @param MatchLimit Maximum returned matches, 1..100. More matches set resultsTruncated.
-     * @param MaxDepth Maximum tree depth, 1..128. Children beyond it set traversalTruncated. At most 20000 widgets are visited.
+     * @param MaxDepth Maximum tree depth, 1..128. The count starts again at each game viewport. Children beyond the maximum set traversalTruncated. At most 20000 widgets are visited in each window.
+     * @param Target Empty searches all windows. A playWorld value of this tool, for example pie:0, or an exact token from ReadTurboMCPPlayInputState with Target=list searches only the game viewport of that PIE world. A token selects the world, not one split-screen player. Unknown targets refuse.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
-    static FString ReadTurboMCPSlateText(const FString& Text, bool IncludeHidden = true, int32 MatchLimit = 32, int32 MaxDepth = 64);
+    static FString ReadTurboMCPSlateText(const FString& Text, bool IncludeHidden = true, int32 MatchLimit = 32, int32 MaxDepth = 64, const FString& Target = TEXT(""));
 
 
     /** Inspect one exact Blueprint-callable function on an existing PIE runtime object without invoking it.
@@ -698,7 +699,7 @@ public:
 	 * Does not explicitly compile or save assets; editor callbacks may run. No automatic undo.
 	 * @param Asset Asset path or unique name. Required for graph and asset-editor captures. Empty for viewport; optional for screen.
 	 * @param GraphName Exact graph name for graph modes. Asset-editor optionally accepts an editor kind; empty auto-detects. Empty for viewport; ignored by screen.
-	 * @param Mode Case-insensitive. Graph modes: graph (default), node, box, region, selection, neighbours, box-neighbours. Other modes: screen, asset-editor, viewport. Diagnostics: debug-window, rhi-state, select-nodes (changes selection). Screen draws the active Slate window; with no active window it draws the editor main window, then the front visible window, and the answer names the rule. Viewport captures one in-process PIE client; inspect after normal game ticks.
+	 * @param Mode Case-insensitive. Graph modes: graph (default), node, box, region, selection, neighbours, box-neighbours. Other modes: screen, asset-editor, viewport. Diagnostics: debug-window, rhi-state, select-nodes (changes selection). Screen draws the active Slate window; with no active window it draws the editor main window, then the front visible window, and the answer names the rule. Viewport captures one in-process PIE client; inspect after normal game ticks. Editors: selection, debug-window and select-nodes open the Blueprint editor when needed, and it stays open. Asset-editor closes each editor that the call opened. All other modes open no asset editor.
 	 * @param Target Node ID for node/neighbours; zero-based comment index from LookTurboMCPLayoutReport for box/box-neighbours; x,y,width,height for region (finite, within +/-10000000, positive dimensions). Asset-editor: empty keeps the view, fit frames a Material graph. Viewport: pie captures the whole game layer of the single PIE world and names each local player; an exact token from ReadTurboMCPPlayInputState(Target=list) captures that client, or only that player's area in split screen. select-nodes takes comma-separated node keys. Otherwise empty.
 	 * @param Size Graph/node/box/region: WxH or W,H, each 1..4096 pixels; empty means 1600x900. Selection/neighbours/box-neighbours: integer hop count 0..4096, empty means 0; image dimensions are automatic, not set by this number. Screen/asset-editor ignore Size. Viewport requires empty Size and uses native pixels up to a 4096-pixel edge. Diagnostics accept dimensions except rhi-state, which ignores Size.
 	 */

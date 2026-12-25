@@ -50,21 +50,8 @@ namespace
 	/**
 	 * A log device that watches a PLAY SESSION rather than a single tool call.
 	 *
-	 * WHY THIS IS NOT `FTurboMCPLogCapture`, WHICH WAS THE FIRST THING TRIED. That class is the right shape
-	 * - it is an `FOutputDevice` on `GLog`, it filters by owning thread, and its header is the model for
-	 * this one - but it CANNOT SERVE THIS TOOL, for a reason stated in its own source rather than guessed:
-	 *
-	 *     // Errors are counted but not stored: the caller reports its own error for
-	 *     // a failed save, and repeating the engine's would be the log noise P6 forbids.
-	 *     ++ErrorCountValue;
-	 *     return;
-	 *                          - TurboMCPLogCapture.cpp:81-85
-	 *
-	 * `R-PLAY-CHECK`'s ENTIRE PURPOSE IS TO RETURN THE ERRORS, so a capture that counts them and throws the
-	 * text away cannot answer it. The other difference is lifetime: that capture is documented for "the span
-	 * of a single tool call", and a play session spans MANY calls and many frames. So the attachment
-	 * MECHANISM is copied deliberately - `GLog->AddOutputDevice`, thread filter, bounded storage - and the
-	 * storage differs because the question differs.
+	 * `FTurboMCPLogCapture` covers the span of one tool call. A play session spans many calls and frames, so this
+	 * device lives in the watch.
 	 *
 	 * The device is unbuffered and locked. Lines arrive on the thread that logged them, while the
 	 * report reads the records on the game thread, so every access to the records holds `Mutex`. Unbuffered
@@ -277,7 +264,7 @@ namespace
 	 * The deadline does not cancel the queued request. The editor can still be inside the start-up,
 	 * behind a modal dialog, and it reads the request there.
 	 */
-	constexpr double StartupDeadlineSeconds = 60.0;
+	double StartupDeadlineSeconds = 60.0;
 
 	/** Seconds played so far: from the start witness to now, or the final value once the end was requested. */
 	double PlayedSoFar(const FWatch& InWatch)
@@ -485,6 +472,11 @@ namespace TurboMCPPlayCheck
 			&& GLog->IsRedirectingTo(GWatch->Device.Get());
 	}
 
+	void SetStartupDeadlineForTests(double InSeconds)
+	{
+		StartupDeadlineSeconds = InSeconds;
+	}
+
 	void Shutdown()
 	{
 		// Module shutdown removes the ticker, the start delegate and the log device.
@@ -575,7 +567,10 @@ namespace TurboMCPPlayCheck
 					: FString::Printf(
 						TEXT("the play session was requested but NEVER REACHED A RUNNING WORLD within the %.0f "
 							"second start-up deadline, so there is no result to report. The editor did not "
-							"raise PostPIEStarted. Nothing is being watched now. This is NOT a clean run."),
+							"raise PostPIEStarted. Nothing is being watched now. This is NOT a clean run. The editor "
+							"still has the play request, so play can start later. No tool then watches or stops "
+							"that session. IsPIERunning of EditorToolset.EditorAppToolset shows whether play "
+							"runs, and StopPIE of the same toolset stops it."),
 						StartupDeadlineSeconds);
 				CloseWatch();
 				GStartObserved = false;

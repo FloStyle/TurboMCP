@@ -215,6 +215,63 @@ namespace
 	};
 }
 
+namespace
+{
+	/** The start deadline passes before the editor starts play. The report names the later start and its tools. */
+	class FPlayCheckLateStartCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FPlayCheckLateStartCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+			, StartTime(FPlatformTime::Seconds())
+		{
+			// The core ticker runs after the test in the same frame, and the editor starts play in the next frame.
+			TurboMCPPlayCheck::SetStartupDeadlineForTests(0.0);
+			const FString Start = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT("5"), TEXT(""));
+			Test->TestTrue(TEXT("the late start is pending"), Start.StartsWith(TEXT("pending:")));
+		}
+
+		virtual ~FPlayCheckLateStartCommand() override { TurboMCPPlayCheck::SetStartupDeadlineForTests(60.0); }
+
+		virtual bool Update() override
+		{
+			const bool bTimeout = FPlatformTime::Seconds() - StartTime > PlayCheckTimeoutSeconds;
+			if (!bReported && (bTimeout || (GEditor->PlayWorld != nullptr && !TurboMCPPlayCheck::IsCapturing())))
+			{
+				bReported = true;
+				Test->TestTrue(TEXT("the editor starts play after the deadline"), GEditor->PlayWorld != nullptr);
+				const FString Report = UTurboMCPReadToolset::ReadTurboMCPPlayCheck(TEXT(""), TEXT(""));
+				Test->AddInfo(Report);
+				Test->TestTrue(TEXT("the report says that no world ran in time"), Report.Contains(TEXT("start-up deadline, so there is no result")));
+				Test->TestTrue(TEXT("the report says that play can start later"), Report.Contains(TEXT("play can start later. No tool then watches or stops that session")));
+				Test->TestTrue(TEXT("the report names the tools that show and stop play"), Report.Contains(TEXT("IsPIERunning")) && Report.Contains(TEXT("StopPIE")));
+				Test->TestFalse(TEXT("nothing watches the late session"), TurboMCPPlayCheck::IsWatching());
+				GEditor->RequestEndPlayMap();
+			}
+			if (bReported && bTimeout) { TurboMCPPlayCheck::Shutdown(); return true; }
+			return bReported && !GEditor->IsPlaySessionInProgress();
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		double StartTime = 0.0;
+		bool bReported = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckLateStartTest, "TurboMCP.Workflow.PlayCheckLateStart",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPPlayCheckLateStartTest::RunTest(const FString&)
+{
+	if (GEditor == nullptr || GEditor->IsPlaySessionInProgress() || TurboMCPPlayCheck::IsWatching())
+	{
+		AddError(TEXT("a play session or a play check watch already exists; this test owns only its own session"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FPlayCheckLateStartCommand(this));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPlayCheckStartEndTest, "TurboMCP.Workflow.PlayCheckStartEnd",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPlayCheckStartEndTest::RunTest(const FString&)
