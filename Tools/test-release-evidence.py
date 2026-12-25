@@ -1,9 +1,13 @@
 """Exercise stale, missing, duplicate, blocked and altered release evidence."""
-import copy,hashlib,importlib.util,pathlib,tempfile
+import copy,hashlib,importlib.util,json,pathlib,tempfile,zipfile
 spec=importlib.util.spec_from_file_location('release_check',pathlib.Path(__file__).with_name('release-check.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 with tempfile.TemporaryDirectory() as tmp:
-    p=pathlib.Path(tmp);(p/'case.log').write_text('test output');(p/'artifact.dll').write_bytes(b'artifact')
-    report={'schema':1,'source_commit':'source','engine_commit':'engine','artifact':{'path':'artifact.dll','sha256':hashlib.sha256((p/'artifact.dll').read_bytes()).hexdigest()},'cases':[{'id':'C1','status':'passed','exit_code':0,'command':['test','C1'],'log':'case.log','log_sha256':hashlib.sha256((p/'case.log').read_bytes()).hexdigest()}]}
+    p=pathlib.Path(tmp);(p/'case.log').write_text('test output');zip_path=p/'artifact.zip'
+    with zipfile.ZipFile(zip_path,'w') as archive:archive.writestr('TurboMCP/TurboMCP.uplugin','{}')
+    zip_hash=hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    package={'schema':1,'source_commit':'source','engine_commit':'engine','archive':'artifact.zip','archive_sha256':zip_hash}
+    (p/'manifest.json').write_text(json.dumps(package))
+    report={'schema':1,'source_commit':'source','engine_commit':'engine','artifact':{'path':'artifact.zip','sha256':zip_hash},'cases':[{'id':'C1','status':'passed','exit_code':0,'command':['test','C1'],'log':'case.log','log_sha256':hashlib.sha256((p/'case.log').read_bytes()).hexdigest()}]}
     m.validate_evidence(report,['C1'],'source','engine',p)
     bad=[]
     for field,value in [('source_commit','old'),('cases',[]),('cases',report['cases']*2)]:
@@ -14,11 +18,27 @@ with tempfile.TemporaryDirectory() as tmp:
         try:m.validate_evidence(r,['C1'],'source','engine',p)
         except ValueError:pass
         else:raise AssertionError('Invalid release evidence accepted')
-    (p/'artifact.dll').write_bytes(b'changed')
+    for change in ({'source_commit':'old'},{'engine_commit':'old'},{'archive_sha256':'0'*64},{'archive':'other.zip'}):
+        (p/'manifest.json').write_text(json.dumps(dict(package,**change)))
+        try:m.validate_evidence(report,['C1'],'source','engine',p)
+        except ValueError:pass
+        else:raise AssertionError('Artifact with a foreign package manifest accepted: %r'%change)
+    # The report of binary_package.py has another name and no engine commit.
+    (p/'manifest.json').unlink()
+    record={key:value for key,value in package.items() if key!='engine_commit'}
+    (p/'artifact.zip.json').write_text(json.dumps(record))
+    m.validate_evidence(report,['C1'],'source','engine',p)
+    (p/'artifact.dll').write_bytes(b'artifact')
+    r=copy.deepcopy(report);r['artifact']={'path':'artifact.dll','sha256':hashlib.sha256(b'artifact').hexdigest()}
+    (p/'artifact.dll.json').write_text(json.dumps(dict(record,archive='artifact.dll',archive_sha256=r['artifact']['sha256'])))
+    try:m.validate_evidence(r,['C1'],'source','engine',p)
+    except ValueError:pass
+    else:raise AssertionError('An artifact that is not a ZIP was accepted')
+    zip_path.write_bytes(b'changed')
     try:m.validate_evidence(report,['C1'],'source','engine',p)
     except ValueError:pass
     else:raise AssertionError('Changed artifact accepted')
-print('RESULT: PASS (release evidence positive case and eight refusal controls)')
+print('RESULT: PASS (release evidence positive case and 13 refusal controls)')
 
 # Package coverage uses bytes, so the same gate checks staged exports and installs.
 import plugin_notices
