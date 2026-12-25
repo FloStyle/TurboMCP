@@ -59,17 +59,6 @@ namespace
 {
     // Only known stock control inputs are feedback. A user pin called Reset or
     // an arbitrary execution/data cycle must not silently become a layout hint.
-    bool IsControlFeedbackInput(const UEdGraphPin* Pin)
-    {
-        if (!Pin || Pin->Direction != EGPD_Input || Pin->PinType.PinCategory != TEXT("exec")) return false;
-        const UK2Node_MacroInstance* Macro = Cast<UK2Node_MacroInstance>(Pin->GetOwningNode());
-        const UEdGraph* Definition = Macro ? Macro->GetMacroGraph() : nullptr;
-        if (!Definition || Definition->GetOutermost()->GetName() != TEXT("/Engine/EditorBlueprintResources/StandardMacros")) return false;
-        const FString Name = Definition->GetName();
-        return (Pin->PinName == TEXT("Break") && (Name == TEXT("ForLoopWithBreak") || Name == TEXT("ForEachLoopWithBreak")))
-            || (Pin->PinName == TEXT("Reset") && Name == TEXT("DoOnce"));
-    }
-
     constexpr double GetterClearance = 16.0; // Local readers need space, not a whole execution lane.
 
     // Keep value readers below the incoming exec wire, not below the consumer body.
@@ -1112,6 +1101,17 @@ FVector2D FTurboMCPGraphTidy::AlignmentNodeSize(const UEdGraphNode* Node)
         if(const FVector2D* Size=CachedAlignmentNodeSizes.Find(Node)) return *Size;
     return Node?FVector2D(Node->NodeWidth,Node->NodeHeight):FVector2D::ZeroVector;
 }
+bool FTurboMCPGraphTidy::IsControlFeedbackInput(const UEdGraphPin* Pin)
+{
+    if (!Pin || Pin->Direction != EGPD_Input || Pin->PinType.PinCategory != TEXT("exec")) return false;
+    const UK2Node_MacroInstance* Macro = Cast<UK2Node_MacroInstance>(Pin->GetOwningNode());
+    const UEdGraph* Definition = Macro ? Macro->GetMacroGraph() : nullptr;
+    if (!Definition || Definition->GetOutermost()->GetName() != TEXT("/Engine/EditorBlueprintResources/StandardMacros")) return false;
+    const FString Name = Definition->GetName();
+    return (Pin->PinName == TEXT("Break") && (Name == TEXT("ForLoopWithBreak") || Name == TEXT("ForEachLoopWithBreak")))
+        || (Pin->PinName == TEXT("Reset") && Name == TEXT("DoOnce"));
+}
+
 FVector2D FTurboMCPGraphTidy::AlignmentPinPosition(const UEdGraphPin* Pin)
 {
     const UEdGraphNode* Node=Pin?Pin->GetOwningNodeUnchecked():nullptr;

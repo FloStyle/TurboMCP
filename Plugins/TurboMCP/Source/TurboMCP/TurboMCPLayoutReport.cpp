@@ -260,6 +260,31 @@ FVector2D FTurboMCPLayoutReport::PinPosition(const UEdGraphPin* InPin)
 	return FVector2D(EdgeX, EdgeY);
 }
 
+TArray<const UEdGraphPin*> FTurboMCPLayoutReport::TargetsThroughReroutes(const UEdGraphPin& InOutput)
+{
+	TArray<const UEdGraphPin*> Targets;
+	TArray<const UEdGraphPin*> Pending(InOutput.LinkedTo);
+	// Reroutes can form a ring.
+	TSet<const UEdGraphPin*> Seen;
+	while (!Pending.IsEmpty())
+	{
+		const UEdGraphPin* Pin = Pending.Pop(EAllowShrinking::No);
+		bool bSkip = Pin == nullptr;
+		if (!bSkip) Seen.Add(Pin, &bSkip);
+		if (bSkip) continue;
+		const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Pin->GetOwningNodeUnchecked());
+		if (Knot == nullptr)
+		{
+			Targets.Add(Pin);
+		}
+		else if (const UEdGraphPin* Output = Knot->GetPassThroughPin(Pin))
+		{
+			Pending.Append(Output->LinkedTo);
+		}
+	}
+	return Targets;
+}
+
 double FTurboMCPLayoutReport::WireLength(const UEdGraphPin* InPin)
 {
 	if (InPin == nullptr || InPin->LinkedTo.Num() == 0)
@@ -371,6 +396,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 			}
 
 			const bool bIsExec = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+			// A wire back to `Break` or `Reset` is correct from right to left.
+			const bool bFeedback = bIsExec && TargetsThroughReroutes(*Pin).ContainsByPredicate(&FTurboMCPGraphTidy::IsControlFeedbackInput);
 
 			for (const UEdGraphPin* Other : Pin->LinkedTo)
 			{
@@ -409,7 +436,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 				const FRect SourceRect = RectOf(Source);
 				const FRect TargetRect = RectOf(Target);
 
-				if (TargetRect.MinX < SourceRect.MaxX)
+				if (!bFeedback && TargetRect.MinX < SourceRect.MaxX)
 				{
 					FFinding Finding;
 					Finding.Kind = bIsExec ? TEXT("backward-exec") : TEXT("backward-data");

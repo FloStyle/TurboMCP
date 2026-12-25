@@ -11,9 +11,9 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphFixBackward"), (EDI
     for phrase in ("graphName", "whole named graph", "8 nodes", "no-op stays unchanged", "No automatic compilation or saving"):
         if phrase not in help_text:
             raise RuntimeError(f"{tool} help lacks {phrase}: {help_text}")
-name = "TurboMCP.Graph.BackwardReview"
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-support["parse_run_tests_report"](raw, name)
+for name in ("TurboMCP.Graph.BackwardReview", "TurboMCP.Graph.BackwardReroute"):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 print("RESULT: PASS")

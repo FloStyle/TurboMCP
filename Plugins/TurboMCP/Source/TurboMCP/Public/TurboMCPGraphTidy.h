@@ -288,6 +288,8 @@ public:
 
     /** Acquire native node/pin geometry when a graphical editor is available. */
     static bool PrepareAlignment(UBlueprint* Blueprint, UEdGraph* Graph, FString& Error);
+    /** True for `Break` of a stock loop and `Reset` of a stock DoOnce. A wire to such a pin runs from right to left. */
+    static bool IsControlFeedbackInput(const UEdGraphPin* Pin);
     static FVector2D AlignmentPinPosition(const UEdGraphPin* Pin);
     static FVector2D AlignmentNodeSize(const UEdGraphNode* Node);
 
