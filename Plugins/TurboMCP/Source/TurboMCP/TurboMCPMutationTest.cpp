@@ -35,6 +35,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPRollback.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -131,6 +132,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPMutationSharedContractTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	UTransBuffer* Buffer = GEditor != nullptr ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
 	if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)
 		|| !TestFalse(TEXT("The editor is idle"), Buffer->IsActive() || GEditor->IsPlaySessionInProgress()))

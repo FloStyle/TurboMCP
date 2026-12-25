@@ -20,6 +20,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialTidy.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -86,6 +87,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialReaderTextTest,
     "TurboMCP.Material.ReaderText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace TurboMCPMaterialEditRulesTest;
 
     // The comment boxes of a material function. One box is also in the expression list, as CreateMaterialExpression makes it.
@@ -160,6 +162,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialEditRulesTest,
     "TurboMCP.Material.EditRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace TurboMCPMaterialEditRulesTest;
 
     // A collapsed graph: previews and edits refuse, and the readers say that the material has one.
