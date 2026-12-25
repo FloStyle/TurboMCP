@@ -110,7 +110,7 @@ def main():
         return 1
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="tmcp-runner-verdicts-"))
-    fake = work / "fake-suites"
+    fake = work / "fake suites"  # The space is a case: the runner must quote the path of a suite.
     logs = work / "logs"
     fake.mkdir()
     logs.mkdir()

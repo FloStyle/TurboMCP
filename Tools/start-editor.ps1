@@ -475,7 +475,8 @@ if ($Running -or $PortBusy) {
 # ---------------------------------------------------------------------------
 Step 'Starting the editor'
 # ---------------------------------------------------------------------------
-$Args = @($Project)
+# Start-Process joins the arguments without quotes, so a path with a space needs its own.
+$Args = @('"{0}"' -f $Project)
 # DSH confines writes to the workspace. Unreal's default DDC can live under the engine checkout,
 # so it becomes read-only in a tracked task session and the editor exits before the MCP server starts.
 # Give confined runs a persistent project-local cache; normal interactive launches keep their usual DDC.
