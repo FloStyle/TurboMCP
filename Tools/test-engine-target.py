@@ -108,7 +108,7 @@ def main():
         shutil.rmtree(scratch.parent, ignore_errors=True)
 
     source = (ROOT / "Tools/execute-tests.py").read_text(encoding="utf-8")
-    drop = source.find("if not k.startswith('TURBOMCP_')")
+    drop = source.find("env=child_environment(")
     sets = source.find("env['TURBOMCP_ENGINE_TARGET']=target")
     check("the runner sets the engine target after it drops inherited TURBOMCP_ variables", 0 <= drop < sets)
     check("the runner report records the target and the missing support",
