@@ -688,7 +688,7 @@ FString FTurboMCPMaterialBlocks::RenderPreview(const FPlan& InPlan)
 	Out += FString::Printf(
 		TEXT("\n\nthis edit ADDS %d label(s), MERGES %d usage group(s) and REMOVES %d reroute(s). It changes ")
 		TEXT("the listed graph elements; expression identities and compile errors are checked afterwards. ")
-		TEXT("Failure requests undo; full restoration is not verified."),
+		TEXT("A failed edit is undone, and the answer says if the graph is the same as before."),
 		InPlan.Crossings.Num(), InPlan.Merges.Num(), InPlan.InBlockReroutes.Num());
 	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
 	{
@@ -790,6 +790,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	// Capture compile diagnostics only for an edit that has work to apply.
 	// Compilation can invoke editor callbacks; preview and no-op edits must avoid it.
 	const FGuid StateIdBefore = InPlan.Material->StateId;
+	const TArray<FString> DetachedBefore = FTurboMCPMaterial::DetachedInputs(Current);
 	const TArray<FString> CompileErrorsBefore =
 		FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
@@ -1206,6 +1207,16 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
             return FString::Printf(TEXT("error: expression %s was not removed as planned. Undo requested; see rollback details."), *Key);
         }
     }
+
+	for (const FString& Ref : FTurboMCPMaterial::DetachedInputs(ReadAfter))
+	{
+		if (!DetachedBefore.Contains(Ref))
+		{
+			bOutRolledBack = true;
+			return FString::Printf(TEXT("FAILED: after the edit, %s points to an expression that is not in the material, ")
+				TEXT("so the edit was submitted for undo; see the rollback check below."), *Ref);
+		}
+	}
 
 	if (NewErrors.Num() > 0)
 	{

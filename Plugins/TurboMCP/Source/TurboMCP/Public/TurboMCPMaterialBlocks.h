@@ -24,7 +24,7 @@ class UMaterialFunctionInterface;
 /** Plans and applies material comment-block cleanup.
  * Preview only reads the loaded graph. Apply recompiles, edits in a transaction,
  * and checks expression identities and new compiler errors. These checks do not
- * prove identical rendered output. Failed edits attempt undo and report its limits.
+ * prove identical rendered output. A failed edit is undone and compared.
  */
 class FTurboMCPMaterialBlocks
 {

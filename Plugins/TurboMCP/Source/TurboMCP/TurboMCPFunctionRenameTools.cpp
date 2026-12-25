@@ -14,6 +14,7 @@
 #include "EdGraph/EdGraph.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
+#include "K2Node_Event.h"
 #include "K2Node_Variable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
@@ -72,7 +73,7 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     // The function graph and its overrides, each with its collapsed graphs.
     TArray<UEdGraph*> FunctionPages; GetGraphAndChildren(Graph,FunctionPages);
     TArray<TPair<UBlueprint*,UEdGraph*>> Overrides;
-    FString NameTexts;
+    FString NameTexts, ChildEvents;
     for(TObjectIterator<UBlueprint> It;It;++It)
     {
         UBlueprint* BP=*It;
@@ -90,6 +91,8 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
         TArray<UEdGraph*> Graphs; BP->GetAllGraphs(Graphs);
         for(UEdGraph* Page:Graphs) if(Page) for(UEdGraphNode* Node:Page->Nodes)
         {
+            if(const auto* Event=Child?Cast<UK2Node_Event>(Node):nullptr; Event && Event->bOverrideFunction && Event->GetFunctionName()==Graph->GetFName())
+                ChildEvents+=TEXT("\nchild event node: ")+Event->GetPathName()+TEXT(" | ")+Event->NodeGuid.ToString();
             if(auto* Call=Cast<UK2Node_CallFunction>(Node))
             {
                 UClass* Scope=Call->FunctionReference.IsSelfContext()?BP->GeneratedClass.Get():Call->FunctionReference.GetMemberParentClass();
@@ -105,6 +108,9 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
                 { Delegates.Add(Delegate); Affected.AddUnique(BP); }
         }
     }
+    // The engine renames override graphs only. An event keeps the old name, and the next compile of the child fails.
+    if(!ChildEvents.IsEmpty())
+        return TEXT("error: A child Blueprint overrides this function with an event node, and the rename cannot update this node. Convert each event to a function in the editor, or rename the function there and place the event again. Nothing renamed.")+ChildEvents;
     Affected.Sort([](const UBlueprint& A,const UBlueprint& B){return A.GetPathName()<B.GetPathName();});
     FString Summary=FString::Printf(TEXT("\nfunction: %s:%s -> %s\ndirect candidate packages inspected: %d\nnon-Blueprint assets skipped: %d\ncall nodes: %d\ndelegate nodes: %d"),*Owner->GetPathName(),*Function,*NewName,Scan.PackagesInspected,Scan.NonBlueprintAssetsSkipped,Calls.Num(),Delegates.Num());
     for(UBlueprint* BP:Affected) Summary+=TEXT("\naffected asset: ")+BP->GetPathName();
