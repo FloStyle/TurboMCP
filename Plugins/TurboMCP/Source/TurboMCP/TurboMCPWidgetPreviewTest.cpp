@@ -28,10 +28,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
-#include "TurboMCPWidgetOps.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 namespace
 {
@@ -123,7 +123,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetPreviewExecutionTest, "TurboMCP.
 bool FTurboMCPWidgetPreviewExecutionTest::RunTest(const FString& Parameters)
 {
 	UPackage* Package = MakeFixturePackage(TEXT("PreviewExecution_"));
-	UWidgetBlueprint* Widget = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_PreviewExecution"),
+	UWidgetBlueprint* Widget = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_PreviewExecution"),
 		BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPPreview"), false);
 	if (!TestNotNull(TEXT("fixture widget"), Widget))
 	{
@@ -208,7 +208,7 @@ bool FTurboMCPNestedWidgetReadTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { for (UWidgetBlueprint* Widget : Widgets) RetireBlueprint(Widget); };
 	const auto MakeWidget = [&](const TCHAR* Name, UClass* Parent, UClass* Root)
 	{
-		UWidgetBlueprint* Widget = TurboMCPWidgetOps::CreateWidgetBlueprint(MakeFixturePackage(TEXT("Nested_")), Name,
+		UWidgetBlueprint* Widget = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(MakeFixturePackage(TEXT("Nested_")), Name,
 			BPTYPE_Normal, Parent, Root, TEXT("TurboMCPNested"), false);
 		if (Widget) Widgets.Add(Widget);
 		return Widget;
