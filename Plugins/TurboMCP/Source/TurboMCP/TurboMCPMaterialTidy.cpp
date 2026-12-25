@@ -60,6 +60,29 @@ namespace
 	{
 		return !InText.TrimStartAndEnd().IsEmpty();
 	}
+
+	/** True for a title that Tidy itself writes: `2: Multiply` or `2: Add and others`. All other boxes are the author's. */
+	bool IsGeneratedTitle(const FString& InText)
+	{
+		FString Number, Name;
+		if (!InText.Split(TEXT(": "), &Number, &Name) || !Number.IsNumeric())
+		{
+			return false;
+		}
+		Name.RemoveFromEnd(TEXT(" and others"));
+		return FindFirstObject<UClass>(*(TEXT("MaterialExpression") + Name), EFindFirstObjectOptions::NativeFirst) != nullptr;
+	}
+
+	/** The boxes that stay in place while their expressions move, for the preview and the answer. */
+	FString RenderBoxesLosingMembers(const FTurboMCPMaterialTidy::FPlan& InPlan)
+	{
+		if (InPlan.BoxesLosingMembers.IsEmpty())
+		{
+			return FString();
+		}
+		return FString::Printf(TEXT("\n%d existing box(es) stay in place and lose expressions. Move or delete them by hand:\n  "),
+			InPlan.BoxesLosingMembers.Num()) + FString::Join(InPlan.BoxesLosingMembers, TEXT("\n  "));
+	}
 }
 
 bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
@@ -323,20 +346,62 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
 				break;
 			}
 		}
-        for (const FBlock& Block : OutPlan.Blocks)
-        {
-            bool bMatchingBox = false;
-            for (const UMaterialExpressionComment* Comment : Read.Material->GetExpressionCollection().EditorComments)
-            {
-                if (Comment && Comment->MaterialExpressionEditorX == FMath::RoundToInt(Block.Left) &&
-                    Comment->MaterialExpressionEditorY == FMath::RoundToInt(Block.Top) &&
-                    Comment->SizeX == FMath::RoundToInt(Block.Right - Block.Left) &&
-                    Comment->SizeY == FMath::RoundToInt(Block.Bottom - Block.Top) && HasText(Comment->Text))
-                { bMatchingBox = true; break; }
-            }
-            bAllInPlace = bAllInPlace && bMatchingBox;
-        }
+		TSet<const UMaterialExpressionComment*> UsedBoxes;
+		for (FBlock& Block : OutPlan.Blocks)
+		{
+			for (UMaterialExpressionComment* Comment : OutPlan.Comments)
+			{
+				if (Comment->MaterialExpressionEditorX != FMath::RoundToInt(Block.Left))
+				{
+					continue;
+				}
+				if (Comment->MaterialExpressionEditorY == FMath::RoundToInt(Block.Top) &&
+					Comment->SizeX == FMath::RoundToInt(Block.Right - Block.Left) &&
+					Comment->SizeY == FMath::RoundToInt(Block.Bottom - Block.Top) && HasText(Comment->Text))
+				{
+					Block.bBoxInPlace = true;
+					Block.ReusedBox = Comment;
+					break;
+				}
+				if (Block.ReusedBox == nullptr && IsGeneratedTitle(Comment->Text))
+				{
+					Block.ReusedBox = Comment;
+				}
+			}
+			UsedBoxes.Add(Block.ReusedBox);
+			bAllInPlace = bAllInPlace && Block.bBoxInPlace;
+		}
 		OutPlan.bAlreadyTidy = bAllInPlace;
+
+		TArray<int32> Members, Lost;
+		Members.SetNumZeroed(OutPlan.Comments.Num());
+		Lost.SetNumZeroed(OutPlan.Comments.Num());
+		for (const FNode& Node : OutPlan.Nodes)
+		{
+			const int32 Index = FTurboMCPMaterial::BlockIndexOf(Read, Node.Expression);
+			if (Index == INDEX_NONE)
+			{
+				continue;
+			}
+			const UMaterialExpressionComment* Box = OutPlan.Comments[Index];
+			const int32 Left = Box->MaterialExpressionEditorX;
+			const int32 Top = Box->MaterialExpressionEditorY;
+			++Members[Index];
+			if (Node.PlannedX < Left || Node.PlannedX > Left + Box->SizeX || Node.PlannedY < Top || Node.PlannedY > Top + Box->SizeY)
+			{
+				++Lost[Index];
+			}
+		}
+		for (int32 Index = 0; Index < Lost.Num(); ++Index)
+		{
+			const UMaterialExpressionComment* Box = OutPlan.Comments[Index];
+			if (Lost[Index] > 0 && !UsedBoxes.Contains(Box))
+			{
+				OutPlan.BoxesLosingMembers.Add(FString::Printf(TEXT("\"%s\" at (%d,%d): %d of its %d expression(s) move out"),
+					*Box->Text.Left(80).Replace(TEXT("\n"), TEXT(" ")), Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY,
+					Lost[Index], Members[Index]));
+			}
+		}
 	}
 
 	if (OutPlan.bAlreadyTidy && !bInForce)
@@ -380,8 +445,9 @@ FString FTurboMCPMaterialTidy::RenderPreview(const FPlan& InPlan)
             Substituted, InPlan.Nodes.Num());
 	}
 
-	Out += FString::Printf(TEXT("\n%d existing box(es); boxes at planned left edges are reused, other boxes are preserved"),
+	Out += FString::Printf(TEXT("\n%d existing box(es); a box of an earlier Tidy at a planned left edge is updated, no other box changes"),
 		InPlan.ExistingBoxes);
+	Out += RenderBoxesLosingMembers(InPlan);
 
 	for (const FBlock& Block : InPlan.Blocks)
 	{
@@ -484,40 +550,28 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		++Moved;
 	}
 
-	// ONE BOX PER BLOCK. An existing box at a block's column is REUSED rather than duplicated, because
-	// adding a second box around the same expressions is the failure mode `R-MAT-BLOCKS` would report as
-	// two blocks where the author meant one.
+	// ONE BOX PER BLOCK. The plan chose the box of an earlier Tidy where one exists, because a second box around
+	// the same expressions would read as two blocks.
 	{
-		// Index the existing boxes by their own left edge, so a second run finds the box it made.
-		TMap<int32, UMaterialExpressionComment*> ExistingByColumn;
-		for (UMaterialExpressionComment* Comment : Collection.EditorComments)
+		for (const FBlock& Block : InPlan.Blocks)
 		{
-			if (Comment == nullptr)
+			if (Block.bBoxInPlace)
 			{
 				continue;
 			}
-			ExistingByColumn.Add(FMath::RoundToInt(static_cast<double>(Comment->MaterialExpressionEditorX)), Comment);
-		}
-
-		for (const FBlock& Block : InPlan.Blocks)
-		{
 			const int32 BoxX = FMath::RoundToInt(Block.Left);
 			const int32 BoxY = FMath::RoundToInt(Block.Top);
 			const int32 BoxW = FMath::RoundToInt(Block.Right - Block.Left);
 			const int32 BoxH = FMath::RoundToInt(Block.Bottom - Block.Top);
 
-			if (UMaterialExpressionComment* const* Found = ExistingByColumn.Find(BoxX))
+			if (UMaterialExpressionComment* const Comment = Block.ReusedBox)
 			{
-				UMaterialExpressionComment* Comment = *Found;
 				Comment->Modify();
 				Comment->MaterialExpressionEditorX = BoxX;
 				Comment->MaterialExpressionEditorY = BoxY;
 				Comment->SizeX = BoxW;
 				Comment->SizeY = BoxH;
-				if (!HasText(Comment->Text))
-				{
-					Comment->Text = Block.Text;
-				}
+				Comment->Text = Block.Text;
 				++BoxesWritten;
 				continue;
 			}
@@ -625,6 +679,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 	Out += FString::Printf(TEXT("\n%d expression(s) moved, %d comment box(es) written"),
 		Moved, BoxesWritten);
 	Out = FString::Printf(TEXT("changed: tidied %s : %s"), *InPlan.Asset, *Out);
+	Out += RenderBoxesLosingMembers(InPlan);
 
 	Out += FString::Printf(
 		TEXT("\nCHECK RESULTS (not proof of identical rendered output): the expression set is IDENTICAL (%d of %d, none added, none removed), ")

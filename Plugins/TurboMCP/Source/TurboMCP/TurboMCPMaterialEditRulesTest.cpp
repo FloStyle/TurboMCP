@@ -19,6 +19,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPMaterial.h"
+#include "TurboMCPMaterialTidy.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -237,6 +238,37 @@ bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Preview and edit report the wire that stays"), Edit.Contains(TEXT("1 unlabelled wire(s)")) && Preview.Contains(TEXT("1 unlabelled wire(s)")));
         TestFalse(TEXT("The preview does not deny the crossing"), Preview.Contains(TEXT("no value crosses a block")));
         TestTrue(TEXT("The blocks reader reports the same wire"), UTurboMCPReadToolset::ReadTurboMCPMaterialBlocks(Asset, 0).Contains(TEXT("1 value(s) cross between boxes")));
+    }
+
+    // Tidy moves expressions out of the boxes of the author: the preview names each box, and no such box changes.
+    {
+        FFixture Fixture;
+        // The left edge of the first planned column. An earlier version resized a box of the author there.
+        const int32 PlannedLeft = -FMath::RoundToInt(FTurboMCPMaterialTidy::FitPadding);
+        UMaterialExpressionComment* Boxes[] = {Fixture.AddBox(PlannedLeft, 2000, 500, 500, TEXT("Wind")), Fixture.AddBox(3000, 2000, 500, 500, TEXT("2: Wetness"))};
+        auto* Value = Fixture.Add<UMaterialExpressionVectorParameter>(100, 2100);
+        Value->ParameterName = TEXT("Channels");
+        auto* Reader = Fixture.Add<UMaterialExpressionAdd>(3100, 2100);
+        Reader->A.Connect(1, Value);
+        const FString Asset = Fixture.Finish(Reader);
+        const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPMaterialTidy(Asset);
+        AddInfo(Preview);
+        const FString Edit = UTurboMCPEditToolset::EditTurboMCPMaterialTidy(Asset);
+        AddInfo(Edit);
+        TestTrue(TEXT("Tidy with boxes of the author succeeds"), Edit.StartsWith(TEXT("changed:")));
+        for (const FString& Answer : {Preview, Edit})
+            for (const UMaterialExpressionComment* Box : Boxes)
+                TestTrue(TEXT("The answer names the box: ") + Box->Text, Answer.Contains(TEXT("\"") + Box->Text + TEXT("\" at (")));
+        TestTrue(TEXT("The boxes of the author do not change"), Boxes[0]->SizeX == 500 && Boxes[0]->MaterialExpressionEditorY == 2000
+            && Boxes[0]->Text == TEXT("Wind") && Boxes[1]->MaterialExpressionEditorX == 3000 && Boxes[1]->Text == TEXT("2: Wetness"));
+        TestEqual(TEXT("Each column gets its box"), Fixture.Material->GetEditorComments().Num(), 4);
+        // A second Tidy after a change of the graph updates its own boxes and adds none.
+        auto* Second = Fixture.Add<UMaterialExpressionVectorParameter>(100, 4000);
+        Second->ParameterName = TEXT("Second");
+        Reader->B.Connect(1, Second);
+        TestTrue(TEXT("Tidy after a graph change succeeds"), UTurboMCPEditToolset::EditTurboMCPMaterialTidy(Asset).StartsWith(TEXT("changed:")));
+        TestEqual(TEXT("Tidy updates its own boxes"), Fixture.Material->GetEditorComments().Num(), 4);
+        TestTrue(TEXT("Tidy is stable"), UTurboMCPEditToolset::EditTurboMCPMaterialTidy(Asset).StartsWith(TEXT("unchanged:")));
     }
 
     // Two values with one caption, and a label that already has the first name: each name of a preview and of an
