@@ -297,6 +297,18 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
         *FGuid::NewGuid().ToString(EGuidFormats::DigitsLower)), TEXT("foreign edit header"));
     Refused(TEXT("Foreign asset refused"), Export.Replace(*Blueprint->GetPathName(), TEXT("/Game/Foreign.Foreign")), TEXT("foreign edit header"));
 
+    // The engine reads each spelling of a path that does not load as an empty reference.
+    const FString ObjectLine = TEXT("\"Object\" \"") + GetDefault<UKismetTextLibrary>()->GetPathName() + TEXT("\"");
+    AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/Typo.Typo'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+    auto RefusedObject = [&](const TCHAR* Missing, const TCHAR* Reason)
+    {
+        FString Unresolved = Export;
+        TestEqual(TEXT("Find the object default"), Unresolved.ReplaceInline(*ObjectLine, *(TEXT("\"Object\" \"") + FString(Missing) + TEXT("\"")), ESearchCase::CaseSensitive), 1);
+        Refused(TEXT("Unresolved object default refused"), Unresolved, FString(TEXT("invalid default for Object: ")) + Reason);
+    };
+    RefusedObject(TEXT("/Game/Typo.Typo"), TEXT("the exact object default did not resolve"));
+    RefusedObject(TEXT("StaticMesh'/Game/Typo.Typo'"), TEXT("the path 'StaticMesh'/Game/Typo.Typo'' does not load an object"));
+
     // Add disposable debugger attachments directly in memory so this fixture
     // never writes editor settings via the public debugger mutation commands.
     auto* DebuggerSettings = GetMutableDefault<UBlueprintEditorSettings>();

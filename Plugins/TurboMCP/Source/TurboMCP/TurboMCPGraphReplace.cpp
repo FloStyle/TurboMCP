@@ -18,6 +18,7 @@
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPPinLiteral.h"
 #include "TurboMCPSourceSnapshot.h"
 
 #include "EdGraph/EdGraphPin.h"
@@ -120,17 +121,10 @@ namespace
 		return Match;
 	}
 
-	struct FValidatedDefault
-	{
-		FString Literal;
-		TObjectPtr<UObject> Object = nullptr;
-		FText Text;
-	};
-
 	// Decode the single existing grammar literal by pin type. A localized FText
 	// must retain its namespace/key, so do not use TrySetDefaultValue for it.
-	bool ReplaceDefault(const UEdGraphSchema_K2& Schema, UEdGraphPin& Pin, const FString& Value,
-		FValidatedDefault& Out, FString& Error)
+	bool ReplaceDefault(const UEdGraphSchema_K2& Schema, const UEdGraphPin& Pin, const FString& Value,
+		TurboMCPPinLiteral::FValue& Out, FString& Error)
 	{
 		if (Pin.bHidden || Pin.bDefaultValueIsIgnored || Pin.bDefaultValueIsReadOnly
 			|| Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Exec || Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard)
@@ -139,7 +133,8 @@ namespace
 			return false;
 		}
 		if (!TurboMCPNameLength::FitsPin(Pin.PinType, Value)) { Error = TurboMCPNameLength::Limit(); return false; }
-		Schema.GetPinDefaultValuesFromString(Pin.PinType, Pin.GetOwningNode(), Value, Out.Literal, Out.Object, Out.Text, true);
+		const bool bParsed = TurboMCPPinLiteral::Parse(Schema, Pin, Value, Out, Error, true);
+		// A redirector or another letter case gives an object with another path.
 		if ((Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Object || Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Class
 			|| Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Interface)
 			&& Value.StartsWith(TEXT("/")) && (!Out.Object || !Out.Object->GetPathName().Equals(Value, ESearchCase::CaseSensitive)))
@@ -147,8 +142,7 @@ namespace
 			Error = TEXT("the exact object default did not resolve");
 			return false;
 		}
-		Error = Schema.IsPinDefaultValid(&Pin, Out.Literal, Out.Object, Out.Text);
-		return Error.IsEmpty();
+		return bParsed;
 	}
 
 	FString RemovalDebuggerIssue(const UBlueprint& Blueprint, const UEdGraphNode& Node)
@@ -611,7 +605,7 @@ bool FTurboMCPGraphReplace::Execute(const FPlan& Plan, UBlueprint& Blueprint, UE
 			if (!Pin) return Refuse(TEXT("default target disappeared: ") + Input.Name);
 			const FString& Literal = Input.Default.GetValue();
 			if (FTurboMCPGraphText::EditLiteral(*Pin).Equals(Literal, ESearchCase::CaseSensitive)) continue;
-			FValidatedDefault Value;
+			TurboMCPPinLiteral::FValue Value;
 			if (!ReplaceDefault(*Schema, *Pin, Literal, Value, OutError))
 			{
 				OutError = TEXT("invalid default for ") + Input.Name + TEXT(": ") + OutError;

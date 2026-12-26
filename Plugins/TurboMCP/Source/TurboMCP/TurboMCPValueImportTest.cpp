@@ -5,6 +5,8 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
@@ -124,7 +126,14 @@ bool FTurboMCPValueImportTest::RunTest(const FString& Parameters)
     Row.Label = TEXT("Case");
     Full.Label = TEXT("case");
     const FProperty* Label = FindFProperty<FProperty>(Struct, TEXT("Label"));
-    TestFalse(TEXT("Letter case is a difference"), TurboMCPDataAssetValues::SameValue(Label, &Row.Label, &Full.Label));
+    TestFalse(TEXT("Letter case of a string is a difference"), TurboMCPDataAssetValues::SameValue(Label, &Row.Label, &Full.Label));
+    TestTrue(TEXT("A string has no letter case note"), TurboMCPDataAssetValues::LetterCaseNote(Label, &Row.Label, &Full.Label).IsEmpty());
+    // The undo record compares names without letter case, so a write of the new case could not be reverted.
+    Row.Tag = TEXT("TurboMCPCase");
+    Full.Tag = TEXT("TURBOMCPCASE");
+    const FProperty* Tag = FindFProperty<FProperty>(Struct, TEXT("Tag"));
+    TestTrue(TEXT("Letter case of a name is not a difference"), TurboMCPDataAssetValues::SameValue(Tag, &Row.Tag, &Full.Tag));
+    TestFalse(TEXT("A name has the letter case note"), TurboMCPDataAssetValues::LetterCaseNote(Tag, &Row.Tag, &Full.Tag).IsEmpty());
 
     // R4 finding 7: a text of NAME_SIZE characters or more stops the editor when the engine makes a name from it.
     const FString Long = FString::ChrN(1100, TEXT('a'));
@@ -235,6 +244,15 @@ bool FTurboMCPPartialStructTest::RunTest(const FString& Parameters)
         TurboMCPDataAssetValues::Revision(Asset));
     TestTrue(TEXT("The property edit refuses an unknown member"), Unknown.StartsWith(TEXT("refused:")) && Unknown.Contains(TEXT("Cuont")));
     TestEqual(TEXT("The refusal keeps the value"), Asset->Stats.Weight, 2.f);
+
+    // The undo cannot restore the letter case of a name, so the tool must not write it and must give the reason.
+    Asset->Tag = TEXT("TurboMCPKind");
+    const int32 UndoSteps = GEditor->Trans->GetQueueLength();
+    const FString NameCase = FEdit::EditTurboMCPDataAssetProperty(Path, TEXT("Tag"), TEXT("set"), TEXT(""), TEXT("TURBOMCPKIND"),
+        TurboMCPDataAssetValues::Revision(Asset));
+    TestTrue(TEXT("A new letter case of a name is not written: ") + NameCase, NameCase.StartsWith(TEXT("unchanged:")) && NameCase.Contains(TEXT("Only the letter case differs")));
+    TestEqual(TEXT("The undo history has no new step"), GEditor->Trans->GetQueueLength(), UndoSteps);
+    TestTrue(TEXT("The name keeps its letter case"), Asset->Tag.ToString().Equals(TEXT("TurboMCPKind"), ESearchCase::CaseSensitive));
 
     const FString OwnerPackage = PackagePath + TEXT("_Owner");
     UTurboMCPDataAssetSafetyFixture* Owner = NewObject<UTurboMCPDataAssetSafetyFixture>(CreatePackage(*OwnerPackage), TEXT("Owner"),
