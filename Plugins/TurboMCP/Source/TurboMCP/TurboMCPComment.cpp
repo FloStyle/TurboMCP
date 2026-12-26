@@ -361,6 +361,8 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
     OutPlan.bRefit = ActionText == TEXT("refit");
     if (OutPlan.bRefit && (OutPlan.BoxKey.IsEmpty() || OutPlan.NodeKeys.IsEmpty()))
     { OutError = TEXT("refit requires one Box and explicit Nodes. Nothing changed."); return false; }
+	// The box is found while planning, so a key that names nothing is refused by the preview
+	// too rather than only by the edit (`D-02`).
 	if (!OutPlan.BoxKey.IsEmpty())
 	{
 		FString BoxError;
@@ -493,23 +495,7 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 				TEXT("ReadTurboMCPCommentList reports it. Its nodes are never removed.");
 			return false;
 		}
-		// The box is FOUND while planning, so a key that names nothing is refused by the preview
-		// too rather than only by the edit (`D-02`).
-		for (const FBox& Box : OutPlan.Boxes)
-		{
-			if (Box.Key.Equals(OutPlan.BoxKey, ESearchCase::IgnoreCase))
-			{
-				return true;
-			}
-		}
-		OutError = FString::Printf(
-			TEXT("'%s' is not a comment box in %s. Its boxes are: %s"),
-			*OutPlan.BoxKey, *OutPlan.GraphName,
-			OutPlan.Boxes.Num() > 0
-				? *FString::JoinBy(OutPlan.Boxes,
-					TEXT(", "), [](const FBox& Box) { return Box.Key; })
-				: TEXT("(none)"));
-		return false;
+		return true;
 	}
 
 	if (OutPlan.Action == EAction::Set)
@@ -525,16 +511,7 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 			OutError = TEXT("set was given nothing to change. Pass text=, color= or size=.");
 			return false;
 		}
-		for (const FBox& Box : OutPlan.Boxes)
-		{
-			if (Box.Key.Equals(OutPlan.BoxKey, ESearchCase::IgnoreCase))
-			{
-				return true;
-			}
-		}
-		OutError = FString::Printf(
-			TEXT("'%s' is not a comment box in %s."), *OutPlan.BoxKey, *OutPlan.GraphName);
-		return false;
+		return true;
 	}
 
 	if (!OutPlan.BoxKey.IsEmpty())
