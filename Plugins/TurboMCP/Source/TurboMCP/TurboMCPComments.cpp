@@ -47,6 +47,7 @@ namespace
 		{
 			return static_cast<int64>(Width()) * static_cast<int64>(Height());
 		}
+		bool operator==(const FRect&) const = default;
 	};
 
 	/** The box a comment node occupies. */
@@ -216,7 +217,6 @@ FString UTurboMCPReadToolset::ReadTurboMCPCommentList(
 			// that contains this one, because a box inside two others is inside the
 			// innermost.
 			const UEdGraphNode_Comment* Parent = nullptr;
-			FRect ParentRect;
 			int64 SmallestArea = TNumericLimits<int64>::Max();
 
 			for (const UEdGraphNode_Comment* Other : Boxes)
@@ -232,9 +232,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPCommentList(
 				}
 				// Identical rectangles must not contain each other, or two boxes
 				// drawn exactly on top of each other would be each other's parent.
-				if (OtherRect.MinX == BoxRect.MinX && OtherRect.MinY == BoxRect.MinY
-					&& OtherRect.Width() == BoxRect.Width()
-					&& OtherRect.Height() == BoxRect.Height())
+				if (OtherRect == BoxRect)
 				{
 					continue;
 				}
@@ -242,7 +240,6 @@ FString UTurboMCPReadToolset::ReadTurboMCPCommentList(
 				{
 					SmallestArea = OtherRect.Area();
 					Parent = Other;
-					ParentRect = OtherRect;
 				}
 			}
 
@@ -281,9 +278,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPCommentList(
 				for (const UEdGraphNode_Comment* Other : Boxes)
 				{
 					const FRect OtherRect = RectOf(Other);
-					if (OtherRect.MinX == BoxRect.MinX && OtherRect.MinY == BoxRect.MinY
-						&& OtherRect.Width() == BoxRect.Width()
-						&& OtherRect.Height() == BoxRect.Height())
+					if (OtherRect == BoxRect)
 					{
 						continue;
 					}
@@ -293,14 +288,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPCommentList(
 					}
 				}
 
-				if (NodesShown < MaxNodesPerBox)
+				if (NodesShown++ < MaxNodesPerBox)
 				{
 					Covered.Add(TurboMCPNodeId::MakeForNode(Node));
-					++NodesShown;
-				}
-				else
-				{
-					++NodesShown;
 				}
 
 				if (CoverCount > 0)

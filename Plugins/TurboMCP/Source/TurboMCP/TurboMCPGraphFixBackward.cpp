@@ -35,6 +35,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPComment.h"
+#include "TurboMCPGraphReachability.h"
 #include "TurboMCPLayoutReport.h"
 #include "TurboMCPNodeId.h"
 
@@ -52,15 +53,6 @@ namespace
 
 	/** `GetterGap`: the clearance to the left of a consumer when placing its getter. */
 	constexpr double GetterGap = 40.0;
-
-	/** The report's own band, reused rather than re-chosen: within this of (0,0) is "at the origin". */
-	constexpr double OriginBand = 64.0;
-
-	/** The report's own reach, reused: a node at the origin is only stray when its links are this far. */
-	constexpr double StrayLinkDistance = 1200.0;
-
-	/** The report's own pin row spacing, reused so the two measures are comparable. */
-	constexpr double PinRowSpacing = 24.0;
 
 	/**
 	 * `MaxPureChain`: how many pure nodes may be carried along before the move is refused.
@@ -96,33 +88,6 @@ namespace
 	bool IsComment(const UEdGraphNode* InNode)
 	{
 		return InNode != nullptr && InNode->IsA<UEdGraphNode_Comment>();
-	}
-
-	/**
-	 * A node's rectangle in graph coordinates.
-	 *
-	 * IT DELEGATES TO THE REPORT, which is the only rectangle convention in this project and the one
-	 * `L-LAYOUT-REPORT` publishes numbers from. Two tools disagreeing about where a node IS would be an
-	 * invisible inconsistency.
-	 */
-	FTurboMCPLayoutReport::FRect RectOf(const UEdGraphNode* InNode)
-	{
-		auto Rect = FTurboMCPLayoutReport::RectOf(InNode);
-        if (InNode)
-        {
-            const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(InNode);
-            Rect.MaxX = Rect.MinX + Size.X;
-            Rect.MaxY = Rect.MinY + Size.Y;
-        }
-        return Rect;
-	}
-
-	/** True when two rectangles overlap, touching edges NOT counting, as the report defines it. */
-	bool RectsOverlap(const FTurboMCPLayoutReport::FRect& A,
-		const FTurboMCPLayoutReport::FRect& B)
-	{
-		return A.MinX < B.MaxX && B.MinX < A.MaxX
-			&& A.MinY < B.MaxY && B.MinY < A.MaxY;
 	}
 
 	/** Resolves an asset and a graph name the way every other capability does. */
@@ -340,7 +305,7 @@ namespace
 				continue;
 			}
 
-			if (RectsOverlap(Moved, PlannedRect(Other)))
+			if (Moved.Overlaps(PlannedRect(Other)))
 			{
 				OutBlockerKey = Other.Key;
 				return false;
@@ -366,15 +331,30 @@ namespace
         auto Original = Moved;
         Original.MinX = InMoved.X; Original.MinY = InMoved.Y;
         Original.MaxX = InMoved.X + InMoved.Width; Original.MaxY = InMoved.Y + InMoved.Height;
-        auto Contains = [](const FTurboMCPLayoutReport::FRect& Box, const FTurboMCPLayoutReport::FRect& Node)
-        { return Node.MinX >= Box.MinX && Node.MaxX <= Box.MaxX && Node.MinY >= Box.MinY && Node.MaxY <= Box.MaxY; };
         for (const auto& Box : InBoxRects)
         {
-            const bool WasInside = Contains(Box, Original);
-            const bool IsInside = Contains(Box, Moved);
-            if (WasInside != IsInside || (RectsOverlap(Box, Moved) && !IsInside)) return false;
+            const bool WasInside = Box.Encloses(Original);
+            const bool IsInside = Box.Encloses(Moved);
+            if (WasInside != IsInside || (Box.Overlaps(Moved) && !IsInside)) return false;
         }
         return true;
+	}
+
+	/**
+	 * Plans the position when the comment guard and the overlap guard accept it, and restores the node when
+	 * one refuses. An empty blocker means that the comment guard refused.
+	 */
+	bool TryPlanPosition(const TArray<FTurboMCPGraphFixBackward::FNode>& InNodes, FTurboMCPGraphFixBackward::FNode& InOutNode,
+		double InToX, double InToY, const TArray<FTurboMCPLayoutReport::FRect>& InBoxRects, FString& OutBlockerKey)
+	{
+		const double OldX = InOutNode.PlannedX;
+		const double OldY = InOutNode.PlannedY;
+		InOutNode.PlannedX = InToX;
+		InOutNode.PlannedY = InToY;
+		if (MoveStaysInsideItsBox(InOutNode, InBoxRects) && PlannedRectIsClear(InNodes, InOutNode, OutBlockerKey)) return true;
+		InOutNode.PlannedX = OldX;
+		InOutNode.PlannedY = OldY;
+		return false;
 	}
 
 	/** Records a move on the plan AND applies it to the planned position, so the next rule sees it. */
@@ -608,8 +588,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 					continue;
 				}
 
-				const FTurboMCPLayoutReport::FRect SourceRect = RectOf(Node);
-				const FTurboMCPLayoutReport::FRect TargetRect = RectOf(FarOwner);
+				const FTurboMCPLayoutReport::FRect SourceRect = FTurboMCPLayoutReport::RectOf(Node);
+				const FTurboMCPLayoutReport::FRect TargetRect = FTurboMCPLayoutReport::RectOf(FarOwner);
 
 				if (TargetRect.MinX >= SourceRect.MaxX)
 				{
@@ -637,27 +617,14 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				// half-applied plan.
 				const double OldX = Target.PlannedX;
 				const double OldY = Target.PlannedY;
-				Target.PlannedX = ToX;
-				Target.PlannedY = ToY;
-
-				if (!MoveStaysInsideItsBox(Target, BoxRects))
+				FString Blocker;
+				if (!TryPlanPosition(Nodes, Target, ToX, ToY, BoxRects, Blocker))
 				{
-					Target.PlannedX = OldX;
-					Target.PlannedY = OldY;
-					AddRefusal(OutPlan, FString::Printf(
+					AddRefusal(OutPlan, Blocker.IsEmpty() ? FString::Printf(
 						TEXT("%s: placing it right of %s would change its comment membership or cross a comment boundary. The move "
 							"was refused rather than clamped, because a clamped position is not the one "
 							"the rule asked for."),
-						*Target.Key, *Source.Key));
-					continue;
-				}
-
-				FString Blocker;
-				if (!PlannedRectIsClear(Nodes, Target, Blocker))
-				{
-					Target.PlannedX = OldX;
-					Target.PlannedY = OldY;
-					AddRefusal(OutPlan, FString::Printf(
+						*Target.Key, *Source.Key) : FString::Printf(
 						TEXT("%s: the planned position overlaps %s. The move was refused rather than "
 							"forced."), *Target.Key, *Blocker));
 					continue;
@@ -772,16 +739,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		// Only pure getters without execution pins participate in data-input placement.
 		UK2Node_VariableGet* GetterK2 = Cast<UK2Node_VariableGet>(GetterNode);
         if (!GetterK2 || !GetterK2->IsNodePure()) continue;
-        bool bHasExecutionPin = false;
-        for (const UEdGraphPin* GetterPin : GetterK2->Pins)
-            if (GetterPin && GetterPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-                bHasExecutionPin = true;
-        if (bHasExecutionPin) continue;
+        if (TurboMCPGraphReachability::HasExecPin(GetterK2)) continue;
 		// Inspect all outputs, including split value pins. Pick the leftmost
 		// offending consumer, then stable node identity and input-pin order.
 		UEdGraphNode* ConsumerNode = nullptr;
 		int32 ConsumerPinIndex = INDEX_NONE;
-		const FTurboMCPLayoutReport::FRect InitialGetterRect = RectOf(GetterNode);
+		const FTurboMCPLayoutReport::FRect InitialGetterRect = FTurboMCPLayoutReport::RectOf(GetterNode);
 		for (UEdGraphPin* Output : GetterK2->Pins)
 		{
 			if (!Output || Output->Direction != EGPD_Output) continue;
@@ -791,12 +754,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				UEdGraphNode* Owner = Link->GetOwningNodeUnchecked();
 				if (!Owner || Owner == GetterNode || IsComment(Owner) || IsKnot(Owner)
 					|| IndexOfKey(Index, KeyOf(Owner)) == INDEX_NONE) continue;
-				const FTurboMCPLayoutReport::FRect CandidateRect = RectOf(Owner);
+				const FTurboMCPLayoutReport::FRect CandidateRect = FTurboMCPLayoutReport::RectOf(Owner);
 				if (InitialGetterRect.MinY < CandidateRect.MaxY || InitialGetterRect.MaxX <= CandidateRect.MinX) continue;
 				const int32 CandidatePinIndex = Owner->Pins.IndexOfByKey(Link);
 				if (CandidatePinIndex == INDEX_NONE) continue;
-				if (!ConsumerNode || CandidateRect.MinX < RectOf(ConsumerNode).MinX
-					|| (CandidateRect.MinX == RectOf(ConsumerNode).MinX && KeyOf(Owner) < KeyOf(ConsumerNode))
+				if (!ConsumerNode || CandidateRect.MinX < FTurboMCPLayoutReport::RectOf(ConsumerNode).MinX
+					|| (CandidateRect.MinX == FTurboMCPLayoutReport::RectOf(ConsumerNode).MinX && KeyOf(Owner) < KeyOf(ConsumerNode))
 					|| (Owner == ConsumerNode && CandidatePinIndex < ConsumerPinIndex))
 				{
 					ConsumerNode = Owner;
@@ -820,8 +783,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const FTurboMCPLayoutReport::FRect GetterRect = RectOf(GetterNode);
-		const FTurboMCPLayoutReport::FRect ConsumerRect = RectOf(ConsumerNode);
+		const FTurboMCPLayoutReport::FRect GetterRect = FTurboMCPLayoutReport::RectOf(GetterNode);
+		const FTurboMCPLayoutReport::FRect ConsumerRect = FTurboMCPLayoutReport::RectOf(ConsumerNode);
 
 		// `bUnderneath`, the report's own comparison, reused so the two tools agree.
 		if (GetterRect.MinY < ConsumerRect.MaxY || GetterRect.MaxX <= ConsumerRect.MinX)
@@ -843,7 +806,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		}
 
 		const double ToX = Consumer.PlannedX - Getter.Width - GetterGap;
-		const double ToY = Consumer.PlannedY + PinRowSpacing * StackIndex;
+		const double ToY = Consumer.PlannedY + FTurboMCPLayoutReport::PinRowSpacing * StackIndex;
 
 		if (FMath::IsNearlyEqual(Getter.PlannedX, ToX, 0.01)
 			&& FMath::IsNearlyEqual(Getter.PlannedY, ToY, 0.01))
@@ -851,27 +814,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const double OldX = Getter.PlannedX;
-		const double OldY = Getter.PlannedY;
-		Getter.PlannedX = ToX;
-		Getter.PlannedY = ToY;
-
-		if (!MoveStaysInsideItsBox(Getter, BoxRects))
-		{
-			Getter.PlannedX = OldX;
-			Getter.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
-				TEXT("%s: moving it left of %s would change its comment membership or cross a comment boundary. Refused rather "
-					"than clamped."), *Getter.Key, *Consumer.Key));
-			continue;
-		}
-
 		FString Blocker;
-		if (!PlannedRectIsClear(Nodes, Getter, Blocker))
+		if (!TryPlanPosition(Nodes, Getter, ToX, ToY, BoxRects, Blocker))
 		{
-			Getter.PlannedX = OldX;
-			Getter.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
+			AddRefusal(OutPlan, Blocker.IsEmpty() ? FString::Printf(
+				TEXT("%s: moving it left of %s would change its comment membership or cross a comment boundary. Refused rather "
+					"than clamped."), *Getter.Key, *Consumer.Key) : FString::Printf(
 				TEXT("%s: the position left of %s overlaps %s. Refused."),
 				*Getter.Key, *Consumer.Key, *Blocker));
 			continue;
@@ -915,8 +863,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const FTurboMCPLayoutReport::FRect StrayRect = RectOf(StrayNode);
-		if (FMath::Abs(StrayRect.MinX) > OriginBand || FMath::Abs(StrayRect.MinY) > OriginBand)
+		const FTurboMCPLayoutReport::FRect StrayRect = FTurboMCPLayoutReport::RectOf(StrayNode);
+		if (FMath::Abs(StrayRect.MinX) > FTurboMCPLayoutReport::OriginBand || FMath::Abs(StrayRect.MinY) > FTurboMCPLayoutReport::OriginBand)
 		{
 			continue;
 		}
@@ -957,7 +905,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			}
 		}
 
-		if (LinkCount == 0 || Nearest == nullptr || NearestDistance <= StrayLinkDistance)
+		if (LinkCount == 0 || Nearest == nullptr || NearestDistance <= FTurboMCPLayoutReport::StrayLinkDistance)
 		{
 			continue;
 		}
@@ -980,27 +928,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const double OldX = Stray.PlannedX;
-		const double OldY = Stray.PlannedY;
-		Stray.PlannedX = ToX;
-		Stray.PlannedY = ToY;
-
-		if (!MoveStaysInsideItsBox(Stray, BoxRects))
-		{
-			Stray.PlannedX = OldX;
-			Stray.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
-				TEXT("%s: bringing it next to %s would change its comment membership or cross a comment boundary. Refused."),
-				*Stray.Key, *Target.Key));
-			continue;
-		}
-
 		FString Blocker;
-		if (!PlannedRectIsClear(Nodes, Stray, Blocker))
+		if (!TryPlanPosition(Nodes, Stray, ToX, ToY, BoxRects, Blocker))
 		{
-			Stray.PlannedX = OldX;
-			Stray.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
+			AddRefusal(OutPlan, Blocker.IsEmpty() ? FString::Printf(
+				TEXT("%s: bringing it next to %s would change its comment membership or cross a comment boundary. Refused."),
+				*Stray.Key, *Target.Key) : FString::Printf(
 				TEXT("%s: the position next to %s overlaps %s. Refused."),
 				*Stray.Key, *Target.Key, *Blocker));
 			continue;
