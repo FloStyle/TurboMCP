@@ -102,6 +102,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - The row tools refuse a composite DataTable and name the parent table of each row. The reader shows the parent tables.
 - A value in an answer names each member of a struct, also a member that is zero, false or empty. A copy of this text gives an equal value in a new entry, a new row or an existing value. The engine rounds numbers in text. Answers with large structs are longer.
 - Struct defaults accept the forms of the compiler, for example `R=1 G=0 B=0 A=1` for a color.
+- A gameplay tag with an old name is accepted when the project redirects it to another tag. The property or the table row then stores the new tag.
 - The widget tree shows a property that differs from the class default only in letter case. It names only the struct members that differ.
 
 ### Graph edits
