@@ -48,8 +48,14 @@ bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary,
 bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error,
     int32 PortFlags = 0, TArray<FString>* Notes = nullptr);
 
-/** True when both values are equal, with letter case. FProperty::Identical ignores the case of FString and FName. */
+/** True when a write of B over A changes nothing, or changes only what the undo cannot revert.
+ * FProperty::Identical ignores the letter case of FString and FName. Another letter case of a string is a change.
+ * Another letter case of a name is not a change, because the undo record of the editor cannot hold it.
+ */
 bool SameValue(const FProperty* Property, const void* A, const void* B);
+
+/** One sentence for the answer when SameValue ignores another letter case. Empty in each other case. */
+FString LetterCaseNote(const FProperty* Property, const void* A, const void* B);
 
 /** Resolve an exact object path without loading or constructing anything. Keys are external
  * references; values marked instanced must already belong to Owner. The retained reference
