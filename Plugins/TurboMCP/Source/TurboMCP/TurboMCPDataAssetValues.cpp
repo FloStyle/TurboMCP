@@ -3,6 +3,7 @@
 
 #include "TurboMCPDataAssetValues.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Internationalization/Text.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/PackageName.h"
 #include "StructUtils/InstancedStruct.h"
@@ -105,6 +106,65 @@ bool SameText(const FProperty* Property, const void* A, const void* B)
     Property->ExportTextItem_Direct(TextA, A, nullptr, nullptr, PPF_None);
     Property->ExportTextItem_Direct(TextB, B, nullptr, nullptr, PPF_None);
     return TextA.Equals(TextB, ESearchCase::CaseSensitive);
+}
+
+/** True when both texts have a key and differ only in this key or in the package ID of the namespace. */
+bool SameTextExceptKey(const FText& New, const FText& Old)
+{
+    const TOptional<FString> NewKey = FTextInspector::GetKey(New);
+    const TOptional<FString> OldKey = FTextInspector::GetKey(Old);
+    if (!NewKey.IsSet() || !OldKey.IsSet()) return false;
+    FString NewText, OldText;
+    FTextStringHelper::WriteToBuffer(NewText, New, /*bRequiresQuotes=*/true, /*bStripPackageNamespace=*/true);
+    FTextStringHelper::WriteToBuffer(OldText, Old, /*bRequiresQuotes=*/true, /*bStripPackageNamespace=*/true);
+    // The caller passes a text with a key that the engine made. Such a key is a GUID, so it is in the text only one time.
+    NewText.ReplaceInline(*NewKey.GetValue(), *OldKey.GetValue().ReplaceCharWithEscapedChar(), ESearchCase::CaseSensitive);
+    return NewText.Equals(OldText, ESearchCase::CaseSensitive);
+}
+
+/**
+ * Gives each equal old text back to New, when the engine made the key of the new text. Else each repeated request
+ * stores another key, and the text loses its translations. Again is a second import of the same request: only a key
+ * that the engine made differs between the two imports.
+ */
+void KeepTextKeys(const FProperty* Property, void* New, const void* Again, const void* Old)
+{
+    if (const auto* Text = CastField<FTextProperty>(Property))
+    {
+        const FText& OldText = Text->GetPropertyValue(Old);
+        if (!SameText(Property, New, Again) && SameTextExceptKey(Text->GetPropertyValue(New), OldText)) Text->SetPropertyValue(New, OldText);
+    }
+    else if (const auto* Struct = CastField<FStructProperty>(Property))
+    {
+        for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
+            for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+                KeepTextKeys(*It, It->ContainerPtrToValuePtr<void>(New, Index), It->ContainerPtrToValuePtr<void>(Again, Index), It->ContainerPtrToValuePtr<void>(Old, Index));
+    }
+    else if (const auto* Optional = CastField<FOptionalProperty>(Property))
+    {
+        void* const NewValue = Optional->GetValuePointerForReadOrReplaceIfSet(New);
+        const void* const AgainValue = Optional->GetValuePointerForReadIfSet(Again);
+        const void* const OldValue = Optional->GetValuePointerForReadIfSet(Old);
+        if (NewValue && AgainValue && OldValue) KeepTextKeys(Optional->GetValueProperty(), NewValue, AgainValue, OldValue);
+    }
+    else if (const auto* Array = CastField<FArrayProperty>(Property))
+    {
+        FScriptArrayHelper NewElements(Array, New), AgainElements(Array, Again), OldElements(Array, Old);
+        const int32 Count = FMath::Min3(NewElements.Num(), AgainElements.Num(), OldElements.Num());
+        for (int32 Index = 0; Index < Count; ++Index)
+            KeepTextKeys(Array->Inner, NewElements.GetRawPtr(Index), AgainElements.GetRawPtr(Index), OldElements.GetRawPtr(Index));
+    }
+    else if (const auto* Map = CastField<FMapProperty>(Property))
+    {
+        FScriptMapHelper NewEntries(Map, New), AgainEntries(Map, Again), OldEntries(Map, Old);
+        for (int32 Index = 0; Index < NewEntries.GetMaxIndex(); ++Index)
+        {
+            if (!NewEntries.IsValidIndex(Index)) continue;
+            const void* AgainValue = AgainEntries.FindValueFromHash(NewEntries.GetKeyPtr(Index));
+            const void* OldValue = OldEntries.FindValueFromHash(NewEntries.GetKeyPtr(Index));
+            if (AgainValue && OldValue) KeepTextKeys(Map->ValueProp, NewEntries.GetValuePtr(Index), AgainValue, OldValue);
+        }
+    }
 }
 
 /** Split "(a,(b,c),"d,e")" into its depth-one elements. False when the text is not one parenthesized list. */
@@ -650,6 +710,8 @@ bool ImportValue(const FProperty* Property, const FString& InText, void* Tempora
             + FString::Join(Check.Problems, TEXT(" "));
         return false;
     }
+    TUniquePtr<FValue> Before;
+    if (Text.Contains(TEXT("LOCTEXT"), ESearchCase::CaseSensitive)) Before = MakeUnique<FValue>(Property, Temporary);
     FImportMessages Messages;
     const TCHAR* End = Property->ImportText_Direct(*Text, Temporary, Owner, PortFlags, &Messages);
     const auto* Numeric = CastField<FNumericProperty>(Property);
@@ -667,6 +729,17 @@ bool ImportValue(const FProperty* Property, const FString& InText, void* Tempora
     {
         Error = TEXT("Invalid property text; the imported value differs from the text. ") + FString::Join(Check.Problems, TEXT(" "));
         return false;
+    }
+    if (Before)
+    {
+        const FValue Again(Property, Before->Get());
+        FImportMessages Ignored;
+        if (Property->ImportText_Direct(*Text, Again.Get(), Owner, PortFlags, &Ignored) && !SameText(Property, Temporary, Again.Get()))
+        {
+            KeepTextKeys(Property, Temporary, Again.Get(), Before->Get());
+            if (Notes) Notes->AddUnique(Property->GetName() + TEXT(": the engine replaces the key of a text when its namespace has the ID of another package, or when its key is empty. ")
+                TEXT("An equal text that is already stored keeps its key, except in an instanced struct. To set your own key, write the namespace without the ID in brackets."));
+        }
     }
     return true;
 }

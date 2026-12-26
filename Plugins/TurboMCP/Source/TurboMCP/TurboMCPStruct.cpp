@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPStruct.h"
+#include "TurboMCPStructStoredValues.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
@@ -25,6 +26,8 @@
 #include "Engine/DataTable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/StructureEditorUtils.h"
+#include "Misc/Change.h"
+#include "Misc/ITransaction.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
@@ -111,10 +114,16 @@ namespace
 	 *
 	 * Each compile of a user struct marks the packages of its dependents. The undo gives data tables their rows, and
 	 * a Blueprint keeps its values until its next compile. Another user struct stores the default of its member as
-	 * text. The compile writes this text again without a record, so the undo does not restore it.
+	 * text. The compile writes this text again without a record, so the undo does not restore it. The compile also
+	 * converts the values in instanced structs and property bags without a record.
 	 */
 	struct FDependentState
 	{
+		struct FInstance
+		{
+			TWeakObjectPtr<const UObject> Holder;
+			FString State;
+		};
 		struct FOuterStruct
 		{
 			TWeakObjectPtr<UUserDefinedStruct> Struct;
@@ -123,9 +132,25 @@ namespace
 		};
 		TSet<TObjectKey<UPackage>> Dirty;
 		TArray<FOuterStruct> OuterStructs;
+		TMap<FString, FInstance> Instances;
+		TWeakObjectPtr<const UUserDefinedStruct> EditedStruct;
 
-		explicit FDependentState(const UUserDefinedStruct* Edited)
+		static TMap<FString, FInstance> ReadInstances(const UUserDefinedStruct* Edited)
 		{
+			TMap<FString, FInstance> Out;
+			FTurboMCPStructStoredValues::VisitInstanced(Edited, [&Out](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value)
+			{
+				FInstance& Instance = Out.Add(Path);
+				Instance.Holder = Holder;
+				Layout->ExportText(Instance.State, Value, nullptr, nullptr, PPF_None, nullptr);
+			});
+			return Out;
+		}
+
+		/** The search for instanced structs visits each loaded object, so ask for it only when the edit can lose a value. */
+		FDependentState(const UUserDefinedStruct* Edited, bool bCanLoseValues) : EditedStruct(Edited)
+		{
+			if (bCanLoseValues) Instances = ReadInstances(Edited);
 			for (TObjectIterator<UPackage> It; It; ++It)
 				if (It->IsDirty()) Dirty.Add(*It);
 			for (TObjectIterator<UUserDefinedStruct> It; It; ++It)
@@ -145,8 +170,8 @@ namespace
 			}
 		}
 
-		/** Call after the undo. Makes clean the packages that only this edit marked. Returns the structs that stay different. */
-		FString Restore() const
+		/** Writes the stored defaults of the outer structs back. Call when the edited struct has its old fields again. */
+		void RestoreOuterStructs() const
 		{
 			for (const FOuterStruct& Outer : OuterStructs)
 			{
@@ -157,8 +182,25 @@ namespace
 				for (int32 Index = 0; Index < Fields.Num(); ++Index) Fields[Index].DefaultValue = Outer.Defaults[Index];
 				FStructureEditorUtils::OnStructureChanged(Struct);
 			}
+		}
+
+		/** Call after the undo. Makes clean the packages that only this edit marked. Returns the assets that stay different. */
+		FString Restore() const
+		{
+			RestoreOuterStructs();
 			FString Different;
 			TSet<const UPackage*> Keep;
+			if (!Instances.IsEmpty())
+			{
+				const TMap<FString, FInstance> Now = ReadInstances(EditedStruct.Get());
+				for (const TPair<FString, FInstance>& Instance : Instances)
+				{
+					const FInstance* const Current = Now.Find(Instance.Key);
+					if (!Instance.Value.Holder.IsValid() || (Current && Current->State == Instance.Value.State)) continue;
+					Keep.Add(Instance.Value.Holder->GetPackage());
+					Different += TEXT(" ") + Instance.Key;
+				}
+			}
 			for (const FOuterStruct& Outer : OuterStructs)
 			{
 				const UUserDefinedStruct* const Struct = Outer.Struct.Get();
@@ -170,6 +212,35 @@ namespace
 				if (It->IsDirty() && !Dirty.Contains(*It) && !Keep.Contains(*It)) It->SetDirtyFlag(false);
 			return Different;
 		}
+	};
+
+	/**
+	 * Gives the outer structs their defaults back when the user undoes the edit. A record of the outer struct is not
+	 * sufficient: the undo compiles the structs in no fixed order, and an outer struct that compiles first reads its
+	 * old text with the new fields. A redo needs nothing, because its compile converts the text again.
+	 */
+	class FOuterDefaultsChange final : public FCommandChange
+	{
+	public:
+		explicit FOuterDefaultsChange(const TSharedRef<const FDependentState>& InState) : State(InState) {}
+		virtual void Apply(UObject*) override {}
+		virtual void Revert(UObject*) override
+		{
+			// The compiles of the undo run after this call and before this event.
+			const TSharedRef<FDelegateHandle> Handle = MakeShared<FDelegateHandle>();
+			*Handle = FEditorDelegates::PostUndoRedo.AddLambda([Handle, Kept = State]()
+			{
+				const FDelegateHandle Bound = *Handle;
+				const TSharedRef<const FDependentState> Restored = Kept;
+				// The removal frees this function and its captures.
+				FEditorDelegates::PostUndoRedo.Remove(Bound);
+				Restored->RestoreOuterStructs();
+			});
+		}
+		virtual FString ToString() const override { return TEXT("TurboMCP defaults of outer structs"); }
+
+	private:
+		TSharedRef<const FDependentState> State;
 	};
 
 	/** Trims, so every comparison below is against a trimmed string. */
@@ -1428,6 +1499,13 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		return false;
 	}
 
+	OutPlan.StoredValues = FTurboMCPStructStoredValues::Describe(Struct, OutPlan.Changes);
+	// Both fields of a move exist here, so a false answer means that the field already has this place.
+	OutPlan.bNoEffect = !OutPlan.Changes.ContainsByPredicate([Struct](const FFieldChange& Change)
+	{
+		return Change.Op != EFieldOp::Reorder || FStructureEditorUtils::CanMoveVariable(Struct, GuidOfField(Struct, Change.Field.Name), GuidOfField(Struct, Change.Anchor),
+			Change.bAbove ? FStructureEditorUtils::PositionAbove : FStructureEditorUtils::PositionBelow);
+	});
 	return true;
 }
 
@@ -1485,6 +1563,8 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 		}
 	}
 
+	Out += InPlan.StoredValues;
+	if (InPlan.bNoEffect) Out += TEXT("\nEach moved field already has the requested place, so the edit answers unchanged.");
 	Out += TEXT("\nThe edit checks field names again; a failure rolls the complete edit back. ")
 		TEXT("This preview does not reserve the struct or prove dependent assets will compile.");
 	return Out;
@@ -1509,12 +1589,14 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
-	const FDependentState Dependents(Struct);
+	const bool bCanLoseValues = InPlan.Changes.ContainsByPredicate([](const FFieldChange& Change) { return Change.Op == EFieldOp::Remove || Change.bTypeChanges; });
+	const TSharedRef<const FDependentState> Dependents = MakeShared<FDependentState>(Struct, bCanLoseValues);
 	const FString StateBefore = StateOf(Struct);
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
 	// The engine records the struct one time, with the change reason of that moment, and the undo compiles with this
 	// reason. When the first operation sets a default, the undo keeps the compiled fields of the edit.
 	FStructureEditorUtils::ModifyStructData(Struct);
+	if (GUndo && !Dependents->OuterStructs.IsEmpty()) GUndo->StoreUndo(Struct, MakeUnique<FOuterDefaultsChange>(Dependents));
 	// One failed operation takes back the whole list, so the caller never gets a half-edited struct.
 	auto RollBack = [&](ETurboMCPRefusal Code, const FString& Reason) -> FString
 	{
@@ -1528,10 +1610,10 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			OutRollback = ETurboMCPResultRollback::Failed;
 			return TEXT("partial: the undo ran, but the fields of the struct are not the same as before. Do not save the struct. Reload it from disk. Cause: ") + Reason;
 		}
-		if (const FString Different = Dependents.Restore(); !Different.IsEmpty())
+		if (const FString Different = Dependents->Restore(); !Different.IsEmpty())
 		{
 			OutRollback = ETurboMCPResultRollback::Failed;
-			return FString::Printf(TEXT("partial: the struct is the same as before, but these structs that contain it are not:%s. ")
+			return FString::Printf(TEXT("partial: the struct is the same as before, but these assets that hold a value of it are not:%s. ")
 				TEXT("Do not save them. Reload them from disk. Cause: %s"), *Different, *Reason);
 		}
 		return TEXT("unchanged: the complete edit was rolled back; save=not_requested. Cause: ") + Reason;
@@ -1773,6 +1855,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	for (const FFieldChange& Change : InPlan.Changes)
 		if (Change.Op == EFieldOp::Change && Change.bTypeChanges && !Change.OldDefault.IsEmpty())
 			Out += TEXT("\nnote: ") + Change.Field.Name + DescribeTypeChange(Change);
+	Out += InPlan.StoredValues;
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes.");
 

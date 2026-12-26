@@ -184,6 +184,12 @@ public:
 
 		/** The loaded readers of each field a change removes, keyed by the field's display name. */
 		TMap<FString, TArray<FReader>> ReadersByRemovedField;
+
+		/** The values in other assets that a type change does not keep. Empty when no type changes. */
+		FString StoredValues;
+
+		/** True when each change is a move to the place that the field already has. The edit then has no effect. */
+		bool bNoEffect = false;
 	};
 
 	/**

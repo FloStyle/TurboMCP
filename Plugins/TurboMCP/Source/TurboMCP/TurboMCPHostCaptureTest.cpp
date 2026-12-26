@@ -45,7 +45,9 @@
 #include "TurboMCPGraphReplace.h"
 #include "TurboMCPKitRow.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPValueFixture.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPHostCaptureTest,
 	"TurboMCP.HostCapture.UndoCapture",
@@ -599,8 +601,10 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 	UBlueprint* Delegates = MakeBlueprint(TEXT("HostCaptureDelegate"));
 	UBlueprint* Locals = MakeBlueprint(TEXT("HostCaptureLocals"));
 	UDataTable* Table = nullptr;
+	UDataTable* CorrectedTable = nullptr;
 	ON_SCOPE_EXIT
 	{
+		DisposeAsset(CorrectedTable);
 		DisposeAsset(Paths);
 		DisposeAsset(Delegates);
 		DisposeAsset(Locals);
@@ -740,6 +744,53 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		CheckPath(TEXT("d4 DataTableRows"), Table, TEXT("EditTurboMCPDataTableRows"), TArray<FArgument>{
 			{TEXT("asset"), Table->GetPathName()}, ArrayArgument(TEXT("rows"), {TEXT("Existing = Count=7")})},
 			TEXT("written: 1 row(s) set"), NoPreparation, [&]() { return Table->GetTableAsString(); });
+	}
+
+	// (d5) A DataTable row edit that fails its read-back, because a callback of the row corrects the value.
+	{
+		UPackage* TablePackage = CreatePackage(*(TEXT("/Game/Tests/HostCaptureCorrected_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		CorrectedTable = NewObject<UDataTable>(TablePackage, TEXT("HostCaptureCorrected"), RF_Public | RF_Standalone | RF_Transactional);
+		CorrectedTable->RowStruct = FTurboMCPCorrectedRow::StaticStruct();
+		FTurboMCPCorrectedRow Seed;
+		Seed.Count = 3;
+		CorrectedTable->AddRow(TEXT("Small"), Seed);
+		Seed.Count = 100;
+		CorrectedTable->AddRow(TEXT("Full"), Seed);
+		FAssetRegistryModule::AssetCreated(CorrectedTable);
+		TablePackage->SetDirtyFlag(false);
+		const FString Before = CorrectedTable->GetTableAsString();
+		const int32 Queue = EditorBuffer->GetQueueLength();
+		auto EditRow = [&](const TCHAR* Row, UTransactor* Capture)
+		{
+			const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPDataTableRows"), TArray<FArgument>{
+				{TEXT("asset"), CorrectedTable->GetPathName()}, ArrayArgument(TEXT("rows"), {Row})}, Capture);
+			AddInfo(TEXT("d5: ") + Out.Text.Left(900));
+			TestTrue(TEXT("d5: the answer names the field that differs"), Out.Text.Contains(TEXT("field 'Count' differs after the write (requested 500, read back 100)")));
+			return Out.Text;
+		};
+
+		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+		const FString Captured = EditRow(TEXT("Small = Count=500"), Capture.Get());
+		TestTrue(TEXT("d5: the owned undo is not supported in the capture"), Captured.Contains(TEXT("\"rollback\": \"not_supported\"")) || Captured.Contains(TEXT("\\\"rollback\\\": \\\"not_supported\\\"")));
+		TestTrue(TEXT("d5: the answer names the undo of the host"), Captured.Contains(TurboMCPTransactionGuard::HostUndoNote)
+			&& Captured.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::LeftToHost)));
+		TestFalse(TEXT("d5: the answer does not claim a failed rollback"), Captured.Contains(TEXT("rollback=failed")));
+		CheckEditorUntouched(TEXT("d5"));
+		TestTrue(TEXT("d5: one host undo runs"), HostUndo(Capture.Get()));
+		TestEqual(TEXT("d5: the host undo restores the rows"), CorrectedTable->GetTableAsString(), Before);
+
+		// The second row gets its old value back from the callback, so the engine records no change.
+		for (const TCHAR* Row : {TEXT("Small = Count=500"), TEXT("Full = Count=500")})
+		{
+			TablePackage->SetDirtyFlag(false);
+			const FString Answer = EditRow(Row, nullptr);
+			TestTrue(TEXT("d5: the rollback is complete without a capture"), Answer.Contains(TEXT("rollback=complete")) && !Answer.Contains(TEXT("host_undo:")));
+			TestTrue(TEXT("d5: the answer tells what the undo did"), Answer.Contains(FTurboMCPRollback::Describe(
+				FCString::Strncmp(Row, TEXT("Full"), 4) == 0 ? ETurboMCPUndo::NothingToUndo : ETurboMCPUndo::Undone)));
+			TestEqual(TEXT("d5: the rows are as before"), CorrectedTable->GetTableAsString(), Before);
+			TestFalse(TEXT("d5: the package stays clean"), TablePackage->IsDirty());
+			TestEqual(TEXT("d5: no undo step remains"), EditorBuffer->GetQueueLength(), Queue);
+		}
 	}
 
 	// (e) A reload would reset the capture buffer, so a revert is refused before it reads the confirmation.
