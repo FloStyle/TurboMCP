@@ -517,6 +517,12 @@ namespace
 		return Wire;
 	}
 
+	/** Wires with the same key share one knot. The plan, the preview count and the edit use this key. */
+	FString KnotKey(const FTurboMCPGraphKnots::FWire& InWire)
+	{
+		return FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *InWire.SourceId, *InWire.SourcePin, InWire.KnotX, InWire.KnotY);
+	}
+
 	/** The resolved request, ready to be planned against. */
 	struct FResolved
 	{
@@ -825,7 +831,7 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
     for (int32 Index : OutPlan.AcceptedIndices)
     {
         FWire& Wire = OutPlan.Wires[Index];
-        const FString Key = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Wire.SourceId, *Wire.SourcePin, Wire.KnotX, Wire.KnotY);
+        const FString Key = KnotKey(Wire);
         FTurboMCPLayoutReport::FRect Bounds;
         Bounds.MinX = Wire.KnotX - StackClearance; Bounds.MinY = Wire.KnotY - StackClearance;
         Bounds.MaxX = Wire.KnotX + Footprint.Width + StackClearance; Bounds.MaxY = Wire.KnotY + Footprint.Height + StackClearance;
@@ -862,10 +868,7 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 	TSet<FString> ProposedKnots;
     for (int32 Index : InPlan.AcceptedIndices)
-    {
-        const FWire& Wire = InPlan.Wires[Index];
-        ProposedKnots.Add(FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Wire.SourceId, *Wire.SourcePin, Wire.KnotX, Wire.KnotY));
-    }
+        ProposedKnots.Add(KnotKey(InPlan.Wires[Index]));
     Out += FString::Printf(TEXT("would place %d knot(s) for %d wire(s):\n"), ProposedKnots.Num(), InPlan.AcceptedIndices.Num());
 
 	int32 Listed = 0;
@@ -1019,7 +1022,7 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		// `UEdGraph::AddNode` does not either: the editor allocates them when the node is
 		// RECONSTRUCTED FOR DISPLAY, which never happens in a commandlet. READING THOSE PINS WITHOUT
 		// ALLOCATING THEM FIRST IS `Array index out of bounds: 1 into an array of size 0`.
-		const FString SharedKey = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Item.Wire->SourceId, *Item.Wire->SourcePin, Item.Wire->KnotX, Item.Wire->KnotY);
+		const FString SharedKey = KnotKey(*Item.Wire);
         UK2Node_Knot* Knot = SharedKnots.FindRef(SharedKey);
         const bool bNewKnot = Knot == nullptr;
         if (bNewKnot) Knot = NewObject<UK2Node_Knot>(Graph, NAME_None, RF_Transactional);
