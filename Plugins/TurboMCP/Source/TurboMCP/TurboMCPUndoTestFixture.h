@@ -33,12 +33,6 @@ struct FTurboMCPUndoTestFixture
 	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	TArray<UObject*> Assets;
 	TArray<UPackage*> Packages;
-	/**
-	 * Compiles the Blueprints after a redo, before the comparison. Set it only for an edit that names a function which a
-	 * node calls. The node resolves its call while the redo loads it, before the graph has its new name, so the engine
-	 * writes the old name in the call. The next compile finds the function again by its GUID.
-	 */
-	bool bCompileAfterRedo = false;
 
 	explicit FTurboMCPUndoTestFixture(FAutomationTestBase& InTest)
 		: Test(InTest), Buffer(Cast<UTransBuffer>(GEditor->Trans))
@@ -203,17 +197,6 @@ struct FTurboMCPUndoTestFixture
 			Test.TestFalse(Label + TEXT("the undo restores the dirty flag of ") + Package->GetName(), Package->IsDirty());
 		}
 		Test.TestTrue(Label + TEXT("the redo runs"), GEditor->RedoTransaction());
-		if (bCompileAfterRedo)
-		{
-			for (UObject* const Asset : Assets)
-			{
-				if (UBlueprint* const Blueprint = Cast<UBlueprint>(Asset))
-				{
-					FKismetEditorUtilities::CompileBlueprint(Blueprint);
-					Test.TestTrue(Label + Blueprint->GetName() + TEXT(" compiles after the redo"), Blueprint->Status != BS_Error);
-				}
-			}
-		}
 		Test.TestEqual(Label + TEXT("the redo restores the edit"), After(), FString());
 		Test.TestTrue(Label + TEXT("the second undo runs"), GEditor->UndoTransaction());
 		Test.TestEqual(Label + TEXT("the second undo restores the state"), Before(), FString());

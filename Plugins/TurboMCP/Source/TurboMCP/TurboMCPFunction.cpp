@@ -9,6 +9,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPCallReferences.h"
 #include "TurboMCPChildNames.h"
 #include "ScopedTransaction.h"
 #include "TurboMCPBlueprintRead.h"
@@ -342,6 +343,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	TArray<FCallLink> PreviousLinks;
 	TArray<UK2Node_CallFunction*> RefreshedCalls;
 	CaptureCallLinks(Blueprint, Wanted, PreviousLinks, RefreshedCalls);
+	FTurboMCPCallReferences::Record(*Blueprint, RefreshedCalls);
 	// The engine completes the function reference of an existing call when the function appears, and does not record it.
 	for (UK2Node_CallFunction* Call : RefreshedCalls)
 	{
@@ -430,6 +432,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
         if (const UEdGraphSchema* Schema = Call->GetGraph()->GetSchema())
             Schema->ReconstructNode(*Call, true);
     }
+    FTurboMCPCallReferences::Record(*Blueprint, RefreshedCalls);
 	TArray<FString> LostLinks;
 	for (FCallLink& Link : PreviousLinks)
 	{
