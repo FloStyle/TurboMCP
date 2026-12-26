@@ -157,12 +157,14 @@ private:
     TArray<FString> Lines;
     int32 Found = 0;
 
-    void EndAsset(const UObject* Asset, const TCHAR* When)
+    /** With a note, the answer names the asset also when no value changes. */
+    void EndAsset(const UObject* Asset, const TCHAR* When, const TCHAR* Note = TEXT(""))
     {
-        if (Found == 0) return;
+        if (Found == 0 && !*Note) return;
         FString Out = FString::Printf(TEXT("\n  %s (%s): %d stored values change%s"), *Asset->GetPathName(), *Asset->GetClass()->GetName(), Found, When);
         for (const FString& Line : Lines) Out += TEXT("\n    ") + Line;
         if (Found > Lines.Num()) Out += FString::Printf(TEXT("\n    and %d more"), Found - Lines.Num());
+        Out += Note;
         Assets.Add(MoveTemp(Out));
         Lines.Reset();
         Found = 0;
@@ -348,13 +350,27 @@ private:
     void InspectInstanced()
     {
         const UObject* Last = nullptr;
+        bool bLeavesCells = false;
+        auto End = [&]()
+        {
+            if (Last && bLeavesCells)
+                EndAsset(Last, TEXT(" when it loads again"), TEXT("\n    The edit leaves the instanced structs in the rows with the old fields. Do not save this table after the edit. Reload it from disk."));
+            else if (Last) EndAsset(Last, TEXT(""));
+        };
+        TArray<const UObject*> Unread;
         FTurboMCPStructStoredValues::VisitInstanced(Struct, [&](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value, const uint8* Default)
         {
-            if (Last && Last != Holder) EndAsset(Last, TEXT(""));
-            Last = Holder;
-            InspectValue(Layout, Value, Default, EStore::Resaved, Path);
-        });
-        if (Last) EndAsset(Last, TEXT(""));
+            if (Last != Holder)
+            {
+                End();
+                Last = Holder;
+                bLeavesCells = FTurboMCPStructStoredValues::LeavesCells(Holder, Struct);
+            }
+            InspectValue(Layout, Value, Default, bLeavesCells ? EStore::Tagged : EStore::Resaved, Path);
+        }, &Unread);
+        End();
+        for (const UObject* Object : Unread)
+            Assets.Add(FString::Printf(TEXT("\n  %s (%s): refers to the struct itself, so it can store a value that was not read"), *Object->GetPathName(), *Object->GetClass()->GetName()));
     }
 
     void InspectBlueprints()
@@ -453,8 +469,15 @@ bool FTurboMCPStructStoredValues::Contains(const UScriptStruct* Type, const UUse
     return Carries(Type, Struct);
 }
 
+bool FTurboMCPStructStoredValues::LeavesCells(const UObject* Holder, const UUserDefinedStruct* Struct)
+{
+    // The engine saves and loads all rows of a table when its row struct contains the edited struct.
+    const UDataTable* Table = Cast<UDataTable>(Holder);
+    return Table && !Carries(Table->GetRowStruct(), Struct);
+}
+
 void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struct,
-    TFunctionRef<void(const UObject*, const FString&, const UUserDefinedStruct*, const uint8*, const uint8*)> Visit)
+    TFunctionRef<void(const UObject*, const FString&, const UUserDefinedStruct*, const uint8*, const uint8*)> Visit, TArray<const UObject*>* OutUnread)
 {
     // An instanced struct refers to its type, and a property bag refers to the bag type that has the members.
     TSet<UObject*> Types;
@@ -465,12 +488,14 @@ void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struc
     {
         // These refer to the type itself, not to a value.
         const UPackage* Package = Object->GetPackage();
-        return !IsValid(Object) || Object->IsA<UField>() || Object->IsA<UEdGraphNode>() || Object->IsA<UBlueprint>()
+        return !IsValid(Object) || Object->IsA<UField>() || Object->IsA<UEdGraphNode>() || Object->IsA<UBlueprint>() || Object->IsA<UObjectRedirector>()
             || Package == GetTransientPackage() || Package->HasAnyPackageFlags(PKG_PlayInEditor);
     });
     Holders.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
     for (UObject* Holder : Holders)
     {
+        bool bFound = false;
+        // `Type` and `Data` are the class and the object, or the row struct and one row.
         auto VisitIn = [&](const UStruct* Type, void* Data, const UStruct* DefaultType, const void* DefaultData, const FString& Where)
         {
             // The visitor calls the function for each property. The first property of the struct stands for the value.
@@ -493,6 +518,7 @@ void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struc
                     if (Info.Property->GetOwner<UUserDefinedStruct>()) Text.ReplaceInline(*Info.Property->GetName(), *Info.Property->GetAuthoredName());
                 }
                 if (!bInstanced) return Next;
+                bFound = true;
                 // The path leads to the first property of the default only when the default holds the same struct.
                 const void* First = bHasDefault ? PropertyVisitorHelpers::ResolveVisitedPath(DefaultType, const_cast<void*>(DefaultData), Context.Path) : nullptr;
                 Visit(Holder, Where + Text, Layout, static_cast<const uint8*>(Context.Data.ParentStructData),
@@ -504,6 +530,16 @@ void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struc
         const UClass* Class = Holder->GetClass();
         const UClass* DefaultClass = Holder->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
         VisitIn(Class, Holder, DefaultClass, DefaultClass ? DefaultClass->GetDefaultObject(false) : nullptr, Where);
+        const UDataTable* Table = Cast<UDataTable>(Holder);
+        const UScriptStruct* Row = Table ? Table->GetRowStruct() : nullptr;
+        if (Row)
+        {
+            const UUserDefinedStruct* UserRow = Cast<UUserDefinedStruct>(Row);
+            for (const TPair<FName, uint8*>& Pair : Table->GetRowMap())
+                if (Pair.Value) VisitIn(Row, Pair.Value, UserRow, UserRow ? UserRow->GetDefaultInstance() : nullptr, Where + TEXT("row ") + Pair.Key.ToString() + TEXT("."));
+        }
+        // A table with the struct in its row struct has its values in the rows, and `InspectTables` reads them.
+        if (!bFound && OutUnread && !(Row && Carries(Row, Struct))) OutUnread->Add(Holder);
     }
 }
 

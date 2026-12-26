@@ -12,12 +12,23 @@ struct FTurboMCPStructStoredValues
     static bool Contains(const UScriptStruct* Type, const UUserDefinedStruct* Struct);
 
     /**
-     * Visits each value of the struct in an instanced struct or a property bag of a loaded object. A compile converts
-     * these values without an undo record. `Path` starts with the object path. `Layout` is the struct of the value.
-     * `Default` is the value that the object stores nothing for.
+     * Visits the values of the struct in the instanced structs and property bags of each loaded object, also in the rows
+     * of a data table. `Path` starts with the object path. `Layout` is the struct of the value. `Default` is the value
+     * that the object stores nothing for. A compile converts the values without an undo record, except in the rows of a
+     * table: see `LeavesCells`.
+     *
+     * `OutUnread` gets each object that refers to the struct and has no visited value. Such an object stores no value, or
+     * it stores the value where no reflected property leads, for example in an `FInstancedStructContainer`.
      */
     static void VisitInstanced(const UUserDefinedStruct* Struct,
-        TFunctionRef<void(const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value, const uint8* Default)> Visit);
+        TFunctionRef<void(const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value, const uint8* Default)> Visit,
+        TArray<const UObject*>* OutUnread = nullptr);
+
+    /**
+     * True for a data table whose instanced struct cells the engine does not convert. A compile of the struct gives these
+     * cells a temporary type with the old fields, and a save cannot store this type. The table is correct after a reload.
+     */
+    static bool LeavesCells(const UObject* Holder, const UUserDefinedStruct* Struct);
 
     /**
      * Converts copies of the stored values with the conversion that the engine uses for each kind of asset.

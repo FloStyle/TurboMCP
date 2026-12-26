@@ -161,6 +161,8 @@ namespace
 			{
 				FInstance& Instance = Out.Add(Path);
 				Instance.Holder = Holder;
+				// A table cell can keep its values in a temporary type that a save cannot store.
+				Instance.State = Layout->GetPathName();
 				Layout->ExportText(Instance.State, Value, nullptr, nullptr, PPF_None, nullptr);
 			});
 			return Out;
