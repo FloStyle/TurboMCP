@@ -889,7 +889,7 @@ public:
     /**
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
-     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
+     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. A target variable with a type that does not compile with a copied node refuses with both types. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
      * Preview only: may load assets but does not edit them. An unchanged response means no work is needed.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -1863,7 +1863,7 @@ public:
     /**
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
-     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
+     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. A target variable with a type that does not compile with a copied node refuses with both types. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
      * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
