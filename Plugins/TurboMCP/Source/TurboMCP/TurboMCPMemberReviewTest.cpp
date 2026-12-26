@@ -229,6 +229,12 @@ bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
     TestTrue(TEXT("The accepted removal runs and names the caller"), Accepted.StartsWith(TEXT("changed:")) && Accepted.Contains(Outside->GetPathName()));
     TestFalse(TEXT("The function is gone"), Owner->FunctionGraphs.Contains(Shared));
     TestTrue(TEXT("One undo restores the function"), GEditor->UndoTransaction() && Owner->FunctionGraphs.Contains(Shared));
+    // A source control diff loads an old revision of a child, and this copy still overrides the function.
+    UBlueprint* Old = Fixture.Make(TEXT("BP_RemoveOldRevision"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("Old revision"), Old)) return false;
+    Old->GetPackage()->SetPackageFlags(PKG_ForDiffing);
+    FBlueprintEditorUtils::AddFunctionGraph<UClass>(Old, FBlueprintEditorUtils::CreateNewGraph(Old, TEXT("Alone"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass()),
+        false, Owner->GeneratedClass);
     const FString Recursive = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Alone")); AddInfo(Recursive);
     TestTrue(TEXT("A call in the function itself is not a caller"), Recursive.StartsWith(TEXT("changed:")) && Recursive.Contains(TEXT("broken uses found before the removal: 0")));
 
