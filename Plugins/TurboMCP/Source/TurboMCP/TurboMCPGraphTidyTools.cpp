@@ -332,8 +332,7 @@ namespace
   {
    const FVector2D Size=FTurboMCPGraphTidy::AlignmentNodeSize(N);
    if(Size.X<=0 || Size.Y<=0) return TEXT("error: group movement requires measured node bounds; unchanged");
-   auto Rect=FTurboMCPLayoutReport::RectOf(N); Rect.MaxX=Rect.MinX+Size.X; Rect.MaxY=Rect.MinY+Size.Y;
-   Bounds.Add(N,Rect);
+   Bounds.Add(N,FTurboMCPLayoutReport::RectOf(N));
   }
   TSet<UEdGraphNode*> Selected;
   for(const FString& Id:NodeIds)
@@ -346,20 +345,15 @@ namespace
    {
     const auto Box=Bounds[Found];
     for(UEdGraphNode* N:Graph->Nodes) if(N)
-    {
-     const auto Rect=Bounds[N];
-     if(Rect.MinX>=Box.MinX && Rect.MinY>=Box.MinY && Rect.MaxX<=Box.MaxX && Rect.MaxY<=Box.MaxY) Selected.Add(N);
-    }
+     if(Box.Encloses(Bounds[N])) Selected.Add(N);
    }
   }
-  auto ContainsRect=[](const FTurboMCPLayoutReport::FRect& Outer,const FTurboMCPLayoutReport::FRect& Inner)
-  { return Inner.MinX>=Outer.MinX && Inner.MinY>=Outer.MinY && Inner.MaxX<=Outer.MaxX && Inner.MaxY<=Outer.MaxY; };
   bool AllUnboxed=true;
   for(UEdGraphNode* N:Selected)
   {
    if(N->IsA<UEdGraphNode_Comment>()) {AllUnboxed=false;break;}
    for(UEdGraphNode* Box:Graph->Nodes)
-    if(Box && Box->IsA<UEdGraphNode_Comment>() && ContainsRect(Bounds[Box],Bounds[N])) {AllUnboxed=false;break;}
+    if(Box && Box->IsA<UEdGraphNode_Comment>() && Bounds[Box].Encloses(Bounds[N])) {AllUnboxed=false;break;}
   }
   UEdGraphNode* Destination=nullptr;
   if(!DestinationBox.IsEmpty())
@@ -381,7 +375,7 @@ namespace
    if(Destination)
    {
     auto Interior=Bounds[Destination]; Interior.MinX+=24.0;Interior.MaxX-=24.0;Interior.MinY+=48.0;Interior.MaxY-=24.0;
-    if(!ContainsRect(Interior,New)) return TEXT("error: selected nodes do not fit inside destination comment with padding; unchanged");
+    if(!Interior.Encloses(New)) return TEXT("error: selected nodes do not fit inside destination comment with padding; unchanged");
    }
 
    for(UEdGraphNode* Other:Graph->Nodes) if(Other && !Selected.Contains(Other))
@@ -389,15 +383,15 @@ namespace
     const auto Rect=Bounds[Other];
     if(Other->IsA<UEdGraphNode_Comment>())
     {
-     const bool WasInside=Old.MinX>=Rect.MinX && Old.MinY>=Rect.MinY && Old.MaxX<=Rect.MaxX && Old.MaxY<=Rect.MaxY;
-     const bool IsInside=New.MinX>=Rect.MinX && New.MinY>=Rect.MinY && New.MaxX<=Rect.MaxX && New.MaxY<=Rect.MaxY;
-     const bool Intersects=New.MinX<Rect.MaxX && New.MaxX>Rect.MinX && New.MinY<Rect.MaxY && New.MaxY>Rect.MinY;
+     const bool WasInside=Rect.Encloses(Old);
+     const bool IsInside=Rect.Encloses(New);
+     const bool Intersects=New.Overlaps(Rect);
      // Preview and explicit edits must reject the same partial comment entry.
      if(Intersects && !IsInside && !N->IsA<UEdGraphNode_Comment>()) return TEXT("error: moved node would cross an unselected comment boundary; unchanged. Move fully outside the comment or use DestinationBox for an unboxed node that fits inside.");
-     const bool AllowedDestination=Destination && !WasInside && IsInside && (Other==Destination || ContainsRect(Rect,Bounds[Destination]));
+     const bool AllowedDestination=Destination && !WasInside && IsInside && (Other==Destination || Rect.Encloses(Bounds[Destination]));
      if(WasInside!=IsInside && !AllowedDestination) return TEXT("error: move changes membership of an unselected comment; specify its DestinationBox for unboxed nodes or select its group too");
     }
-    else if(New.MinX<Rect.MaxX && New.MaxX>Rect.MinX && New.MinY<Rect.MaxY && New.MaxY>Rect.MinY)
+    else if(New.Overlaps(Rect))
      return TEXT("error: moved group would overlap an unselected node; unchanged");
    }
   }
@@ -497,7 +491,7 @@ namespace
      if(!Box || !Box->IsA<UEdGraphNode_Comment>()) continue;
      bool Connected=false;
      for(const FBoundaryWire& Wire:Boundary)
-      if(ContainsRect(Bounds[Box],Bounds[Wire.Fixed->GetOwningNode()])) {Connected=true;break;}
+      if(Bounds[Box].Encloses(Bounds[Wire.Fixed->GetOwningNode()])) {Connected=true;break;}
      if(!Connected) continue;
      const auto B=Bounds[Box];
      const double MinDX=B.MinX+24.0-Group.MinX, MaxDX=B.MaxX-24.0-Group.MaxX;
