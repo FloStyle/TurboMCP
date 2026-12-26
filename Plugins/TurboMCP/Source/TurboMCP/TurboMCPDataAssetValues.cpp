@@ -739,8 +739,8 @@ bool NeedsOwnExport(const UScriptStruct* Struct, bool bElement, FVisitedStructs&
 
 /**
  * True when the engine text is not complete, also with the value as its own default. A struct in a set or in a map key
- * has no default there, and an unbound delegate has no text that its importer reads. bElement is true for a part of an
- * array element or of a map value: the engine omits a member that compares equal to the default of its struct.
+ * has no default there, and an unbound delegate has no text that its importer reads.
+ * bElement is true for a part of an element. There the engine omits a member that is equal to the struct default.
  */
 bool NeedsOwnExport(const FProperty* Property, bool bElement, FVisitedStructs& Visited)
 {
