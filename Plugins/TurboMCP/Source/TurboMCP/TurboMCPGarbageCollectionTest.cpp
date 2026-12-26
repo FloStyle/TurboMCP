@@ -3,16 +3,17 @@
 
 // The creation and the release of assets that own a class or that own data of a class. See docs/architecture.md, ARC10.
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Blueprint/WidgetBlueprintGeneratedClass.h"
-#include "Blueprint/WidgetTree.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/UserDefinedEnum.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -33,7 +34,6 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
-#include "WidgetBlueprint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPGarbageTest, Log, All);
 
@@ -58,14 +58,17 @@ namespace TurboMCPGarbageCollectionTest
 			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 	}
 
-	/** Releases an unsaved asset as ARC10 requires. The next collection removes the asset when no undo step refers to it. */
-	void Release(UObject& Asset)
+	/**
+	 * Releases an unsaved Blueprint and keeps the undo buffer. The next collection removes it when no undo step refers to it.
+	 * FTurboMCPTestAssets also resets the undo buffer, which removes the state that these tests need.
+	 */
+	void Release(UBlueprint& Blueprint)
 	{
-		FAssetRegistryModule::AssetDeleted(&Asset);
-		Asset.ClearFlags(RF_Public | RF_Standalone);
+		FAssetRegistryModule::AssetDeleted(&Blueprint);
+		Blueprint.ClearFlags(RF_Public | RF_Standalone);
 		// The start of a play session compiles each live Blueprint that is not up to date.
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(&Asset)) Blueprint->Status = BS_UpToDate;
-		Asset.GetPackage()->SetDirtyFlag(false);
+		Blueprint.Status = BS_UpToDate;
+		Blueprint.GetPackage()->SetDirtyFlag(false);
 	}
 
 	/**
@@ -102,6 +105,7 @@ bool FTurboMCPStructCreationUndoTest::RunTest(const FString& Parameters)
 {
 	using namespace TurboMCPGarbageCollectionTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
+	const FTurboMCPTestAssets Assets;
 	const FString Path = NewPath(TEXT("S_UndoCreate"));
 	auto IsComplete = [&Path]
 	{
@@ -117,7 +121,6 @@ bool FTurboMCPStructCreationUndoTest::RunTest(const FString& Parameters)
 		[&] { return UTurboMCPEditToolset::EditTurboMCPStructNew(Path, TEXT("Count: int, default=3, Label: string, default=Ready")); }, IsComplete);
 	UUserDefinedStruct* Struct = FindAsset<UUserDefinedStruct>(Path);
 	if (!TestNotNull(TEXT("StructNew makes a struct"), Struct)) return false;
-	ON_SCOPE_EXIT { Release(*Struct); };
 	// The engine reads the field data without a null check, so a failed case stops here.
 	if (HasAnyErrors()) return false;
 
@@ -139,6 +142,7 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 {
 	using namespace TurboMCPGarbageCollectionTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
+	const FTurboMCPTestAssets Assets;
 
 	auto CheckBlueprint = [this](const TCHAR* Label, const FString& Path, TFunctionRef<FString()> Create)
 	{
@@ -147,13 +151,10 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 			const UBlueprint* Blueprint = FindAsset<UBlueprint>(Path);
 			return IsValid(Blueprint) && IsValid(Blueprint->GeneratedClass) && Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint;
 		});
-		if (UBlueprint* Blueprint = FindAsset<UBlueprint>(Path)) Release(*Blueprint);
 	};
 	UBlueprint* Control = nullptr;
 	RunCapturedAndUndo(*this, TEXT("Control: engine creation"), [&Control] { Control = MakeBlueprint(); return FString(); },
 		[&Control] { return Control == nullptr || IsValid(Control) || !IsValid(Control->GeneratedClass); }, true);
-	if (!TestNotNull(TEXT("Control Blueprint"), Control)) return false;
-	Release(*Control);
 	const FString ActorPath = NewPath(TEXT("BP_UndoCreate"));
 	CheckBlueprint(TEXT("BlueprintCreate"), ActorPath, [&] { return UTurboMCPEditToolset::EditTurboMCPBlueprintCreate(TEXT("/Script/Engine.Actor"), ActorPath); });
 	const FString NewWidgetPath = NewPath(TEXT("WBP_UndoCreate"));
@@ -173,25 +174,24 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 			return UTurboMCPEditToolset::EditTurboMCPBlueprintReparent(Source->GetPathName(), Parent, TEXT("/Script/Engine.Actor"),
 				TEXT("reparent ") + Source->GetPathName() + TEXT(" to ") + Parent + TEXT(" and compile"));
 		}, [Source] { return Source->ParentClass == APawn::StaticClass() && Source->GeneratedClass->GetSuperClass() == APawn::StaticClass(); });
-		Release(*Source);
 	}
 
-	// A full compile copies the widget tree into the generated class. The class is not in the undo record.
-	const FString WidgetPath = NewPath(TEXT("WBP_UndoCompile"));
-	UTurboMCPEditToolset::EditTurboMCPBlueprintCreate(TEXT("/Script/UMG.UserWidget"), WidgetPath);
-	if (UWidgetBlueprint* Widget = FindAsset<UWidgetBlueprint>(WidgetPath); TestNotNull(TEXT("Widget Blueprint"), Widget))
+	// A full compile replaces each placed actor of the Blueprint, and the undo record would hold the replacement.
+	const FString PlacedPath = NewPath(TEXT("BP_UndoPlaced"));
+	UTurboMCPEditToolset::EditTurboMCPBlueprintCreate(TEXT("/Script/Engine.Actor"), PlacedPath);
+	UBlueprint* Placed = FindAsset<UBlueprint>(PlacedPath);
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!TestNotNull(TEXT("Placed Blueprint"), Placed) || !TestNotNull(TEXT("Editor world"), World)) return false;
+	const bool bLevelDirty = World->GetPackage()->IsDirty();
+	ON_SCOPE_EXIT { World->GetPackage()->SetDirtyFlag(bLevelDirty); };
+	auto CheckPlaced = [&](const TCHAR* Label, TFunctionRef<FString()> Compile, bool bControl)
 	{
-		// The designer sets this flag at the first drop of a widget.
-		Widget->WidgetTree->SetFlags(RF_Transactional);
-		auto HasTree = [Widget]
-		{
-			const UWidgetBlueprintGeneratedClass* Class = Cast<UWidgetBlueprintGeneratedClass>(Widget->GeneratedClass);
-			return Class && IsValid(Class->GetWidgetTreeArchetype());
-		};
-		RunCapturedAndUndo(*this, TEXT("Control: engine compile of a widget"), [Widget] { FKismetEditorUtilities::CompileBlueprint(Widget); return FString(); }, HasTree, true);
-		RunCapturedAndUndo(*this, TEXT("Compile of a widget"), [&] { return UTurboMCPEditToolset::EditTurboMCPCompile(Widget->GetPathName()); }, HasTree);
-		Release(*Widget);
-	}
+		World->SpawnActor<AActor>(Placed->GeneratedClass);
+		RunCapturedAndUndo(*this, Label, Compile, [&] { return static_cast<bool>(TActorIterator<AActor>(World, Placed->GeneratedClass)); }, bControl);
+		for (TActorIterator<AActor> It(World, Placed->GeneratedClass); It; ++It) World->DestroyActor(*It, false, false);
+	};
+	CheckPlaced(TEXT("Control: engine compile with a placed actor"), [&] { FKismetEditorUtilities::CompileBlueprint(Placed); return FString(); }, true);
+	CheckPlaced(TEXT("Compile with a placed actor"), [&] { return UTurboMCPEditToolset::EditTurboMCPCompile(Placed->GetPathName()); }, false);
 
 	const FString StructPath = NewPath(TEXT("S_UndoSource"));
 	UTurboMCPEditToolset::EditTurboMCPStructNew(StructPath, TEXT("Count: int, default=3"));
@@ -209,11 +209,6 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 		const UUserDefinedEnum* Enum = FindAsset<UUserDefinedEnum>(EnumPath);
 		return IsValid(Enum) && Enum->NumEnums() == 3 && !Enum->GetDisplayNameTextByIndex(1).IsEmpty();
 	});
-	for (const FString& Path : {StructPath, StructCopyPath, EnumPath})
-	{
-		if (UObject* Asset = FindAsset<UObject>(Path)) Release(*Asset);
-	}
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	return !HasAnyErrors();
 }
 
@@ -307,6 +302,7 @@ bool FTurboMCPGarbageRaceTest::RunTest(const FString& Parameters)
 		{
 			UBlueprint* Blueprint = Weak.Get();
 			Release(*Blueprint);
+			// Tools/test-garbage-marks.py permits only this block.
 			if (bOld)
 			{
 				Blueprint->MarkAsGarbage();
