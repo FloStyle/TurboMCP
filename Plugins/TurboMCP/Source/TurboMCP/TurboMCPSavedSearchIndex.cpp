@@ -505,7 +505,7 @@ namespace
 			Node.Guid = Display(GuidIndex, 32);
 			Node.Title = Display(TitleIndex, 128);
 			Node.NodeClass = Display(ClassIndex, 64);
-			for (int32 Bit = 0; Bit < UE_ARRAY_COUNT(FieldNames); ++Bit)
+			for (int32 Bit = 0; Bit < int32(UE_ARRAY_COUNT(FieldNames)); ++Bit)
 				if (MatchedFields & (1 << Bit)) Node.MatchedFields.Add(FieldNames[Bit]);
 		}
 
