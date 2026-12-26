@@ -45,9 +45,7 @@ struct FPlannedValue
 
 FString Export(const FProperty* Property, const void* Value, UObject* Owner)
 {
-	FString Text;
-	Property->ExportTextItem_Direct(Text, Value, nullptr, Owner, PPF_None);
-	return Text;
+	return TurboMCPDataAssetValues::ExportValue(Property, Value, Owner);
 }
 
 /** Empty when a value of Property can be written on this target; otherwise the reason. */

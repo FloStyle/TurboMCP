@@ -29,6 +29,12 @@ private:
     void* Data;
 };
 
+/** Property text that gives an equal value when ImportValue reads it over another value, with the same PortFlags.
+ * It names each struct member, also a zero, because the import keeps a member without a name. An array element or a
+ * map value omits a struct default, and an unbound delegate has no text. Numbers have the precision of the engine text.
+ */
+FString ExportValue(const FProperty* Property, const void* Value, UObject* Owner, int32 PortFlags = 0);
+
 /** ImportValue for a scalar or a value struct only. Object references use ResolveReference instead.
  * Refusal may alter temporary storage, but never touches live property memory.
  */
