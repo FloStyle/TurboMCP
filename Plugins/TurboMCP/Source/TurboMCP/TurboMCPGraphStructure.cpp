@@ -508,7 +508,6 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 		FCopiedNode Copied;
 		Copied.SourceKey = InNodeKeys.IsValidIndex(Index) ? InNodeKeys[Index] : KeyOf(Node);
 		Copied.ClassName = Node->GetClass()->GetName();
-		Copied.Index = Index;
 		OutPlan.Nodes.Add(Copied);
 
 		FString Kind;
@@ -614,7 +613,6 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 					Crossing.OutsideNodeKey = KeyOf(Linked->GetOwningNode());
 					Crossing.OutsidePin = Linked->PinName.ToString();
 					Crossing.bOutsideInput = Linked->Direction == EGPD_Input;
-					Crossing.bHasTarget = true;
 					OutPlan.InternalLinks.Add(Crossing);
 					continue;
 				}
@@ -630,12 +628,10 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 					&& TargetGraphObject->Nodes.Contains(OutsideNode);
 				if (bEndpointInTarget)
 				{
-					Crossing.bHasTarget = true;
 					OutPlan.ReLinkable.Add(Crossing);
 				}
 				else
 				{
-					Crossing.bHasTarget = false;
 					// THE REASON NAMES WHICH OF THE TWO FAILURES IT IS, because they need different fixes: a
 					// node left behind needs to be selected too, while a missing member needs the member
 					// declared in the target. Collapsing them into "unlinked" would hide which one to act on.
@@ -1213,7 +1209,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		FCopiedNode Copied;
 		Copied.SourceKey = InNodeKeys.IsValidIndex(Index) ? InNodeKeys[Index] : KeyOf(Selected[Index]);
 		Copied.ClassName = Selected[Index]->GetClass()->GetName();
-		Copied.Index = Index;
 		OutPlan.Nodes.Add(Copied);
 	}
 
@@ -1249,7 +1244,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 				{
 					// The output end of the wire records it.
 					if (Pin->Direction == EGPD_Input && Linked->Direction == EGPD_Output && Linked->LinkedTo.Contains(Pin)) continue;
-					Crossing.bHasTarget = true;
 					OutPlan.InternalLinks.Add(Crossing);
 				}
 				else
@@ -1257,7 +1251,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 					// A CROSSING LINK IS THE WHOLE POINT OF A COLLAPSE: it becomes an input or an output of
 					// the new member, so it is always re-linkable and never "unlinkable" here. The list is
 					// still kept separate from the internal ones because the two become different things.
-					Crossing.bHasTarget = true;
 					OutPlan.ReLinkable.Add(Crossing);
 				}
 			}
