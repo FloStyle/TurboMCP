@@ -843,13 +843,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			{
 				Comment->NodeComment = InPlan.Text;
 			}
-			if (InPlan.bHasColor)
-			{
-				FLinearColor Parsed;
-				FString Why;
-				ParseColor(InPlan.Color, Parsed, Why);
-				Comment->CommentColor = Parsed;
-			}
+			Comment->CommentColor = DesiredColor;
 			if (InPlan.Width > 0.0)
 			{
 				Comment->NodeWidth = static_cast<int32>(InPlan.Width);
@@ -860,17 +854,6 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			}
 			Graph->MarkPackageDirty();
 		Graph->NotifyGraphChanged();
-
-			const bool bChanged = bTextDiffers
-				|| !OldColor.Equals(Comment->CommentColor)
-				|| OldWidth != Comment->NodeWidth
-				|| OldHeight != Comment->NodeHeight;
-
-			if (!bChanged)
-			{
-				return FString::Printf(
-					TEXT("unchanged: box %s already has those values."), *InPlan.BoxKey);
-			}
 
 			FString Out = FString::Printf(TEXT("changed: updated comment box %s in %s"),
 				*InPlan.BoxKey, *Graph->GetName());
