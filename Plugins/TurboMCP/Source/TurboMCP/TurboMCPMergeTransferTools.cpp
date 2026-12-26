@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPRollback.h"
@@ -15,6 +16,11 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraphUtilities.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/TimelineTemplate.h"
+#include "K2Node_AddComponent.h"
+#include "K2Node_CallFunctionOnMember.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_CallFunction.h"
@@ -26,6 +32,8 @@
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_Event.h"
+#include "K2Node_Timeline.h"
+#include "K2Node_WidgetAnimationEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/WidgetTree.h"
@@ -111,6 +119,7 @@ static FString Dispatcher(const FString& Asset,const FString& Name,const FString
     if(!ValidName(Name))return TEXT("error: Dispatcher name must be a valid identifier. Nothing changed.");
     TArray<TPair<FName,FEdGraphPinType>> Pins;E=Signature(Inputs,Pins);if(!E.IsEmpty())return TEXT("error: ")+E+TEXT(" Nothing changed.");
     if(HasVariable(BP,FName(*Name)) || HasFunction(BP,FName(*Name)))return TEXT("error: A member already uses this name. Nothing changed.");
+    if(const FString Refusal=FTurboMCPChildNames::Refusal(*BP,{FName(*Name)});!Refusal.IsEmpty())return Refusal;
     FString Out=FString::Printf(TEXT("asset: %s\ndispatcher: %s\ninputs: %s"),*BP->GetPathName(),*Name,*Inputs);
     if(!Apply)return TEXT("preview: Create event dispatcher. No changes made.\n")+Out;
     const FTurboMCPSourceSnapshot Snapshot(BP);
@@ -129,7 +138,7 @@ static FString Dispatcher(const FString& Asset,const FString& Name,const FString
     const FString Completion=End(BP,false);
     FString Failure;
     if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
-    return TEXT("edited: Event dispatcher created.\n")+Out+Completion;
+    return TEXT("edited: Event dispatcher created.\n")+Out+FTurboMCPChildNames::Limit()+Completion;
 }
 
 // Dispatcher pin types contain an asset-specific signature object. Compare
@@ -182,6 +191,20 @@ static bool EmptyEventDeclaration(UK2Node_CustomEvent* Event)
     for (UEdGraphPin* Pin : Event->Pins)
         if (!Pin || !Pin->LinkedTo.IsEmpty() || Pin->bOrphanedPin || Pin->ParentPin || !Pin->SubPins.IsEmpty()) return false;
     return true;
+}
+
+// Data of the source that is not a declaration. MergeMembers leaves it out, so the answer must name it.
+static FString NotMerged(UBlueprint* S, UBlueprint* T)
+{
+    FString Result;
+    if (S->SimpleConstructionScript)
+        for (const USCS_Node* Node : S->SimpleConstructionScript->GetAllNodes())
+            if (Node && !HasVariable(T, Node->GetVariableName())) Result += TEXT("\nnot copied, component: ") + Node->GetVariableName().ToString();
+    for (const UTimelineTemplate* Timeline : S->Timelines)
+        if (Timeline) Result += TEXT("\nnot copied, timeline: ") + Timeline->GetVariableName().ToString();
+    for (const UEdGraph* Macro : S->MacroGraphs)
+        if (Macro && !T->MacroGraphs.Contains(GraphByName(T, Macro->GetName()))) Result += TEXT("\nnot copied, macro: ") + Macro->GetName();
+    return Result;
 }
 
 static FString Members(const FString& Source,const FString& Target,const FString& Exclude,bool Apply)
@@ -258,8 +281,14 @@ static FString Members(const FString& Source,const FString& Target,const FString
         if(HasVariable(T,G->GetFName()))return TEXT("error: Target variable conflicts with source function: ")+G->GetName();
         Functions.Add(G);Summary+=TEXT("\nfunction declaration: ")+G->GetName();
     }
-    if(Vars.IsEmpty() && Functions.IsEmpty() && Delegates.IsEmpty() && Events.IsEmpty())return TEXT("unchanged: No missing selected variables, functions, dispatchers or custom events. Widget trees, interfaces and graph bodies require their dedicated tools.")+Summary;
-    if(!Apply)return TEXT("preview: Create missing declarations only; existing members are retained. No changes made.")+Summary+TEXT("\nThen copy widget subtrees and graph bodies. Interfaces are added separately. This is not a complete asset merge.");
+    if(Vars.IsEmpty() && Functions.IsEmpty() && Delegates.IsEmpty() && Events.IsEmpty())return TEXT("unchanged: No missing selected variables, functions, dispatchers or custom events. Widget trees, interfaces and graph bodies require their dedicated tools.")+Summary+NotMerged(S,T);
+    TSet<FName> NewNames;
+    for(const auto* V:Vars)NewNames.Add(V->VarName);
+    for(const UEdGraph* G:Functions)NewNames.Add(G->GetFName());
+    for(const UEdGraph* G:Delegates)NewNames.Add(G->GetFName());
+    for(const UK2Node_CustomEvent* C:Events)NewNames.Add(C->CustomFunctionName);
+    if(const FString Refusal=FTurboMCPChildNames::Refusal(*T,NewNames);!Refusal.IsEmpty())return Refusal;
+    if(!Apply)return TEXT("preview: Create missing declarations only; existing members are retained. No changes made.")+Summary+NotMerged(S,T)+TEXT("\nThen copy widget subtrees and graph bodies. Interfaces are added separately. This is not a complete asset merge.");
     TArray<FBPVariableDescription> Copies;for(const auto* V:Vars){
         auto& Copy=Copies.Add_GetRef(*V);
         if(V->VarType.PinCategory!=UEdGraphSchema_K2::PC_MCDelegate && S->GeneratedClass){
@@ -309,7 +338,7 @@ static FString Members(const FString& Source,const FString& Target,const FString
     const FString Completion=End(T);
     FString Failure;
     if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
-    return TEXT("edited: Missing member declarations created; graph bodies were not copied.")+Summary+Completion;
+    return TEXT("edited: Missing member declarations created; graph bodies were not copied.")+Summary+NotMerged(S,T)+FTurboMCPChildNames::Limit()+Completion;
 }
 
 // Recognize only the minimal inherited override scaffold. Position changes are
@@ -370,6 +399,14 @@ static bool SameEntryPoint(const UK2Node_Event& A, const UK2Node_Event& B)
         return BoundA && BoundB && BoundA->ComponentPropertyName == BoundB->ComponentPropertyName && BoundA->DelegatePropertyName == BoundB->DelegatePropertyName;
     return A.EventReference.GetMemberName() == B.EventReference.GetMemberName();
 }
+// The nodes of the graph and of its collapsed graphs.
+static TArray<UEdGraphNode*> AllNodes(const UEdGraph* Graph)
+{
+    TArray<UEdGraph*> Children; Graph->GetAllChildrenGraphs(Children);
+    TArray<UEdGraphNode*> Result(Graph->Nodes);
+    for (const UEdGraph* Child : Children) if (Child) Result.Append(Child->Nodes);
+    return Result;
+}
 static FString Graph(const FString& Source,const FString& SourceGraph,const FString& Target,const FString& TargetGraph,bool Apply)
 {
     UBlueprint *S=nullptr,*T=nullptr;FString E=Pair(Source,Target,S,T);if(!E.IsEmpty())return E;
@@ -418,8 +455,9 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
     TArray<UK2Node_FunctionEntry*> Entries;G->GetNodesOfClass(Entries);
     // Calls to custom events carried by this graph are internal dependencies.
     // Other graphs must still be transferred after their event definitions.
+    const TArray<UEdGraphNode*> SourceNodes = AllNodes(G);
     TSet<FName> IncomingEvents;
-    for (UEdGraphNode* Node : G->Nodes)
+    for (UEdGraphNode* Node : SourceNodes)
         if (const auto* EventNode = Cast<UK2Node_CustomEvent>(Node))
             IncomingEvents.Add(EventNode->CustomFunctionName);
     UFunction* ParentFunction = T->ParentClass ? T->ParentClass->FindFunctionByName(FName(*Name)) : nullptr;
@@ -428,7 +466,7 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
     // Native/override event entry points are unique within a Blueprint. Custom
     // events use the more precise empty-declaration compatibility path below.
     if (Event)
-        for (UEdGraphNode* Node : G->Nodes)
+        for (UEdGraphNode* Node : SourceNodes)
             if (auto* Incoming = Cast<UK2Node_Event>(Node); Incoming && !Incoming->IsA<UK2Node_CustomEvent>())
                 for (UEdGraph* Page : T->UbergraphPages) if (Page)
                     for (UEdGraphNode* Existing : Page->Nodes)
@@ -436,9 +474,21 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
                             // The compiler skips a disabled node, for example the BeginPlay placeholder of a new Blueprint.
                             && (Page == Old || (Incoming->IsNodeEnabled() && Other->IsNodeEnabled())))
                             return TEXT("error: A matching event entry point already exists in the target. Nothing changed; choose distinct chains instead.");
-    FString Missing; TArray<UK2Node_CustomEvent*> ReplaceEvents;
-    for(UEdGraphNode* N:G->Nodes)
+    FString Missing, Templates; TArray<UK2Node_CustomEvent*> ReplaceEvents;
+    for(UEdGraphNode* N:SourceNodes)
     {
+        // The tracks and the component properties are in a template of the source Blueprint, which a graph copy does not contain.
+        // A node without its template gives no compile error, and it uses a template with the same name in the target.
+        if(auto* L=Cast<UK2Node_Timeline>(N))Templates+=TEXT("\ntimeline: ")+L->TimelineName.ToString()+TEXT(" | ")+TurboMCPNodeId::MakeForNode(N,true);
+        if(auto* A=Cast<UK2Node_AddComponent>(N))Templates+=TEXT("\ncomponent template: ")+A->GetNodeTitle(ENodeTitleType::ListView).ToString()+TEXT(" | ")+TurboMCPNodeId::MakeForNode(N,true);
+        if(auto* M=Cast<UK2Node_CallFunctionOnMember>(N))if(M->MemberVariableToCallOn.IsSelfContext() && !HasVariable(T,M->MemberVariableToCallOn.GetMemberName()))Missing+=TEXT("\ncomponent/variable of a call: ")+M->MemberVariableToCallOn.GetMemberName().ToString();
+        if(auto* A=Cast<UK2Node_WidgetAnimationEvent>(N))if(!HasVariable(T,A->AnimationPropertyName))Missing+=TEXT("\nwidget animation of an event: ")+A->AnimationPropertyName.ToString();
+        if(auto* I=Cast<UK2Node_Event>(N);I && I->bOverrideFunction)
+        {
+            // Without the interface, the compiler accepts the event, but nothing calls it.
+            UClass* Owner=I->EventReference.GetMemberParentClass();
+            if(Owner && Owner->HasAnyClassFlags(CLASS_Interface) && !(T->SkeletonGeneratedClass && T->SkeletonGeneratedClass->ImplementsInterface(Owner->GetAuthoritativeClass())))Missing+=TEXT("\ninterface of an event: ")+Owner->GetAuthoritativeClass()->GetPathName();
+        }
         if(auto* V=Cast<UK2Node_Variable>(N))
         {
             if(!V->VariableReference.IsLocalScope() && V->VariableReference.IsSelfContext() && !HasVariable(T,V->GetVarName()))Missing+=TEXT("\nvariable/widget: ")+V->GetVarName().ToString();
@@ -464,7 +514,13 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
             else Missing+=TEXT("\nconflicting or authored event: ")+C->CustomFunctionName.ToString();
         }
     }
+    if(!Templates.IsEmpty())Missing+=Templates+TEXT("\nGraphTransfer cannot copy a timeline or a component template. In the Blueprint editor, copy the nodes of the source graph and paste them into the target: this also copies the templates. Do the steps below for the other dependencies first.");
     if(!Missing.IsEmpty())return TEXT("error: Prepare these dependencies or resolve these conflicts before graph transfer. Nothing changed.")+Missing+TEXT("\nUse MergeMembers, InterfaceAdd and WidgetSubtreeCopy as appropriate.");
+    TSet<FName> NewNames;
+    for(const FName EventName:IncomingEvents)if(!HasFunction(T,EventName))NewNames.Add(EventName);
+    // A child can also override an inherited function, and the name of a macro or an event page is not a member of the class.
+    if(!Old && !Event && !Macro && !ParentFunction)NewNames.Add(FName(*Name));
+    if(const FString Refusal=FTurboMCPChildNames::Refusal(*T,NewNames);!Refusal.IsEmpty())return Refusal;
     FString Summary=FString::Printf(TEXT("\nsource: %s:%s\ntarget: %s:%s\nnodes: %d; existing empty declaration: %s"),*S->GetPathName(),*G->GetName(),*T->GetPathName(),*Name,G->Nodes.Num(),Old?TEXT("yes"):TEXT("no"));
     for(auto* Existing:ReplaceEvents) Summary+=TEXT("\nreplace empty event declaration: ")+Existing->CustomFunctionName.ToString();
     if (ParentScaffold) Summary += TEXT("\ntarget scaffold: replace the untouched parent-call scaffold with the source graph body");
@@ -494,14 +550,18 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
     if (!AppendEvent) Copy->Rename(*Name,T,REN_DontCreateRedirectors|REN_NonTransactional);
     Copy->GraphGuid=FGuid::NewGuid();
     TArray<TPair<FString, FGuid>> IdentityMap;
-    for(UEdGraphNode* N:Copy->Nodes)
+    // The nodes of a collapsed graph also name members and macros of the source.
+    for(UEdGraphNode* N:AllNodes(Copy))
     {
-        FString SourceId;
-        for (UEdGraphNode* SourceNode : G->Nodes)
-            if (SourceNode && SourceNode->NodeGuid == N->NodeGuid)
-            { SourceId = TurboMCPNodeId::MakeForNode(SourceNode, true); break; }
-        N->CreateNewGuid();
-        IdentityMap.Emplace(SourceId, N->NodeGuid);
+        if (N->GetGraph() == Copy)
+        {
+            FString SourceId;
+            for (UEdGraphNode* SourceNode : G->Nodes)
+                if (SourceNode && SourceNode->NodeGuid == N->NodeGuid)
+                { SourceId = TurboMCPNodeId::MakeForNode(SourceNode, true); break; }
+            N->CreateNewGuid();
+            IdentityMap.Emplace(SourceId, N->NodeGuid);
+        }
         if(auto* Term=Cast<UK2Node_FunctionTerminator>(N)){FMemberReference R;if (Function && ParentFunction) R.SetExternalMember(FName(*Name), ParentFunction->GetOwnerClass()); else R.SetMemberName(FName(*Name));Term->FunctionReference=R;}
         if(auto* V=Cast<UK2Node_Variable>(N))
         {
@@ -511,6 +571,8 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         if(auto* C=Cast<UK2Node_CallFunction>(N))if(C->FunctionReference.IsSelfContext())C->FunctionReference.SetSelfMember(C->FunctionReference.GetMemberName()==G->GetFName()?FName(*Name):C->FunctionReference.GetMemberName());
         if(auto* D=Cast<UK2Node_BaseMCDelegate>(N))if(D->DelegateReference.IsSelfContext())D->DelegateReference.SetSelfMember(D->DelegateReference.GetMemberName());
         if(auto* M=Cast<UK2Node_MacroInstance>(N))if(UEdGraph* MG=M->GetMacroGraph())if(MG->GetOuter()==S)M->SetMacroGraph(GraphByName(T,MG->GetName()));
+        if(auto* M=Cast<UK2Node_CallFunctionOnMember>(N))if(M->MemberVariableToCallOn.IsSelfContext())M->MemberVariableToCallOn.SetSelfMember(M->MemberVariableToCallOn.GetMemberName());
+        if(auto* A=Cast<UK2Node_WidgetAnimationEvent>(N))if(A->SourceWidgetBlueprint.Get()==S)A->SourceWidgetBlueprint=Cast<UWidgetBlueprint>(T);
         for(UEdGraphPin* P:N->Pins)if(P && P->PinName==UEdGraphSchema_K2::PN_Self && P->PinType.PinSubCategoryObject.Get()==S->GeneratedClass)P->PinType.PinSubCategoryObject=T->GeneratedClass;
     }
     bool Replaced=false;
@@ -549,6 +611,7 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         Result += TEXT("\n") + Pair.Key + TEXT(" -> ") + (TargetNode ? TurboMCPNodeId::MakeForNode(TargetNode, true) : TEXT("unresolved after structural refresh; read the target graph"));
     }
     if (AppendEvent) Result += TEXT("\nmode: appended; existing page identity and unrelated nodes retained. No automatic execution links or tidy.");
+    if (!NewNames.IsEmpty()) Result += FTurboMCPChildNames::Limit();
     return Result + Completion;
 }
 
