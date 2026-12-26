@@ -4,7 +4,8 @@ from pathlib import Path
 from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, Session
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-NAMES = ("TurboMCP.Members.FunctionRenameUsers", "TurboMCP.Members.ChildEvent", "TurboMCP.Members.VariableDefaults",
+NAMES = ("TurboMCP.Members.FunctionRenameUsers", "TurboMCP.Members.ChildEvent",
+         "TurboMCP.Members.FunctionRemoveUses", "TurboMCP.Members.VariableDefaults",
          "TurboMCP.Members.StructDefaults", "TurboMCP.Members.NameLength", "TurboMCP.Members.BoundEventUse",
          "TurboMCP.Members.RemovedNodeData", "TurboMCP.Members.Guards",
          "TurboMCP.Members.TransferEvents", "TurboMCP.Members.ReparentComponent")
