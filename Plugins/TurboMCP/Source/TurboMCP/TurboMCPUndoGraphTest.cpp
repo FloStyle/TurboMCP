@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPUndoTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Blueprint/UserWidget.h"
+#include "Components/CanvasPanel.h"
 #include "EdGraphNode_Comment.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -9,6 +11,7 @@
 #include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CallFunctionOnMember.h"
 #include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
@@ -18,11 +21,15 @@
 #include "K2Node_Timeline.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "K2Node_WidgetAnimationEvent.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "TurboMCPNodeId.h"
+#include "UObject/Interface.h"
 #include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 namespace TurboMCPUndoGraphTest
 {
@@ -418,6 +425,78 @@ bool FTurboMCPUndoGraphTransferTypesTest::RunTest(const FString& Parameters)
 	FBlueprintEditorUtils::RefreshAllNodes(Target);
 	FKismetEditorUtilities::CompileBlueprint(Target);
 	TestTrue(TEXT("The target compiles after a refresh"), Target->Status != BS_Error);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTransferNeedsTest, "TurboMCP.Undo.GraphTransferNeeds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A node also needs a member that is not a pin: the interface of an event, the component of a call, the animation of an event.
+bool FTurboMCPUndoGraphTransferNeedsTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	auto Preview = [&](UBlueprint* From, const TCHAR* Page, UBlueprint* To)
+	{
+		const FString Answer = UTurboMCPPreviewToolset::PreviewTurboMCPGraphTransfer(From->GetPathName(), Page, To->GetPathName(), FString());
+		AddInfo(Answer);
+		return Answer;
+	};
+	auto Refuses = [&](UBlueprint* From, const TCHAR* Page, UBlueprint* To, const FString& Reason)
+	{
+		const FTurboMCPUndoTestFixture::FCompare Before = FTurboMCPUndoTestFixture::SourceOf({From, To})();
+		const int32 Steps = Fixture.Steps();
+		for (const FString& Answer : {Preview(From, Page, To), UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From->GetPathName(), Page, To->GetPathName(), FString())})
+		{
+			TestTrue(Reason + TEXT(" is named"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("\n") + Reason));
+		}
+		TestEqual(Reason + TEXT(" changes nothing"), Before(), FString());
+		TestEqual(Reason + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	UBlueprint* const Interface = Fixture.NewBlueprint(UInterface::StaticClass(), TEXT("BPI_Need"), BPTYPE_Interface);
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NeedSource"));
+	UBlueprint* const Target = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NeedTarget"));
+	if (!Interface || !Source || !Target) return false;
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Interface->GetPathName(), TEXT("Notify"));
+	FKismetEditorUtilities::CompileBlueprint(Interface);
+	UTurboMCPEditToolset::EditTurboMCPInterfaceAdd(Source->GetPathName(), Interface->GetPathName());
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_Event>(AddPage(Source, TEXT("NotifyWork")), 0, [Interface](UK2Node_Event* Node)
+	{
+		Node->EventReference.SetExternalMember(TEXT("Notify"), Interface->GeneratedClass);
+		Node->bOverrideFunction = true;
+	});
+	Refuses(Source, TEXT("NotifyWork"), Target, TEXT("interface of an event: ") + Interface->GeneratedClass->GetPathName());
+	UTurboMCPEditToolset::EditTurboMCPInterfaceAdd(Target->GetPathName(), Interface->GetPathName());
+	TestTrue(TEXT("The event is accepted when the target has the interface"), Preview(Source, TEXT("NotifyWork"), Target).StartsWith(TEXT("preview:")));
+
+	const FEdGraphPinType Component(UEdGraphSchema_K2::PC_Object, NAME_None, USceneComponent::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType());
+	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Lamp"), Component);
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunctionOnMember>(AddPage(Source, TEXT("LampWork")), 0, [](UK2Node_CallFunctionOnMember* Node)
+	{
+		Node->SetFromFunction(USceneComponent::StaticClass()->FindFunctionByName(TEXT("ToggleVisibility")));
+		Node->MemberVariableToCallOn.SetSelfMember(TEXT("Lamp"));
+	});
+	Refuses(Source, TEXT("LampWork"), Target, TEXT("component/variable of a call: Lamp"));
+	FBlueprintEditorUtils::AddMemberVariable(Target, TEXT("Lamp"), Component);
+	TestTrue(TEXT("The call is accepted when the target has the component"), Preview(Source, TEXT("LampWork"), Target).StartsWith(TEXT("preview:")));
+
+	auto NewWidget = [&](const TCHAR* Name)
+	{
+		UWidgetBlueprint* const Result = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Fixture.NewPackage(Name), Name, BPTYPE_Normal,
+			UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPUndoTest"), false);
+		if (TestNotNull(Name, Result)) Fixture.Own(Result);
+		return Result;
+	};
+	UWidgetBlueprint* const Animated = NewWidget(TEXT("WBP_NeedSource"));
+	UWidgetBlueprint* const Still = NewWidget(TEXT("WBP_NeedTarget"));
+	if (!Animated || !Still) return false;
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_WidgetAnimationEvent>(AddPage(Animated, TEXT("FadeWork")), 0, [Animated](UK2Node_WidgetAnimationEvent* Node)
+	{
+		Node->SourceWidgetBlueprint = Animated;
+		Node->AnimationPropertyName = TEXT("FadeIn");
+		Node->CustomFunctionName = TEXT("OnFadeIn");
+	});
+	Refuses(Animated, TEXT("FadeWork"), Still, TEXT("widget animation of an event: FadeIn"));
 	return !HasAnyErrors();
 }
 #endif
