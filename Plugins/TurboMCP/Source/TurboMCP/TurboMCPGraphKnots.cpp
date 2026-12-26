@@ -269,20 +269,18 @@ namespace
         return Out;
     }
 
-	/** One candidate knot position, and why it was refused when it was. */
+	/** One candidate knot position. */
 	struct FCandidate
 	{
 		double X = 0.0;
 		double Y = 0.0;
 		bool bFree = false;
-		FString Reason;
 	};
 
-	/** True when the candidate footprint meets nothing it must avoid (`C5`). */
+	/** Why the candidate footprint is not free, or empty when it meets nothing that it must avoid (`C5`). */
 	FString FreeSpaceReason(const FCandidate& InCandidate, const FFootprint& InFootprint,
 		const TArray<FObstacle>& InObstacles, const TArray<FTurboMCPLayoutReport::FRect>& InComments,
-		const TArray<FTurboMCPLayoutReport::FRect>& InKnots,
-		const UEdGraphNode* InSource, const UEdGraphNode* InTarget)
+		const TArray<FTurboMCPLayoutReport::FRect>& InKnots)
 	{
 		FTurboMCPLayoutReport::FRect Footprint;
 		Footprint.MinX = InCandidate.X;
@@ -292,10 +290,6 @@ namespace
 
 		for (const FObstacle& Obstacle : InObstacles)
 		{
-			if (Obstacle.Node == InSource || Obstacle.Node == InTarget)
-			{
-				continue;
-			}
 			if (Footprint.Overlaps(Obstacle.Rect))
 			{
 				return FString::Printf(TEXT("a node (%s) is already there"), *Obstacle.Key);
@@ -363,7 +357,7 @@ namespace
         if (!FMath::IsFinite(Candidate.X) || !FMath::IsFinite(Candidate.Y)
             || Candidate.X < MIN_int32 || Candidate.X > MAX_int32 || Candidate.Y < MIN_int32 || Candidate.Y > MAX_int32)
             return TEXT("the proposed position is outside the supported coordinate range");
-        const FString Space = FreeSpaceReason(Candidate, Footprint, Obstacles, Comments, Knots, nullptr, nullptr);
+        const FString Space = FreeSpaceReason(Candidate, Footprint, Obstacles, Comments, Knots);
         if (!Space.IsEmpty()) return Space;
         const FVector2D Start = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.SourcePin);
         const FVector2D End = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.TargetPin);
@@ -431,23 +425,15 @@ namespace
 					}
 
 					// Count each physical segment once, including every branch of a reroute.
-					UEdGraphPin* LogicalSource = Pin;
-					UEdGraphPin* LogicalTarget = Linked;
-					if (LogicalSource == nullptr || LogicalTarget == nullptr
-						|| LogicalSource == LogicalTarget)
-					{
-						continue;
-					}
-
-					const TPair<UEdGraphPin*, UEdGraphPin*> Route(LogicalSource, LogicalTarget);
+					const TPair<UEdGraphPin*, UEdGraphPin*> Route(Pin, Linked);
 					if (Seen.Contains(Route))
 					{
 						continue;
 					}
 					Seen.Add(Route);
 
-					const FVector2D Source = FTurboMCPGraphTidy::AlignmentPinPosition(LogicalSource);
-					const FVector2D Target = FTurboMCPGraphTidy::AlignmentPinPosition(LogicalTarget);
+					const FVector2D Source = FTurboMCPGraphTidy::AlignmentPinPosition(Pin);
+					const FVector2D Target = FTurboMCPGraphTidy::AlignmentPinPosition(Linked);
 
 					TArray<FString> Crossed;
 					for (const FObstacle& Obstacle : InObstacles)
@@ -470,16 +456,12 @@ namespace
 					Crossed.Sort();
 
 					FFoundWire Found;
-					Found.SourcePin = LogicalSource;
-					Found.TargetPin = LogicalTarget;
+					Found.SourcePin = Pin;
+					Found.TargetPin = Linked;
 					Found.SourceNode = SourceNode;
 					Found.TargetNode = TargetNode;
 					Found.CrossedIds = MoveTemp(Crossed);
-					// ALREADY KNOTTED IS READ FROM THE IMMEDIATE PINS, NOT THE LOGICAL ONES. The
-					// logical pins are the far ends of the route, so testing them would report a
-					// freshly placed knot as pre-existing and the pass would never place a second one.
-					Found.bAlreadyKnotted = IsKnot(Pin->GetOwningNode())
-						|| IsKnot(Linked->GetOwningNode());
+					Found.bAlreadyKnotted = IsKnot(SourceNode) || IsKnot(TargetNode);
 					OutCrossings += Found.CrossedIds.Num();
 					OutWires.Add(MoveTemp(Found));
 				}
