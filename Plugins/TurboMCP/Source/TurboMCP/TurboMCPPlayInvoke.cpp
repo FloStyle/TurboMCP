@@ -13,6 +13,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/SecureHash.h"
 #include "HAL/PlatformTime.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPLogCapture.h"
 #include "TurboMCPNameLength.h"
 
@@ -201,7 +202,7 @@ FString Invoke(bool Edit,const FString& WorldPath,const FString& ObjectPath,cons
     {
         FProperty* P=*It;
         if (!P->HasAnyPropertyFlags(CPF_Parm) || !P->HasAnyPropertyFlags(CPF_OutParm|CPF_ReturnParm)) continue;
-        FString Value;P->ExportTextItem_Direct(Value,P->ContainerPtrToValuePtr<void>(Storage.GetStructMemory()),nullptr,nullptr,PPF_None);
+        const FString Value=TurboMCPDataAssetValues::ExportValue(P,P->ContainerPtrToValuePtr<void>(Storage.GetStructMemory()),nullptr);
         Out+=TEXT("\nresult ")+P->GetName()+TEXT(": ")+Value.Left(4096)+(Value.Len()>4096?TEXT(" [truncated]"):TEXT(""));
     }
     Out+=FString::Printf(TEXT("\nSynchronous game-thread log errors: %d; warnings: %d. No automatic save or rollback."),Capture.ErrorCount(),Capture.WarningCount());
