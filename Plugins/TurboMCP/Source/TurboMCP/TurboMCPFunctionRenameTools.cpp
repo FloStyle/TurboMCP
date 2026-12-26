@@ -70,7 +70,7 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     // no inspection for a function call on this owner.
     const FTurboMCPFunctionDependencyScan Scan=FTurboMCPFunctionDependencyScan::Collect(Owner);
     if(!Scan.Error.IsEmpty()) return Scan.Error;
-    // The scan loaded each registered child, so this check is complete.
+    // After the scan, which loads the registered children.
     if(const auto Conflicts=FTurboMCPChildNames::FindConflicts(*Owner,{FName(*NewName)}); !Conflicts.IsEmpty())
         return TEXT("error: NewName conflicts in child Blueprint: ")+Conflicts[0].Value->GetPathName()+TEXT(". Nothing renamed.");
     TArray<UBlueprint*> Affected; Affected.Add(Owner);
