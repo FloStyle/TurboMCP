@@ -4,7 +4,7 @@
 
 Date: 2026-12-24. Issue [#12](https://github.com/FloStyle/TurboMCP/issues/12). The first version of this record (2026-12-21) was a source review with a proposal. This version records the implementation on the branch `fix/v21b-index` and corrects the facts that the implementation checked again. The engine is the tag `5.9.0-release` (commit `3eff6772`). Paths are relative to `Engine/` of `C:/Dev/UE_5.9`.
 
-State: implemented, and not accepted. The owner accepts or rejects the branch as a whole. The branch uses the proposed option for each of the three [owner decisions](#owner-decisions).
+State: implemented and accepted. The owner approved the merge on 2026-12-26. The code uses the proposed option for each of the three [owner decisions](#owner-decisions).
 
 ## Question
 
@@ -117,10 +117,10 @@ At each engine upgrade, run both tests. The first test uses the engine writer, s
 
 ## Owner decisions
 
-The branch uses the proposed option for each decision.
+The code uses the proposed option for each decision.
 
-1. Candidate rows in `ReadTurboMCPNodeFind`: the branch adds them. The other option keeps the skip and its reason as the only answer.
-2. A plugin parser of engine text serialization, with a test at each engine upgrade: the branch adds it.
-3. An asset with a string table text in its tag: the branch refuses it as a gap. The other option accepts the load of a string table asset.
+1. Candidate rows in `ReadTurboMCPNodeFind`: the tool adds them. The other option keeps the skip and its reason as the only answer.
+2. A plugin parser of engine text serialization, with a test at each engine upgrade: the plugin has it.
+3. An asset with a string table text in its tag: the tool reports it as a gap. The other option accepts the load of a string table asset.
 
-If the owner rejects the branch, the 2.1.0 contract stays: a skipped asset is a counted gap with a reason, and an empty result with skips is not a negative result.
+The contract of 2.0.0 stays: a skipped asset is a counted gap with a reason, and an empty result with skips is not a negative result.
