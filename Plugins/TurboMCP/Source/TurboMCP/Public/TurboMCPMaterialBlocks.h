@@ -53,9 +53,6 @@ public:
 		/** Every block that reads the value, as indices into the reader's box list. */
 		TArray<int32> ReaderBlocks;
 
-		/** How many inputs would be retargeted onto the new label. */
-		int32 InputsToRetarget = 0;
-
 		TArray<FString> ConsumerRefs;
 	};
 
@@ -72,9 +69,6 @@ public:
 
 		/** Keys of the usage nodes to remove. */
 		TArray<FString> RemoveKeys;
-
-		/** How many reader inputs would be re-pointed at the kept usage node. */
-		int32 InputsToRetarget = 0;
 
 		/** The reader inputs to retarget, as `<readerKey>#<inputIndex>`. */
 		TArray<FString> ConsumerRefs;
@@ -105,9 +99,6 @@ public:
 		/** The block it sits in, which is also the block of its source and its readers. */
 		int32 BlockIndex = INDEX_NONE;
 
-		/** How many reader inputs would be re-pointed straight at the source. */
-		int32 InputsToRetarget = 0;
-
 		/** The reader inputs to retarget, as `<readerKey>#<inputIndex>`. */
 		TArray<FString> ConsumerRefs;
 	};
@@ -116,7 +107,6 @@ public:
 	struct FPlan
 	{
 		FString Asset;
-		FString AssetName;
 
 		/** The material, when the asset is one. Null for a material function. */
 		UMaterial* Material = nullptr;

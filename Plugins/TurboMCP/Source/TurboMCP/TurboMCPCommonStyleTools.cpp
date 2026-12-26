@@ -5,6 +5,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPInheritedValues.h"
+#include "TurboMCPWidgetOps.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -14,18 +15,6 @@
 
 namespace
 {
-// Traverse reflected value structs only. Object references never become implicit
-// edit targets: style assets are shared, and their identity must stay explicit.
-bool StyleValue(const FProperty* P, int32 Depth=0)
-{
-    if (!P || P->ArrayDim!=1 || Depth>12) return false;
-    if (const auto* S=CastField<FStructProperty>(P))
-    {
-        for (TFieldIterator<FProperty> It(S->Struct);It;++It) if (!StyleValue(*It,Depth+1)) return false;
-        return true;
-    }
-    return CastField<FNumericProperty>(P) || CastField<FBoolProperty>(P) || CastField<FEnumProperty>(P) || CastField<FStrProperty>(P) || CastField<FNameProperty>(P);
-}
 bool EditableStyleField(const FProperty* P)
 {
     return P && P->ArrayDim==1 && P->HasAnyPropertyFlags(CPF_Edit) && !P->HasAnyPropertyFlags(CPF_EditConst|CPF_Transient|CPF_DisableEditOnTemplate);
@@ -65,7 +54,7 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
         TArray<FString> Lines;
         for (TFieldIterator<FProperty> It(Defaults->GetClass());It;++It) if (EditableStyleField(*It))
         {
-            const FString Mode=StyleValue(*It)?TEXT("editable value"):CastField<FStructProperty>(*It)?TEXT("struct; inspect nested fields"):TEXT("read-only reference or unsupported value");
+            const FString Mode=TurboMCPWidgetOps::IsValueType(*It)?TEXT("editable value"):CastField<FStructProperty>(*It)?TEXT("struct; inspect nested fields"):TEXT("read-only reference or unsupported value");
             Lines.Add(It->GetName()+TEXT(" [")+Mode+TEXT("] = ")+Export(*It,It->ContainerPtrToValuePtr<void>(Defaults)));
         }
         Lines.Sort();
@@ -90,8 +79,8 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     void* Live=TurboMCPInheritedValues::Find(Defaults,Fields);
     const FString Before=Export(Property,Live);
     const FString Detail=Header+TEXT("\nproperty: ")+Path+TEXT("\ntype: ")+Property->GetCPPType();
-    if (!Input) return TEXT("read: Common button style value.\n")+Detail+TEXT("\nwritable: ")+(StyleValue(Property)?TEXT("yes"):TEXT("no; objects, containers, delegates and localized text are read-only"))+TEXT("\nvalue: ")+Before+Limits;
-    if (!StyleValue(Property)) return TEXT("error: This field contains references or unsupported values. Select a scalar/value-struct child path; nothing changed.");
+    if (!Input) return TEXT("read: Common button style value.\n")+Detail+TEXT("\nwritable: ")+(TurboMCPWidgetOps::IsValueType(Property)?TEXT("yes"):TEXT("no; objects, containers, delegates and localized text are read-only"))+TEXT("\nvalue: ")+Before+Limits;
+    if (!TurboMCPWidgetOps::IsValueType(Property)) return TEXT("error: This field contains references or unsupported values. Select a scalar/value-struct child path; nothing changed.");
     if (Input->Len()>65536) return TEXT("error: Value exceeds 65536 characters. Nothing changed.");
     // The import goes over a copy, so a struct member that the text does not name keeps its value.
     const TurboMCPDataAssetValues::FValue Requested(Property,Live);

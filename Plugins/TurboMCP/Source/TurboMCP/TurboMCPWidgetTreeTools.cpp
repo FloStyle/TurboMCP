@@ -374,22 +374,9 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     const bool bNewVariable = !BindWidget && Class->GetDefaultObject<UWidget>()->bIsVariable;
     if (bNewVariable)
         if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*Blueprint, {FName(*NewName)}, FTurboMCPChildNames::ECause::Widget); !Refusal.IsEmpty()) return Refusal;
-    // Traverse class ancestry and designer dependencies before constructing anything.
-    // This also catches an indirect dependency back to the destination Blueprint.
-    TArray<UClass*> Pending { Class };
-    TSet<UClass*> Visited;
-    while (!Pending.IsEmpty())
-    {
-        UClass* Current = Pending.Pop();
-        if (!Current || Visited.Contains(Current)) continue;
-        Visited.Add(Current);
-        if (Current->ClassGeneratedBy == Blueprint)
-            return TEXT("error: Adding this class would create a circular widget dependency. Nothing changed.");
-        Pending.Add(Current->GetSuperClass());
-        if (UWidgetBlueprint* Dependency = Cast<UWidgetBlueprint>(Current->ClassGeneratedBy))
-            if (Dependency->WidgetTree)
-                Dependency->WidgetTree->ForEachWidget([&](UWidget* Item) { Pending.Add(Item->GetClass()); });
-    }
+    // Check before anything is constructed. An indirect dependency back to the destination Blueprint counts too.
+    if (TurboMCPWidgetOps::DependsOn(Class, Blueprint))
+        return TEXT("error: Adding this class would create a circular widget dependency. Nothing changed.");
     // The panel creates the new slot from this class, so its default object stands in for the slot
     // during validation. All slot fields are checked before any widget is constructed.
     const UPanelWidget* Panel = Cast<UPanelWidget>(ParentWidget);
@@ -475,21 +462,6 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetAdd(const FString& Asset, const 
 
 namespace
 {
-// Whole-struct text imports remain limited to simple values. Reference fields
-// must be addressed explicitly so imports cannot replace object ownership.
-bool IsWidgetValueType(const FProperty* Property, int32 Depth = 0)
-{
-    if (!Property || Property->ArrayDim != 1 || Depth > 12) return false;
-    if (const FStructProperty* Struct = CastField<FStructProperty>(Property))
-    {
-        for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
-            if (!IsWidgetValueType(*It, Depth + 1)) return false;
-        return true;
-    }
-    return CastField<FNumericProperty>(Property) || CastField<FBoolProperty>(Property) ||
-        CastField<FEnumProperty>(Property) || CastField<FStrProperty>(Property) || CastField<FNameProperty>(Property);
-}
-
 bool IsSafeWidgetField(const FProperty* Property)
 {
     if (!Property || Property->ArrayDim != 1 || !Property->HasAnyPropertyFlags(CPF_Edit) ||
@@ -509,7 +481,7 @@ bool IsWidgetReferenceType(const FProperty* Property)
 
 bool IsEditableWidgetValue(const FProperty* Property)
 {
-    return IsSafeWidgetField(Property) && (IsWidgetValueType(Property) || IsWidgetReferenceType(Property));
+    return IsSafeWidgetField(Property) && (TurboMCPWidgetOps::IsValueType(Property) || IsWidgetReferenceType(Property));
 }
 
 struct FWidgetFieldPath
@@ -583,7 +555,7 @@ void ListWidgetFields(UStruct* Type, void* Container, const FString& Prefix, UOb
             Lines.Add(FString::Printf(TEXT("%s [%s] = %s"), *Path, *Field->GetCPPType(),
                 *ExportWidgetField(Field, Value, Object)));
         if (const FStructProperty* Struct = CastField<FStructProperty>(Field))
-            if (!IsWidgetValueType(Field)) ListWidgetFields(Struct->Struct, Value, Path, Object, Lines, Depth + 1);
+            if (!TurboMCPWidgetOps::IsValueType(Field)) ListWidgetFields(Struct->Struct, Value, Path, Object, Lines, Depth + 1);
     }
 }
 
@@ -805,7 +777,7 @@ FString SupportedSlotPaths(UObject* Slot)
 // EditTurboMCPWidgetProperty already performs one field at a time.
 FString StageSlotValue(UObject* Slot, const FSlotFieldRequest& Request, FStagedSlotValue& Out)
 {
-    if (!ResolveWidgetFieldPath(Slot, Request.Path, Out.Field) || !IsWidgetValueType(Out.Field.Leaf))
+    if (!ResolveWidgetFieldPath(Slot, Request.Path, Out.Field) || !TurboMCPWidgetOps::IsValueType(Out.Field.Leaf))
         return FString::Printf(TEXT("Slot field %s is not an editable value field of %s. Field names are case-sensitive. Supported fields: %s."),
             *Request.Path, *Slot->GetClass()->GetPathName(), *SupportedSlotPaths(Slot));
     Out.Before = ExportWidgetField(Out.Field.Leaf, Out.Field.Live, Slot);
