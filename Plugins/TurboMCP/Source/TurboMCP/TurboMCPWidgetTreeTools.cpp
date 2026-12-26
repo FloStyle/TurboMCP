@@ -558,9 +558,7 @@ FString ExportWidgetField(const FProperty* Property, const void* Value, UObject*
         UObject* Target = Reference->GetObjectPropertyValue(Value);
         return Target ? Target->GetPathName() : TEXT("None");
     }
-    FString Text;
-    Property->ExportTextItem_Direct(Text, Value, nullptr, Object, PPF_None);
-    return Text;
+    return TurboMCPDataAssetValues::ExportValue(Property, Value, Object);
 }
 
 void ListWidgetFields(UStruct* Type, void* Container, const FString& Prefix, UObject* Object,

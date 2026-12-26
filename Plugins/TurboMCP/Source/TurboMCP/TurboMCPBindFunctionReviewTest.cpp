@@ -16,12 +16,14 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBindFunctionReviewTest,
     "TurboMCP.Graph.BindFunctionReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBindFunctionReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/BindFunctionReview_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("BindFunctionReview"),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass());
     if(!TestNotNull(TEXT("Fixture"),BP)) return false;

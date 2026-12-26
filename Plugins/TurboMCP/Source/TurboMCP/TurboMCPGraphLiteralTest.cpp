@@ -10,7 +10,11 @@
 #include "K2Node_SpawnActorFromClass.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Misc/AutomationTest.h"
+#include "TurboMCPNameLength.h"
+#include "TurboMCPPinLiteral.h"
+#include "TurboMCPValueFixture.h"
 #include "UObject/UObjectGlobals.h"
 
 // The literals that the pin default tool, Patch and Append write.
@@ -465,6 +469,102 @@ bool FTurboMCPTextLimitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Append preview refuses a long text"), AppendPreview(F, Text).Contains(Limit));
 	TestTrue(TEXT("Append refuses a long text"), Append(F, Text).Contains(Limit));
 	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	return !HasAnyErrors();
+}
+
+// The schema accepts each text for a struct pin, and the compiler ignores a member that it cannot read.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructLiteralTest, "TurboMCP.GraphLiterals.StructValues",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructLiteralTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("StructValues"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CustomEvent* Event = F.AddEvent(TEXT("Start"));
+	UK2Node_CallFunction* Print = F.AddPrint();
+	UK2Node_CallFunction* Normal = F.AddCall(UKismetMathLibrary::StaticClass(), TEXT("Normal2D"));
+	UK2Node_CallFunction* Sound = F.AddCall(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"));
+	UEdGraphPin* Pin = Normal->FindPin(TEXT("A"));
+	if (!TestTrue(TEXT("Fixture linked"), Pin != nullptr && F.Link(Event, TEXT("then"), Print, TEXT("execute")))) return false;
+	const TCHAR* const Good = TEXT("(X=1.5,Y=2)");
+	const TCHAR* const Unknown = TEXT("(X=1,Q=2)");
+	const TCHAR* const NotNumber = TEXT("(X=1,Y=abc)");
+	const FString NoField = TEXT("has no field Q");
+	auto AppendText = [&F](const TCHAR* Value)
+	{
+		return FString::Printf(TEXT("(\"Function|/Script/Engine.KismetMathLibrary:Normal2D\" ; label Added\n A \"%s\"\n)\n"), Value);
+	};
+
+	TestTrue(TEXT("Pin default accepts"), SetPin(F, Normal, TEXT("A"), Good).StartsWith(TEXT("changed:")) && Pin->DefaultValue == Good);
+	const FString Before = F.State();
+	TestTrue(TEXT("Pin default refuses an unknown member"), SetPin(F, Normal, TEXT("A"), Unknown).Contains(NoField));
+	TestTrue(TEXT("Pin default refuses a bad member"), SetPin(F, Normal, TEXT("A"), NotNumber).Contains(TEXT("is not a number")));
+	TestTrue(TEXT("Patch refuses"), Patch(F, Form(F, Normal, FString::Printf(TEXT(" A \"%s\""), Unknown))).Contains(NoField));
+	TestTrue(TEXT("Append preview refuses"), AppendPreview(F, AppendText(Unknown)).Contains(NoField));
+	TestTrue(TEXT("Append refuses"), Append(F, AppendText(Unknown)).Contains(NoField));
+	const FString Document = UTurboMCPReadToolset::ReadTurboMCPGraphLoad(F.Asset(), F.Graph->GetName(), TEXT("edit"), TEXT("bodies"), 0, 24000);
+	if (!TestTrue(TEXT("The document has the value"), Document.Contains(Good))) AddInfo(Document);
+	const FString Replace = UTurboMCPPreviewToolset::PreviewTurboMCPGraphReplace(F.Asset(), F.Graph->GetName(), Document.Replace(Good, Unknown));
+	if (!TestTrue(TEXT("Replace refuses"), Replace.Contains(NoField))) AddInfo(Replace);
+	TestEqual(TEXT("The refusals change nothing"), F.State(), Before);
+	TestTrue(TEXT("Patch accepts"), Patch(F, Form(F, Normal, TEXT(" A \"(X=3,Y=4)\""))).StartsWith(TEXT("changed:")));
+	TestTrue(TEXT("Append accepts"), Append(F, AppendText(Good)).StartsWith(TEXT("changed:")));
+
+	// A pin can have such a text from before. The text stays legal while it does not change.
+	Pin = Normal->FindPin(TEXT("A"));
+	Pin->DefaultValue = Unknown;
+	TestTrue(TEXT("The present text is not a new value"), SetPin(F, Normal, TEXT("A"), Unknown).StartsWith(TEXT("unchanged:")) );
+	const FString Kept = Patch(F, Form(F, Normal, FString::Printf(TEXT(" A \"%s\""), Unknown)) + Form(F, Print, TEXT(" InString \"other\"")));
+	if (!TestTrue(TEXT("Patch keeps the present text"), Kept.StartsWith(TEXT("changed:")))) AddInfo(Kept);
+
+	// The shared reader of the four tools. The compiler reads each of these forms.
+	UEdGraphPin* Values = Print->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, FTurboMCPNameValues::StaticStruct(), TEXT("Values"));
+	const FString Long = FString::ChrN(1100, TEXT('a'));
+	TurboMCPPinLiteral::FValue Value;
+	FString Error;
+	auto Parse = [&](const UEdGraphPin& Target, const FString& Text, bool bKeepTextIdentity = false)
+	{
+		return TurboMCPPinLiteral::Parse(*F.Schema, Target, Text, Value, Error, bKeepTextIdentity);
+	};
+	for (const FString& Text : {FString(TEXT("(Title=NSLOCTEXT(\"Space\",\"Key\",\"Some text\"),Tag=\"b\")")), FString(TEXT("()")), FString(),
+		TEXT("(Label=\"") + Long + TEXT("\",Lines[0]=\"") + Long + TEXT("\")"), FString(TEXT("(Path=\"/Game/TurboMCPMissing/Missing.Missing\",List=(\"a\",\"b\"))"))})
+		for (const bool bKeep : {false, true})
+			if (!TestTrue(TEXT("Accepted and kept exactly: ") + Text.Left(60), Parse(*Values, Text, bKeep) && Value.String.Equals(Text, ESearchCase::CaseSensitive))) AddInfo(Error);
+
+	// Structs that read their own syntax, and a gameplay tag that the project does not declare.
+	const TPair<const TCHAR*, const TCHAR*> Forms[] = {
+		{TEXT("/Script/InputCore.Key"), TEXT("SpaceBar")},
+		{TEXT("/Script/CoreUObject.Color"), TEXT("(R=1,G=2,B=3,A=4)")},
+		{TEXT("/Script/CoreUObject.IntPoint"), TEXT("(X=1,Y=-2)")},
+		{TEXT("/Script/CoreUObject.Guid"), TEXT("0123456789ABCDEF0123456789ABCDEF")},
+		{TEXT("/Script/CoreUObject.DateTime"), TEXT("2026.01.02-03.04.05")},
+		{TEXT("/Script/CoreUObject.SoftObjectPath"), TEXT("/Game/TurboMCPMissing/Missing.Missing")},
+		{TEXT("/Script/CoreUObject.PrimaryAssetId"), TEXT("Map:Entry")},
+		{TEXT("/Script/SlateCore.SlateColor"), TEXT("(SpecifiedColor=(R=1,G=0,B=0,A=1))")},
+		{TEXT("/Script/GameplayTags.GameplayTag"), TEXT("(TagName=\"TurboMCP.Not.Declared\")")},
+		{TEXT("/Script/Engine.DataTableRowHandle"), TEXT("(DataTable=None,RowName=\"Row\")")}};
+	for (const TPair<const TCHAR*, const TCHAR*>& Form : Forms)
+	{
+		UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, Form.Key);
+		if (!TestNotNull(Form.Key, Struct)) continue;
+		UEdGraphPin* Own = Print->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, Struct, TEXT("Own"));
+		if (!TestTrue(FString(TEXT("Accepted: ")) + Form.Key, Parse(*Own, Form.Value))) AddInfo(Error);
+		Print->RemovePin(Own);
+	}
+
+	// Each of these names stops the editor, some of them only at the next compile.
+	const FString Limit = TurboMCPNameLength::Limit();
+	TestTrue(TEXT("Long name in a struct"), !Parse(*Values, TEXT("(Tag=\"") + Long + TEXT("\")")) && Error.Contains(Limit));
+	UEdGraphPin* Names = Print->CreatePin(EGPD_Input, F.Type(UEdGraphSchema_K2::PC_Name, nullptr, EPinContainerType::Array), TEXT("NameList"));
+	TestTrue(TEXT("Long name in a container"), !Parse(*Names, TEXT("(\"") + Long + TEXT("\")")) && Error.Contains(Limit));
+	UEdGraphPin* Text = Print->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Text, TEXT("Title"));
+	TestTrue(TEXT("Long string table name"), !Parse(*Text, TEXT("LOCTABLE(\"") + Long + TEXT("\",\"Key\")")) && Error.Contains(Limit));
+	TestTrue(TEXT("Long text"), Parse(*Text, Long) && Value.Text.ToString() == Long);
+	TestTrue(TEXT("Long string"), Parse(*Print->FindPinChecked(TEXT("InString")), Long) && Value.String == Long);
+	for (UEdGraphPin* Added : {Values, Names, Text}) Print->RemovePin(Added);
+	// Append reads the value of an existing node only to compare it.
+	const FString Existing = AppendPreview(F, Form(F, Sound, TEXT(" Sound \"/Game/") + Long + TEXT("\"")) + AppendText(Good));
+	TestTrue(TEXT("Append refuses a long path on an existing node"), Existing.Contains(TEXT("Append does not support a new value")));
 	return !HasAnyErrors();
 }
 

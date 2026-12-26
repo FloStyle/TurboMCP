@@ -28,6 +28,7 @@
 #include "UObject/UnrealType.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPDataTableRows.h"
 #include "TurboMCPResult.h"
 
@@ -359,14 +360,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 					for (int32 Element = 0; Element < Column->ArrayDim; ++Element)
 					{
 						if (Element) Value += TEXT(", ");
-						// ExportText_InContainer can suppress zero/default values and
-                            // return false without an error. Readers need the actual
-                            // value, including zero and None, so export it directly.
+						// Readers copy this text to another row, so it has each value, also zero and None.
                             const void* ValueAddress = Column->ContainerPtrToValuePtr<void>(*Row, Element);
                             const FTextProperty* TextProperty = CastField<FTextProperty>(Column);
                             if (TextStyle == TEXT("display") && TextProperty)
                                 Value += TextProperty->GetPropertyValue(ValueAddress).ToString();
-                            else Column->ExportTextItem_Direct(Value, ValueAddress, nullptr, Table, PPF_None);
+                            else Value += TurboMCPDataAssetValues::ExportValue(Column, ValueAddress, Table);
 					}
 				}
 				else Value = TEXT("<missing row storage>");

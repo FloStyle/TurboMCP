@@ -171,9 +171,7 @@ namespace
 	/** The engine's text for one field value. */
 	FString FieldText(const FProperty* Property, const void* Value)
 	{
-		FString Text;
-		Property->ExportTextItem_Direct(Text, Value, nullptr, nullptr, CopyFlags);
-		return Text;
+		return TurboMCPDataAssetValues::ExportValue(Property, Value, nullptr, CopyFlags);
 	}
 
 	/**

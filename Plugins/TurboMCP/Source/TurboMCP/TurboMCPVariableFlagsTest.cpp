@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/Guid.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPVarsAdd.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
@@ -23,24 +23,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableFlagsTest,
 
 bool FTurboMCPVariableFlagsTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Leaf = TEXT("BP_VariableFlags_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*(TEXT("/Temp/TurboMCP/") + Leaf));
     Package->SetFlags(RF_Transient);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
         AActor::StaticClass(), Package, FName(*Leaf), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("VariableFlagsTest"));
-    ON_SCOPE_EXIT
-    {
-        if (Blueprint)
-        {
-            if (Blueprint->GeneratedClass) Blueprint->GeneratedClass->MarkAsGarbage();
-            if (Blueprint->SkeletonGeneratedClass) Blueprint->SkeletonGeneratedClass->MarkAsGarbage();
-            Blueprint->ClearFlags(RF_Standalone);
-            Blueprint->MarkAsGarbage();
-        }
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
     if (!TestNotNull(TEXT("Disposable Blueprint"), Blueprint)) return false;
     Blueprint->SetFlags(RF_Transient);
     FTurboMCPVarsAdd::FPlan Plan;
@@ -102,13 +91,6 @@ bool FTurboMCPVariableFlagsTest::RunTest(const FString& Parameters)
         UBlueprint* Reader = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), ReaderPackage, FName(*ReaderLeaf), BPTYPE_Normal,
             UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("VariableFlagsTest"));
         if (!TestNotNull(TEXT("External Blueprint"), Reader)) return false;
-        ON_SCOPE_EXIT
-        {
-            Reader->ClearFlags(RF_Standalone | RF_Public);
-            Reader->MarkAsGarbage();
-            ReaderPackage->SetDirtyFlag(false);
-            ReaderPackage->MarkAsGarbage();
-        };
         FEdGraphPinType Integer, Object;
         Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
         Object.PinCategory = UEdGraphSchema_K2::PC_Object;

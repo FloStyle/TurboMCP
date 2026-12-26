@@ -3,6 +3,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetSafetyFixture.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Dom/JsonObject.h"
 #include "EdGraphSchema_K2.h"
@@ -13,7 +14,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "InputAction.h"
@@ -184,9 +184,6 @@ void CheckPagedProperties(FAutomationTestBase& Test, UPackage* Package, UTurboMC
     Test.TestTrue(TEXT("Asset selector limit remains bounded"), FRead::ReadTurboMCPDataAssetProperty(
         FString::Join(TooManyAssets, TEXT("|")), TEXT("Numbers"), TEXT("values")).StartsWith(TEXT("refused:")));
     Test.TestFalse(TEXT("Batch reads leave the package clean"), Package->IsDirty());
-    for (const auto& Item : BatchAssets)
-        Item->MarkAsGarbage();
-    Second->MarkAsGarbage();
 }
 
 void CheckBlueprintDefaults(FAutomationTestBase& Test, UPackage* Package)
@@ -195,11 +192,6 @@ void CheckBlueprintDefaults(FAutomationTestBase& Test, UPackage* Package)
         TEXT("BP_ReaderDefaults"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
     if (!Test.TestNotNull(TEXT("Blueprint defaults fixture"), Blueprint.Get()))
         return;
-    ON_SCOPE_EXIT
-    {
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-    };
     FEdGraphPinType Type;
     Type.PinCategory = UEdGraphSchema_K2::PC_Int;
     if (!Test.TestTrue(TEXT("Blueprint defaults variable created"),
@@ -238,6 +230,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataAssetToolsTest,
 
 bool FTurboMCPDataAssetToolsTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DataAssetTools_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     TStrongObjectPtr<UTurboMCPDataAssetSafetyFixture> Asset(NewObject<UTurboMCPDataAssetSafetyFixture>(Package, TEXT("Fixture"), RF_Transient));
     TStrongObjectPtr<UTurboMCPDataAssetSafetyFixture> KeyA(NewObject<UTurboMCPDataAssetSafetyFixture>());
@@ -482,10 +475,7 @@ bool FTurboMCPDataAssetToolsTest::RunTest(const FString& Parameters)
         Path, TEXT("Numbers"), TEXT("array_insert"), TEXT("1"), TEXT("0x2A"), BeforeInvalid);
     TestTrue(TEXT("Hexadecimal integer remains valid in preview"), HexPreview.StartsWith(TEXT("preview:")));
     TestTrue(TEXT("Hexadecimal preview preserves revision and clean state"), NumberRevision() == BeforeInvalid && !Package->IsDirty());
-    Context->MarkAsGarbage();
-    Action->MarkAsGarbage();
     Package->SetDirtyFlag(false);
-    Asset->MarkAsGarbage();
     CheckBlueprintDefaults(*this, Package);
     return true;
 }

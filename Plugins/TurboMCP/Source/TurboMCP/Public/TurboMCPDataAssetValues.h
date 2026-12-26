@@ -29,6 +29,12 @@ private:
     void* Data;
 };
 
+/** Property text that gives an equal value when ImportValue reads it over another value, with the same PortFlags.
+ * It names each struct member, also a zero, because the import keeps a member without a name. An array element or a
+ * map value omits a struct default, and an unbound delegate has no text. Numbers have the precision of the engine text.
+ */
+FString ExportValue(const FProperty* Property, const void* Value, UObject* Owner, int32 PortFlags = 0);
+
 /** ImportValue for a scalar or a value struct only. Object references use ResolveReference instead.
  * Refusal may alter temporary storage, but never touches live property memory.
  */
@@ -50,6 +56,13 @@ bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary,
  */
 bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error,
     int32 PortFlags = 0, TArray<FString>* Notes = nullptr);
+
+/** Empty when the engine importer can read Text without an engine name that is too long, otherwise the reason.
+ * Call it before each engine function that imports client text into Property. A short text is always safe.
+ * A string has no limit. Any other long value must pass ImportValue, because only the import of each part alone shows
+ * what becomes a name. So a long value with another error is refused too, and a named object can load.
+ */
+FString LongTextIssue(const FProperty* Property, const FString& Text, UObject* Owner);
 
 /** True when a write of B over A changes nothing, or changes only what the undo cannot revert.
  * FProperty::Identical ignores the letter case of FString and FName. Another letter case of a string is a change.

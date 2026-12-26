@@ -22,6 +22,7 @@ Revision 3. These contracts define required behavior for the first release. They
 - [ARC14 — Local trust and logging](#arc14--local-trust-and-logging)
 - [ARC15 — Repository workflow and release authority](#arc15--repository-workflow-and-release-authority)
 - [ARC16 — Decisions taken after the first run](#arc16--decisions-taken-after-the-first-run)
+- [ARC17 — Length of client text that becomes a name](#arc17--length-of-client-text-that-becomes-a-name)
 
 ## Authority and scope
 
@@ -498,6 +499,28 @@ that would have decided the outcome.
 The first run narrowed ARC04 to diagnostics whose text named the edited graph, and reported `compile=passed` while
 six diagnostics in the same asset were excluded. The cause was a discarded baseline in the same block. Both are
 repaired; the rule is restored to package-wide identity and multiplicity.
+
+## ARC17 — Length of client text that becomes a name
+
+Unreal stops the editor when text of 1024 or more characters becomes an `FName`.
+Object lookups, soft paths and the text importers also make names.
+A client text that becomes a name MUST pass one of these four places before the engine reads it.
+The limit is 896 characters (`TurboMCPNameLength::MaxLength`). A shorter text is always safe.
+
+| Client text | Protecting place | What it checks |
+|---|---|---|
+| Tool arguments | `TurboMCPNameLength::CheckArguments`, at the tool entry and in the bulk export | One name, or each name of a list. Its table states what each argument holds. An argument that is not in the table is one name. |
+| JSON and graph text | The same function | Each key and string of a JSON argument, or only the keys when the values are free text. Each type ID, node ID, label, pin name and directive of graph text. |
+| Property text | `TurboMCPDataAssetValues::ImportValue`, and `LongTextIssue` before another engine import | Each part of the value alone, with the property type. |
+| Pin literals | `TurboMCPPinLiteral::Parse` | The complete literal of a name, an object or an enum. The property text of a struct or a container. |
+
+A string or display text has no limit in these places, also inside a struct, a container or graph text.
+A tool that reads names from a free text argument checks each name itself with `TurboMCPNameLength::Fits`.
+The table in `TurboMCPNameLength.cpp` lists the free text arguments.
+
+Two tests keep the places complete. `TurboMCP.Members.ArgumentLength` fails for an argument without a class, and for a
+list in the help text that the check reads as one name. `Tools/test-client-imports.py` fails for an engine import
+call in a file that has no length check.
 
 ## Owner-authorized daily source publication (2026-11-16)
 

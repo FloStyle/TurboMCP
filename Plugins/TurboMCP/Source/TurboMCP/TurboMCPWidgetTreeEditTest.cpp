@@ -32,6 +32,7 @@
 #include "PlayInEditorDataTypes.h"
 #include "ScopedTransaction.h"
 #include "TurboMCPWidgetTreeEditFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "WidgetBlueprint.h"
@@ -49,6 +50,7 @@ namespace TurboMCPWidgetTreeEditTest
 	/** A disposable, unsaved Widget Blueprint with a vertical box root. The destructor discards it. */
 	struct FFixture
 	{
+		FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
 		UPackage* Package = nullptr;
 		UWidgetBlueprint* BP = nullptr;
 		UVerticalBox* Root = nullptr;
@@ -67,16 +69,6 @@ namespace TurboMCPWidgetTreeEditTest
 		}
 		FFixture(const FFixture&) = delete;
 		FFixture& operator=(const FFixture&) = delete;
-		~FFixture()
-		{
-			if (BP != nullptr)
-			{
-				BP->ClearFlags(RF_Public | RF_Standalone);
-				BP->MarkAsGarbage();
-			}
-			Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-			Package->MarkAsGarbage();
-		}
 
 		template <typename WidgetT>
 		WidgetT* Place(const TCHAR* Name, bool bVariable, UClass* Class = WidgetT::StaticClass())
@@ -161,6 +153,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditLoadTest,
 	"TurboMCP.WidgetTreeEdit.ScanLoadsCompiled", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditLoadTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	// A scan tool loads the asset for the whole session. The next play session uses that object.
 	// So the load must compile the asset: a scan must never pass LOAD_DisableCompileOnLoad.
 	for (const bool bInventory : {true, false})
@@ -222,6 +215,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditStyleTest,
 	"TurboMCP.WidgetTreeEdit.StyleChildren", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditStyleTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	// CommonUI is enabled in TestProject. It is not a dependency of the plugin.
 	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
 	UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
@@ -289,14 +283,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditStyleTextTest,
 	"TurboMCP.WidgetTreeEdit.StyleText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditStyleTextTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
 	UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
 	if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/StyleText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-	ON_SCOPE_EXIT
-	{
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-	};
 	UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, Package, TEXT("BS_Text"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("StyleTextTest"));
 	FEdGraphPinType PinType;
 	PinType.PinCategory = UEdGraphSchema_K2::PC_String;

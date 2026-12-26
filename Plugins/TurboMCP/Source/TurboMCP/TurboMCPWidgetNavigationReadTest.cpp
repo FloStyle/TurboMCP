@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPWidgetTreeSync.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/UserWidget.h"
@@ -12,7 +13,6 @@
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
@@ -22,6 +22,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetNavigationReadTest, "TurboMCP.Wi
 
 bool FTurboMCPWidgetNavigationReadTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("WBP_NavRead_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString PackageName = TEXT("/Game/Tests/") + Name;
     UPackage* Package = CreatePackage(*PackageName);
@@ -32,13 +33,6 @@ bool FTurboMCPWidgetNavigationReadTest::RunTest(const FString& Parameters)
         AddError(TEXT("Could not create the isolated Widget Blueprint fixture."));
         return false;
     }
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-    };
 
     UCanvasPanel* Root = CastChecked<UCanvasPanel>(Blueprint->WidgetTree->RootWidget);
     UButton* Button = Blueprint->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ConfirmButton"));

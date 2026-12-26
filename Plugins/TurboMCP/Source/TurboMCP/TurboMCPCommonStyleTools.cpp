@@ -58,7 +58,7 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     UObject* Defaults=BP->GeneratedClass->GetDefaultObject();
     const FString Header=TEXT("asset: ")+BP->GetPathName()+TEXT("\nsource: compiled shared style defaults; not a live widget");
     const FString Limits=TEXT("\nShared asset: all buttons using this style may be affected. No compile, save or runtime refresh is performed. Read back, compile and recreate/refresh affected widgets to inspect the result. Edit conditions such as bSingleMaterial and color-use rules still determine which values are visible.");
-    auto Export=[Defaults](const FProperty* P,const void* V){FString Text;P->ExportTextItem_Direct(Text,V,nullptr,Defaults,PPF_None);return Text;};
+    auto Export=[Defaults](const FProperty* P,const void* V){return TurboMCPDataAssetValues::ExportValue(P,V,Defaults);};
     if (Path.IsEmpty())
     {
         if (Input) return TEXT("error: Property is required for a style preview/edit. Empty never means all fields.");

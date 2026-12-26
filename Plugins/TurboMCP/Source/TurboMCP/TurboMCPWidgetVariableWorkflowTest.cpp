@@ -26,12 +26,14 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 // Disposable designer setup is a prerequisite, not widget-authoring tool evidence.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetVariableWorkflowTest,
     "TurboMCP.Workflow.WidgetVariable", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetVariableWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix=FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetVariable_")+Suffix));
     FString Transcript;

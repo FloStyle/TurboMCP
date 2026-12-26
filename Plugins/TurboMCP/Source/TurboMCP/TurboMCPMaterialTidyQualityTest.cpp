@@ -1,9 +1,9 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPMaterialTidy.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -33,8 +33,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialTidyQualityTest,
     "TurboMCP.Material.TidyQuality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialTidyQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/TidyQuality_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_Labels"), RF_Public | RF_Standalone | RF_Transactional);
     auto* Value = NewObject<UMaterialExpressionVectorParameter>(Material, NAME_None, RF_Transactional);
     Value->MaterialExpressionGuid = FGuid::NewGuid();

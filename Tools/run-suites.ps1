@@ -98,7 +98,8 @@ $StartEditor = Join-Path $PSScriptRoot 'start-editor.ps1'
 # ---------------------------------------------------------------------------------------------
 . (Join-Path $PSScriptRoot 'ownership.ps1')
 . (Join-Path $PSScriptRoot 'common.ps1')
-$EnginePath = try { Resolve-TurboMCPEngine -Project (Get-TurboMCPProject -RepoRoot $Repo) } catch { '' }
+$ProjectPath = Get-TurboMCPProject -RepoRoot $Repo
+$EnginePath = try { Resolve-TurboMCPEngine -Project $ProjectPath } catch { '' }
 
 # The deadline of each suite is `timeout_seconds` of Tests/catalog.json. This value applies to a suite without a row.
 $script:DefaultSuiteTimeoutSeconds = 600
@@ -248,8 +249,7 @@ function Start-EditorAndWait {
     # the absence and the failure set moves with the race rather than with the code. ONE LINE OF OUTPUT DECIDES
     # BETWEEN "the restart failed" AND "the reuse path is at fault".
     if ($healthy -match '^PASS') {
-        $script:EditorPid = @(Get-Process -Name UnrealEditor -ErrorAction SilentlyContinue |
-            Sort-Object StartTime -Descending | Select-Object -First 1 | ForEach-Object { $_.Id })[0]
+        $script:EditorPid = Get-TurboMCPSingleOwnedEditorId -Project $ProjectPath -Engine $EnginePath
         Write-Host "  [editor] REUSED a healthy editor (PID $script:EditorPid)"
         return $true
     }
@@ -285,7 +285,6 @@ function Start-EditorAndWait {
         }
     } finally { $env:TURBOMCP_RUNNER_ALLOW_STOP = $oldAllowStop }
     Start-Sleep -Seconds 2
-    $launchTime = Get-Date
     # Keep editor work at low priority. Render-dependent suites need a real RHI.
     $oldStartingEditor = $env:TURBOMCP_RUNNER_STARTING_EDITOR
     $env:TURBOMCP_RUNNER_STARTING_EDITOR = '1'
@@ -301,15 +300,13 @@ function Start-EditorAndWait {
     finally { $env:TURBOMCP_RUNNER_STARTING_EDITOR = $oldStartingEditor }
     $retryDeadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $retryDeadline) {
-        $fresh = Get-Process -Name UnrealEditor -ErrorAction SilentlyContinue |
-            Where-Object { $_.StartTime -ge $launchTime.AddSeconds(-2) }
-        if ($fresh) {
+        if (Test-TurboMCPAnyOwnedEditorRunning -Project $ProjectPath -Engine $EnginePath) {
             $probe = & python (Join-Path $PSScriptRoot 'check-mcp-server.py') 2>&1
-    if ($probe -match '^PASS') {
-        $script:EditorPid = $fresh.Id
-        Write-Host "  [editor] STARTED a fresh editor (PID $script:EditorPid)"
-        return $true
-    }
+            if ($probe -match '^PASS') {
+                $script:EditorPid = Get-TurboMCPSingleOwnedEditorId -Project $ProjectPath -Engine $EnginePath
+                Write-Host "  [editor] STARTED a fresh editor (PID $script:EditorPid)"
+                return $true
+            }
         }
         Start-Sleep -Seconds 3
     }
@@ -336,10 +333,9 @@ function Stop-Editor {
 
     # The wait is on processes this runner owns, re-derived from the editor's command line, so a foreign
     # encoder or commandlet never makes this loop fail.
-    $projectPath = Get-TurboMCPProject -RepoRoot $Repo
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline) {
-        if (-not (Test-TurboMCPAnyOwnedEditorRunning -Project $projectPath -Engine $EnginePath)) { return }
+        if (-not (Test-TurboMCPAnyOwnedEditorRunning -Project $ProjectPath -Engine $EnginePath)) { return }
         Start-Sleep -Seconds 1
     }
     throw 'this project''s editor-related process(es) are still alive after 30s'
@@ -633,8 +629,7 @@ $env:TURBOMCP_FIXTURE_TEMP = $tempRoot
 $editorReady = $false
 if ($NeedsEditor.Count -gt 0) {
     if ($initialEditorHealthy -and $Static.Count -eq 0) {
-        $script:EditorPid = @(Get-Process -Name UnrealEditor -ErrorAction SilentlyContinue |
-            Sort-Object StartTime -Descending | Select-Object -First 1 | ForEach-Object { $_.Id })[0]
+        $script:EditorPid = Get-TurboMCPSingleOwnedEditorId -Project $ProjectPath -Engine $EnginePath
         Write-Host "  [editor] REUSED a healthy editor (PID $script:EditorPid)"
         $editorReady = $true
     } else {
