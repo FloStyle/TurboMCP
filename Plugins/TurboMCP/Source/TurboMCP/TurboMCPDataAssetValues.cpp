@@ -495,8 +495,17 @@ private:
             FValue Scratch(Property);
             FImportMessages Ignored;
             const TCHAR* Cursor = *Text;
-            if (!Struct->GetCppStructOps()->ImportTextItem(Cursor, Scratch.Get(), PortFlags, Owner, &Ignored)
-                || Struct->GetFName() == TEXT("GameplayTag") || Struct->GetFName() == TEXT("GameplayTagContainer"))
+            const bool bRead = Struct->GetCppStructOps()->ImportTextItem(Cursor, Scratch.Get(), PortFlags, Owner, &Ignored);
+            if (bRead && Struct->GetFName() == TEXT("GameplayTag"))
+            {
+                // A tag redirect of the project gives another name than the text. A redirect to no tag loses the value.
+                const FValue NoTag(Property);
+                const int32 ProblemsBefore = Problems.Num();
+                Fields(Struct, Text, Path, PortFlags, Property->Identical(Scratch.Get(), NoTag.Get(), PPF_None) ? Imported : nullptr, Depth);
+                if (Problems.Num() == ProblemsBefore) Leaf(Property, Text, Path, PortFlags, Imported);
+                return;
+            }
+            if (!bRead || Struct->GetFName() == TEXT("GameplayTagContainer"))
             {
                 Fields(Struct, Text, Path, PortFlags, Imported, Depth);
                 return;
