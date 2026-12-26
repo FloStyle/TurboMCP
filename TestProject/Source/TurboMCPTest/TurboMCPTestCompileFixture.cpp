@@ -8,8 +8,8 @@
 #include "TurboMCPTestCompileFixture.h"
 
 #include "Engine/Blueprint.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTLS.h"
-#include "Kismet2/CompilerResultsLog.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -20,6 +20,7 @@
 #include "BlueprintCompilationManager.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/UObjectGlobals.h"
 #endif
@@ -30,7 +31,7 @@ int32 UTurboMCPTestCompileFixture::EnsureCount = 0;
 int32 UTurboMCPTestCompileFixture::EnsureLogCount = 0;
 FString UTurboMCPTestCompileFixture::EnsureLogText;
 FString UTurboMCPTestCompileFixture::EnsureLogVerbs;
-FString UTurboMCPTestCompileFixture::LastEnsureMessage;
+FString UTurboMCPTestCompileFixture::EnsureMessages;
 TWeakObjectPtr<UBlueprint> UTurboMCPTestCompileFixture::QueuedTarget = nullptr;
 
 void FTurboMCPTestCompileLogDevice::Serialize(
@@ -60,21 +61,8 @@ void FTurboMCPTestCompileLogDevice::Serialize(
 		bFirstCallInGameThread = IsInGameThread();
 	}
 
-	// *** NO THREAD FILTER, AND THAT IS A MEASURED DECISION WITH A MEASURED SURPRISE UNDER IT. ***
-	//
-	// The first version copied `FTurboMCPLogCapture`'s rule - record only the creating thread's messages - and
-	// then, when that recorded nothing, asked `IsInGameThread()` instead. BOTH FILTERS THREW AWAY THE WHOLE
-	// COMPILE WINDOW, and the device's own counters are what said so: `deviceSaw=83 (offThread=83)`, every
-	// single call rejected, while the engine's line was plainly in the editor's log.
-	//
-	// WHAT THAT MEANS: **`GLog` HANDS A LOG CALL TO ITS DEVICES FROM A THREAD THAT IS NEITHER THE CALLER NOR
-	// THE GAME THREAD.** That is worth recording rather than working around, because `FTurboMCPLogCapture`
-	// applies exactly this rule (`TurboMCPLogCapture.cpp:62-68`) and therefore CANNOT SEE AN ENGINE'S LINE
-	// raised during a compile - which is the very message `T04` is about, and which the commit before this
-	// one claimed the capture would now report. The claim was wrong about the mechanism.
-	//
-	// SO THE SPAN IS THE ATTRIBUTION HERE, not the thread: the device is attached for exactly one compile and
-	// removed immediately after it, so what it counts is what happened during that compile.
+	// This device is buffered, so the log thread delivers each line. An unbuffered device receives each line on the
+	// thread that logs it. The device is attached for one compile only, so the span attributes a line, not the thread.
 	if (!bIsWarning && !bIsError)
 	{
 		return;
@@ -144,7 +132,7 @@ FString UTurboMCPTestCompileFixture::CompileWithQueuedRequest(
 	EnsureLogCount = 0;
 	EnsureLogText.Reset();
 	EnsureLogVerbs.Reset();
-	LastEnsureMessage.Reset();
+	EnsureMessages.Reset();
 	QueuedTarget = ToQueue;
 
 	// THE DEVICE IS ATTACHED FOR THE COMPILE AND REMOVED AFTER IT, which is the same span semantics
@@ -200,8 +188,8 @@ FString UTurboMCPTestCompileFixture::CompileWithQueuedRequest(
 		[](const FEnsureHandlerArgs& Args)
 		{
 			++EnsureCount;
-			LastEnsureMessage = Args.Message != nullptr ? FString(Args.Message) : FString();
-			LastEnsureMessage.ReplaceInline(TEXT("\n"), TEXT(" | "));
+			EnsureMessages += FString::Printf(TEXT("[%s]"), Args.Message != nullptr ? Args.Message : TEXT(""))
+				.Replace(TEXT("\r"), TEXT("")).Replace(TEXT("\n"), TEXT(" | "));
 
 			// *** THE HANDLER RETURNS FALSE, SO THE ENGINE WRITES ITS OWN LINE - AND THAT IS THE POINT. ***
 			// Returning true here would SKIP the engine's `UE_LOGFMT`, so no line would reach the log at all
@@ -209,11 +197,12 @@ FString UTurboMCPTestCompileFixture::CompileWithQueuedRequest(
 			// fixture reported `engineLog=0 [ ]`, which is not evidence about `T04` - it is evidence that the
 			// fixture suppressed the very line the task is about. Letting the engine write means the level is
 			// the ENGINE's (`Error` when `GEnsuresAreErrors` is set, `Warning` otherwise) and the suite outside
-			// can read it. The test around this fixture therefore declares the engine's two lines as expected,
-			// because an `Error` line raised inside a test is otherwise a test failure.
+			// can read it.
 			return false;
 		});
 
+	// `ensureMsgf` fires one time per session. The reset lets this fixture run again in the same editor.
+	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("core.ResetEnsureState"), *GLog, nullptr);
 	FKismetEditorUtilities::CompileBlueprint(Target, EBlueprintCompileOptions::None, &Results);
 
 	// THE HANDLER IS PUT BACK WHATEVER THE COMPILE DID, because a leftover handler would silently swallow a
@@ -228,6 +217,8 @@ FString UTurboMCPTestCompileFixture::CompileWithQueuedRequest(
 
 	GEditor->OnBlueprintPreCompile().Remove(Handle);
 	bHookArmed = false;
+	// The engine leaves the refused request in its queue, and the next compile then raises another ensure.
+	FBlueprintCompilationManager::FlushCompilationQueueAndReinstance();
 
 	// THE ANSWER SAYS WHETHER THE CONDITION WAS EVEN BUILT, because a suite that measured nothing would
 	// otherwise look exactly like a suite that measured silence. `queuedFromHook` is the number of compile
@@ -238,11 +229,11 @@ FString UTurboMCPTestCompileFixture::CompileWithQueuedRequest(
 	// engine's lines arrived at a severity the capture records, WITH THE SEVERITY THE ENGINE USED.
 	return FString::Printf(
 		TEXT("fixture: compiled %s (%d compiler message(s); %d warning(s), %d error(s) from the compiler); ")
-		TEXT("queuedFromHook=%d; queuedTarget=%s; ensures=%d; engineLog=%d [%s]; deviceSaw=%d; firstCall owner=%u this=%u inGame=%s"),
+		TEXT("queuedFromHook=%d; queuedTarget=%s; ensures=%d; engineLog=%d [%s]; deviceSaw=%d; firstCall owner=%u this=%u inGame=%s; ensureText=%s"),
 		*Target->GetName(), Results.Messages.Num(), Results.NumWarnings, Results.NumErrors,
 		HookFireCount, *QueuePath, EnsureCount, EnsureLogCount, *EnsureLogVerbs,
 		Device.CallsSeen, Device.FirstCallOwnerId, Device.FirstCallThisId,
-		Device.bFirstCallInGameThread ? TEXT("yes") : TEXT("no"));
+		Device.bFirstCallInGameThread ? TEXT("yes") : TEXT("no"), *EnsureMessages);
 #endif
 }
 
@@ -282,9 +273,6 @@ bool UTurboMCPTestCompileFixture::ProbeWhetherDeliveryFollowsTheCaller()
 	GLog->Flush();
 	GLog->RemoveOutputDevice(&Probe);
 
-	// THE PROBE'S OWN LINE IS LOGGED AT `Log` AND THEREFORE IGNORED BY THE DEVICE ABOVE, which counts every
-	// call regardless of severity - so a count above zero means the call reached a device attached in this
-	// same callstack, on this same thread.
 	return Probe.Count > 0;
 }
 

@@ -14,6 +14,7 @@ session = Session()
 session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 failures = []
+blocked = ""
 for name, evidence_name in (("TurboMCP.Workflow.PlayClients", "play-clients.txt"),
                             ("TurboMCP.Workflow.SplitScreen", "split-screen.txt")):
     evidence = folder / evidence_name
@@ -36,9 +37,14 @@ for name in ("TurboMCP.Workflow.SlateVisibility", "TurboMCP.Workflow.FocusGuard"
     answer = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(answer)
     try:
-        support["parse_run_tests_report"](answer, name)
+        entry, _ = support["parse_run_tests_report"](answer, name)
+        if name.endswith("FocusGuard") and entry["warnings"]:
+            blocked = entry["warnings"][0]
     except (RuntimeError, ValueError) as error:
         failures.append("%s: %s" % (name, error))
 if failures:
     raise RuntimeError("; ".join(failures))
+if blocked:
+    print("RESULT: BLOCKED (%s)" % blocked)
+    raise SystemExit(3)
 print("RESULT: PASS")

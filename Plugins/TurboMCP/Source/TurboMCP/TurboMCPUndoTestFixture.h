@@ -14,13 +14,14 @@
 #include "Misc/AutomationTest.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 /**
  * Owns disposable assets and proves that one edit is one undo step (ARC05).
- * The destructor empties the undo history of the editor and proves that no asset stays loaded for the next test.
+ * The destructor releases the assets and proves with a collection that no asset stays loaded for the next test.
  */
 struct FTurboMCPUndoTestFixture
 {
@@ -28,6 +29,7 @@ struct FTurboMCPUndoTestFixture
 	using FCompare = TFunction<FString()>;
 	using FCapture = TFunction<FCompare()>;
 
+	TOptional<FTurboMCPTestAssets> TestAssets{InPlace};
 	FAutomationTestBase& Test;
 	UTransBuffer* const Buffer;
 	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
@@ -46,17 +48,9 @@ struct FTurboMCPUndoTestFixture
 		Released.Reserve(Assets.Num());
 		for (UObject* const Asset : Assets)
 		{
-			FAssetRegistryModule::AssetDeleted(Asset);
-			Asset->ClearFlags(RF_Public | RF_Standalone);
 			Released.Emplace(Asset);
 		}
-		for (UPackage* const Package : Packages)
-		{
-			Package->SetDirtyFlag(false); // Disposable, unsaved fixtures only.
-		}
-		// The undo records keep the assets alive. Do not mark an asset as garbage instead: the collector then clears each
-		// reference to it, and one run crashed in the collector at such a cleared reference.
-		GEditor->ResetTransaction(INVTEXT("TurboMCP undo test ends"));
+		TestAssets.Reset();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		for (const TWeakObjectPtr<UObject>& Asset : Released)
 		{

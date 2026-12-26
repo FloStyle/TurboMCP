@@ -9,6 +9,7 @@
 #include "TurboMCPDescribe.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
@@ -37,17 +38,7 @@ namespace
 	/** Registered assets that exist only in memory. They leave the registry with the fixture. */
 	struct FReadFixture
 	{
-		~FReadFixture()
-		{
-			for (UObject* Asset : Assets)
-			{
-				FAssetRegistryModule::AssetDeleted(Asset);
-				Asset->ClearFlags(RF_Public | RF_Standalone);
-				Asset->GetOutermost()->SetDirtyFlag(false);
-				Asset->GetOutermost()->MarkAsGarbage();
-				Asset->MarkAsGarbage();
-			}
-		}
+		FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
 
 		UPackage* NewPackage(const TCHAR* Folder, const FString& Name) const
 		{
@@ -65,12 +56,10 @@ namespace
 		void Register(UObject* Asset)
 		{
 			FAssetRegistryModule::AssetCreated(Asset);
-			Assets.Add(Asset);
 		}
 
 		FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		FString Root = TEXT("/Game/Tests/ReadAnswers_") + Suffix;
-		TArray<UObject*> Assets;
 	};
 
 	UK2Node_CustomEvent* PlaceEvent(UEdGraph* Graph, const TCHAR* Name)

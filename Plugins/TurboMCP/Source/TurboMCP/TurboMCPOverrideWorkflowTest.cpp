@@ -25,6 +25,7 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 // Fixture setup uses engine APIs. Only recorded tool calls count as tool evidence.
 // Common UI is enabled in TestProject, not made a TurboMCP dependency.
@@ -32,6 +33,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPOverrideWorkflowTest,
     "TurboMCP.Workflow.Override", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPOverrideWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* ButtonClass = LoadClass<UUserWidget>(nullptr, TEXT("/Script/CommonUI.CommonButtonBase"));
     UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));

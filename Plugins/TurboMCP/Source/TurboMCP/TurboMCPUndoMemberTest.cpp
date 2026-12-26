@@ -112,9 +112,9 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The new function has the old name: ") + Reused, Reused.StartsWith(TEXT("changed")));
 	TestTrue(TEXT("The call stays on the renamed function"), Call->FunctionReference.GetMemberName() == TEXT("Reload") && Call->FunctionReference.GetMemberGuid() == RefreshGuid);
 	TestTrue(TEXT("The two edits can be undone"), GEditor->UndoTransaction() && GEditor->UndoTransaction() && Refresh->GetName() == TEXT("Refresh"));
-	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh")); }, Asset);
+	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"), /*AcceptCallers=*/true); }, Asset);
 	// A call node without its function exists after this removal, so the add must refresh that node.
-	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"));
+	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"), /*AcceptCallers=*/true);
 	TestTrue(TEXT("The function of the call is absent: ") + Removed, Removed.StartsWith(TEXT("changed")) && !FunctionNamed(Owner, TEXT("Refresh")));
 	// Without a correction, the undo of the add clears this GUID, so a failed add answers "partial".
 	TestEqual(TEXT("The call keeps the GUID of the removed function"), Call->FunctionReference.GetMemberGuid(), RefreshGuid);

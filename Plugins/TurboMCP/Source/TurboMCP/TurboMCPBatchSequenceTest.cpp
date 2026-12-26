@@ -5,6 +5,7 @@
 #include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -29,20 +30,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchSequenceTest,
 
 bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString PackageName = TEXT("/Game/Tests/BatchSequence_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BatchFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("FailureGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -84,19 +78,19 @@ bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
     UTurboMCPEditToolset* Edit = GetMutableDefault<UTurboMCPEditToolset>();
     const int32 UndoBeforePreview = GEditor->Trans->GetQueueLength();
     const bool DirtyBeforePreview = Package->IsDirty();
-    const TArray<FString> RefusedPayloads = {
-        TEXT("not JSON"), TEXT("[]"),
-        TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"kind\":\"unsupported\"")) + TEXT("]"),
-        TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"unknownField\":\"value\"")) + TEXT("]"),
-        TEXT("[") + First + TEXT(",") + First + TEXT("]"),
-        TEXT("[") + First.Replace(TEXT("\"graphName\":"), TEXT("\"graph\":\"FailureGraph\",\"graphName\":")) + TEXT("]")
+    const TPair<FString, const TCHAR*> RefusedPayloads[] = {
+        {TEXT("not JSON"), TEXT("malformed JSON")}, {TEXT("[]"), TEXT("operations array is empty")},
+        {TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"kind\":\"unsupported\"")) + TEXT("]"), TEXT("unknown or unsupported kind 'unsupported'")},
+        {TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"unknownField\":\"value\"")) + TEXT("]"), TEXT("unknown or case-duplicate field 'unknownField'")},
+        {TEXT("[") + First + TEXT(",") + First + TEXT("]"), TEXT("duplicate operation id 'first'")},
+        {TEXT("[") + First.Replace(TEXT("\"graphName\":"), TEXT("\"graph\":\"FailureGraph\",\"graphName\":")) + TEXT("]"), TEXT("use graph or graphName, not both")}
     };
-    for (const FString& Payload : RefusedPayloads)
+    for (const auto& [Payload, Reason] : RefusedPayloads)
     {
         const FString PreviewResult = Preview->PreviewTurboMCPBatchEdit(Payload);
         const FString EditResult = Edit->EditTurboMCPBatchEdit(Payload);
-        TestTrue(TEXT("Invalid shape refused by preview"), PreviewResult.StartsWith(TEXT("unchanged\nrefused:")));
-        TestTrue(TEXT("Invalid shape refused by edit"), EditResult.StartsWith(TEXT("unchanged\nrefused:")));
+        TestTrue(FString(TEXT("Preview refuses: ")) + Reason, PreviewResult.StartsWith(TEXT("unchanged\nrefused:")) && PreviewResult.Contains(Reason));
+        TestTrue(FString(TEXT("Edit refuses: ")) + Reason, EditResult.StartsWith(TEXT("unchanged\nrefused:")) && EditResult.Contains(Reason));
         TestTrue(TEXT("Invalid shape preserves original links"), OriginalEdge());
         TestEqual(TEXT("Invalid shape preserves dirty flag"), Package->IsDirty(), DirtyBeforePreview);
         TestEqual(TEXT("Invalid shape creates no undo"), GEditor->Trans->GetQueueLength(), UndoBeforePreview);
@@ -160,13 +154,6 @@ bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
     UBlueprint* OtherBlueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), OtherPackage, TEXT("OtherFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Second Blueprint"), OtherBlueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        OtherBlueprint->ClearFlags(RF_Public | RF_Standalone);
-        OtherBlueprint->MarkAsGarbage();
-        OtherPackage->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        OtherPackage->MarkAsGarbage();
-    };
     UEdGraph* ForeignGraph = NewObject<UEdGraph>(OtherBlueprint, TEXT("FailureGraph"), RF_Transactional);
     ForeignGraph->Schema = UEdGraphSchema_K2::StaticClass();
     OtherBlueprint->UbergraphPages.Add(ForeignGraph);

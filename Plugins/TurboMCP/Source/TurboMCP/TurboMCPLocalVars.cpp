@@ -1056,6 +1056,7 @@ FString FTurboMCPLocalVars::Apply(const FPlan& InPlan)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "Misc/ScopeExit.h"
@@ -1069,17 +1070,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLocalAncestryTest,
 
 bool FTurboMCPLocalAncestryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/LocalAnalysis_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("LocalFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPLocalTest"));
     if (!TestNotNull(TEXT("Blueprint fixture created"), Blueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, NAME_None, RF_Transient);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -1163,7 +1158,6 @@ bool FTurboMCPLocalAncestryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Reused candidates reset"), Reused.Candidates.Num(), 0);
     TestEqual(TEXT("Reused node count reset"), Reused.NodeCountBefore, 0);
     TestFalse(TEXT("Reused support flag reset"), Reused.bSupportsLocals);
-    Graph->MarkAsGarbage();
     return !HasAnyErrors();
 }
 #include "BlueprintEditorLibrary.h"
@@ -1176,17 +1170,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLocalPromotionTest,
 
 bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/LocalPromotion_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("LocalFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPLocalTest"));
     if (!TestNotNull(TEXT("Blueprint fixture created"), Blueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, TEXT("ComputeTwice"));
     if (!TestNotNull(TEXT("Function created"), Graph)) return false;
     TArray<UK2Node_FunctionEntry*> Entries;

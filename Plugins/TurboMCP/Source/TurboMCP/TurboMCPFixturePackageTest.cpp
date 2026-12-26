@@ -19,6 +19,7 @@
 #include "UObject/Package.h"
 
 #include "TurboMCPFixturePackage.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FTurboMCPFixturePackageTest,
@@ -27,6 +28,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPFixturePackageTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	if (!TestTrue(TEXT("the open project is the test project"), TurboMCPFixturePackage::IsTestProject()))
 	{
 		return false;

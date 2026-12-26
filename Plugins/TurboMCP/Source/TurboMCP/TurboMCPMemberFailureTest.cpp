@@ -21,6 +21,7 @@
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberFailureTest,
@@ -31,6 +32,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberFailureTest,
 // and of its child back, with the dirty flag of each package, and the answer must prove it.
 bool FTurboMCPMemberFailureTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* const Package = CreatePackage(*(TEXT("/Game/Tests/MemberFailure_") + Suffix));
     UPackage* ChildPackage = nullptr;
@@ -38,18 +40,6 @@ bool FTurboMCPMemberFailureTest::RunTest(const FString& Parameters)
     ON_SCOPE_EXIT
     {
         FTurboMCPSourceSnapshot::bFailNextEditForTest = false;
-        for (UBlueprint* const Fixture : Fixtures)
-        {
-            FAssetRegistryModule::AssetDeleted(Fixture);
-            Fixture->ClearFlags(RF_Public | RF_Standalone);
-            Fixture->MarkAsGarbage();
-        }
-        for (UPackage* const Owned : {Package, ChildPackage})
-        {
-            if (Owned == nullptr) continue;
-            Owned->SetDirtyFlag(false); // Disposable, unsaved fixtures only.
-            Owned->MarkAsGarbage();
-        }
     };
     auto Create = [&Fixtures](UClass* Parent, UPackage* Outer, const TCHAR* Name)
     {

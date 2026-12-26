@@ -27,10 +27,12 @@
 #include "UObject/StructOnScope.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPGraphTidy.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseFunctionTest,"TurboMCP.Workflow.CollapseFunction",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCollapseFunctionTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix=FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/Collapse_")+Suffix));
     FString Transcript;

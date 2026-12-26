@@ -11,6 +11,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataTableRows.h"
 #include "TurboMCPKitRow.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 
 // Acceptance cases F01 and F02: mixed DataTable operations on one row apply in the given order.
@@ -20,6 +21,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableOrderTest,
 
 bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace FTurboMCPDataTableRows;
     if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
@@ -33,14 +35,6 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
     UDataTable* Table = NewObject<UDataTable>(Package, TEXT("OrderedRows"), RF_Public | RF_Standalone | RF_Transactional);
     Table->RowStruct = FTurboMCPKitRow::StaticStruct();
     FAssetRegistryModule::AssetCreated(Table);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Table);
-        Table->ClearFlags(RF_Public | RF_Standalone);
-        Table->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     const FString Asset = Table->GetPathName();
 
     auto Seed = [&]()
