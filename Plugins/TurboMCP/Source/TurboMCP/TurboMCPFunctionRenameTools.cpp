@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPCallReferences.h"
 #include "TurboMCPChildNames.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPResult.h"
@@ -127,6 +128,7 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     const FName OldName=Graph->GetFName();
     const FTurboMCPSourceSnapshot Snapshot(Affected);
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","FunctionRename","TurboMCP rename function"),nullptr);
+    FTurboMCPCallReferences::Record(*Owner,Calls);
     for(UBlueprint* BP:Affected) BP->Modify();
     // RenameGraph rewrites local variable scopes without Modify, so record the function nodes first.
     for(UEdGraph* Page:FunctionPages) if(Page) for(UEdGraphNode* Node:Page->Nodes) if(Node) Node->Modify();
@@ -172,6 +174,7 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
         ForEachRepNotify(Affected,OldName,[&Failure](UBlueprint&,FBPVariableDescription&)
             { if(Failure.IsEmpty()) Failure=TEXT("Function renamed, but a RepNotify variable kept the old name"); });
     }
+    FTurboMCPCallReferences::Record(*Owner,Calls);
     if(!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
         return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed,Failure+Summary,FTurboMCPRollback::EndAndUndo());
     return TEXT("edited: Function renamed and discovered callers updated in memory. Nothing saved.")+Summary+Limits;
