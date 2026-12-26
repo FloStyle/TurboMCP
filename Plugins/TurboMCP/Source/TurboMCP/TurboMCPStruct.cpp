@@ -62,6 +62,20 @@ namespace
         Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
         return false;
     }
+    /** Sets each option that the field names. @return false when the engine refused the default; the reason is in `OutFailures`. */
+    bool ApplyFieldOptions(UUserDefinedStruct* Struct, const FGuid& Guid, const FTurboMCPStruct::FField& Field, TArray<FString>& OutFailures)
+    {
+        const bool bDefaultApplied = Field.Default.IsEmpty() || ApplyFieldDefault(Struct, Guid, Field, OutFailures);
+        if (!Field.Tooltip.IsEmpty())
+        {
+            FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Field.Tooltip);
+        }
+        if (!Field.Category.IsEmpty())
+        {
+            FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Field.Category);
+        }
+        return bDefaultApplied;
+    }
     // The `Category` member of a field description is its pin type. The display category is metadata, as in C++.
     FString FieldCategory(const UUserDefinedStruct* Struct, const FGuid& Guid)
     {
@@ -1008,18 +1022,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 			continue;
 		}
 
-		if (!Field.Default.IsEmpty())
-		{
-			ApplyFieldDefault(Struct, Guid, Field, OptionFailures);
-		}
-		if (!Field.Tooltip.IsEmpty())
-		{
-			FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Field.Tooltip);
-		}
-		if (!Field.Category.IsEmpty())
-		{
-			FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Field.Category);
-		}
+		ApplyFieldOptions(Struct, Guid, Field, OptionFailures);
 	}
 
 	// The struct is compiled so its properties exist: every reader, `R-TYPE-FIND` included, sees the fields only
@@ -1690,18 +1693,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			const FGuid Guid = GuidOfField(Struct, Name);
 			if (Guid.IsValid())
 			{
-				if (!Change.Field.Default.IsEmpty())
-				{
-					if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
-				}
-				if (!Change.Field.Tooltip.IsEmpty())
-				{
-					FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Change.Field.Tooltip);
-				}
-				if (!Change.Field.Category.IsEmpty())
-				{
-					FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Change.Field.Category);
-				}
+				if (!ApplyFieldOptions(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 			}
 			continue;
 		}
@@ -1742,18 +1734,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			}
 			++Changed;
 
-			if (!Change.Field.Default.IsEmpty())
-			{
-				if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
-			}
-			if (!Change.Field.Tooltip.IsEmpty())
-			{
-				FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Change.Field.Tooltip);
-			}
-			if (!Change.Field.Category.IsEmpty())
-			{
-				FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Change.Field.Category);
-			}
+			if (!ApplyFieldOptions(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 			break;
 		}
 		case EFieldOp::Reorder:
