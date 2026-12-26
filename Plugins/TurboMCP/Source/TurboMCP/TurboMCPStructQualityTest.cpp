@@ -315,6 +315,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructRollbackDependentsTest,
     "TurboMCP.Struct.RollbackDependents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_Dependents_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
@@ -364,7 +365,6 @@ bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
         return FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue + TEXT(" | ") + Out;
     };
     UPackage* const CleanPackages[] = {Struct->GetPackage(), Outer->GetPackage(), Clean->GetPackage(), Table->GetPackage()};
-    ON_SCOPE_EXIT { for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false); Changed->GetPackage()->SetDirtyFlag(false); };
 
     // While the inner field is a string, the engine cannot read the default of the outer struct. It says so two times,
     // in the edit. The compile after the rollback must not add a third message.

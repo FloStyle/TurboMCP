@@ -283,14 +283,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetTreeEditStyleTextTest,
 	"TurboMCP.WidgetTreeEdit.StyleText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetTreeEditStyleTextTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	FModuleManager::Get().LoadModule(TEXT("CommonUI"));
 	UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
 	if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/StyleText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-	ON_SCOPE_EXIT
-	{
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-	};
 	UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, Package, TEXT("BS_Text"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("StyleTextTest"));
 	FEdGraphPinType PinType;
 	PinType.PinCategory = UEdGraphSchema_K2::PC_String;
