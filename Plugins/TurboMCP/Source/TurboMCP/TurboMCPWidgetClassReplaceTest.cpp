@@ -44,6 +44,7 @@
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPWidgetClassReplace.h"
+#include "TurboMCPTestAssets.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
@@ -129,6 +130,7 @@ namespace TurboMCPWidgetClassReplaceTest
 	/** A disposable, unsaved Widget Blueprint with a vertical box root. The destructor discards it. */
 	struct FFixture
 	{
+		FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
 		UPackage* Package = nullptr;
 		UWidgetBlueprint* BP = nullptr;
 		UVerticalBox* Root = nullptr;
@@ -151,10 +153,6 @@ namespace TurboMCPWidgetClassReplaceTest
 		{
 			TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
 			TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = false;
-			// The undo buffer keeps the generated classes. If the Blueprint of a live class is marked as garbage, the
-			// parallel garbage collector clears that reference and can read it again as null, which stops the editor.
-			if (BP != nullptr) BP->ClearFlags(RF_Public | RF_Standalone);
-			Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
 		}
 
 		/** Creates a designer widget outside the tree. The widget compiler expects a guid for each one. */
@@ -236,6 +234,7 @@ namespace TurboMCPWidgetClassReplaceTest
 
 bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	using namespace TurboMCPWidgetClassReplaceTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor) || !TestFalse(TEXT("No transaction is open"), GEditor->IsTransactionActive())) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetClassReplace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -245,8 +244,6 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT
 	{
 		TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
-		BP->ClearFlags(RF_Public | RF_Standalone);
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
 	};
 	UWidgetTree* Tree = BP->WidgetTree;
 	UVerticalBox* Root = Cast<UVerticalBox>(Tree->RootWidget);

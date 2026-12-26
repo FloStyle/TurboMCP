@@ -1,10 +1,10 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPWidgetRetarget.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Tools/TurboMCPToolsets.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/CanvasPanel.h"
@@ -23,18 +23,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetRetargetQualityTest,
     "TurboMCP.Widget.RetargetQuality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetRetargetQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/Retarget_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_Retarget"),
         BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("RetargetReview"), false);
     if (!TestNotNull(TEXT("Fixture created"), BP)) return false;
-    ON_SCOPE_EXIT
-    {
-        // A dirty fixture stays loaded, and the next play session compiles it and reports its missing widget GUIDs.
-        BP->ClearFlags(RF_Public | RF_Standalone);
-        BP->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UCanvasPanel* Root = CastChecked<UCanvasPanel>(BP->WidgetTree->RootWidget);
     Root->AddChild(BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label")));
     Root->AddChild(BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button")));

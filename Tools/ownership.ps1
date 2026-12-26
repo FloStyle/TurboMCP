@@ -451,7 +451,7 @@ function Test-TurboMCPOwnsProcess {
             # engine's own editor as a foreign one. Normalising both sides removes the whole class.
             $actual = ([System.IO.Path]::GetFullPath($ExecutablePath)).Replace('/', '\').TrimEnd('\')
             $expected = $expectedEditor.Replace('/', '\').TrimEnd('\')
-            if ($actual -ne $expected) {
+            if ($actual -ne $expected -and $actual -ne ($expected -replace '\.exe$', '-Cmd.exe')) {
                 return [pscustomobject]@{
                     Owned = $false
                     Reason = "process $ProcessId runs $actual, not this engine's editor ($expected)"
@@ -620,6 +620,60 @@ function Get-TurboMCPOwnedDescendants {
     return $descendants.ToArray()
 }
 
+function Get-TurboMCPEditorRecords {
+    <#
+    .SYNOPSIS
+        The process record of every running UnrealEditor and UnrealEditor-Cmd.
+
+    .DESCRIPTION
+        A commandlet of UnrealEditor-Cmd also locks the plugin DLL and opens the fixture assets.
+
+        Throws when the process query fails. A failed query does not prove that no editor runs, so it must
+        block the caller and never read as an empty list.
+    #>
+    try { $records = @(Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'" -ErrorAction Stop) }
+    catch { throw "the process query failed, so it is not known whether an editor runs: $($_.Exception.Message)" }
+    return $records
+}
+
+function Get-TurboMCPOwnedEditorIds {
+    <#
+    .SYNOPSIS
+        The process ID of each running editor of THIS repository. Throws when the process query fails.
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Project = '',
+        [string] $Engine = ''
+    )
+
+    foreach ($record in @(Get-TurboMCPEditorRecords)) {
+        $verdict = Test-TurboMCPOwnsProcess -ProcessId ([int]$record.ProcessId) -Project $Project -Engine $Engine `
+            -CommandLine ([string]$record.CommandLine) -ExecutablePath ([string]$record.ExecutablePath)
+        if ($verdict.Owned) { [int]$record.ProcessId }
+    }
+}
+
+function Get-TurboMCPSingleOwnedEditorId {
+    <#
+    .SYNOPSIS
+        The process ID of the one running editor of THIS repository.
+
+    .DESCRIPTION
+        Throws when no editor, more than one editor or an unknown number of editors is owned. The newest
+        UnrealEditor process is not proof of ownership, because another project can start an editor at any time.
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Project = '',
+        [string] $Engine = ''
+    )
+
+    $ids = @(Get-TurboMCPOwnedEditorIds -Project $Project -Engine $Engine)
+    if ($ids.Count -ne 1) { throw "expected one editor of this project, found $($ids.Count): $($ids -join ', ')" }
+    return $ids[0]
+}
+
 function Test-TurboMCPAnyOwnedEditorRunning {
     <#
     .SYNOPSIS
@@ -629,7 +683,7 @@ function Test-TurboMCPAnyOwnedEditorRunning {
         The caller supplies the project and engine, so the answer is about this repository rather than about a
         process name. A script that must not end a foreign editor also must not WAIT for one - which is the
         second way the old name-based check went wrong: it could spin for thirty seconds on someone else's
-        editor and then throw.
+        editor and then throw. Throws when the process query fails.
     #>
     [CmdletBinding()]
     param(
@@ -637,14 +691,7 @@ function Test-TurboMCPAnyOwnedEditorRunning {
         [string] $Engine = ''
     )
 
-    $records = @()
-    try { $records = @(Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'" -ErrorAction Stop) } catch { return $false }
-    foreach ($record in $records) {
-        $verdict = Test-TurboMCPOwnsProcess -ProcessId ([int]$record.ProcessId) -Project $Project -Engine $Engine `
-            -CommandLine ([string]$record.CommandLine) -ExecutablePath ([string]$record.ExecutablePath)
-        if ($verdict.Owned) { return $true }
-    }
-    return $false
+    return @(Get-TurboMCPOwnedEditorIds -Project $Project -Engine $Engine).Count -gt 0
 }
 
 function Get-TurboMCPArtifactVerdict {

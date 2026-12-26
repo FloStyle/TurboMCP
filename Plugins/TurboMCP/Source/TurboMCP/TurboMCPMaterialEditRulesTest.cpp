@@ -20,6 +20,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialTidy.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -38,13 +39,6 @@ namespace TurboMCPMaterialEditRulesTest
             Material->MaterialDomain = MD_UI;
         }
 
-        ~FFixture()
-        {
-            Material->ClearFlags(RF_Public | RF_Standalone);
-            Material->MarkAsGarbage();
-            Package->SetDirtyFlag(false);
-            Package->MarkAsGarbage();
-        }
 
         template <typename ExpressionType>
         ExpressionType* Add(int32 X, int32 Y)
@@ -86,6 +80,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialReaderTextTest,
     "TurboMCP.Material.ReaderText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace TurboMCPMaterialEditRulesTest;
 
     // The comment boxes of a material function. One box is also in the expression list, as CreateMaterialExpression makes it.
@@ -109,10 +104,6 @@ bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
         AddInfo(Blocks);
         TestTrue(TEXT("Each box of the function counts one time"), Blocks.Contains(TEXT("blocks: 2 comment box(es), 2 expression(s)")));
         TestTrue(TEXT("The boxes have their expressions"), Blocks.Contains(TEXT("Function box 0")) && !Blocks.Contains(TEXT("contains no expressions")));
-        Function->ClearFlags(RF_Public | RF_Standalone);
-        Function->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
     }
 
     // Three links that read different parts of one texture sample. One link passes a reroute.
@@ -160,6 +151,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialEditRulesTest,
     "TurboMCP.Material.EditRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialEditRulesTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace TurboMCPMaterialEditRulesTest;
 
     // A collapsed graph: previews and edits refuse, and the readers say that the material has one.

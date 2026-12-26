@@ -26,12 +26,14 @@
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPGraphTidy.h"
+#include "TurboMCPTestAssets.h"
 
 // Parent widget setup is a test prerequisite, not evidence for widget creation tools.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBindEventWorkflowTest,
     "TurboMCP.Workflow.BindEvent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBindEventWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     for (const FString Tool : {TEXT("PreviewTurboMCPGraphConnect"), TEXT("EditTurboMCPGraphConnect"),
         TEXT("PreviewTurboMCPBindNewEvent"), TEXT("EditTurboMCPBindNewEvent"),
         TEXT("PreviewTurboMCPBindFunction"), TEXT("EditTurboMCPBindFunction")})
