@@ -21,6 +21,7 @@
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPDataAssetSafetyFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -34,6 +35,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesTest,
 
 bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyValues_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_PropertyValues"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("PropertyValuesTest"), false);
@@ -61,16 +63,6 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     UUserWidget* Inheriting = NewObject<UUserWidget>(GetTransientPackage(), Class);
     UUserWidget* Overriding = NewObject<UUserWidget>(GetTransientPackage(), Class);
     CountProperty->SetPropertyValue_InContainer(Overriding, 99);
-    ON_SCOPE_EXIT
-    {
-        Inheriting->MarkAsGarbage();
-        Overriding->MarkAsGarbage();
-        // A dirty fixture stays loaded, and the next play session compiles it.
-        BP->ClearFlags(RF_Public | RF_Standalone);
-        BP->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Only the unique, never-saved fixture package.
-        Package->MarkAsGarbage();
-    };
     auto Points = [PointsProperty](UObject* Object) { return *PointsProperty->ContainerPtrToValuePtr<TArray<FTransform>>(Object); };
     auto Count = [CountProperty](UObject* Object) { return CountProperty->GetPropertyValue_InContainer(Object); };
 
@@ -81,7 +73,7 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     const bool bDirtyBeforePreview = Package->IsDirty();
     const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPPropertyValues(Asset, TEXT(""), Request);
     TestTrue(TEXT("Preview reports a plan"), Preview.StartsWith(TEXT("preview:")));
-    TestTrue(TEXT("Preview counts inheriting instances"), Preview.Contains(TEXT("loaded instances that would receive the new class defaults: ")));
+    TestTrue(TEXT("Preview counts inheriting instances"), Preview.Contains(TEXT("loaded instances that would receive the new class defaults: 2\n")));
     TestEqual(TEXT("Preview keeps the class default"), Points(Defaults).Num(), 0);
     TestEqual(TEXT("Preview keeps the dirty state"), Package->IsDirty(), bDirtyBeforePreview);
 
@@ -168,6 +160,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPropertyValuesRollbackTest,
     "TurboMCP.PropertyValues.LaterFieldRollback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPropertyValuesRollbackTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PropertyRollback_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));

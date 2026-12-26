@@ -3,11 +3,11 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopeExit.h"
 #include "HAL/FileManager.h"
 #include "TurboMCPCapture.h"
 #include "TurboMCPCaptureFiles.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
@@ -29,6 +29,7 @@ namespace
 /** An unsaved Blueprint with one event graph. It is discarded with this object. */
 struct FFrameFixture
 {
+    FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
     UPackage* Package = nullptr;
     UBlueprint* Blueprint = nullptr;
     UEdGraph* Graph = nullptr;
@@ -40,17 +41,6 @@ struct FFrameFixture
             BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
         Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("FrameGraph"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
         Blueprint->UbergraphPages.Add(Graph);
-    }
-    ~FFrameFixture()
-    {
-        if (UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-        {
-            Editors->CloseAllEditorsForAsset(Blueprint);
-        }
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
     }
     UE_NONCOPYABLE(FFrameFixture);
 

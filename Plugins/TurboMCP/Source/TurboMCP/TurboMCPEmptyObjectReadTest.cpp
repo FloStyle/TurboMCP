@@ -3,7 +3,6 @@
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -19,11 +18,12 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "UObject/Package.h"
+#include "TurboMCPTestAssets.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPEmptyObjectReadTest, "TurboMCP.GraphAppend.EmptyObjectRead", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPEmptyObjectReadTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/EmptyObject_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_EmptyObject"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!BP) { AddError(TEXT("Fixture creation failed.")); return false; }
     UEdGraph* Graph = UBlueprintEditorLibrary::AddFunctionGraph(BP, TEXT("ObjectInputs"));

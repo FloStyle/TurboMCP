@@ -17,6 +17,8 @@
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
 class FToolPreferencesCapture : public IAutomationLatentCommand
 {
@@ -31,6 +33,10 @@ public:
         FFileHelper::SaveStringToFile(Result,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow/tool-preferences-capture.txt")));
         Test->TestFalse(TEXT("Preferences capture did not return an error"),Result.StartsWith(TEXT("error")));
         CaptureWithoutActiveWindow();
+        // An open settings window can cover the target of a later screen capture.
+        const TSharedPtr<SDockTab> SettingsTab=FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(TEXT("EditorSettings")));
+        if (Test->TestTrue(TEXT("The settings window is open"),SettingsTab.IsValid()))
+            Test->TestTrue(TEXT("The settings window closes"),SettingsTab->RequestCloseTab());
         return true;
     }
     // An editor in the background has no active Slate window. Slate clears it on the deactivation event.

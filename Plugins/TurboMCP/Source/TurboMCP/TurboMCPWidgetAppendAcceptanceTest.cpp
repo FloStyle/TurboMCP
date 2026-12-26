@@ -11,6 +11,7 @@
 
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -97,7 +98,7 @@ namespace
 					bSkippedRooted = true;
 					return;
 				}
-				Object->MarkAsGarbage();
+				Object->ClearFlags(RF_Public | RF_Standalone);
 			};
 			auto RetireGraph = [&RetireObject](UEdGraph* Graph)
 			{
@@ -124,7 +125,7 @@ namespace
 				Fixture.Package->SetDirtyFlag(false);
 				RetireObject(Fixture.Package);
 			}
-			// MarkAsGarbage is retirement, not collection. Rooted objects are
+			// The shared fixture releases and collects the objects. Rooted objects are
 			// reported as a cleanup limit rather than claimed as retired.
 			bRetireSucceeded = bHadOwnedObject && !bSkippedRooted;
 			return bRetireSucceeded;
@@ -606,6 +607,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	FFixture Fixture;
 	FScopedFixtureCleanup Cleanup(Fixture);
 

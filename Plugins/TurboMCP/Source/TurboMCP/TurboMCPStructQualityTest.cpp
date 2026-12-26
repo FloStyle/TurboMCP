@@ -25,6 +25,7 @@
 #include "UObject/StructOnScope.h"
 #include "TurboMCPStruct.h"
 #include "TurboMCPTypeParser.h"
+#include "TurboMCPTestAssets.h"
 #include "Misc/ScopeExit.h"
 
 namespace
@@ -73,6 +74,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructQualityTest,
     "TurboMCP.Struct.Quality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name=TEXT("S_ItemReview_")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path=TEXT("/Game/Tests/")+Name;
     const FString Fields=TEXT("Count: int, default=3, Label: name, Offset: Vector");
@@ -199,6 +201,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructFieldTypeTest,
     "TurboMCP.Struct.FieldTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_FieldTypes_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
@@ -322,6 +325,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructRollbackDependentsTest,
     "TurboMCP.Struct.RollbackDependents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_Dependents_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
@@ -371,7 +375,6 @@ bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
         return FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue + TEXT(" | ") + Out;
     };
     UPackage* const CleanPackages[] = {Struct->GetPackage(), Outer->GetPackage(), Clean->GetPackage(), Table->GetPackage()};
-    ON_SCOPE_EXIT { for (UPackage* Package : CleanPackages) Package->SetDirtyFlag(false); Changed->GetPackage()->SetDirtyFlag(false); };
 
     // While the inner field is a string, the engine cannot read the default of the outer struct. It says so two times,
     // in the edit. The compile after the rollback must not add a third message.
@@ -409,6 +412,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructStoredValuesTest,
     "TurboMCP.Struct.StoredValues", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_Stored_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
@@ -556,13 +560,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructUndoLayoutTest,
     "TurboMCP.Struct.UndoLayout", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructUndoLayoutTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_UndoLayout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
         TEXT("Weight: float, default=5, Count: int, default=3, Label: string, default=Ready")).StartsWith(TEXT("changed:")));
     UUserDefinedStruct* Struct = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT(".") + Name));
     if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
-    ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
     // The compiled side has the names and the types of the properties and the values of the default instance.
     auto Compiled = [Struct]()
     {

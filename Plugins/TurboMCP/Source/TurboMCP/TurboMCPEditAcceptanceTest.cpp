@@ -6,6 +6,7 @@
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
@@ -58,6 +59,7 @@ namespace TurboMCPEditAcceptanceTest
     /** One disposable actor Blueprint with an event graph. It is never saved. */
     struct FFixture
     {
+        FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
         UPackage* Package = nullptr;
         UBlueprint* Blueprint = nullptr;
         UEdGraph* Graph = nullptr;
@@ -73,17 +75,6 @@ namespace TurboMCPEditAcceptanceTest
             FAssetRegistryModule::AssetCreated(Blueprint);
             Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("AcceptanceGraph"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
             FBlueprintEditorUtils::AddUbergraphPage(Blueprint, Graph);
-        }
-        ~FFixture()
-        {
-            if (Blueprint)
-            {
-                FAssetRegistryModule::AssetDeleted(Blueprint);
-                Blueprint->ClearFlags(RF_Public | RF_Standalone);
-                Blueprint->MarkAsGarbage();
-            }
-            Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-            Package->MarkAsGarbage();
         }
         bool IsValid() const { return Blueprint && Graph && Buffer; }
         UK2Node_CallFunction* Call(const TCHAR* Function, int32 X, int32 Y)
