@@ -410,7 +410,6 @@ void FTurboMCPGraphText::CollectEntryPoints(const UEdGraph* InGraph,
 			Entry.Node = Node;
 			Entry.Kind = TEXT("event");
 			Entry.Name = Custom->CustomFunctionName.ToString();
-			Entry.bIsCustomEvent = true;
 		}
 		else if (const UK2Node_Event* Event = Cast<UK2Node_Event>(Node))
 		{
