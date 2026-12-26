@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPSavedSearchIndex.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
@@ -139,16 +140,10 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 	using namespace TurboMCPSavedSearchIndexTest;
 	using FResult = TurboMCPSavedSearchIndex::FResult;
 
+	const FTurboMCPTestAssets Assets;
 	UBlueprint* Blueprint = MakeBlueprint(TEXT("/Game/Tests/SavedSearchTag_") + FGuid::NewGuid().ToString(EGuidFormats::Digits),
 		INVTEXT("literal probe text"), nullptr);
 	if (!TestNotNull(TEXT("Blueprint fixture"), Blueprint)) return false;
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->GetPackage()->SetDirtyFlag(false);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-	};
 	const FString Tag = FFindInBlueprintSearchManager::Get().QuerySingleBlueprint(Blueprint, true).Value;
 	if (!TestTrue(TEXT("The engine writes a tag"), Tag.Len() > 100)) return false;
 
@@ -301,6 +296,7 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 	// The unload marks the packages as deleted in the registry, and the scan shows them again.
 	AddExpectedErrorPlain(TEXT("package was marked as deleted in editor"), EAutomationExpectedErrorFlags::Contains, -1);
 
+	const FTurboMCPTestAssets Assets;
 	const FString Folder = TEXT("/Game/Tests/SavedSearch_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FString MapName = Folder / TEXT("Map"), LinkName = Folder / TEXT("Link"), TableName = Folder / TEXT("ST_Probe"),
 		CandidateName = Folder / TEXT("BP_A_Candidate"), GapName = Folder / TEXT("BP_B_StringTable");
@@ -360,9 +356,9 @@ bool FTurboMCPSavedSearchPageTest::RunTest(const FString& Parameters)
 		Redirector->DestinationObject = World;
 		Save(Redirector);
 		World->DestroyWorld(false);
-		// The engine keeps a used string table in memory until the table is garbage.
+		// The engine keeps a used string table in memory until this flag tells it that the table is replaced.
 		Table->ClearFlags(RF_Public | RF_Standalone);
-		Table->MarkAsGarbage();
+		Table->SetFlags(RF_NewerVersionExists);
 		UPackageTools::FUnloadPackageParams Unload(Packages);
 		Unload.bUnloadDirtyPackages = true;
 		Unload.bResetTransBuffer = true; // This test runs only in the supervisor-owned disposable editor.
