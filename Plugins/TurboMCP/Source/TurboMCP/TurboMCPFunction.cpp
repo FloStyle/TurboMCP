@@ -34,6 +34,7 @@
 #include "WidgetBlueprint.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPTypeParser.h"
 
 namespace
@@ -491,7 +492,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	return bComplete ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }
 
-FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
+FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers)
 {
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
 		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: function removal requires an idle editor outside PIE and active transactions"));
@@ -532,6 +533,20 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
         if (!Graph->bAllowDeletion)
             return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: function '%s' is protected against deletion; no graph was removed; save=not_requested"), *Graph->GetName()));
         const FString RemovedGraph = Graph->GetName();
+        const FTurboMCPFunctionUses Found = FTurboMCPFunctionUses::Find(Blueprint, Graph);
+        if (!Found.Error.IsEmpty()) return Found.Error;
+        auto List = [](const TArray<FString>& Lines)
+        {
+            return Lines.IsEmpty() ? FString() : TEXT("\n") + FString::Join(Lines, TEXT("\n"));
+        };
+        if (!Found.ChildOverrides.IsEmpty())
+            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: a child Blueprint overrides function '%s', so the removal breaks this child. No graph was removed. ")
+                TEXT("Remove each override first with EditTurboMCPOverrideRemove; AcceptCallers does not permit this removal."), *RemovedGraph)
+                + List(Found.ChildOverrides) + List(Found.Uses) + List(Found.NameTexts) + Found.Limits);
+        if (!Found.Uses.IsEmpty() && !bInAcceptCallers)
+            return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: %d uses of function '%s' stay broken after the removal. No graph was removed. ")
+                TEXT("Remove or replace each use first, or set AcceptCallers to true to remove the function and keep the broken uses."), Found.Uses.Num(), *RemovedGraph)
+                + List(Found.Uses) + List(Found.NameTexts) + Found.Limits);
 		const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 		const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveFunction", "TurboMCP remove function"), nullptr);
 		Blueprint->Modify();
@@ -554,6 +569,7 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName)
 			*RemovedGraph, *Resolved.ObjectPath);
 		Out += FString::Printf(TEXT("\nremoved: graph '%s'"), *RemovedGraph);
 		Out += TEXT("\n; The entire function graph and its nodes were removed. Callers and widget bindings were not repaired.");
+		Out += FString::Printf(TEXT("\nbroken uses found before the removal: %d"), Found.Uses.Num()) + List(Found.Uses) + List(Found.NameTexts) + Found.Limits;
 		Out += TEXT("\n; Editor callbacks and skeleton regeneration may have run. This tool does not perform a full compile. One editor undo restores the function graph.");
 		Out += FString::Printf(TEXT("\nno function graph holds that name now: %s"),
 			TEXT("yes"));
