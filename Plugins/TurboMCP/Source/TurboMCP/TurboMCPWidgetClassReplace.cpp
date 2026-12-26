@@ -17,6 +17,7 @@
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPWidgetOps.h"
 
 #include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
@@ -980,26 +981,6 @@ FString ResolveClass(const FString& Input, UClass*& OutClass, FString& OutCode)
 	return FString();
 }
 
-/** True when the class or a widget that its designer tree places depends on the Blueprint itself. */
-bool DependsOn(UClass* Class, const UWidgetBlueprint* Blueprint)
-{
-	TArray<UClass*> Pending{Class};
-	TSet<UClass*> Visited;
-	while (!Pending.IsEmpty())
-	{
-		UClass* Current = Pending.Pop();
-		bool bSeen = false;
-		if (Current == nullptr) continue;
-		Visited.Add(Current, &bSeen);
-		if (bSeen) continue;
-		if (Current->ClassGeneratedBy == Blueprint) return true;
-		Pending.Add(Current->GetSuperClass());
-		if (const UWidgetBlueprint* Dependency = Cast<UWidgetBlueprint>(Current->ClassGeneratedBy))
-			if (Dependency->WidgetTree) Dependency->WidgetTree->ForEachWidget([&Pending](UWidget* Item) { Pending.Add(Item->GetClass()); });
-	}
-	return false;
-}
-
 struct FRun
 {
 	FTurboMCPResult Result;
@@ -1056,7 +1037,7 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 	FString Code;
 	FString Error = ResolveClass(NewClass, Plan.NewClass, Code);
 	if (!Error.IsEmpty()) return Run.Refuse(*Code, Error);
-	if (DependsOn(Plan.NewClass, Plan.Blueprint))
+	if (TurboMCPWidgetOps::DependsOn(Plan.NewClass, Plan.Blueprint))
 		return Run.Refuse(TEXT("invalid_class"), FString::Printf(TEXT("%s depends on this Widget Blueprint, so the replacement would create a circular widget dependency."), *Plan.NewClass->GetPathName()));
 
 	const FName Name = Plan.Old->GetFName();
