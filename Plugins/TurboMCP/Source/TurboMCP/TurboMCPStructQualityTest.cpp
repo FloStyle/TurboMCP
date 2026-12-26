@@ -437,7 +437,14 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     StructType.PinCategory = UEdGraphSchema_K2::PC_Struct; StructType.PinSubCategoryObject = Struct;
     FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Settings"), StructType, Stored);
     FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Untouched"), StructType);
+    FEdGraphPinType ObjectType;
+    ObjectType.PinCategory = UEdGraphSchema_K2::PC_Object; ObjectType.PinSubCategoryObject = UObject::StaticClass();
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("OnlyType"), ObjectType);
     FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    // This stands for native storage: the object refers to the struct, and no property leads to a value.
+    const FObjectPropertyBase* TypeProperty = FindFProperty<FObjectPropertyBase>(Blueprint->GeneratedClass, TEXT("OnlyType"));
+    if (!TestNotNull(TEXT("Object variable"), TypeProperty)) return false;
+    TypeProperty->SetObjectPropertyValue_InContainer(Blueprint->GeneratedClass->GetDefaultObject(), Struct);
     UDataTable* Table = NewObject<UDataTable>(CreatePackage(*(Path + TEXT("_Table"))), TEXT("DT_Stored"), RF_Public | RF_Standalone | RF_Transactional);
     Table->RowStruct = Struct;
     {
@@ -474,6 +481,17 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     UObject* Placed = NewObject<UObject>(CreatePackage(*(Path + TEXT("_Placed"))), Holder->GetClass(), TEXT("Placed"), RF_Public | RF_Standalone | RF_Transactional);
     FInstancedStruct& PlacedSlot = *SlotProperty->ContainerPtrToValuePtr<FInstancedStruct>(Placed);
     PlacedSlot.InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Zero")));
+    // The engine does not convert a struct in an instanced struct cell of a table.
+    TestTrue(TEXT("Struct for the cells"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path + TEXT("_Row"), TEXT("Cell: ") + FInstancedStruct::StaticStruct()->GetPathName()).StartsWith(TEXT("changed:")));
+    UUserDefinedStruct* CellRow = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT("_Row.") + Name + TEXT("_Row")));
+    if (!TestNotNull(TEXT("Row struct with a cell"), CellRow)) return false;
+    UDataTable* Cells = NewObject<UDataTable>(CreatePackage(*(Path + TEXT("_Cells"))), TEXT("DT_Cells"), RF_Public | RF_Standalone | RF_Transactional);
+    Cells->RowStruct = CellRow;
+    {
+        FStructOnScope Row(CellRow);
+        TFieldIterator<FProperty>(CellRow)->ContainerPtrToValuePtr<FInstancedStruct>(Row.GetStructMemory())->InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Own")));
+        Cells->AddRow(TEXT("First"), Row.GetStructMemory(), CellRow);
+    }
     auto OuterState = [Outer]()
     {
         FString Out;
@@ -482,7 +500,7 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     };
     const FString OuterBefore = OuterState();
     UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Blueprint->GetPackage(), Table->GetPackage(), Instanced->GetPackage(),
-        Placed->GetPackage()};
+        Placed->GetPackage(), CellRow->GetPackage(), Cells->GetPackage()};
     ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
     for (UPackage* Package : Packages) Package->SetDirtyFlag(false);
 
@@ -537,6 +555,11 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     TestEqual(TEXT("The new default replaces the zero"), LevelOf(*FollowerProperty->ContainerPtrToValuePtr<FInstancedStruct>(Holder)), FString(TEXT("6.000000")));
     TestFalse(TEXT("The answer does not name a zero that stays"), Preview.Contains(TEXT("Placed Slot.Level")));
     TestEqual(TEXT("A zero stays when the class has another value"), LevelOf(PlacedSlot), FString(TEXT("0.000000")));
+    TestTrue(TEXT("The answer names an object with a value that it cannot read"), Preview.Contains(TEXT("Default__BP_Stored_C (BP_Stored_C): refers to the struct itself")));
+    TestTrue(TEXT("The answer names the table with an instanced struct cell"), Preview.Contains(TEXT("DT_Cells (DataTable)")) && Preview.Contains(TEXT("DT_Cells row First.Cell.Mark: '9' is lost"))
+        && Preview.Contains(TEXT("Do not save this table")));
+    const FInstancedStruct& Cell = *TFieldIterator<FProperty>(CellRow)->ContainerPtrToValuePtr<FInstancedStruct>(Cells->FindRowUnchecked(TEXT("First")));
+    TestTrue(TEXT("The engine leaves the cell with a temporary type"), Cell.GetScriptStruct() && Cell.GetScriptStruct() != Struct && Cell.GetScriptStruct()->GetPackage() == GetTransientPackage());
 
     // The undo gives the stored defaults of the outer struct back each time, and the redo converts them again.
     for (int32 Round = 0; Round < 2; ++Round)
