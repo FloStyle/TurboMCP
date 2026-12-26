@@ -21,6 +21,7 @@
 #include "K2Node_Knot.h"
 #include "K2Node_LoadAsset.h"
 #include "K2Node_MultiGate.h"
+#include "K2Node_Self.h"
 #include "K2Node_SwitchInteger.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
@@ -77,10 +78,10 @@ namespace
 		}
 
 		/** Makes a new empty function graph and selects it for the next nodes. */
-		void AddFunction(const FString& InName)
+		void AddFunction(const FString& InName, const TCHAR* InInputs = TEXT(""))
 		{
 			GraphName = InName;
-			UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Blueprint->GetPathName(), InName, TEXT(""), TEXT("Out:int"));
+			UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Blueprint->GetPathName(), InName, InInputs, TEXT("Out:int"));
 			Graph = nullptr;
 			for (UEdGraph* Candidate : Blueprint->FunctionGraphs)
 			{
@@ -430,6 +431,83 @@ bool FTurboMCPCollapseEarlyReadTest::RunTest(const FString&)
 		F.Link(Flow, ThenPin, Next, ExecPin);
 		F.Link(Flow, TEXT("Out"), SetB, TEXT("B"));
 		Accepted(TEXT("A stored value with an earlier reader"), {Flow});
+	}
+	const auto Warnings = [](const FString& Answer)
+	{
+		TArray<FString> Lines;
+		Answer.ParseIntoArrayLines(Lines);
+		return Lines.FilterByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("warning:")); }).Num();
+	};
+	{
+		// The reroute only passes the parameter, so SetB has the value before the call, and only the call has it after the collapse.
+		F.AddFunction(TEXT("Parameter"), TEXT("In:int"));
+		UK2Node_Knot* Knot = F.Add<UK2Node_Knot>();
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("0"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(F.Entry, TEXT("In"), Knot, TEXT("InputPin"));
+		F.Link(Knot, TEXT("OutputPin"), SetB, TEXT("B"));
+		F.Link(Knot, TEXT("OutputPin"), SetA, TEXT("A"));
+		F.TestRefused(TEXT("A reroute with a parameter and an earlier reader"), {Knot, SetA}, Reader(SetB));
+		if (HasAnyErrors()) return false;
+		Accepted(TEXT("The selection without the reroute"), {SetA});
+		SetB->FindPinChecked(TEXT("B"))->BreakAllPinLinks();
+		F.Link(Knot, TEXT("OutputPin"), Next, TEXT("Next"));
+		const FString Later = F.Preview({Knot, SetA});
+		TestTrue(TEXT("A reader after the call is accepted without a warning: ") + Later, Later.StartsWith(TEXT("would change")) && Warnings(Later) == 0);
+	}
+	{
+		// The source is the stored output of an unselected call.
+		F.AddFunction(TEXT("Outside"));
+		UK2Node_CallFunction* Flow = F.Add<UK2Node_CallFunction>([](UK2Node_CallFunction& New) { New.FunctionReference.SetSelfMember(TEXT("Flow")); });
+		UK2Node_Knot* Knot = F.Add<UK2Node_Knot>();
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("0"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, Flow, ExecPin);
+		F.Link(Flow, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(Flow, TEXT("Out"), Knot, TEXT("InputPin"));
+		F.Link(Knot, TEXT("OutputPin"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("A reroute with a call result and an earlier reader"), {Knot, SetA}, Reader(SetB));
+		if (HasAnyErrors()) return false;
+		// The source executes after the call, so the call reads its value from before.
+		F.Entry->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		Flow->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		SetA->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		SetB->FindPinChecked(TEXT("B"))->BreakAllPinLinks();
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetA, ThenPin, Flow, ExecPin);
+		F.Link(Flow, ThenPin, Next, ExecPin);
+		F.Link(Knot, TEXT("OutputPin"), Next, TEXT("Next"));
+		const FString Late = F.Preview({Knot, SetA});
+		TestTrue(TEXT("A source after the call gives a warning: ") + Late, Late.StartsWith(TEXT("would change")) && Warnings(Late) == 1 && Late.Contains(FCollapseFixture::Ids({Flow})[0]));
+	}
+	{
+		F.AddFunction(TEXT("SelfNode"));
+		UK2Node_Self* Self = F.Add<UK2Node_Self>();
+		UK2Node_CallFunction* First = F.Call(AActor::StaticClass(), TEXT("SetOwner"));
+		UK2Node_CallFunction* Second = F.Call(AActor::StaticClass(), TEXT("SetOwner"));
+		F.Link(F.Entry, ThenPin, First, ExecPin);
+		F.Link(First, ThenPin, Second, ExecPin);
+		F.Link(Self, UEdGraphSchema_K2::PN_Self, First, TEXT("NewOwner"));
+		F.Link(Self, UEdGraphSchema_K2::PN_Self, Second, TEXT("NewOwner"));
+		F.Link(Second, ThenPin, F.Result, ExecPin);
+		F.TestRefused(TEXT("A Self node with an earlier reader"), {Self, Second}, FString::Printf(TEXT("Pin 'NewOwner' of node '%s' gets its value from"), *FCollapseFixture::Ids({First})[0]));
+		if (HasAnyErrors()) return false;
+		// The call never executes before the reader on the other branch.
+		UK2Node_IfThenElse* Branch = F.Add<UK2Node_IfThenElse>();
+		F.Entry->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		First->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		F.Link(F.Entry, ThenPin, Branch, ExecPin);
+		F.Link(Branch, ThenPin, Second, ExecPin);
+		F.Link(Branch, ElsePin, First, ExecPin);
+		const FString Other = F.Preview({Self, Second});
+		TestTrue(TEXT("A reader on another branch has a warning: ") + Other, Other.StartsWith(TEXT("would change")) && Warnings(Other) == 1 && Other.Contains(FCollapseFixture::Ids({First})[0]));
 	}
 	return true;
 }
