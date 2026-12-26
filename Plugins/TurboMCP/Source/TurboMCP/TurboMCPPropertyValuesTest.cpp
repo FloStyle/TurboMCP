@@ -134,6 +134,14 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Widget opacity stored"), Label->GetRenderOpacity(), 0.5f);
     TestTrue(TEXT("Widget translation stored"), Label->GetRenderTransform().Translation.Equals(FVector2D(10, 20)));
     TestTrue(TEXT("Unnamed widget scale kept"), Label->GetRenderTransform().Scale.Equals(FVector2D(1, 1)));
+    const FString Typeface = Label->GetFont().TypefaceFontName.ToString();
+    const FString OtherCase = Typeface.Equals(Typeface.ToUpper(), ESearchCase::CaseSensitive) ? Typeface.ToLower() : Typeface.ToUpper();
+    const int32 UndoSteps = GEditor->Trans->GetQueueLength();
+    const FString NameCase = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Font=(TypefaceFontName=\"") + OtherCase + TEXT("\")")});
+    TestTrue(TEXT("A new letter case of a name is not written, because the undo cannot revert it: ") + NameCase,
+        NameCase.StartsWith(TEXT("unchanged:")) && NameCase.Contains(TEXT("Only the letter case differs")));
+    TestEqual(TEXT("The undo history has no new step"), GEditor->Trans->GetQueueLength(), UndoSteps);
+    TestTrue(TEXT("The name keeps its letter case"), Label->GetFont().TypefaceFontName.ToString().Equals(Typeface, ESearchCase::CaseSensitive));
     const FString WidgetWrongShape = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("RenderTransform=(Sacle=(X=2,Y=2))")});
     TestTrue(TEXT("Unknown widget struct field refuses"), WidgetWrongShape.StartsWith(TEXT("refused:")) && WidgetWrongShape.Contains(TEXT("Sacle")) && WidgetWrongShape.Contains(TEXT("Scale")));
     TestTrue(TEXT("Widget tree structure refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Slot=None")}).StartsWith(TEXT("refused:")));

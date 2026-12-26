@@ -39,7 +39,8 @@ entry, report = support["parse_run_tests_report"](raw, name)
 if entry["warnings"]:
     raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
 # R4 findings 1 and 2: unnamed fields keep their exact value, and a value that does not import refuses the call.
-for name in ("TurboMCP.DataTable.UnnamedFields", "TurboMCP.DataTable.RefusedValues"):
+# A change of letter case only is written for a string and not for a name, because the undo cannot revert a name.
+for name in ("TurboMCP.DataTable.UnnamedFields", "TurboMCP.DataTable.LetterCase", "TurboMCP.DataTable.RefusedValues"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     support["parse_run_tests_report"](raw, name)

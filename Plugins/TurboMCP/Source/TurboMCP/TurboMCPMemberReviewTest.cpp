@@ -30,6 +30,7 @@
 #include "K2Node_Timeline.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Layout/Margin.h"
 #include "Misc/PackageName.h"
 #include "ScopedTransaction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -206,6 +207,47 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
     for (const TCHAR* Good : {TEXT("Good: vector default=(X=1,Y=-2.5,Z=3e2)"), TEXT("Good: rotator default=(Pitch=1, Yaw=2, Roll=3)"), TEXT("Good: linearcolor default=(R=1.0f,G=1,B=1)")})
         TestTrue(FString::Printf(TEXT("Accepted: %s"), Good), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Good).StartsWith(TEXT("preview:")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberStructDefaultsTest, "TurboMCP.Members.StructDefaults",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberStructDefaultsTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Blueprint = Fixture.Make(TEXT("BP_StructDefaults"));
+    if (!TestNotNull(TEXT("Blueprint"), Blueprint)) return false;
+    const FString Asset = Blueprint->GetPathName();
+    // The engine importer gives no message for these texts and leaves out the bad part.
+    for (const TCHAR* Bad : {TEXT("vector2d default=(X=1,Q=2)"), TEXT("vector2d default=(X=abc,Y=1)"), TEXT("vector2d default=(X=,Y=1)"), TEXT("vector default=(X=1,Q=2)"),
+        TEXT("/Script/SlateCore.Margin default=(Left=4,Topp=8)"), TEXT("color default=(R=300,G=0,B=0,A=255)"), TEXT("array<vector> default=((X=1,Y=2,Z=abc))"),
+        TEXT("array<int> default=(1,abc)"), TEXT("map<name,int> default=((One,1),(One,2))"), TEXT("array<object</Script/Engine.StaticMesh>> default=(\"/Game/Typo.Typo\")")})
+    {
+        const FString Answer = UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Asset, FString(TEXT("Bad: ")) + Bad);
+        TestTrue(FString::Printf(TEXT("Refused: %s: %s"), Bad, *Answer), Answer.StartsWith(TEXT("error:")));
+    }
+    TestTrue(TEXT("The answer names the member"), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Asset, TEXT("Bad: vector2d default=(X=1,Q=2)")).Contains(TEXT("no field Q")));
+    const FString Added = UTurboMCPEditToolset::EditTurboMCPVarsAdd(Asset, TEXT("Size: vector2d default=(X=1.5f,Y=2e1), Half: vector2d default=(Y=3), Tint: color default=(R=1,G=2,B=3,A=4), ")
+        TEXT("Edge: /Script/SlateCore.Margin default=(Left=4), Numbers: array<int> default=(1,2,3), Nothing: array<int> default=(), Words: array<string> default=(\"a,b\",\"c\"), ")
+        TEXT("Points: array<vector> default=((X=1,Y=2,Z=3),(X=4)), Counts: map<name,int> default=((One,1),(Two,2))"));
+    if (!TestTrue(TEXT("Correct texts are accepted: ") + Added, Added.StartsWith(TEXT("changed")))) return false;
+    TestTrue(TEXT("The Blueprint compiles"), Compiles(Blueprint));
+    auto Default = [Blueprint]<typename T>(const TCHAR* Name, const T& Fallback)
+    {
+        const FProperty* Property = FindFProperty<FProperty>(Blueprint->GeneratedClass, Name);
+        return Property ? *Property->ContainerPtrToValuePtr<T>(Blueprint->GeneratedClass->GetDefaultObject()) : Fallback;
+    };
+    TestEqual(TEXT("Size"), Default(TEXT("Size"), FVector2D::ZeroVector), FVector2D(1.5, 20));
+    TestEqual(TEXT("Half"), Default(TEXT("Half"), FVector2D::ZeroVector), FVector2D(0, 3));
+    TestEqual(TEXT("Tint"), Default(TEXT("Tint"), FColor::Transparent), FColor(1, 2, 3, 4));
+    TestTrue(TEXT("Edge"), Default(TEXT("Edge"), FMargin()) == FMargin(4, 0, 0, 0));
+    TestTrue(TEXT("Numbers"), Default(TEXT("Numbers"), TArray<int32>()) == TArray<int32>({1, 2, 3}));
+    TestTrue(TEXT("Nothing"), Default(TEXT("Nothing"), TArray<int32>({1})).IsEmpty());
+    TestTrue(TEXT("Words"), Default(TEXT("Words"), TArray<FString>()) == TArray<FString>({TEXT("a,b"), TEXT("c")}));
+    TestTrue(TEXT("Points"), Default(TEXT("Points"), TArray<FVector>()) == TArray<FVector>({FVector(1, 2, 3), FVector(4, 0, 0)}));
+    const TMap<FName, int32> Counts = Default(TEXT("Counts"), TMap<FName, int32>());
+    TestTrue(TEXT("Counts"), Counts.Num() == 2 && Counts.FindRef(TEXT("One")) == 1 && Counts.FindRef(TEXT("Two")) == 2);
     return true;
 }
 

@@ -804,6 +804,8 @@ FString Operate(const FString& AssetPath, const FString& Path, const FString& Op
         }
     }
     else return Refuse(TEXT("Operation must be set, array_remove, array_insert, map_upsert, map_remove, create_child or child_set."));
+    const FString CaseNote = TurboMCPDataAssetValues::LetterCaseNote(Target.Property, Target.Address, Planned.Get());
+    if (!CaseNote.IsEmpty()) Notes.Add(CaseNote);
     FString NoteText;
     for (const FString& Note : Notes) NoteText += TEXT("\nnote: ") + Note;
     const FString Proposed = Export(Target.Property, Planned.Get(), Target.Owner);
