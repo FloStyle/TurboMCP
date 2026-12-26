@@ -41,6 +41,18 @@ public:
 
 		double Width() const { return MaxX - MinX; }
 		double Height() const { return MaxY - MinY; }
+
+		/** Touching edges are not an overlap: two nodes side by side share a border and look fine. */
+		bool Overlaps(const FRect& Other) const
+		{
+			return MinX < Other.MaxX && Other.MinX < MaxX && MinY < Other.MaxY && Other.MinY < MaxY;
+		}
+
+		/** True when the other rectangle is inside this one. A shared edge is inside. */
+		bool Encloses(const FRect& Inner) const
+		{
+			return Inner.MinX >= MinX && Inner.MinY >= MinY && Inner.MaxX <= MaxX && Inner.MaxY <= MaxY;
+		}
 	};
 
 	/** One thing worth telling the caller about. */

@@ -1067,20 +1067,6 @@ namespace
 		OutHeight = static_cast<double>(InComment->NodeHeight);
 	}
 
-	/** True when `InOuter` wholly contains `InInner`, on all four sides. */
-	bool Contains(const FTurboMCPLayoutReport::FRect& InOuter,
-		const FTurboMCPLayoutReport::FRect& InInner)
-	{
-		return InOuter.MinX <= InInner.MinX && InOuter.MinY <= InInner.MinY
-			&& InOuter.MaxX >= InInner.MaxX && InOuter.MaxY >= InInner.MaxY;
-	}
-
-	double AreaOf(const FTurboMCPLayoutReport::FRect& InRect)
-	{
-		return (InRect.MaxX - InRect.MinX) * (InRect.MaxY - InRect.MinY);
-	}
-
-
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1365,7 +1351,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 				{
 					continue;
 				}
-				if (!Contains(BoxRects[Other], BoxRects[Index]))
+				if (!BoxRects[Other].Encloses(BoxRects[Index]))
 				{
 					continue;
 				}
@@ -1379,7 +1365,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 					continue;
 				}
 
-				const double Area = AreaOf(BoxRects[Other]);
+				const double Area = BoxRects[Other].Width() * BoxRects[Other].Height();
 				if (Area < BestArea
 					|| (Area == BestArea && BestParent != INDEX_NONE
 						&& OutPlan.Boxes[Other].Key > OutPlan.Boxes[BestParent].Key))
@@ -5591,7 +5577,7 @@ namespace
 			const FRect After = Rect(Box.PlannedX, Box.PlannedY, Box.PlannedWidth, Box.PlannedHeight);
 			const auto Acquires = [&](const FRect& InBefore, const FRect& InAfter, const TCHAR* What, const FString& Key)
 			{
-				if (!Contains(After, InAfter) || Contains(Before, InBefore)) return false;
+				if (!After.Encloses(InAfter) || Before.Encloses(InBefore)) return false;
 				OutError = FString::Printf(TEXT("Comment %s would grow around unrelated %s %s. Nothing changed. Make room to the right of the comment, or use LayoutMode=blocks, which moves complete sections."), *Box.Key, What, *Key);
 				return true;
 			};
