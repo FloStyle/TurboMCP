@@ -74,22 +74,6 @@ namespace
 
 	FString Trim(const FString& In) { return In.TrimStartAndEnd(); }
 
-	bool BracketsBalance(const FString& In, FString& OutWhy)
-	{
-		int32 Depth = 0;
-		for (const TCHAR Character : In)
-		{
-			if (Character == TEXT('<')) { ++Depth; }
-			else if (Character == TEXT('>') && --Depth < 0)
-			{
-				OutWhy = TEXT("a '>' closes before any '<' opens");
-				return false;
-			}
-		}
-		if (Depth != 0) { OutWhy = FString::Printf(TEXT("%d '<' is never closed"), Depth); return false; }
-		return true;
-	}
-
 	void SplitTypeArguments(const FString& In, TArray<FString>& Out)
 	{
 		Out.Reset(); int32 Depth = 0; int32 Start = 0;
@@ -194,6 +178,22 @@ namespace
 			: FString::Printf(TEXT("%s is a %s, and is not a class, struct or enum"), *InText, *Object->GetClass()->GetName());
 		return false;
 	}
+}
+
+bool FTurboMCPTypeParser::BracketsBalance(const FString& In, FString& OutWhy)
+{
+	int32 Depth = 0;
+	for (const TCHAR Character : In)
+	{
+		if (Character == TEXT('<')) { ++Depth; }
+		else if (Character == TEXT('>') && --Depth < 0)
+		{
+			OutWhy = TEXT("a '>' closes before any '<' opens");
+			return false;
+		}
+	}
+	if (Depth != 0) { OutWhy = FString::Printf(TEXT("%d '<' is never closed"), Depth); return false; }
+	return true;
 }
 
 void FTurboMCPTypeParser::SplitTopLevel(const FString& In, TCHAR InSeparator, TArray<FString>& Out)

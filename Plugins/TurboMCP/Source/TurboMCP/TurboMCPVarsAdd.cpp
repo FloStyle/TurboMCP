@@ -31,31 +31,6 @@
 
 namespace
 {
-	/** True when every bracket in the string is balanced and none closes early. */
-	bool BracketsBalance(const FString& In, FString& OutWhy)
-	{
-		int32 Depth = 0;
-		for (const TCHAR Character : In)
-		{
-			if (Character == TEXT('<')) { ++Depth; }
-			else if (Character == TEXT('>'))
-			{
-				--Depth;
-				if (Depth < 0)
-				{
-					OutWhy = TEXT("a '>' closes before any '<' opens");
-					return false;
-				}
-			}
-		}
-		if (Depth != 0)
-		{
-			OutWhy = FString::Printf(TEXT("%d '<' is never closed"), Depth);
-			return false;
-		}
-		return true;
-	}
-
 	FString Trim(const FString& In)
 	{
 		return In.TrimStartAndEnd();
@@ -498,7 +473,7 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 		// here, where the message can name the variable, rather than producing a truncated
 		// type that silently means something else.
 		FString Why;
-		if (!BracketsBalance(Variable.TypeText, Why))
+		if (!FTurboMCPTypeParser::BracketsBalance(Variable.TypeText, Why))
 		{
 			OutError = FString::Printf(
 				TEXT("'%s' has an unbalanced type '%s': %s."),
