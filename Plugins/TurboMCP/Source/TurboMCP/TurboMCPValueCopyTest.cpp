@@ -55,9 +55,12 @@ FTurboMCPCopyRow ZeroRow()
 {
     FTurboMCPCopyRow Row;
     Row.Value = ZeroValue();
-    Row.List = {ZeroValue(), FTurboMCPCopyValue()};
+    // The default is "DefaultLabel". Only the letter case differs.
+    FTurboMCPCopyValue Capitals;
+    Capitals.Label = TEXT("DEFAULTLABEL");
+    Row.List = {ZeroValue(), FTurboMCPCopyValue(), Capitals};
     Row.Entries.Add(ZeroKey(), ZeroValue());
-    Row.Entries.Add(FTurboMCPCopyKey(), FTurboMCPCopyValue());
+    Row.Entries.Add(FTurboMCPCopyKey(), Capitals);
     Row.Keys = {ZeroKey(), FTurboMCPCopyKey()};
     Row.Parts.Title = FText::GetEmpty();
     Row.Parts.Icon = nullptr;
@@ -66,7 +69,21 @@ FTurboMCPCopyRow ZeroRow()
     Row.Parts.Fixed[1].Weight = 0.f;
     Row.Parts.Keys = {ZeroKey()};
     Row.Parts.Last = 0;
+    FTurboMCPCopyKeys Keys;
+    Keys.Keys = {ZeroKey(), FTurboMCPCopyKey()};
+    Keys.Costs.Add(ZeroKey(), 0);
+    Row.Any = FInstancedStruct::Make(Keys);
+    Row.Maybe = Keys;
     return Row;
+}
+
+/** The labels of the array and of the map. The comparison of the engine ignores their letter case. */
+FString Labels(const FTurboMCPCopyRow& Row)
+{
+    FString Text;
+    for (const FTurboMCPCopyValue& Value : Row.List) Text += Value.Label + TEXT("|");
+    for (const TPair<FTurboMCPCopyKey, FTurboMCPCopyValue>& Entry : Row.Entries) Text += Entry.Value.Label + TEXT("|");
+    return Text;
 }
 
 template <typename StructType>
@@ -126,6 +143,7 @@ bool FTurboMCPCopiedTextTest::RunTest(const FString& Parameters)
                     TestTrue(FString::Printf(TEXT("%s=%s imports: %s"), *It->GetName(), *Text, *Error), bImported);
                     TestTrue(FString::Printf(TEXT("%s=%s gives an equal value"), *It->GetName(), *Text), It->Identical_InContainer(&Copy, &From));
                 }
+                TestEqualSensitive(TEXT("The labels have the same letter case"), Labels(Copy), Labels(From));
             }
     const FProperty* Value = FindFProperty<FProperty>(FTurboMCPCopyRow::StaticStruct(), TEXT("Value"));
     TestEqual(TEXT("The text names each member"), TurboMCPDataAssetValues::ExportValue(Value, &Source.Value, nullptr),
@@ -191,9 +209,15 @@ bool FTurboMCPCopiedRowTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("The new row exists"), Row)) return false;
     for (TFieldIterator<FProperty> It(FTurboMCPCopyRow::StaticStruct()); It; ++It)
         TestTrue(FString::Printf(TEXT("%s of the new row is equal"), *It->GetName()), It->Identical_InContainer(Row, &Zero));
+    TestEqualSensitive(TEXT("The labels of the new row have the same letter case"), Labels(*Row), Labels(Zero));
     // The answer gives the old text of a field.
     const FString Changed = Edit(TEXT("New = Value=(bEnabled=True,Stats=(Count=5))"));
     TestTrue(TEXT("The old text has the members that are zero: ") + Changed, Changed.Contains(TEXT("(bEnabled=False,bFirst=False,bSecond=True,Flags=0")));
+    // A change of the letter case only is a change, also in an array element that goes back to its default.
+    Edit(TEXT("New = List=((Label=\"DEFAULTLABEL\"))"));
+    Edit(TEXT("New = List=((Label=\"DefaultLabel\"))"));
+    Row = Find(TEXT("New"));
+    TestTrue(TEXT("The array element has the new letter case"), Row && Row->List.Num() == 1 && Row->List[0].Label.Equals(TEXT("DefaultLabel"), ESearchCase::CaseSensitive));
     return !HasAnyErrors();
 }
 

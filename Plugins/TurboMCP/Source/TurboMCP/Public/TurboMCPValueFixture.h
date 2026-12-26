@@ -220,6 +220,18 @@ struct FTurboMCPCopyParts
     int32 Last = 4;
 };
 
+/** Keys in a struct that only the engine text of an instanced struct or an optional value holds. */
+USTRUCT()
+struct FTurboMCPCopyKeys
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    TSet<FTurboMCPCopyKey> Keys;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FTurboMCPCopyKey, int32> Costs;
+};
+
 USTRUCT()
 struct FTurboMCPCopyRow : public FTableRowBase
 {
@@ -235,6 +247,10 @@ struct FTurboMCPCopyRow : public FTableRowBase
     TSet<FTurboMCPCopyKey> Keys;
     UPROPERTY(EditAnywhere, Category="Test")
     FTurboMCPCopyParts Parts;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FInstancedStruct Any;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TOptional<FTurboMCPCopyKeys> Maybe;
 };
 
 UCLASS()
