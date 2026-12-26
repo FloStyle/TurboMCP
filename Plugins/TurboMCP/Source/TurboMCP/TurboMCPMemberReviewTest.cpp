@@ -194,7 +194,8 @@ bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
     TestTrue(TEXT("Callers refuse the removal"), Refused.StartsWith(TEXT("unchanged:")) && Refused.Contains(TEXT("AcceptCallers")));
     TestTrue(TEXT("The refusal names the caller"), Refused.Contains(TEXT("call node: ") + Outside->GetPathName() + TEXT(" | ") + Outside->NodeGuid.ToString()));
     TestTrue(TEXT("The refusal names the function name text"), Refused.Contains(TEXT("function name text: ") + Child->UbergraphPages[0]->GetPathName()));
-    TestTrue(TEXT("The refusal states what was not searched"), Refused.Contains(TEXT("were not searched")));
+    TestTrue(TEXT("The refusal states what was not searched"), Refused.Contains(TEXT("property access paths, view model bindings"))
+        && Refused.Contains(TEXT("were not searched")));
     for (const bool bAccept : {false, true})
     {
         const FString Overridden = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), bAccept); AddInfo(Overridden);

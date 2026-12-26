@@ -322,7 +322,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
             TEXT("A Blueprint that is not loaded can still use the function, and then it does not compile. "), FTurboMCPFunctionPackageScan::MaxCandidates)
         : FString::Printf(TEXT("\nSearched: this Blueprint, its child Blueprints and the packages that refer directly to them (total %d), and each loaded Blueprint. "),
             Scan.PackagesInspected - NotSearched.Num());
-    Result.Limits += TEXT("The search can load a package and run its load callbacks. Dynamic strings, native code, animation node functions and unregistered content were not searched.");
+    Result.Limits += TEXT("The search can load a package and run its load callbacks. Dynamic strings, native code, animation node functions, property access paths, view model bindings and unregistered content were not searched.");
     // One map can bring thousands of actor packages.
     constexpr int32 MaxListed = 20;
     for (int32 Index = 0; Index < FMath::Min(NotSearched.Num(), MaxListed); ++Index)
