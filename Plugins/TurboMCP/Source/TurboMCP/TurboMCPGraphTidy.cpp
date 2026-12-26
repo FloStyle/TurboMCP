@@ -305,6 +305,18 @@ namespace
         return Text;
     }
 
+    /** The quality lines of the preview and of the edit. Both must print the same measures in the same order. */
+    void AddQualityLines(TArray<FString>& Lines, bool bCompactBlocks, const FStructuralQuality& Before, const FStructuralQuality& After)
+    {
+        if (bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), Before.BodyRowDrift, After.BodyRowDrift, Before.CompletedAboveBody, After.CompletedAboveBody));
+        Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),Before.Overlaps,After.Overlaps,Before.LinearExecDrift,After.LinearExecDrift,Before.FanOutRowConflicts,After.FanOutRowConflicts,Before.BackwardExec,After.BackwardExec,Before.BackwardData,After.BackwardData,Before.PureInputRowConflicts,After.PureInputRowConflicts,Before.InputPinDrift,After.InputPinDrift));
+        if (bCompactBlocks)
+        {
+            Lines.Last().ReplaceInline(TEXT("quality priority:"), TEXT("additional diagnostics (not compact ranking):"));
+            Lines.Last().ReplaceInline(TEXT(" Wire length breaks structural ties."), TEXT(""));
+        }
+    }
+
     // Export the measured geometry so the harness can independently recompute
     // Appendix H without copying this translation unit's scoring arithmetic.
     FString CompactGeometryEvidence(const FTurboMCPGraphTidy::FPlan& Plan,int32 Mode,
@@ -4766,13 +4778,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
         Lines.Add(CompactMeasureSummary(QualityBefore, QualityAfter));
         Lines.Add(GeometryEvidencePage(InPlan, GeometryOffset, GeometryLimit));
     }
-    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), QualityBefore.BodyRowDrift, QualityAfter.BodyRowDrift, QualityBefore.CompletedAboveBody, QualityAfter.CompletedAboveBody));
-    Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),QualityBefore.Overlaps,QualityAfter.Overlaps,QualityBefore.LinearExecDrift,QualityAfter.LinearExecDrift,QualityBefore.FanOutRowConflicts,QualityAfter.FanOutRowConflicts,QualityBefore.BackwardExec,QualityAfter.BackwardExec,QualityBefore.BackwardData,QualityAfter.BackwardData,QualityBefore.PureInputRowConflicts,QualityAfter.PureInputRowConflicts,QualityBefore.InputPinDrift,QualityAfter.InputPinDrift));
-    if (InPlan.bCompactBlocks)
-    {
-        Lines.Last().ReplaceInline(TEXT("quality priority:"), TEXT("additional diagnostics (not compact ranking):"));
-        Lines.Last().ReplaceInline(TEXT(" Wire length breaks structural ties."), TEXT(""));
-    }
+    AddQualityLines(Lines, InPlan.bCompactBlocks, QualityBefore, QualityAfter);
 	// The ordinary preview retains its existing format. A coordinate page contains
 	// only the verdict, scores and numbered plan rows, so a large graph cannot
 	// silently lose the tail of its route-knot plan to the response limit.
@@ -5307,13 +5313,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
 	Lines.Add(FString::Printf(TEXT("wire length: current plan predicted %.1f; post-edit measured %.1f (%s)."), InPlan.WireLengthAfter, MeasuredAfter, bScoreMatchesPlan ? TEXT("matches the current plan") : TEXT("differs from the current plan")));
     if (InPlan.bCompactBlocks) Lines.Add(CompactMeasureSummary(OriginalQuality, ActualQuality));
-    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), OriginalQuality.BodyRowDrift, ActualQuality.BodyRowDrift, OriginalQuality.CompletedAboveBody, ActualQuality.CompletedAboveBody));
-    Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),OriginalQuality.Overlaps,ActualQuality.Overlaps,OriginalQuality.LinearExecDrift,ActualQuality.LinearExecDrift,OriginalQuality.FanOutRowConflicts,ActualQuality.FanOutRowConflicts,OriginalQuality.BackwardExec,ActualQuality.BackwardExec,OriginalQuality.BackwardData,ActualQuality.BackwardData,OriginalQuality.PureInputRowConflicts,ActualQuality.PureInputRowConflicts,OriginalQuality.InputPinDrift,ActualQuality.InputPinDrift));
-    if (InPlan.bCompactBlocks)
-    {
-        Lines.Last().ReplaceInline(TEXT("quality priority:"), TEXT("additional diagnostics (not compact ranking):"));
-        Lines.Last().ReplaceInline(TEXT(" Wire length breaks structural ties."), TEXT(""));
-    }
+    AddQualityLines(Lines, InPlan.bCompactBlocks, OriginalQuality, ActualQuality);
     const auto CrossBoxAfter = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
     Lines.Add(FString::Printf(TEXT("cross-box: estimated straight-line length %.1f -> %.1f (delta %+.1f); connections %d -> %d. Ownership uses the smallest enclosing comment at each state; copies or box growth can change the count."), CrossBoxBefore.Length, CrossBoxAfter.Length, CrossBoxAfter.Length-CrossBoxBefore.Length, CrossBoxBefore.Count, CrossBoxAfter.Count));
 	Lines.Add(FString::Printf(TEXT("moved %d node(s). Fitted %d of %d box(es), using the planned comment rectangles."), OriginalPositions.Num(), BoxesResized, InPlan.Boxes.Num()));
