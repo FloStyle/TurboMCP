@@ -122,22 +122,6 @@ namespace
         return false;
     }
 
-	/** Whichever form the text uses, one graph is looked up the same way. */
-	UEdGraph* FindGraph(UBlueprint* InBlueprint, const FString& InGraphName)
-	{
-		// *** ONE RESOLUTION POLICY WITH EVERY OTHER TOOL AND THE READER. ***
-		// This was one of EIGHT graph resolvers. It searched UbergraphPages, FunctionGraphs and MacroGraphs;
-		// the reader's TurboMCPNodeId::FindGraphByName searches those THREE PLUS EventGraphs, and nothing
-		// compared them. A node id is `...:GraphName:<hash>` - the graph NAME ONLY - so a name matching
-		// two graphs in different arrays would make this tool EDIT ONE AND REPORT ON ANOTHER, and no
-		// caller could tell. That is the ARC06 family: identity that cannot be verified across calls.
-		// It now delegates, so this tool and the reader resolve a name identically.
-				int32 Matches = 0;
-        UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName, Matches);
-        if (!Graph) return nullptr;
-        return Matches == 1 ? Graph : nullptr;
-	}
-
 	/** Plan validates the graph-text escape layer before any live mutation. */
 	FString Unquote(const FString& InValue)
 	{
@@ -338,7 +322,7 @@ bool FTurboMCPGraphAppend::Plan(const FString& InAsset, const FString& InGraphNa
 		return false;
 	}
 
-	UEdGraph* Graph = FindGraph(Blueprint, OutPlan.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, OutPlan.GraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
@@ -991,7 +975,7 @@ bool FTurboMCPGraphAppend::Apply(const FPlan& InPlan, FString& OutReport, FStrin
 		return false;
 	}
 
-	UEdGraph* Graph = FindGraph(Blueprint, InPlan.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.GraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
@@ -1022,7 +1006,7 @@ bool FTurboMCPGraphAppend::Preflight(const FPlan& InPlan, FString& OutReport, FS
     if (!OutError.IsEmpty()) return false;
     UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
     if (!Blueprint) { OutError = TEXT("append Blueprint could not be loaded"); return false; }
-    UEdGraph* Original = Blueprint ? FindGraph(Blueprint, InPlan.GraphName) : nullptr;
+    UEdGraph* Original = Blueprint ? TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.GraphName) : nullptr;
     if (!Original) { OutError = TEXT("append preflight graph is unavailable"); return false; }
     TGuardValue<ITransaction*> SuppressScratchUndo(GUndo, nullptr);
     TurboMCPGraphScratch::FCopy Scratch;
@@ -1250,7 +1234,7 @@ bool FTurboMCPGraphAppend::ExecuteGraph(const FPlan& InPlan, UBlueprint* Bluepri
 		FString SpawnNote;
 		UEdGraphNode* Made = nullptr;
 		const FTurboMCPNodeType::ESpawnResult Result =
-			FTurboMCPNodeType::SpawnNodeOfType(Blueprint, Graph, Form.TypeId, Made, SpawnNote, bScratch ? FindGraph(Blueprint, InPlan.GraphName) : nullptr);
+			FTurboMCPNodeType::SpawnNodeOfType(Blueprint, Graph, Form.TypeId, Made, SpawnNote, bScratch ? TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.GraphName) : nullptr);
 
 		if (Result != FTurboMCPNodeType::ESpawnResult::Spawned || Made == nullptr)
 		{
