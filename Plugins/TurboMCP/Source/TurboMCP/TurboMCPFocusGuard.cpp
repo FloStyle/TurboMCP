@@ -177,7 +177,10 @@ bool FTurboMCPFocusGuard::IsActive()
 	return GInstalled;
 }
 
-void*& FTurboMCPFocusGuard::RememberedWindowForTest()
+#if WITH_DEV_AUTOMATION_TESTS
+// Only the test of the guard declares this function: a test can set a closed window.
+void*& TurboMCPRememberedWindowForTest()
 {
 	return GPreviousForeground;
 }
+#endif
