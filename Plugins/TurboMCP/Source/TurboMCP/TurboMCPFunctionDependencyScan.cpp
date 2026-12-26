@@ -12,6 +12,7 @@
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_Event.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
 
@@ -22,6 +23,13 @@ bool DerivesFromOwner(const UClass* Class, const UBlueprint* Owner)
     for (; Class; Class = Class->GetSuperClass())
         if (Class->ClassGeneratedBy == Owner) return true;
     return false;
+}
+
+/** An old revision that a source control diff loaded, a duplicate of the compiler or a copy of a play session is no asset. */
+bool IsTemporaryCopy(const UBlueprint* Blueprint)
+{
+    const UPackage* Package = Blueprint->GetPackage();
+    return Package == GetTransientPackage() || Package->HasAnyPackageFlags(PKG_ForDiffing | PKG_PlayInEditor);
 }
 
 bool IsChildOfOwner(const UBlueprint* Candidate, const UBlueprint* Owner)
@@ -127,7 +135,7 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
     for (TObjectIterator<UBlueprint> It; It; ++It)
     {
         UBlueprint* Blueprint = *It;
-        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient)
+        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) || IsTemporaryCopy(Blueprint)
             || !IsChildOfOwner(Blueprint, Owner)) continue;
         if (!SeenBlueprints.Contains(Blueprint))
         {
@@ -268,7 +276,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
     for (TObjectIterator<UBlueprint> It; It; ++It)
     {
         UBlueprint* Blueprint = *It;
-        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient)) continue;
+        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) || IsTemporaryCopy(Blueprint)) continue;
         const bool bChild = IsChildOfOwner(Blueprint, Owner);
         if (bChild)
             for (const UEdGraph* Graph : Blueprint->FunctionGraphs)
