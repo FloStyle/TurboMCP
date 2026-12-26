@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPToolsetsInternal.h"
@@ -201,6 +202,27 @@ bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
     }
     TestTrue(TEXT("A refusal keeps the functions"), Owner->FunctionGraphs.Contains(Shared) && Owner->FunctionGraphs.Contains(OpenDoor));
     TestFalse(TEXT("A refusal keeps the package clean"), Owner->GetOutermost()->IsDirty());
+
+    // Above the candidate limit, only an accepted removal runs, and an override in a child still refuses it.
+    {
+        const TGuardValue<int32> Limit(FTurboMCPFunctionPackageScan::MaxCandidates, 1);
+        const FString Over = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared")); AddInfo(Over);
+        TestTrue(TEXT("Above the limit the removal is refused"), Over.StartsWith(TEXT("error:")) && Over.Contains(TEXT("AcceptCallers")) && Owner->FunctionGraphs.Contains(Shared));
+        TestTrue(TEXT("Above the limit a child event refuses the removal"), UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), true).Contains(Event->GetPathName()));
+        const FString Partial = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared"), true); AddInfo(Partial);
+        TestTrue(TEXT("Above the limit the accepted removal runs"), Partial.StartsWith(TEXT("changed:")) && Partial.Contains(TEXT("The search is not complete"))
+            && Partial.Contains(Outside->GetPathName()));
+        TestTrue(TEXT("Undo of that removal"), GEditor->UndoTransaction() && Owner->FunctionGraphs.Contains(Shared));
+    }
+    const FName OneUser(TEXT("/Game/Tests/OneUser"));
+    const FTurboMCPFunctionPackageScan Placed = FTurboMCPFunctionDependencyScan::CollectPackages({Owner->GetPackage()->GetFName()},
+        [OneUser](FName Package, TArray<FName>& Out)
+        {
+            for (int32 Index = 0; Index < 5000; ++Index) Out.Add(FName(TEXT("/Game/Tests/PlacedActor"), Index));
+            Out.Add(OneUser);
+        },
+        [](FName, FString&) { return false; }, [OneUser](FName Package) { return Package != OneUser; });
+    TestTrue(TEXT("A package that holds no Blueprint does not count for the limit"), Placed.Error.IsEmpty() && Placed.Candidates.Num() == 2);
 
     const FString Accepted = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared"), true); AddInfo(Accepted);
     TestTrue(TEXT("The accepted removal runs and names the caller"), Accepted.StartsWith(TEXT("changed:")) && Accepted.Contains(Outside->GetPathName()));
