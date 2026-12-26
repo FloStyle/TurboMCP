@@ -284,7 +284,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
     Result.ChildOverrides.Sort();
     Result.Uses.Sort();
     Result.NameTexts.Sort();
-    Result.Limits = FString::Printf(TEXT("\nSearched: %d packages that refer directly to this Blueprint or to its child Blueprints, and each loaded Blueprint. ")
+    Result.Limits = FString::Printf(TEXT("\nSearched: this Blueprint, its child Blueprints and the packages that refer directly to them (total %d), and each loaded Blueprint. ")
         TEXT("The search can load a package and run its load callbacks. Dynamic strings, native code, animation node functions and unregistered content were not searched."),
         Scan.PackagesInspected - NotSearched.Num());
     // One map can bring thousands of actor packages.
