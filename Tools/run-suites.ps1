@@ -423,8 +423,8 @@ function Restore-FixtureSnapshot {
         if ($LASTEXITCODE -ne 0) {
             throw "the editor could not reload the restored fixture packages: $($reloadOutput -join ' | ')"
         }
-        # Name the released packages: they show which suite loaded a fixture.
-        foreach ($line in $reloadOutput | Where-Object { "$_" -match '"released": "[^"]' }) { Write-Host "  $line" }
+        # Name the packages: they show which suite loaded a fixture.
+        foreach ($line in $reloadOutput | Where-Object { "$_" -match '"(released|kept)": "[^"]' }) { Write-Host "  $line" }
         $restorePlan = Get-Content $plan -Raw | ConvertFrom-Json
         $restoredCount = @($restorePlan.asset_paths).Count + $extras.Count
     } else {

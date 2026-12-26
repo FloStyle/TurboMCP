@@ -138,4 +138,9 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except RuntimeError as error:
+        # Not on stderr: PowerShell stops at the first line there and loses the reason.
+        print("error: %s" % error)
+        raise SystemExit(1)
