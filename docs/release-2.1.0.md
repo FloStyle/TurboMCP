@@ -1,6 +1,6 @@
 # 2.1.0 release plan
 
-Status: complete on branch `dev/v2.1-fixes`, and not merged. The release is not approved, and `release/status.json` says `not_ready`.
+Status: complete on `main`. The release is not approved, and `release/status.json` says `not_ready`.
 
 [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Milestone 2.1.0](https://github.com/FloStyle/TurboMCP/milestone/3) | [2.0.0 record](release-2.0.0.md) | [Engine compatibility](engine-compatibility.md)
 
@@ -17,7 +17,7 @@ The only supported engine stays the Unreal Engine 5.9.0 source build of `engine.
 
 ## Scope
 
-The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` closes #8 and #9. Each other issue stays open, because a part of its acceptance list is open.
+The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` closed #8 and #9. The merge of `fix/v21b-index` closed #12. Each other issue stays open, because a part of its acceptance list is open.
 
 | Issue | Change | Main commits |
 | --- | --- | --- |
@@ -32,6 +32,10 @@ The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` 
 | [#64](https://github.com/FloStyle/TurboMCP/issues/64) | One node ID rule and one member name rule for every graph tool, the tidy tools and the captures. | `567ad262`, `c1484d05`, `b2ebc810`, `a80e353d` |
 | [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. A capture restores the editor layout. | `bc54baf1`, `0cec1bd0`, `96bcabfb`, `2231804d`, `9922dc94` |
 | [#69](https://github.com/FloStyle/TurboMCP/issues/69) | The variable remove and rename scans no longer refuse a widely used Blueprint that has no reader. | `89a20491`, `040cdb69` |
+
+### Simplifications
+
+48 commits remove about 850 lines of duplicate, unused or forwarding code. No tool answer, refusal, layout result or undo step changes, and no test changed. Two independent reviews compared each commit with the old code. The logs of the engine suites before and after the change are the same, apart from random identifiers, durations, the order of the content mounts and network messages of the engine.
 
 ## Defects of 2.0.0 that 2.1.0 corrects
 
@@ -171,16 +175,16 @@ The option `category=` of `EditTurboMCPStructNew` and `EditTurboMCPStructFields`
 
 ## Evidence
 
-The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-26, on commit `40b57710` (plugin tree `696b17ad`) and engine commit `3eff67728f3a`. The commit that adds this section changes documents only.
+The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-26, on commit `1f7b698c` (plugin tree `95e0c7b6`) and engine commit `3eff67728f3a`. One later code commit, `6df02c11`, corrects compiler warnings with a cast and empty initializers. E1 and E3 are on that commit, and four node search suites ran again on it (run `75a3eecc`, 4 of 4). The commit that adds this section changes documents only.
 
 | # | Item | Evidence |
 | --- | --- | --- |
-| E1 | Offline gate: `python Tools/validate.py`. | Pass, validation `e50398bd`: 59 of 59 entries, with Windows PowerShell 5.1 as `pwsh`. |
+| E1 | Offline gate: `python Tools/validate.py`. | Pass, validation `ecbf4446`: 59 of 59 entries, with Windows PowerShell 5.1 as `pwsh`. |
 | E2 | Build on the pin: zero errors, zero warnings. | Pass, MSVC 14.50. Each engine run builds the plugin before its suites. |
-| E3 | Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree. | Pass, matrix `b46a9831`: leg A MSVC 14.50, leg B MSVC 14.44.35229, leg C clang-cl 22.1.3. Each leg has zero errors and zero warnings. |
+| E3 | Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree. | Pass, matrix `924ae2fb`: leg A MSVC 14.50, leg B MSVC 14.44.35229, leg C clang-cl 22.1.3. Each leg has zero errors and zero warnings. |
 | E5 | Engine suites: all 163 catalogued engine suites. | 161 pass, 2 are blocked. See [the engine suites](#engine-suites). |
-| E6 | The eight V1 gate suites in one request. | Pass, run `516804b3`: 8 of 8. |
-| E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `7ab0cd50`: 2 of 2. S7 did not run again. |
+| E6 | The eight V1 gate suites in one request. | Pass, run `7f0548ea`: 8 of 8. |
+| E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `eaacd028`: 2 of 2. S7 did not run again. |
 | E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Pending: part of the release. |
 | E10 | Clean consumers on that exact archive. | Pending: part of the release. |
 | E11 | Owner approval in `release/status.json`. | Pending: part of the release. |
@@ -190,21 +194,21 @@ The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence)
 
 | Run | Suites | Result |
 | --- | --- | --- |
-| `06380eeb` | 39: test-agent-help to test-editor-log-cost | 39 passed |
-| `76e9ea67` | 40: test-data-asset-create to test-kit-ta17-ta19 | 40 passed |
-| `4247e25d` | 38: test-input-entry to test-variable-dispatcher-refusal | 38 passed |
-| `a067a7a4` | 17: test-refs to test-mcp-agreement | 17 passed |
-| `44207527` | 27: test-capture-asset-layout to test-widgets-as-vars | 25 passed, test-widget-persistence blocked (expected), test-play-targets blocked |
-| `7ab0cd50` | 2: test-host-capture, test-mcp-media-runtime | 2 passed |
+| `9873dbca` | 39: test-agent-help to test-editor-log-cost | 39 passed |
+| `0fcb0cc0` | 40: test-data-asset-create to test-kit-ta17-ta19 | 40 passed |
+| `db9e2a28` | 38: test-input-entry to test-variable-dispatcher-refusal | 38 passed |
+| `997d2251` | 17: test-refs to test-mcp-agreement | 17 passed |
+| `26a0577b` | 27: test-capture-asset-layout to test-widgets-as-vars | 25 passed, test-widget-persistence blocked (expected), test-play-targets blocked |
+| `eaacd028` | 2: test-host-capture, test-mcp-media-runtime | 2 passed |
 
 Two suites are blocked, and no suite failed.
 
 - test-widget-persistence is blocked by design, as in 2.0.0.
-- test-play-targets needs a window of another process in the foreground, and the unattended desktop had none. A run of this suite alone gave the same result (`c73ecb8c`). Its other checks passed. The foreground check passed in run `57faf9e9`, with the same code of the focus guard.
+- test-play-targets needs a window of another process in the foreground, and the unattended desktop had none. An earlier run of this suite alone gave the same result (`c73ecb8c`). Its other checks passed. The foreground check passed in run `57faf9e9`, with the same code of the focus guard.
 
 ### Defects that the gate found
 
-Earlier runs on this branch found these defects. The runs above are complete runs after the corrections.
+Earlier runs on the branches found these defects. The runs above are complete runs after the corrections.
 
 | Defect | Found by | Result |
 | --- | --- | --- |
@@ -213,6 +217,9 @@ Earlier runs on this branch found these defects. The runs above are complete run
 | A new check of GraphTransfer refused an event after each compile of the target. | test-undo, run `92aff3bc` | Fixed in `e2656f8c`. |
 | test-graph-append expected a local rename to the name of a child variable. The tool now refuses it. | Run `92aff3bc` | Test corrected in `e2656f8c`. |
 | Seven warnings of clang-cl. | Compile matrix `cc614a46` | Fixed in `a78c3f85`. |
+| The new test of the saved search index marked two objects as garbage. | test-garbage-marks, validation `5d399ad4` | Test corrected in `aebf17c3`. |
+| 14 warnings of clang-cl in the saved search index. | Compile matrix `5a6853c3` | Fixed in `a3e3d5f4`. |
+| A simplified condition was not readable for the lookup guard. | test-lookup-guards, validation `c36bbb20` | Fixed in `bc7bb108`. |
 
 ## Open items
 
