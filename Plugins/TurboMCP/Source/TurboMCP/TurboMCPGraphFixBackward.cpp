@@ -53,15 +53,6 @@ namespace
 	/** `GetterGap`: the clearance to the left of a consumer when placing its getter. */
 	constexpr double GetterGap = 40.0;
 
-	/** The report's own band, reused rather than re-chosen: within this of (0,0) is "at the origin". */
-	constexpr double OriginBand = 64.0;
-
-	/** The report's own reach, reused: a node at the origin is only stray when its links are this far. */
-	constexpr double StrayLinkDistance = 1200.0;
-
-	/** The report's own pin row spacing, reused so the two measures are comparable. */
-	constexpr double PinRowSpacing = 24.0;
-
 	/**
 	 * `MaxPureChain`: how many pure nodes may be carried along before the move is refused.
 	 *
@@ -814,7 +805,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		}
 
 		const double ToX = Consumer.PlannedX - Getter.Width - GetterGap;
-		const double ToY = Consumer.PlannedY + PinRowSpacing * StackIndex;
+		const double ToY = Consumer.PlannedY + FTurboMCPLayoutReport::PinRowSpacing * StackIndex;
 
 		if (FMath::IsNearlyEqual(Getter.PlannedX, ToX, 0.01)
 			&& FMath::IsNearlyEqual(Getter.PlannedY, ToY, 0.01))
@@ -887,7 +878,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		}
 
 		const FTurboMCPLayoutReport::FRect StrayRect = FTurboMCPLayoutReport::RectOf(StrayNode);
-		if (FMath::Abs(StrayRect.MinX) > OriginBand || FMath::Abs(StrayRect.MinY) > OriginBand)
+		if (FMath::Abs(StrayRect.MinX) > FTurboMCPLayoutReport::OriginBand || FMath::Abs(StrayRect.MinY) > FTurboMCPLayoutReport::OriginBand)
 		{
 			continue;
 		}
@@ -928,7 +919,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			}
 		}
 
-		if (LinkCount == 0 || Nearest == nullptr || NearestDistance <= StrayLinkDistance)
+		if (LinkCount == 0 || Nearest == nullptr || NearestDistance <= FTurboMCPLayoutReport::StrayLinkDistance)
 		{
 			continue;
 		}

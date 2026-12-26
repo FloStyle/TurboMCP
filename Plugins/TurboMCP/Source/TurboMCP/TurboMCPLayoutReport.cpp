@@ -27,14 +27,6 @@
 
 namespace
 {
-	/**
-	 * How far apart two pin centres are placed when their positions are computed.
-	 *
-	 * The editor's own row spacing is not exposed, so a constant is used. Any
-	 * constant gives a consistent comparison, which is what a layout measure needs.
-	 */
-	constexpr double PinRowSpacing = 24.0;
-
 	/** How many nodes overlap findings are printed for before the list caps. */
 	constexpr int32 MaxOverlapFindings = 20;
 
@@ -43,12 +35,6 @@ namespace
 
 	/** How many strays are printed before the list caps. */
 	constexpr int32 MaxStrayFindings = 12;
-
-	/** How far from the origin a node counts as "at the origin". */
-	constexpr double OriginBand = 64.0;
-
-	/** How far a link has to reach for a node at the origin not to count as stray. */
-	constexpr double StrayLinkDistance = 1200.0;
 
 	// Approximate a wire segment against a comment rectangle. The report uses
 	// computed pin positions, so this is a review aid rather than a pixel test.
