@@ -292,8 +292,9 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	if (bMathStruct)
 	{
 		// The importer and the compiler read a member such as X=abc or X= as zero and give no message.
+		// A member ends at a comma, a bracket, the | of a Transform, or a space before the next member.
 		const FRegexPattern Real(RealPattern);
-		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=][^(),=]*|(?=[,)]|$))")), InOutDefault);
+		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=|](?:(?!\\s+[A-Za-z0-9]+\\s*=)[^(),=|])*|(?=[,)|]|$))")), InOutDefault);
 		while (Members.FindNext())
 			if (!FRegexMatcher(Real, Members.GetCaptureGroup(1).TrimEnd()).FindNext())
 				return FString::Printf(TEXT("'%s' is not a number."), *Members.GetCaptureGroup(1));

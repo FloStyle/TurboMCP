@@ -208,6 +208,23 @@ bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
         TestTrue(FString::Printf(TEXT("Refused: %s"), Bad), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Bad).StartsWith(TEXT("error:")));
     for (const TCHAR* Good : {TEXT("Good: vector default=(X=1,Y=-2.5,Z=3e2)"), TEXT("Good: rotator default=(Pitch=1, Yaw=2, Roll=3)"), TEXT("Good: linearcolor default=(R=1.0f,G=1,B=1)")})
         TestTrue(FString::Printf(TEXT("Accepted: %s"), Good), UTurboMCPPreviewToolset::PreviewTurboMCPVarsAdd(Source->GetPathName(), Good).StartsWith(TEXT("preview:")));
+    // The other forms that the compiler reads. The list of variables cannot hold them, because a space or a comma ends a field there.
+    const struct { UScriptStruct* Struct; const TCHAR* Text; bool bGood; } Forms[] = {
+        {TBaseStructure<FLinearColor>::Get(), TEXT("R=1 G=0 B=0 A=1"), true}, {TBaseStructure<FLinearColor>::Get(), TEXT("R=1 G=abc B=0 A=1"), false},
+        {TBaseStructure<FRotator>::Get(), TEXT("P=10 Y=20 R=30"), true}, {TBaseStructure<FRotator>::Get(), TEXT("P=1 Y= R=3"), false},
+        {TBaseStructure<FVector>::Get(), TEXT("X=1 abc Y=2 Z=3"), false},
+        {TBaseStructure<FTransform>::Get(), TEXT("X=1,Y=2,Z=3|P=0,Y=90,R=0|X=1,Y=1,Z=1"), true},
+        {TBaseStructure<FTransform>::Get(), TEXT("X=1,Y=2,Z=abc|P=0,Y=0,R=0|X=1,Y=1,Z=1"), false},
+        {TBaseStructure<FTransform>::Get(), TEXT("X=1,Y=2,Z=|P=0,Y=0,R=0|X=1,Y=1,Z=1"), false}};
+    for (const auto& Form : Forms)
+    {
+        FString Text = Form.Text;
+        const FString Error = FTurboMCPTypeParser::NormalizeDefault(Type(UEdGraphSchema_K2::PC_Struct, Form.Struct), Text);
+        if (Form.bGood) TestTrue(FString::Printf(TEXT("Accepted without a change: %s: %s"), Form.Text, *Error), Error.IsEmpty() && Text == Form.Text);
+        else TestTrue(FString::Printf(TEXT("Refused: %s: %s"), Form.Text, *Error), Error.Contains(TEXT("is not a number")));
+    }
+    const FString StructPreview = UTurboMCPPreviewToolset::PreviewTurboMCPStructNew(TEXT("/Game/Tests/S_CompilerForms"), TEXT("Tint: linearcolor, default=R=1 G=0 B=0 A=1, Turn: rotator, default=P=10 Y=20 R=30"));
+    if (!TestFalse(TEXT("A struct field accepts the forms with spaces"), StructPreview.StartsWith(TEXT("error:")))) AddInfo(StructPreview);
     return true;
 }
 
