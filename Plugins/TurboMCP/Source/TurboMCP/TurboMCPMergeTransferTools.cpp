@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPRollback.h"
@@ -118,6 +119,7 @@ static FString Dispatcher(const FString& Asset,const FString& Name,const FString
     if(!ValidName(Name))return TEXT("error: Dispatcher name must be a valid identifier. Nothing changed.");
     TArray<TPair<FName,FEdGraphPinType>> Pins;E=Signature(Inputs,Pins);if(!E.IsEmpty())return TEXT("error: ")+E+TEXT(" Nothing changed.");
     if(HasVariable(BP,FName(*Name)) || HasFunction(BP,FName(*Name)))return TEXT("error: A member already uses this name. Nothing changed.");
+    if(const FString Refusal=FTurboMCPChildNames::Refusal(*BP,{FName(*Name)});!Refusal.IsEmpty())return Refusal;
     FString Out=FString::Printf(TEXT("asset: %s\ndispatcher: %s\ninputs: %s"),*BP->GetPathName(),*Name,*Inputs);
     if(!Apply)return TEXT("preview: Create event dispatcher. No changes made.\n")+Out;
     const FTurboMCPSourceSnapshot Snapshot(BP);
@@ -136,7 +138,7 @@ static FString Dispatcher(const FString& Asset,const FString& Name,const FString
     const FString Completion=End(BP,false);
     FString Failure;
     if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
-    return TEXT("edited: Event dispatcher created.\n")+Out+Completion;
+    return TEXT("edited: Event dispatcher created.\n")+Out+FTurboMCPChildNames::Limit()+Completion;
 }
 
 // Dispatcher pin types contain an asset-specific signature object. Compare
@@ -280,6 +282,12 @@ static FString Members(const FString& Source,const FString& Target,const FString
         Functions.Add(G);Summary+=TEXT("\nfunction declaration: ")+G->GetName();
     }
     if(Vars.IsEmpty() && Functions.IsEmpty() && Delegates.IsEmpty() && Events.IsEmpty())return TEXT("unchanged: No missing selected variables, functions, dispatchers or custom events. Widget trees, interfaces and graph bodies require their dedicated tools.")+Summary+NotMerged(S,T);
+    TSet<FName> NewNames;
+    for(const auto* V:Vars)NewNames.Add(V->VarName);
+    for(const UEdGraph* G:Functions)NewNames.Add(G->GetFName());
+    for(const UEdGraph* G:Delegates)NewNames.Add(G->GetFName());
+    for(const UK2Node_CustomEvent* C:Events)NewNames.Add(C->CustomFunctionName);
+    if(const FString Refusal=FTurboMCPChildNames::Refusal(*T,NewNames);!Refusal.IsEmpty())return Refusal;
     if(!Apply)return TEXT("preview: Create missing declarations only; existing members are retained. No changes made.")+Summary+NotMerged(S,T)+TEXT("\nThen copy widget subtrees and graph bodies. Interfaces are added separately. This is not a complete asset merge.");
     TArray<FBPVariableDescription> Copies;for(const auto* V:Vars){
         auto& Copy=Copies.Add_GetRef(*V);
@@ -330,7 +338,7 @@ static FString Members(const FString& Source,const FString& Target,const FString
     const FString Completion=End(T);
     FString Failure;
     if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
-    return TEXT("edited: Missing member declarations created; graph bodies were not copied.")+Summary+NotMerged(S,T)+Completion;
+    return TEXT("edited: Missing member declarations created; graph bodies were not copied.")+Summary+NotMerged(S,T)+FTurboMCPChildNames::Limit()+Completion;
 }
 
 // Recognize only the minimal inherited override scaffold. Position changes are
@@ -508,6 +516,11 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
     }
     if(!Templates.IsEmpty())Missing+=Templates+TEXT("\nGraphTransfer cannot copy a timeline or a component template. In the Blueprint editor, copy the nodes of the source graph and paste them into the target: this also copies the templates. Do the steps below for the other dependencies first.");
     if(!Missing.IsEmpty())return TEXT("error: Prepare these dependencies or resolve these conflicts before graph transfer. Nothing changed.")+Missing+TEXT("\nUse MergeMembers, InterfaceAdd and WidgetSubtreeCopy as appropriate.");
+    TSet<FName> NewNames;
+    for(const FName EventName:IncomingEvents)if(!HasFunction(T,EventName))NewNames.Add(EventName);
+    // A child can also override an inherited function, and the name of a macro or an event page is not a member of the class.
+    if(!Old && !Event && !Macro && !ParentFunction)NewNames.Add(FName(*Name));
+    if(const FString Refusal=FTurboMCPChildNames::Refusal(*T,NewNames);!Refusal.IsEmpty())return Refusal;
     FString Summary=FString::Printf(TEXT("\nsource: %s:%s\ntarget: %s:%s\nnodes: %d; existing empty declaration: %s"),*S->GetPathName(),*G->GetName(),*T->GetPathName(),*Name,G->Nodes.Num(),Old?TEXT("yes"):TEXT("no"));
     for(auto* Existing:ReplaceEvents) Summary+=TEXT("\nreplace empty event declaration: ")+Existing->CustomFunctionName.ToString();
     if (ParentScaffold) Summary += TEXT("\ntarget scaffold: replace the untouched parent-call scaffold with the source graph body");
@@ -598,6 +611,7 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         Result += TEXT("\n") + Pair.Key + TEXT(" -> ") + (TargetNode ? TurboMCPNodeId::MakeForNode(TargetNode, true) : TEXT("unresolved after structural refresh; read the target graph"));
     }
     if (AppendEvent) Result += TEXT("\nmode: appended; existing page identity and unrelated nodes retained. No automatic execution links or tidy.");
+    if (!NewNames.IsEmpty()) Result += FTurboMCPChildNames::Limit();
     return Result + Completion;
 }
 

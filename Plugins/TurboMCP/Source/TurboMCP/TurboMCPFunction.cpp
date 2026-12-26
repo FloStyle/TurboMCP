@@ -9,6 +9,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPChildNames.h"
 #include "ScopedTransaction.h"
 #include "TurboMCPBlueprintRead.h"
 
@@ -325,6 +326,11 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 		// should not have to read the whole message to find that out.
 		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: %s"), *Check.Reason));
 	}
+	const FString ChildRefusal = FTurboMCPChildNames::Refusal(*Blueprint, {FName(*Wanted)});
+	if (!ChildRefusal.IsEmpty())
+	{
+		return ChildRefusal;
+	}
 
 	const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "AddFunction", "TurboMCP add function"), nullptr);
@@ -479,6 +485,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 			*FString::Join(Check.OtherUsers, TEXT(", ")));
 	}
 
+	Out += FTurboMCPChildNames::Limit();
 	Out += bComplete ? TEXT("\n; the change is in memory and NOT saved. One editor undo removes the function. Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.")
         : TEXT("\n; partial change remains in memory; save=not_requested.");
 	return bComplete ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);

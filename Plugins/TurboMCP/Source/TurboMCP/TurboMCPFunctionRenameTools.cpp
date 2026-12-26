@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
@@ -68,6 +69,9 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
     // no inspection for a function call on this owner.
     const FTurboMCPFunctionDependencyScan Scan=FTurboMCPFunctionDependencyScan::Collect(Owner);
     if(!Scan.Error.IsEmpty()) return Scan.Error;
+    // The scan loaded each registered child, so this check is complete.
+    if(const auto Conflicts=FTurboMCPChildNames::FindConflicts(*Owner,{FName(*NewName)}); !Conflicts.IsEmpty())
+        return TEXT("error: NewName conflicts in child Blueprint: ")+Conflicts[0].Value->GetPathName()+TEXT(". Nothing renamed.");
     TArray<UBlueprint*> Affected; Affected.Add(Owner);
     TArray<UK2Node_CallFunction*> Calls;
     TArray<UK2Node_CreateDelegate*> Delegates;
@@ -82,9 +86,6 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
         const bool Child=BP!=Owner && DerivesFrom(BP->ParentClass,Owner);
         if(Child)
         {
-            FKismetNameValidator ChildValidator(BP,FName(*Function));
-            if(ChildValidator.IsValid(NewName)!=EValidatorResult::Ok)
-                return TEXT("error: NewName conflicts in child Blueprint: ")+BP->GetPathName()+TEXT(". Nothing renamed.");
             Affected.AddUnique(BP);
             for(UEdGraph* Override:BP->FunctionGraphs) if(Override && Override->GetFName()==Graph->GetFName())
             { Overrides.Emplace(BP,Override); GetGraphAndChildren(Override,FunctionPages); }
