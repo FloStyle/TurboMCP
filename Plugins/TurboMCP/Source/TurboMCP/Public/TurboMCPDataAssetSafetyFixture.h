@@ -41,7 +41,7 @@ public:
 };
 
 /** Exercises external map keys alongside owned instanced values. */
-UCLASS(Transient)
+UCLASS(Transient, NotBlueprintable, HideDropDown)
 class UTurboMCPDataAssetSafetyFixture : public UDataAsset
 {
     GENERATED_BODY()
