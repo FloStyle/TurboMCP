@@ -1,0 +1,273 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/DataTable.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPDataAssetValues.h"
+#include "TurboMCPValueFixture.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
+
+// A client reads a value, and writes the text to another place. The two values must be equal, also when a member
+// is zero and the default of its struct is not zero.
+namespace
+{
+FTurboMCPCopyKey ZeroKey()
+{
+    FTurboMCPCopyKey Key;
+    Key.Id = 0;
+    Key.Group = NAME_None;
+    return Key;
+}
+
+FTurboMCPCopyValue ZeroValue()
+{
+    FTurboMCPCopyValue Value;
+    Value.bEnabled = false;
+    Value.bFirst = false;
+    Value.Flags = 0;
+    Value.Kind = ETurboMCPValueKind::First;
+    Value.Label.Reset();
+    Value.Tag = NAME_None;
+    Value.Stats.Count = 0;
+    Value.Stats.Weight = 0.f;
+    return Value;
+}
+
+FTurboMCPCopyRow ZeroRow()
+{
+    FTurboMCPCopyRow Row;
+    Row.Value = ZeroValue();
+    Row.List = {ZeroValue(), FTurboMCPCopyValue()};
+    Row.Entries.Add(ZeroKey(), ZeroValue());
+    Row.Entries.Add(FTurboMCPCopyKey(), FTurboMCPCopyValue());
+    Row.Keys = {ZeroKey(), FTurboMCPCopyKey()};
+    Row.Parts.Title = FText::GetEmpty();
+    Row.Parts.Icon = nullptr;
+    Row.Parts.Numbers.Reset();
+    Row.Parts.Fixed[0].Count = 0;
+    Row.Parts.Fixed[1].Weight = 0.f;
+    Row.Parts.Keys = {ZeroKey()};
+    Row.Parts.Last = 0;
+    return Row;
+}
+
+template <typename StructType>
+bool Equal(const StructType& A, const StructType& B)
+{
+    return StructType::StaticStruct()->CompareScriptStruct(&A, &B, PPF_None);
+}
+
+/** The text after Label, up to the end of the line. */
+FString Line(const FString& Answer, const TCHAR* Label)
+{
+    const int32 Start = Answer.Find(Label, ESearchCase::CaseSensitive);
+    if (Start == INDEX_NONE) return TEXT("<missing>");
+    FString Text = Answer.Mid(Start + FCString::Strlen(Label));
+    int32 End = INDEX_NONE;
+    if (Text.FindChar(TCHAR('\n'), End)) Text.LeftInline(End);
+    return Text;
+}
+
+/** Releases a disposable asset that was never saved. The next collection removes it. */
+void Release(UObject* Asset)
+{
+    if (!Asset) return;
+    FAssetRegistryModule::AssetDeleted(Asset);
+    Asset->ClearFlags(RF_Public | RF_Standalone);
+    if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset)) Blueprint->Status = BS_UpToDate;
+    Asset->GetPackage()->SetDirtyFlag(false);
+}
+
+UPackage* NewPackage(const TCHAR* Name)
+{
+    return CreatePackage(*(FString(TEXT("/Game/Tests/")) + Name + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedTextTest,
+    "TurboMCP.DataAsset.CopiedText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCopiedTextTest::RunTest(const FString& Parameters)
+{
+    const FTurboMCPCopyRow Source = ZeroRow();
+    // The other values are the default of the struct, and a value where no member is zero.
+    FTurboMCPCopyRow Live;
+    Live.Value.Label = TEXT("Live");
+    Live.Value.Stats.Count = 9;
+    Live.List.AddDefaulted(3);
+    Live.Parts.Fixed[0].Weight = 8.f;
+    for (const int32 PortFlags : {int32(PPF_None), int32(PPF_Delimited), int32(PPF_Copy | PPF_Delimited)})
+        for (const FTurboMCPCopyRow& Start : {FTurboMCPCopyRow(), Live})
+            for (const FTurboMCPCopyRow& From : {Source, FTurboMCPCopyRow(), Live})
+            {
+                FTurboMCPCopyRow Copy = Start;
+                for (TFieldIterator<FProperty> It(FTurboMCPCopyRow::StaticStruct()); It; ++It)
+                {
+                    FString Error;
+                    const FString Text = TurboMCPDataAssetValues::ExportValue(*It, It->ContainerPtrToValuePtr<void>(&From), nullptr, PortFlags);
+                    const bool bImported = TurboMCPDataAssetValues::ImportValue(*It, Text, It->ContainerPtrToValuePtr<void>(&Copy), nullptr, Error, PortFlags);
+                    TestTrue(FString::Printf(TEXT("%s=%s imports: %s"), *It->GetName(), *Text, *Error), bImported);
+                    TestTrue(FString::Printf(TEXT("%s=%s gives an equal value"), *It->GetName(), *Text), It->Identical_InContainer(&Copy, &From));
+                }
+            }
+    const FProperty* Value = FindFProperty<FProperty>(FTurboMCPCopyRow::StaticStruct(), TEXT("Value"));
+    TestEqual(TEXT("The text names each member"), TurboMCPDataAssetValues::ExportValue(Value, &Source.Value, nullptr),
+        FString(TEXT("(bEnabled=False,bFirst=False,bSecond=True,Flags=0,Kind=First,Label=\"\",Tag=\"\",Stats=(Count=0,Weight=0.000000))")));
+    // The engine cannot read its text of an unbound delegate.
+    const FProperty* Parts = FindFProperty<FProperty>(FTurboMCPCopyRow::StaticStruct(), TEXT("Parts"));
+    TestFalse(TEXT("The text omits an unbound delegate"), TurboMCPDataAssetValues::ExportValue(Parts, &Source.Parts, nullptr).Contains(TEXT("Done")));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedEntryTest,
+    "TurboMCP.DataAsset.CopiedEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCopiedEntryTest::RunTest(const FString& Parameters)
+{
+    UTurboMCPCopyAsset* Asset = NewObject<UTurboMCPCopyAsset>(NewPackage(TEXT("TurboMCPCopy_")), TEXT("Copy"), RF_Public | RF_Standalone | RF_Transactional);
+    ON_SCOPE_EXIT { Release(Asset); };
+    FAssetRegistryModule::AssetCreated(Asset);
+    const FTurboMCPCopyValue Zero = ZeroValue();
+    Asset->Entries.Add(TEXT("Old"), Zero);
+    const FString Path = Asset->GetPathName();
+    const auto Edit = [&](const TCHAR* Property, const TCHAR* Operation, const TCHAR* Key, const FString& Value)
+    {
+        const FString Answer = UTurboMCPEditToolset::EditTurboMCPDataAssetProperty(Path, Property, Operation, Key, Value, TurboMCPDataAssetValues::Revision(Asset));
+        TestTrue(FString::Printf(TEXT("%s %s: %s"), Operation, Property, *Answer), Answer.StartsWith(TEXT("edited:")));
+        return Answer;
+    };
+    const FString Text = Line(UTurboMCPReadToolset::ReadTurboMCPDataAssetProperty(Path, TEXT("Entries")), TEXT("entry_value_input: "));
+    Edit(TEXT("Entries"), TEXT("map_upsert"), TEXT("New"), Text);
+    const FTurboMCPCopyValue* Entry = Asset->Entries.Find(TEXT("New"));
+    TestTrue(TEXT("The new map entry is equal"), Entry && Equal(*Entry, Zero));
+    Edit(TEXT("List"), TEXT("array_insert"), TEXT("0"), Text);
+    TestTrue(TEXT("The new array element is equal"), Asset->List.Num() == 1 && Equal(Asset->List[0], Zero));
+    // The old value of an answer goes back over the new value.
+    Asset->Value = Zero;
+    const FString Changed = Edit(TEXT("Value"), TEXT("set"), TEXT(""), TEXT("(bEnabled=True,Flags=2,Label=\"x\",Stats=(Count=5))"));
+    Edit(TEXT("Value"), TEXT("set"), TEXT(""), Line(Changed, TEXT("\nbefore: ")));
+    TestTrue(TEXT("The old value is back"), Equal(Asset->Value, Zero));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedRowTest,
+    "TurboMCP.DataTable.CopiedRow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCopiedRowTest::RunTest(const FString& Parameters)
+{
+    UDataTable* Table = NewObject<UDataTable>(NewPackage(TEXT("TurboMCPCopyRows_")), TEXT("CopyRows"), RF_Public | RF_Standalone | RF_Transactional);
+    ON_SCOPE_EXIT { Release(Table); };
+    Table->RowStruct = FTurboMCPCopyRow::StaticStruct();
+    const FTurboMCPCopyRow Zero = ZeroRow();
+    Table->AddRow(TEXT("Old"), Zero);
+    const FString Read = UTurboMCPReadToolset::ReadTurboMCPDataTable(Table->GetPathName(), TEXT("rows"));
+    const auto Find = [Table](const TCHAR* Name) { return Table->FindRow<FTurboMCPCopyRow>(Name, TEXT("copy"), false); };
+    const auto Edit = [&](const FString& Row)
+    {
+        const FString Answer = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Table->GetPathName(), {Row});
+        TestTrue(TEXT("The row is written: ") + Answer, Answer.StartsWith(TEXT("written:")));
+        return Answer;
+    };
+    TArray<FString> Fields;
+    for (TFieldIterator<FProperty> It(FTurboMCPCopyRow::StaticStruct()); It; ++It)
+        Fields.Add(It->GetName() + TEXT("=") + Line(Read, *(TEXT("\n    ") + It->GetName() + TEXT(" = "))));
+    Edit(TEXT("New = ") + FString::Join(Fields, TEXT(", ")));
+    const FTurboMCPCopyRow* Row = Find(TEXT("New"));
+    if (!TestNotNull(TEXT("The new row exists"), Row)) return false;
+    for (TFieldIterator<FProperty> It(FTurboMCPCopyRow::StaticStruct()); It; ++It)
+        TestTrue(FString::Printf(TEXT("%s of the new row is equal"), *It->GetName()), It->Identical_InContainer(Row, &Zero));
+    // The answer gives the old text of a field.
+    const FString Changed = Edit(TEXT("New = Value=(bEnabled=True,Stats=(Count=5))"));
+    TestTrue(TEXT("The old text has the members that are zero: ") + Changed, Changed.Contains(TEXT("(bEnabled=False,bFirst=False,bSecond=True,Flags=0")));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedWidgetValueTest,
+    "TurboMCP.WidgetTreeEdit.CopiedValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCopiedWidgetValueTest::RunTest(const FString& Parameters)
+{
+    UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(NewPackage(TEXT("TurboMCPCopyWidget_")), TEXT("WBP_Copy"), BPTYPE_Normal,
+        UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("ValueCopyTest"), false);
+    if (!TestNotNull(TEXT("The Widget Blueprint exists"), Blueprint)) return false;
+    ON_SCOPE_EXIT { Release(Blueprint); };
+    UBorder* Border = Blueprint->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border"));
+    UCanvasPanelSlot* Slot = Cast<UCanvasPanel>(Blueprint->WidgetTree->RootWidget)->AddChildToCanvas(Border);
+    Blueprint->OnVariableAdded(Border->GetFName());
+    Border->SetPadding(FMargin(0.f));
+    FSlateBrush Brush;
+    Brush.ImageSize = FVector2f(0.f, 0.f);
+    Brush.TintColor = FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.f));
+    Border->SetBrush(Brush);
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    const FString Asset = Blueprint->GetPathName();
+
+    const auto Edit = [&](const TCHAR* Target, const TCHAR* Property, const FString& Value)
+    {
+        const FString Answer = UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Asset, TEXT("Border"), Target, Property, Value);
+        TestTrue(FString::Printf(TEXT("%s is written: %s"), Property, *Answer), Answer.StartsWith(TEXT("edited:")));
+        return Line(Answer, TEXT("\nbefore: "));
+    };
+    const FString Padding = Edit(TEXT("widget"), TEXT("Padding"), TEXT("(Left=8,Top=4)"));
+    TestTrue(TEXT("The padding changes"), Border->GetPadding() == FMargin(8.f, 4.f, 0.f, 0.f));
+    Edit(TEXT("widget"), TEXT("Padding"), Padding);
+    TestTrue(TEXT("The old padding is back: ") + Padding, Border->GetPadding() == FMargin(0.f));
+    const FAnchorData Layout = Slot->GetLayout();
+    const FString LayoutText = Edit(TEXT("slot"), TEXT("LayoutData"), TEXT("(Offsets=(Left=5,Top=6),Alignment=(X=1,Y=1))"));
+    Edit(TEXT("slot"), TEXT("LayoutData"), LayoutText);
+    TestTrue(TEXT("The old slot layout is back: ") + LayoutText, Slot->GetLayout() == Layout);
+
+    // The brush has an object, a text name and nested structs.
+    const auto Write = [&](const FString& Value)
+    {
+        const FString Answer = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Border"), {TEXT("Background=") + Value});
+        TestTrue(TEXT("The brush is written: ") + Answer, Answer.StartsWith(TEXT("edited:")));
+        return Line(Answer, TEXT("\n  before: "));
+    };
+    const FSlateBrush Before = Border->Background;
+    const FString BrushText = Write(TEXT("(ImageSize=(X=64,Y=64),TintColor=(SpecifiedColor=(R=1,G=1,B=1,A=1)),Margin=(Left=1,Top=1,Right=1,Bottom=1),DrawAs=Box)"));
+    Write(BrushText);
+    TestTrue(TEXT("The old brush is back: ") + BrushText, FSlateBrush::StaticStruct()->CompareScriptStruct(&Border->Background, &Before, PPF_None));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedStyleValueTest,
+    "TurboMCP.WidgetTreeEdit.CopiedStyleValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCopiedStyleValueTest::RunTest(const FString& Parameters)
+{
+    // CommonUI is enabled in TestProject. It is not a dependency of the plugin.
+    FModuleManager::Get().LoadModule(TEXT("CommonUI"));
+    UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
+    if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
+    UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, NewPackage(TEXT("TurboMCPCopyStyle_")), TEXT("BS_Copy"), BPTYPE_Normal,
+        UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("ValueCopyTest"));
+    ON_SCOPE_EXIT { Release(Style); };
+    FKismetEditorUtilities::CompileBlueprint(Style);
+    const FString Asset = Style->GetPathName();
+    const auto Edit = [&](const FString& Value)
+    {
+        const FString Answer = UTurboMCPEditToolset::EditTurboMCPCommonButtonStyle(Asset, TEXT("ButtonPadding"), Value);
+        TestTrue(TEXT("The style is written: ") + Answer, Answer.StartsWith(TEXT("edited:")));
+        return Line(Answer, TEXT("\nbefore: "));
+    };
+    const auto Value = [&] { return Line(UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(Asset, TEXT("ButtonPadding")), TEXT("\nvalue: ")); };
+    UTurboMCPEditToolset::EditTurboMCPCommonButtonStyle(Asset, TEXT("ButtonPadding"), TEXT("(Left=4,Top=0,Right=0,Bottom=0)"));
+    const FString Before = Edit(TEXT("(Left=8,Top=4)"));
+    TestTrue(TEXT("The text names each member: ") + Before, Before.Contains(TEXT("Top=0.0")));
+    Edit(Before);
+    TestEqual(TEXT("The old padding is back"), Value(), Before);
+    return !HasAnyErrors();
+}
+#endif
