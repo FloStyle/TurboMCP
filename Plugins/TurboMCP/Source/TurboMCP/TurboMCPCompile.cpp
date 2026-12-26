@@ -299,7 +299,7 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 		FCompilerResultsLog CompileLog;
 		CompileLog.bLogInfoOnly = false;
 		{
-			// The undo of a host capture would mark the new widget tree of the class as garbage (docs/architecture.md, ARC10).
+			// The undo of a host capture would remove the replaced actors from their level. The engine library has the same guard.
 			TGuardValue<ITransaction*> SuppressCompileUndo(GUndo, nullptr);
 			// Saving is a separate tool action, regardless of the editor preference.
 			FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
