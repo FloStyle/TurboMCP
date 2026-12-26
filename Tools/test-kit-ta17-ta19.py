@@ -250,7 +250,7 @@ def main():
         body = re.search(r"kit %s \w+ NOT BUILT: (.+)" % row, log)
         why = re.search(r"kit %s why: (.+)" % row, log)
         check("%s is reported NOT BUILT rather than left silent" % row, body is not None, (log or "")[-200:])
-        check("%s names the missing module (%s) in its own why line" % (row, module),
+        check("%s names its module (%s) in its own why line" % (row, module),
               why is not None and module in why.group(1),
               why.group(1)[:200] if why else None)
 

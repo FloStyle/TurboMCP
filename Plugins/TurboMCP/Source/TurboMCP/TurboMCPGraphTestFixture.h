@@ -18,11 +18,13 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 /** A disposable Blueprint with one event graph and builders for the nodes that rebuild their pins on a link change. */
 struct FTurboMCPGraphTestFixture
 {
+	FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
 	UPackage* Package = nullptr;
 	UBlueprint* Blueprint = nullptr;
 	UEdGraph* Graph = nullptr;
@@ -43,17 +45,6 @@ struct FTurboMCPGraphTestFixture
 		Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("Work"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 		FBlueprintEditorUtils::AddUbergraphPage(Blueprint, Graph);
 		FKismetEditorUtilities::CompileBlueprint(Blueprint);
-	}
-
-	~FTurboMCPGraphTestFixture()
-	{
-		if (Blueprint != nullptr)
-		{
-			Blueprint->ClearFlags(RF_Public | RF_Standalone);
-			Blueprint->MarkAsGarbage();
-		}
-		Package->SetDirtyFlag(false);
-		Package->MarkAsGarbage();
 	}
 
 	bool IsValid() const { return Blueprint != nullptr && Graph != nullptr; }

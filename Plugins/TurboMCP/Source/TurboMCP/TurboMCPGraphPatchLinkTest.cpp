@@ -23,6 +23,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphPatch.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 
 // ARC06 and ARC08, acceptance cases W03 and W04: GraphPatch makes and breaks links between named pins of existing
@@ -70,6 +71,7 @@ namespace TurboMCPGraphPatchLinkTest
 
 bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace TurboMCPGraphPatchLinkTest;
     if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
@@ -86,11 +88,6 @@ bool FTurboMCPGraphPatchLinkTest::RunTest(const FString& Parameters)
     ON_SCOPE_EXIT
     {
         FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = false;
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
     };
 
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("PatchLinkGraph"), RF_Transactional);
