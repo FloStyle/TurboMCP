@@ -549,6 +549,9 @@ The limit is 896 characters (`TurboMCPNameLength::MaxLength`). A shorter text is
 | Property text | `TurboMCPDataAssetValues::ImportValue`, and `LongTextIssue` before another engine import | Each part of the value alone, with the property type. |
 | Pin literals | `TurboMCPPinLiteral::Parse` | The complete literal of a name, an object or an enum. The property text of a struct or a container. |
 
+The engine also makes names of stored texts when a String or Text field of a struct becomes a Name.
+`FTurboMCPStructStoredValues::Describe` refuses this type change when a loaded asset has a text above the limit.
+
 A string or display text has no limit in these places, also inside a struct, a container or graph text.
 A tool that reads names from a free text argument checks each name itself with `TurboMCPNameLength::Fits`.
 The table in `TurboMCPNameLength.cpp` lists the free text arguments.

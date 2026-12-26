@@ -14,6 +14,7 @@ IMPORT = r"\b(?:ImportText(?:_\w+)?|ImportTextItem(?:_\w+)?|PropertyValueFromStr
 RULES = (
     (re.compile(IMPORT), {
         "TurboMCPDataAssetValues.cpp": "TurboMCPNameLength::Fits(",
+        "TurboMCPStructStoredValues.cpp": "TurboMCPDataAssetValues::LongTextIssue(",
         "TurboMCPTypeParser.cpp": "TurboMCPDataAssetValues::LongTextIssue(",
         "TurboMCPWidgetPreview.cpp": "TurboMCPDataAssetValues::LongTextIssue("}),
     (re.compile(r"\b(?:GetPinDefaultValuesFromString|ReadFromBuffer|CreateFromBuffer)\s*\("), {

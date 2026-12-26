@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPToolsetsInternal.h"
@@ -199,7 +200,8 @@ bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
     TestTrue(TEXT("Callers refuse the removal"), Refused.StartsWith(TEXT("unchanged:")) && Refused.Contains(TEXT("AcceptCallers")));
     TestTrue(TEXT("The refusal names the caller"), Refused.Contains(TEXT("call node: ") + Outside->GetPathName() + TEXT(" | ") + Outside->NodeGuid.ToString()));
     TestTrue(TEXT("The refusal names the function name text"), Refused.Contains(TEXT("function name text: ") + Child->UbergraphPages[0]->GetPathName()));
-    TestTrue(TEXT("The refusal states what was not searched"), Refused.Contains(TEXT("were not searched")));
+    TestTrue(TEXT("The refusal states what was not searched"), Refused.Contains(TEXT("property access paths, view model bindings"))
+        && Refused.Contains(TEXT("were not searched")));
     for (const bool bAccept : {false, true})
     {
         const FString Overridden = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), bAccept); AddInfo(Overridden);
@@ -208,10 +210,37 @@ bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
     TestTrue(TEXT("A refusal keeps the functions"), Owner->FunctionGraphs.Contains(Shared) && Owner->FunctionGraphs.Contains(OpenDoor));
     TestFalse(TEXT("A refusal keeps the package clean"), Owner->GetOutermost()->IsDirty());
 
+    // Above the candidate limit, only an accepted removal runs, and an override in a child still refuses it.
+    {
+        const TGuardValue<int32> Limit(FTurboMCPFunctionPackageScan::MaxCandidates, 1);
+        const FString Over = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared")); AddInfo(Over);
+        TestTrue(TEXT("Above the limit the removal is refused"), Over.StartsWith(TEXT("error:")) && Over.Contains(TEXT("AcceptCallers")) && Owner->FunctionGraphs.Contains(Shared));
+        TestTrue(TEXT("Above the limit a child event refuses the removal"), UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), true).Contains(Event->GetPathName()));
+        const FString Partial = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared"), true); AddInfo(Partial);
+        TestTrue(TEXT("Above the limit the accepted removal runs"), Partial.StartsWith(TEXT("changed:")) && Partial.Contains(TEXT("The search is not complete"))
+            && Partial.Contains(Outside->GetPathName()));
+        TestTrue(TEXT("Undo of that removal"), GEditor->UndoTransaction() && Owner->FunctionGraphs.Contains(Shared));
+    }
+    const FName OneUser(TEXT("/Game/Tests/OneUser"));
+    const FTurboMCPFunctionPackageScan Placed = FTurboMCPFunctionDependencyScan::CollectPackages({Owner->GetPackage()->GetFName()},
+        [OneUser](FName Package, TArray<FName>& Out)
+        {
+            for (int32 Index = 0; Index < 5000; ++Index) Out.Add(FName(TEXT("/Game/Tests/PlacedActor"), Index));
+            Out.Add(OneUser);
+        },
+        [](FName, FString&) { return false; }, [OneUser](FName Package) { return Package != OneUser; });
+    TestTrue(TEXT("A package that holds no Blueprint does not count for the limit"), Placed.Error.IsEmpty() && Placed.Candidates.Num() == 2);
+
     const FString Accepted = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared"), true); AddInfo(Accepted);
     TestTrue(TEXT("The accepted removal runs and names the caller"), Accepted.StartsWith(TEXT("changed:")) && Accepted.Contains(Outside->GetPathName()));
     TestFalse(TEXT("The function is gone"), Owner->FunctionGraphs.Contains(Shared));
     TestTrue(TEXT("One undo restores the function"), GEditor->UndoTransaction() && Owner->FunctionGraphs.Contains(Shared));
+    // A source control diff loads an old revision of a child, and this copy still overrides the function.
+    UBlueprint* Old = Fixture.Make(TEXT("BP_RemoveOldRevision"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("Old revision"), Old)) return false;
+    Old->GetPackage()->SetPackageFlags(PKG_ForDiffing);
+    FBlueprintEditorUtils::AddFunctionGraph<UClass>(Old, FBlueprintEditorUtils::CreateNewGraph(Old, TEXT("Alone"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass()),
+        false, Owner->GeneratedClass);
     const FString Recursive = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Alone")); AddInfo(Recursive);
     TestTrue(TEXT("A call in the function itself is not a caller"), Recursive.StartsWith(TEXT("changed:")) && Recursive.Contains(TEXT("broken uses found before the removal: 0")));
 

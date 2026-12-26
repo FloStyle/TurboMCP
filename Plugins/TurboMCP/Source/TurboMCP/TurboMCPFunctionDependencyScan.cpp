@@ -7,10 +7,12 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_Event.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
 
@@ -23,16 +25,34 @@ bool DerivesFromOwner(const UClass* Class, const UBlueprint* Owner)
     return false;
 }
 
+/** An old revision that a source control diff loaded, a duplicate of the compiler or a copy of a play session is no asset. */
+bool IsTemporaryCopy(const UBlueprint* Blueprint)
+{
+    const UPackage* Package = Blueprint->GetPackage();
+    return Package == GetTransientPackage() || Package->HasAnyPackageFlags(PKG_ForDiffing | PKG_PlayInEditor);
+}
+
 bool IsChildOfOwner(const UBlueprint* Candidate, const UBlueprint* Owner)
 {
     return Candidate && Candidate != Owner && DerivesFromOwner(Candidate->ParentClass, Owner);
+}
+
+/** Loads each child Blueprint that the registry lists. A child can override a function, and the removal then breaks it. */
+void LoadChildren(const UBlueprint* Owner, TArray<FString>& OutNotSearched)
+{
+    if (!Owner->GeneratedClass) return;
+    IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+    TSet<FTopLevelAssetPath> Children;
+    Registry.GetDerivedClassNames({Owner->GeneratedClass->GetClassPathName()}, {}, Children);
+    for (const FTopLevelAssetPath& Child : Children)
+        if (!LoadObject<UClass>(nullptr, *Child.ToString(), nullptr, LOAD_NoWarn | LOAD_Quiet)) OutNotSearched.Add(Child.GetPackageName().ToString());
 }
 }
 
 FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
     const TArray<FName>& KnownClassPackages,
     TFunctionRef<void(FName, TArray<FName>&)> GetDirectReferencers,
-    TFunctionRef<bool(FName, FString&)> InspectCandidate)
+    TFunctionRef<bool(FName, FString&)> InspectCandidate, const TFunction<bool(FName)>& CanSkip)
 {
     FTurboMCPFunctionPackageScan Result;
     TSet<FName> Candidates;
@@ -59,7 +79,7 @@ FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
         Referencers.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
         for (FName Package : Referencers)
         {
-            if (Candidates.Contains(Package)) continue;
+            if (Candidates.Contains(Package) || (CanSkip && CanSkip(Package))) continue;
             if (Candidates.Num() >= FTurboMCPFunctionPackageScan::MaxCandidates)
             {
                 Result.bLimitExceeded = true;
@@ -115,7 +135,7 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
     for (TObjectIterator<UBlueprint> It; It; ++It)
     {
         UBlueprint* Blueprint = *It;
-        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient)
+        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) || IsTemporaryCopy(Blueprint)
             || !IsChildOfOwner(Blueprint, Owner)) continue;
         if (!SeenBlueprints.Contains(Blueprint))
         {
@@ -179,6 +199,23 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
         }
         return IsChildClass;
     };
+    // One map can bring thousands of placed actor packages. A package with an unknown class stays a candidate.
+    TSet<FName> Skipped;
+    auto CanSkip = [&Registry, &Result, &Skipped](FName Package)
+    {
+        if (Skipped.Contains(Package)) return true;
+        TArray<FAssetData> Assets;
+        Registry.GetAssetsByPackageName(Package, Assets);
+        for (const FAssetData& Data : Assets)
+        {
+            const UClass* Class = Data.IsRedirector() ? nullptr : Data.GetClass();
+            if (!Class || Class->IsChildOf(UBlueprint::StaticClass()) || Class->IsChildOf(UWorld::StaticClass())) return false;
+        }
+        if (Assets.IsEmpty()) return false;
+        Skipped.Add(Package);
+        Result.NonBlueprintAssetsSkipped += Assets.Num();
+        return true;
+    };
     const FTurboMCPFunctionPackageScan Packages = CollectPackages(ClassPackages,
         [&Registry](FName Package, TArray<FName>& Referencers)
         {
@@ -193,13 +230,14 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
                 InspectError.Reset();
             }
             return bChildClass;
-        });
+        }, CanSkip);
     if (!Packages.Error.IsEmpty())
     {
         Result.Error = Packages.Error;
+        Result.bLimitExceeded = Packages.bLimitExceeded;
         return Result;
     }
-    Result.PackagesInspected = Packages.Candidates.Num();
+    Result.PackagesInspected = Packages.Candidates.Num() + Skipped.Num();
     Result.Blueprints.Sort([](const UBlueprint& A, const UBlueprint& B)
     {
         return A.GetPathName() < B.GetPathName();
@@ -207,7 +245,7 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
     return Result;
 }
 
-FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGraph* Function)
+FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGraph* Function, bool bAcceptIncomplete)
 {
     FTurboMCPFunctionUses Result;
     const FName Name = Function->GetFName();
@@ -218,11 +256,14 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
     }
     TArray<FString> NotSearched;
     const FTurboMCPFunctionDependencyScan Scan = FTurboMCPFunctionDependencyScan::Collect(Owner, &NotSearched);
-    if (!Scan.Error.IsEmpty())
+    const bool bIncomplete = Scan.bLimitExceeded && bAcceptIncomplete;
+    if (!Scan.Error.IsEmpty() && !bIncomplete)
     {
         Result.Error = Scan.Error;
+        if (Scan.bLimitExceeded) Result.Error += TEXT(" To remove the function without a complete search, set AcceptCallers to true.");
         return Result;
     }
+    if (bIncomplete) LoadChildren(Owner, NotSearched);
 
     TArray<UEdGraph*> OwnPages;
     Function->GetAllChildrenGraphs(OwnPages);
@@ -235,7 +276,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
     for (TObjectIterator<UBlueprint> It; It; ++It)
     {
         UBlueprint* Blueprint = *It;
-        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient)) continue;
+        if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) || IsTemporaryCopy(Blueprint)) continue;
         const bool bChild = IsChildOfOwner(Blueprint, Owner);
         if (bChild)
             for (const UEdGraph* Graph : Blueprint->FunctionGraphs)
@@ -284,9 +325,12 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
     Result.ChildOverrides.Sort();
     Result.Uses.Sort();
     Result.NameTexts.Sort();
-    Result.Limits = FString::Printf(TEXT("\nSearched: this Blueprint, its child Blueprints and the packages that refer directly to them (total %d), and each loaded Blueprint. ")
-        TEXT("The search can load a package and run its load callbacks. Dynamic strings, native code, animation node functions and unregistered content were not searched."),
-        Scan.PackagesInspected - NotSearched.Num());
+    Result.Limits = bIncomplete
+        ? FString::Printf(TEXT("\nThe search is not complete, because more than %d packages refer to this Blueprint or its child Blueprints. Searched: each child Blueprint that the asset registry lists, and each loaded Blueprint. ")
+            TEXT("A Blueprint that is not loaded can still use the function, and then it does not compile. "), FTurboMCPFunctionPackageScan::MaxCandidates)
+        : FString::Printf(TEXT("\nSearched: this Blueprint, its child Blueprints and the packages that refer directly to them (total %d), and each loaded Blueprint. "),
+            Scan.PackagesInspected - NotSearched.Num());
+    Result.Limits += TEXT("The search can load a package and run its load callbacks. Dynamic strings, native code, animation node functions, property access paths, view model bindings and unregistered content were not searched.");
     // One map can bring thousands of actor packages.
     constexpr int32 MaxListed = 20;
     for (int32 Index = 0; Index < FMath::Min(NotSearched.Num(), MaxListed); ++Index)

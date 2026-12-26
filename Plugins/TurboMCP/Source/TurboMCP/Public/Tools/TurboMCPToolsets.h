@@ -2154,7 +2154,7 @@ public:
 	 * Requires an idle editor outside PIE. The search for callers loads the Blueprints that refer directly to this Blueprint or to its children; the answer names each caller and what was not searched. Does not repair callers or bindings. Removing the graph does not guarantee its name is immediately reusable; inspect the result before recreating it.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
 	 * @param Name Required function graph name, for example ComputeScore; case-insensitive with surrounding whitespace trimmed. Empty or ambiguous names are refused; no default. A missing name returns unchanged and lists available functions.
-	 * @param AcceptCallers Optional boolean, default false. false refuses the removal when a call, a delegate, a RepNotify variable, a widget binding or an interface implementation uses the function. true removes the function, keeps these uses broken and lists them. It never permits the removal of a function that a child Blueprint overrides.
+	 * @param AcceptCallers Optional boolean, default false. false refuses the removal when a call, a delegate, a RepNotify variable, a widget binding or an interface implementation uses the function. true removes the function, keeps these uses broken and lists them. Above 4096 packages that refer to the Blueprint or its children, only true removes the function, and the answer says that the search is not complete. true never permits the removal of a function that a known child Blueprint overrides.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPFunctionRemove(const FString& Asset, const FString& Name, bool AcceptCallers = false);
