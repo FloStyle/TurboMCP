@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/UserWidget.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -17,6 +18,7 @@
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
@@ -105,16 +107,18 @@ FString CreateBlueprintAsset(bool Apply, const FString& ParentClass, const FStri
     if (!Package)
         return Refuse(TEXT("The destination package could not be created."));
     UBlueprint* Blueprint = nullptr;
-    if (bWidget)
-        Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, FName(*Name), BPTYPE_Normal, Parent);
-    else
     {
-        Blueprint = FKismetEditorUtilities::CreateBlueprint(Parent, Package, FName(*Name), BPTYPE_Normal, BlueprintType, GeneratedType);
-        if (Blueprint)
-        {
-            FAssetRegistryModule::AssetCreated(Blueprint);
-            Blueprint->MarkPackageDirty();
-        }
+        // The undo of a host capture would mark the Blueprint as garbage and keep its class (docs/architecture.md, ARC10).
+        TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+        if (bWidget)
+            Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, FName(*Name), BPTYPE_Normal, Parent);
+        else
+            Blueprint = FKismetEditorUtilities::CreateBlueprint(Parent, Package, FName(*Name), BPTYPE_Normal, BlueprintType, GeneratedType);
+    }
+    if (Blueprint && !bWidget)
+    {
+        FAssetRegistryModule::AssetCreated(Blueprint);
+        Blueprint->MarkPackageDirty();
     }
     if (!Blueprint)
         return TEXT("changed\nerror: Unreal did not return a Blueprint; the destination package may remain in memory. Nothing was saved. Inspect ") + PackagePath;
@@ -165,7 +169,12 @@ FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FSt
     UEditorAssetSubsystem* Assets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
     if (!Assets)
         return Refuse(TEXT("The editor asset subsystem is unavailable."));
-    UObject* Copy = Assets->DuplicateLoadedAsset(Source, ObjectPath);
+    UObject* Copy = nullptr;
+    {
+        // The undo of a host capture would mark the copy or its editor data as garbage (docs/architecture.md, ARC10).
+        TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+        Copy = Assets->DuplicateLoadedAsset(Source, ObjectPath);
+    }
     if (!IsValid(Copy))
     {
         const bool bPackageLeft = FindPackage(nullptr, *PackagePath) != nullptr;

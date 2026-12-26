@@ -8,8 +8,10 @@
 #include "TurboMCPEnumAdd.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPTransactionGuard.h"
+#include "CoreGlobals.h"
 #include "ScopedTransaction.h"
 #include "Misc/ScopeExit.h"
+#include "Templates/UnrealTemplate.h"
 #include "TurboMCPResult.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -239,6 +241,8 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	// so one outer transaction collects them and leaves no undo step.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "EnumAdd", "TurboMCP create enum"), nullptr);
 	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
+	// A host capture ignores that cancel, so nothing of the creation may enter its record (docs/architecture.md, ARC10).
+	TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
 
 	// The engine's own creator, not a hand-built UUserDefinedEnum: it maintains the
 	// display-name map and the `_MAX` entry the editor relies on.
@@ -283,6 +287,9 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		// `SetEnums` returns false when a `_MAX` entry already exists and is not last, which
 		// means the enum is in a state the caller cannot use. Saying so beats reporting a
 		// success whose names may not have landed.
+		// The enum stays, so the caller must be able to find and save it.
+		FAssetRegistryModule::AssetCreated(UserEnum);
+		Package->MarkPackageDirty();
 		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %s was created but the engine rejected its value names; the cause was not verified. ")
 			TEXT("Inspect the unsaved asset before saving or retrying; no rollback was attempted."), *InPlan.AssetName), ETurboMCPResultRollback::NotSupported);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -9,6 +10,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 
 namespace
@@ -35,7 +37,12 @@ FString CreateLibrary(bool Apply, const FString& PackagePath)
     UPackage* Package = CreatePackage(*PackagePath);
     if (!Package) return Refuse(TEXT("The destination package could not be created."));
     UBlueprintFunctionLibraryFactory* Factory = NewObject<UBlueprintFunctionLibraryFactory>();
-    UBlueprint* Blueprint = Cast<UBlueprint>(Factory->FactoryCreateNew(UBlueprint::StaticClass(), Package, FName(*Name), RF_Public | RF_Standalone, nullptr, GWarn, NAME_None));
+    UBlueprint* Blueprint = nullptr;
+    {
+        // The undo of a host capture would mark the Blueprint as garbage and keep its class (docs/architecture.md, ARC10).
+        TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+        Blueprint = Cast<UBlueprint>(Factory->FactoryCreateNew(UBlueprint::StaticClass(), Package, FName(*Name), RF_Public | RF_Standalone, nullptr, GWarn, NAME_None));
+    }
     if (!Blueprint)
         return TEXT("changed\nerror: the factory did not return a Blueprint; the destination package may remain in memory. Nothing was saved. Inspect ") + PackagePath;
     FAssetRegistryModule::AssetCreated(Blueprint);
