@@ -10,8 +10,10 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_VariableGet.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "TurboMCPNodeId.h"
 #include "UObject/Interface.h"
 
 namespace TurboMCPUndoMemberTest
@@ -181,6 +183,89 @@ bool FTurboMCPUndoChildNameTest::RunTest(const FString& Parameters)
 	const FString Added = FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float"));
 	TestTrue(TEXT("A free name is added, and the answer gives the limit of the check: ") + Added,
 		Added.StartsWith(TEXT("changed: ")) && Added.Contains(TEXT("Child Blueprints that are not loaded were not checked")));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoChildMemberTest, "TurboMCP.Undo.ChildMembers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// An extracted function, an override and a local variable also change a member of a loaded child with the same name.
+bool FTurboMCPUndoChildMemberTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoMemberTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Base = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_MemberBase"));
+	if (!Base) return false;
+	// A function with an output has a graph as its override, and not an event.
+	FTools::EditTurboMCPFunctionAdd(Base->GetPathName(), TEXT("Total"), TEXT("Value:int"), TEXT("Sum:int"));
+	FKismetEditorUtilities::CompileBlueprint(Base);
+	UBlueprint* const Owner = Fixture.NewBlueprint(Base->GeneratedClass, TEXT("BP_MemberParent"));
+	if (!Owner) return false;
+	const FString Asset = Owner->GetPathName();
+	FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Twice"), TEXT("Number:int"), TEXT("Left:int, Right:int"));
+	UEdGraph* const Twice = FunctionNamed(Owner, TEXT("Twice"));
+	if (!TestNotNull(TEXT("Function graph"), Twice)) return false;
+	TArray<UK2Node_FunctionEntry*> Entries;
+	TArray<UK2Node_FunctionResult*> Results;
+	Twice->GetNodesOfClass(Entries);
+	Twice->GetNodesOfClass(Results);
+	if (!TestTrue(TEXT("The function has one entry and one result"), Entries.Num() == 1 && Results.Num() == 1)) return false;
+	UK2Node_CallFunction* const Add = FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Twice, 300, [](UK2Node_CallFunction* Node)
+	{
+		Node->SetFromFunction(UKismetMathLibrary::StaticClass()->FindFunctionByName(TEXT("Add_IntInt")));
+	});
+	const UEdGraphSchema_K2* const Schema = GetDefault<UEdGraphSchema_K2>();
+	TestTrue(TEXT("The calculation has links"), Schema->TryCreateConnection(Entries[0]->FindPinChecked(TEXT("Number")), Add->FindPinChecked(TEXT("A")))
+		&& Schema->TryCreateConnection(Add->GetReturnValuePin(), Results[0]->FindPinChecked(TEXT("Left")))
+		&& Schema->TryCreateConnection(Add->GetReturnValuePin(), Results[0]->FindPinChecked(TEXT("Right"))));
+	FTools::EditTurboMCPLocalVariableAdd(Asset, TEXT("Twice"), TEXT("Step"), TEXT("int"), FString());
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+
+	UBlueprint* const Child = Fixture.NewBlueprint(Owner->GeneratedClass, TEXT("BP_MemberChild"));
+	if (!Child) return false;
+	const FEdGraphPinType Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+	FBlueprintEditorUtils::AddMemberVariable(Child, TEXT("Health"), Integer);
+	const FString Overridden = FTools::EditTurboMCPOverrideAdd(Child->GetPathName(), TEXT("Total"));
+	TestTrue(TEXT("The child overrides the function: ") + Overridden, Overridden.StartsWith(TEXT("changed")) && FunctionNamed(Child, TEXT("Total")));
+	FKismetEditorUtilities::CompileBlueprint(Child);
+	if (!TestTrue(TEXT("The fixtures compile"), Owner->Status != BS_Error && Child->Status != BS_Error)) return false;
+
+	const FTurboMCPUndoTestFixture::FCompare Before = FTurboMCPUndoTestFixture::SourceOf({Owner, Child})();
+	const int32 Steps = Fixture.Steps();
+	auto Refuses = [&](const TCHAR* Tool, const TCHAR* Member, const FString& Answer)
+	{
+		AddInfo(Answer);
+		TestTrue(FString(Tool) + TEXT(" names the child and the member"), (Answer.StartsWith(TEXT("unchanged")) || Answer.StartsWith(TEXT("error:")))
+			&& Answer.Contains(Child->GetPathName()) && Answer.Contains(Member));
+		TestEqual(FString(Tool) + TEXT(" changes neither Blueprint"), Before(), FString());
+		TestEqual(FString(Tool) + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	const FString Node = TurboMCPNodeId::MakeForNode(Add, true);
+	for (const TCHAR* const Name : {TEXT("Health"), TEXT("Total2")})
+	{
+		const FString Preview = FPreviews::PreviewTurboMCPGraphCollapse(Asset, TEXT("Twice"), {Node}, Name, TEXT("function"));
+		if (FString(Name) == TEXT("Health")) Refuses(TEXT("GraphCollapse preview"), Name, Preview);
+		else TestTrue(TEXT("GraphCollapse accepts a free name: ") + Preview, Preview.StartsWith(TEXT("would change")));
+	}
+	Refuses(TEXT("GraphCollapse"), TEXT("Health"), FTools::EditTurboMCPGraphCollapse(Asset, TEXT("Twice"), {Node}, TEXT("Health"), TEXT("function")));
+	Refuses(TEXT("OverrideAdd preview"), TEXT("Total"), FPreviews::PreviewTurboMCPOverrideAdd(Asset, TEXT("Total")));
+	Refuses(TEXT("OverrideAdd"), TEXT("Total"), FTools::EditTurboMCPOverrideAdd(Asset, TEXT("Total")));
+	Refuses(TEXT("LocalVariableAdd preview"), TEXT("Health"), FPreviews::PreviewTurboMCPLocalVariableAdd(Asset, TEXT("Twice"), TEXT("Health"), TEXT("int"), FString()));
+	Refuses(TEXT("LocalVariableAdd"), TEXT("Health"), FTools::EditTurboMCPLocalVariableAdd(Asset, TEXT("Twice"), TEXT("Health"), TEXT("int"), FString()));
+	Refuses(TEXT("LocalVariableRename preview"), TEXT("Health"), FPreviews::PreviewTurboMCPLocalVariableRename(Asset, TEXT("Twice"), TEXT("Step"), TEXT("Health")));
+	Refuses(TEXT("LocalVariableRename"), TEXT("Health"), FTools::EditTurboMCPLocalVariableRename(Asset, TEXT("Twice"), TEXT("Step"), TEXT("Health"), FString()));
+	Refuses(TEXT("LocalVars preview"), TEXT("Health"), FPreviews::PreviewTurboMCPLocalVars(Asset, TEXT("Twice"), TEXT("{\"") + Node + TEXT(":ReturnValue\":\"Health\"}")));
+	// The compiler does not compare a function of the child with a local variable of the parent.
+	const FString Function = FPreviews::PreviewTurboMCPLocalVariableAdd(Asset, TEXT("Twice"), TEXT("Total"), TEXT("int"), FString());
+	TestTrue(TEXT("A local variable can have the name of a function of the child: ") + Function, Function.StartsWith(TEXT("preview:")));
+
+	// The engine calls without the checks change the child. These are the reasons for the refusals.
+	AddExpectedMessagePlain(TEXT("conflicting name"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	UBlueprintEditorLibrary::AddFunctionOverride(Owner, TEXT("Total"));
+	TestNull(TEXT("The engine renames the override of the child"), FunctionNamed(Child, TEXT("Total")));
+	FBlueprintEditorUtils::AddLocalVariable(Owner, Twice, TEXT("Health"), Integer);
+	FKismetEditorUtilities::CompileBlueprint(Child);
+	TestEqual(TEXT("The compile renames the variable of the child"), FBlueprintEditorUtils::FindNewVariableIndex(Child, TEXT("Health")), static_cast<int32>(INDEX_NONE));
 	return !HasAnyErrors();
 }
 

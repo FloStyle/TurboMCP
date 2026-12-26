@@ -2,19 +2,18 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPChildNames.h"
 
+#include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "TurboMCPResult.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
 
-TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindConflicts(const UBlueprint& Parent, const TSet<FName>& Names)
+namespace TurboMCPChildNames
 {
-	TArray<TPair<FName, const UBlueprint*>> Result;
-	if (Names.IsEmpty())
-	{
-		return Result;
-	}
-	auto IsChild = [&Parent](const UBlueprint& Blueprint)
+	using FConflicts = TArray<TPair<FName, const UBlueprint*>>;
+
+	bool IsChild(const UBlueprint& Parent, const UBlueprint& Blueprint)
 	{
 		if (Parent.BlueprintType == BPTYPE_Interface)
 		{
@@ -29,39 +28,106 @@ TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindConflicts(const
 			}
 		}
 		return false;
-	};
-	for (TObjectIterator<UBlueprint> It(RF_ClassDefaultObject | RF_Transient); It; ++It)
+	}
+
+	void ForEachChild(const UBlueprint& Parent, TFunctionRef<void(const UBlueprint&)> Visit)
 	{
-		const UBlueprint* const Blueprint = *It;
-		if (!IsValid(Blueprint) || Blueprint == &Parent || !IsChild(*Blueprint))
+		for (TObjectIterator<UBlueprint> It(RF_ClassDefaultObject | RF_Transient); It; ++It)
 		{
-			continue;
+			const UBlueprint* const Blueprint = *It;
+			if (IsValid(Blueprint) && Blueprint != &Parent && IsChild(Parent, *Blueprint))
+			{
+				Visit(*Blueprint);
+			}
 		}
-		FKismetNameValidator Validator(Blueprint);
+	}
+
+	/** `Reason` completes the sentence "a child Blueprint already ...". */
+	FString Refusal(const FConflicts& Conflicts, const TCHAR* Reason)
+	{
+		if (Conflicts.IsEmpty())
+		{
+			return FString();
+		}
+		FString Out;
+		for (const TPair<FName, const UBlueprint*>& Conflict : Conflicts)
+		{
+			Out += FString::Printf(TEXT("\nchild conflict: %s in %s"), *Conflict.Key.ToString(), *Conflict.Value->GetPathName());
+		}
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString(TEXT("unchanged: a child Blueprint already ")) + Reason + Out);
+	}
+}
+
+TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindConflicts(const UBlueprint& Parent, const TSet<FName>& Names)
+{
+	TArray<TPair<FName, const UBlueprint*>> Result;
+	if (Names.IsEmpty())
+	{
+		return Result;
+	}
+	TurboMCPChildNames::ForEachChild(Parent, [&](const UBlueprint& Child)
+	{
+		FKismetNameValidator Validator(&Child);
 		for (const FName Name : Names)
 		{
 			if (Validator.IsValid(Name) == EValidatorResult::AlreadyInUse)
 			{
-				Result.Emplace(Name, Blueprint);
+				Result.Emplace(Name, &Child);
 			}
 		}
+	});
+	return Result;
+}
+
+TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindChanged(const UBlueprint& Parent, const TSet<FName>& Names, ECause Cause)
+{
+	TArray<TPair<FName, const UBlueprint*>> Result;
+	if (Names.IsEmpty())
+	{
+		return Result;
 	}
+	TurboMCPChildNames::ForEachChild(Parent, [&](const UBlueprint& Child)
+	{
+		// The compiler compares the variables of a Blueprint with the local variables of its direct parent only.
+		if (Cause == ECause::Local && Child.ParentClass->ClassGeneratedBy != &Parent)
+		{
+			return;
+		}
+		for (const FName Name : Names)
+		{
+			const bool bVariable = Child.NewVariables.ContainsByPredicate([Name](const FBPVariableDescription& Variable) { return Variable.VarName == Name; });
+			// The class also has a property for each component, timeline, widget variable and widget animation of the child.
+			const bool bProperty = Cause != ECause::Local && Child.SkeletonGeneratedClass
+				&& FindFProperty<FProperty>(Child.SkeletonGeneratedClass, Name, EFieldIterationFlags::None);
+			const bool bFunction = Cause == ECause::Override
+				&& Child.FunctionGraphs.ContainsByPredicate([Name](const UEdGraph* Graph) { return Graph && Graph->GetFName() == Name; });
+			if (bVariable || bProperty || bFunction)
+			{
+				Result.Emplace(Name, &Child);
+			}
+		}
+	});
 	return Result;
 }
 
 FString FTurboMCPChildNames::Refusal(const UBlueprint& Parent, const TSet<FName>& Names)
 {
-	const TArray<TPair<FName, const UBlueprint*>> Conflicts = FindConflicts(Parent, Names);
-	if (Conflicts.IsEmpty())
+	return TurboMCPChildNames::Refusal(FindConflicts(Parent, Names),
+		TEXT("uses a requested name. Unreal would rename the member of the child or make it an override. Use another name, or rename the member of the child first."));
+}
+
+FString FTurboMCPChildNames::ChangeRefusal(const UBlueprint& Parent, const TSet<FName>& Names, ECause Cause)
+{
+	const TCHAR* Reason = TEXT("has a member with the name of this function. Unreal would rename the member of the child, and a renamed override does not run. Rename or remove the member of the child first, or make this edit when the child is not loaded.");
+	if (Cause == ECause::Widget)
 	{
-		return FString();
+		Reason = TEXT("has a member with the name of a widget. This edit makes the widget a variable. Unreal would then rename the variable of the child, or the child would not compile. Use another name, or rename the member of the child first.");
 	}
-	FString Out = TEXT("unchanged: a child Blueprint already uses a requested name. Unreal would rename the member of the child or make it an override. Use another name, or rename the member of the child first.");
-	for (const TPair<FName, const UBlueprint*>& Conflict : Conflicts)
+	else if (Cause == ECause::Local)
 	{
-		Out += FString::Printf(TEXT("\nchild conflict: %s in %s"), *Conflict.Key.ToString(), *Conflict.Value->GetPathName());
+		Reason = TEXT("has a variable with the name of the local variable. Unreal would rename the variable of the child at its next compile. Use another name, or rename the variable of the child first.");
 	}
-	return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, Out);
+	return TurboMCPChildNames::Refusal(FindChanged(Parent, Names, Cause), Reason);
 }
 
 const TCHAR* FTurboMCPChildNames::Limit()

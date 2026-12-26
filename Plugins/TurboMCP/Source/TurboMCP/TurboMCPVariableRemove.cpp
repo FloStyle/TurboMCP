@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPHash.h"
@@ -479,6 +480,7 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
     for (int32 I = 0; I < Entry->LocalVariables.Num(); ++I)
         if (I != Index && (Entry->LocalVariables[I].VarName == NewVariableName || Entry->LocalVariables[I].VarGuid == Variable.VarGuid))
             return TEXT("error: Local declaration identity or new name is ambiguous. Nothing renamed.");
+    if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*Blueprint, {NewVariableName}, FTurboMCPChildNames::ECause::Local); !Refusal.IsEmpty()) return Refusal;
 
     TArray<UK2Node_Variable*> Affected;
     TArray<FString> Paths;
@@ -513,7 +515,7 @@ FString RenameLocal(const FString& Asset, const FString& Function, const FString
     const FString FunctionName = ScopeGraph->GetName();
     const FString DeclaredName = Variable.VarName.ToString();
     const FString Token = TurboMCPHash::Md5(Blueprint->GetPathName() + FunctionName + DeclaredName + NewName + Before);
-    const FString Limits = TEXT("\nNo save or checkout. Structural refresh can compile and affect undo. Dynamic/native references are not verified.");
+    const FString Limits = TEXT("\nNo save or checkout. Structural refresh can compile and affect undo. Dynamic/native references are not verified.") + FString(FTurboMCPChildNames::Limit());
     if (!Apply) return FString::Printf(TEXT("preview: Rename local %s.%s to %s; %d reference node(s). No edits performed.\n"), *FunctionName, *DeclaredName, *NewName, Affected.Num())
         + FString::Join(Paths, TEXT("\n")) + TEXT("\nconfirm: ") + Token + Limits;
     if (Confirm != Token) return TEXT("error: Confirmation is missing or stale. Preview again and copy its confirm token; nothing renamed.");

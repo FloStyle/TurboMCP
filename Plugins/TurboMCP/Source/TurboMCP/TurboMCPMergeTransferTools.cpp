@@ -39,6 +39,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "Components/NamedSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/PanelSlot.h"
 #include "UObject/UnrealType.h"
@@ -678,6 +679,11 @@ static FString Widgets(const FString& Source,const FString& RootName,const FStri
         Reserved.Add(Candidate); Renames.Add(W->GetFName(), Candidate);
         NameReport += FString::Printf(TEXT("\nrename: %s -> %s"), *W->GetName(), *Candidate.ToString());
     }
+    // The compiler makes a variable for each named slot, also without the variable flag.
+    TSet<FName> NewVariables;
+    for (const UWidget* W : Nodes) if (W->bIsVariable || W->IsA<UNamedSlot>())
+        NewVariables.Add(Renames.Contains(W->GetFName()) ? Renames[W->GetFName()] : W->GetFName());
+    if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*T, NewVariables, FTurboMCPChildNames::ECause::Widget); !Refusal.IsEmpty()) return Refusal;
     // Explicit navigation stores names separately from UObject references.
     // Refuse outside targets instead of binding a same-named widget in the destination.
     for (UWidget* W : Nodes) if (W->Navigation)
@@ -731,7 +737,7 @@ static FString Widgets(const FString& Source,const FString& RootName,const FStri
     const FString Completion=End(T);
     FString Failure;
     if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
-    return TEXT("edited: Widget subtree copied. Graphs and animations were not copied.")+Summary+Completion;
+    return TEXT("edited: Widget subtree copied. Graphs and animations were not copied.")+Summary+(NewVariables.IsEmpty()?TEXT(""):FTurboMCPChildNames::Limit())+Completion;
 }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPDispatcherAdd(const FString& Asset,const FString& Name,const FString& Inputs){return TurboMCPMergeTransfer::Dispatcher(Asset,Name,Inputs,false);}
