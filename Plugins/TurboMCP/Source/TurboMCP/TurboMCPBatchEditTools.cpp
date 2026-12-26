@@ -5,6 +5,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPGraphRepoint.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeType.h"
@@ -110,8 +111,12 @@ namespace
    UEdGraphPin* A=From?From->FindPin(FName(*SourcePin),EGPD_Output):nullptr;
    UEdGraphPin* B=To?To->FindPin(FName(*TargetPin),EGPD_Output):nullptr;
    if(!A || !B) { Error=TEXT("batch staging pin unavailable"); return false; }
-   const TArray<UEdGraphPin*> Readers=A->LinkedTo;
-   for(UEdGraphPin* ReaderPin:Readers) { A->BreakLinkTo(ReaderPin); B->MakeLinkTo(ReaderPin); }
+   // Same call as the edit: a wildcard node changes its pins when it gets or loses a link, and the next operation sees that.
+   TArray<TurboMCPGraphLinks::FLink> OldLinks, NewLinks;
+   OldLinks.Reserve(A->LinkedTo.Num()); NewLinks.Reserve(A->LinkedTo.Num());
+   for(const UEdGraphPin* ReaderPin:A->LinkedTo) { OldLinks.Emplace(A,ReaderPin); NewLinks.Emplace(B,ReaderPin); }
+   FString LinkError;
+   if(!TurboMCPGraphLinks::Relink(*Copy->Graph->GetSchema(),OldLinks,NewLinks,LinkError)) { Error=FString::Printf(TEXT("operation '%s' connection refused: %s"),*Op.Id,*LinkError); return false; }
    if(!Op.Repoint.bKeepSource) { From->BreakAllNodeLinks(); Copy->Graph->RemoveNode(From); }
    Out.Add(MoveTemp(Op));
   }

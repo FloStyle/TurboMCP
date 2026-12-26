@@ -702,15 +702,8 @@ bool TurboMCPCaptureSelector::ProbeSelection(
 	// The keys are resolved BEFORE anything is selected, so a bad key changes nothing.
 	TArray<UEdGraphNode*> Wanted;
 	TArray<FString> Missing;
-	TArray<FString> Tokens;
-	InKeys.TrimStartAndEnd().ParseIntoArray(Tokens, TEXT(","), /*InCullEmpty=*/true);
-	for (FString Token : Tokens)
+	for (const FString& Token : TurboMCPNodeId::SplitList(InKeys))
 	{
-		Token.TrimStartAndEndInline();
-		if (Token.IsEmpty())
-		{
-			continue;
-		}
 		// The shared ID rule accepts a bare key or a full ID, and refuses with the shared texts.
 		FString IdError;
 		UEdGraphNode* Match = TurboMCPNodeId::SelectNode(InGraph, Token, IdError);
