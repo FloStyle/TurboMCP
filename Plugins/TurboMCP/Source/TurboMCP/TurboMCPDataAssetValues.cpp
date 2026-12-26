@@ -8,6 +8,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "TurboMCPHash.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPRollback.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
@@ -611,7 +612,13 @@ public:
 
 bool SameValue(const FProperty* Property, const void* A, const void* B)
 {
-    return Property->Identical(A, B, PPF_None) && SameText(Property, A, B);
+    return Property->Identical(A, B, PPF_None) && (SameText(Property, A, B) || !FTurboMCPRollback::CanRevert(*Property, A, B));
+}
+
+FString LetterCaseNote(const FProperty* Property, const void* A, const void* B)
+{
+    if (SameText(Property, A, B) || !SameValue(Property, A, B)) return FString();
+    return TEXT("Only the letter case differs. The engine compares names without letter case, so its undo cannot revert such a change.");
 }
 
 bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error, TArray<FString>* Notes)
