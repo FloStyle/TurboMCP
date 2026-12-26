@@ -203,6 +203,12 @@ bool FTurboMCPLongNamesTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A long string in an instanced struct is accepted"), Import(TEXT("Any"), Instance + TEXT("(Label=\"") + Long + TEXT("\")")))) AddInfo(Error);
     const FTurboMCPNameValues* Inner = Values.Any.GetPtr<FTurboMCPNameValues>();
     TestTrue(TEXT("The instanced struct holds the string"), Inner && Inner->Label == Long);
+    if (!TestTrue(TEXT("A long string in one array element is accepted"), Import(TEXT("Any"), Instance + TEXT("(Lines[0]=\"") + Long + TEXT("\")")))) AddInfo(Error);
+    Inner = Values.Any.GetPtr<FTurboMCPNameValues>();
+    TestTrue(TEXT("The array element holds the string"), Inner && Inner->Lines.Num() == 1 && Inner->Lines[0] == Long);
+    if (!TestTrue(TEXT("Long UTF-8 text is accepted"), Import(TEXT("Narrow"), Long) && FString(*Values.Narrow) == Long)) AddInfo(Error);
+    // The engine puts the line ends before a field into the name of the field.
+    TestFalse(TEXT("Many line ends before a field are refused"), Import(TEXT("Any"), Instance + TEXT("(Label=\"b\",") + FString::ChrN(1100, TEXT('\n')) + TEXT("Tag=b)")));
 
     // The tool arguments Key and Value are free text, so the gate before the tool does not check their length.
     UTurboMCPValueAsset* Asset = NewObject<UTurboMCPValueAsset>(CreatePackage(*(TEXT("/Game/Tests/TurboMCPLongNames_")

@@ -51,6 +51,13 @@ bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary,
 bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error,
     int32 PortFlags = 0, TArray<FString>* Notes = nullptr);
 
+/** Empty when the engine importer can read Text without an engine name that is too long, otherwise the reason.
+ * Call it before each engine function that imports client text into Property. A short text is always safe.
+ * A string has no limit. Any other long value must pass ImportValue, because only the import of each part alone shows
+ * what becomes a name. So a long value with another error is refused too, and a named object can load.
+ */
+FString LongTextIssue(const FProperty* Property, const FString& Text, UObject* Owner);
+
 /** True when a write of B over A changes nothing, or changes only what the undo cannot revert.
  * FProperty::Identical ignores the letter case of FString and FName. Another letter case of a string is a change.
  * Another letter case of a name is not a change, because the undo record of the editor cannot hold it.

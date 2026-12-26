@@ -269,16 +269,16 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 		Scope, TEXT("Value"), Type, nullptr, CPF_None, GetDefault<UEdGraphSchema_K2>(), Messages));
 	if (!Property || Messages.NumErrors > 0)
 		return TEXT("the declared type could not be represented as a variable property.");
-	// A container or a struct can hold a name that is too long.
-	if (!TurboMCPNameLength::FitsImport(*Property, InOutDefault)) return TurboMCPNameLength::Limit() + TEXT(".");
+	FArchiveUObject Archive;
+	Property->LinkWithoutChangingOffset(Archive);
+	const FString LongText = TurboMCPDataAssetValues::LongTextIssue(Property.Get(), InOutDefault, nullptr);
+	if (!LongText.IsEmpty()) return LongText;
 	const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get());
 	if (Numeric)
 	{
 		const FString NumericError = CheckNumericText(Numeric, InOutDefault);
 		if (!NumericError.IsEmpty()) return NumericError;
 	}
-	FArchiveUObject Archive;
-	Property->LinkWithoutChangingOffset(Archive);
 
 	// Two readers exist. ImportText reads the property text that the engine exports, for example (X=100).
 	// The compiler uses PropertyValueFromString_Direct, which has another form for Vector, Rotator, Transform and
@@ -292,8 +292,9 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	if (bMathStruct)
 	{
 		// The importer and the compiler read a member such as X=abc or X= as zero and give no message.
+		// A member ends at a comma, a bracket, the | of a Transform, or a space before the next member.
 		const FRegexPattern Real(RealPattern);
-		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=][^(),=]*|(?=[,)]|$))")), InOutDefault);
+		FRegexMatcher Members(FRegexPattern(TEXT("=\\s*([^\\s(),=|](?:(?!\\s+[A-Za-z0-9]+\\s*=)[^(),=|])*|(?=[,)|]|$))")), InOutDefault);
 		while (Members.FindNext())
 			if (!FRegexMatcher(Real, Members.GetCaptureGroup(1).TrimEnd()).FindNext())
 				return FString::Printf(TEXT("'%s' is not a number."), *Members.GetCaptureGroup(1));
