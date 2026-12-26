@@ -70,11 +70,12 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - A struct field edit that fails is rolled back. The preview refuses a default that does not fit the type.
 - Expose on Spawn uses the metadata of the details panel. A variable that 2.0.0 exposed shows a `repair` line in the preview. The next edit of its Expose on Spawn value makes it visible in the details panel.
 - Variable defaults are stored in the form that the compiler reads. A default that the compiler cannot read exactly is refused. The integer `010` is ten.
-- A name or a path has at most 896 characters. Before, a name of 1024 characters stopped the editor.
+- A name or a path has at most 896 characters, also inside a pin value, a struct, a container or graph text. The limit applies to each name of a list, not to the complete list. Before, a name of 1024 characters stopped the editor.
 - `EditTurboMCPVariableRemove` and `EditTurboMCPVariableRename` refuse a variable that a bound event uses.
 - `EditTurboMCPFunctionRename` updates RepNotify variables and the local variables of child overrides. It lists text that names the function, for example in a timer node.
 - `PreviewTurboMCPLocalVars` and `EditTurboMCPLocalVars` refuse an empty graph name and list the functions.
 - One undo restores a function that `EditTurboMCPFunctionRemove` removed.
+- `EditTurboMCPFunctionRemove` refuses when nodes, variables, bindings or other Blueprints use the function, and it names each use. Set `AcceptCallers` to true to remove the function and keep the broken uses. An override in a child Blueprint always refuses.
 
 ### Undo and failed edits
 
@@ -94,11 +95,16 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - The answer has a `note:` line when a soft reference names a missing asset, or when the engine replaces the key of a localized text.
 - A change of letter case only is written in a string. It is not written in a name, because the editor undo cannot revert it.
 - The row tools refuse a composite DataTable and name the parent table of each row. The reader shows the parent tables.
+- A value in an answer names each member of a struct, also a member that is zero, false or empty. A copy of this text gives an equal value in a new entry, a new row or an existing value. The engine rounds numbers in text. Answers with large structs are longer.
+- Struct defaults accept the forms of the compiler, for example `R=1 G=0 B=0 A=1` for a color.
+- The widget tree shows a property that differs from the class default only in letter case. It names only the struct members that differ.
 
 ### Graph edits
 
 - GraphCollapse refuses a selection when the function would execute other nodes, would need its own result, or would read a value at another time. It also refuses a node that a function graph cannot hold.
 - GraphCollapse, FunctionAdd and OverrideAdd refuse a macro library.
+- GraphCollapse refuses a node that reads a value of the selection too early, also behind a reroute, a `Self` node or in the body of a standard loop. It warns when a node reads the output of a selected Set node at another time.
+- A struct value for a pin is refused when a member is unknown or incorrect. Before, the tool stored the value and the compiler ignored the member.
 - The dead-node tools start from each node that the compiler keeps. A Timeline is never a dead node. The answer names each live input that loses its link.
 - GraphAppend refuses a new value on an existing node, a link on a split pin and a literal path that does not load. It lists the data links that it replaces.
 - After GraphAppend creates an event, the next tool call sees the event without a compile.
@@ -112,6 +118,9 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 ### Structs, functions and variables
 
 - The struct preview refuses a list that removes the last field.
+- After a type change, the preview and the edit of struct fields name each loaded asset that loses a stored value. They also name the packages that were not read.
+- One undo of a struct field edit also restores the defaults that other structs store. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit.
+- A struct edit that only moves a field to its present place answers `unchanged`.
 - A vector, rotator, transform or color default with a member that is not a number is refused. In 2.0.0 the member became 0.
 - FunctionRename and FunctionFlags refuse a function that a child Blueprint implements as an event. The refusal names the node.
 - OverrideAdd refuses during play and inside an open transaction. BlueprintReparent refuses a parent that has a component with the same name.
