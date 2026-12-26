@@ -95,14 +95,6 @@ FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed)
         { return Registry.GetDependencies(Package, Dependencies, EDependencyCategory::Package, EDependencyQuery::Hard); });
 }
 
-// The refusal tells the caller how to continue: a Blueprint that the editor already holds is read
-// from memory with no preflight.
-FString LoadBlockerRefusal(const FString& ObjectPath, const FString& Blocker)
-{
-    return TEXT("error: Cannot safely inspect ") + ObjectPath + TEXT(": ") + Blocker
-        + TEXT(". Nothing removed. Next step: open ") + ObjectPath + TEXT(" in the editor, so that it is loaded, then preview again.");
-}
-
 // Discovery may load dependent Blueprints. It never edits or removes references.
 // Incomplete discovery is a refusal, not evidence that a variable is unused.
 // A reader of the variable serializes a reference to the class that holds it: the owner or a
@@ -157,7 +149,10 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
                     const FString Blocker = ReferenceLoadBlocker(Registry, Package);
                     if (!Blocker.IsEmpty())
                     {
-                        InspectError = LoadBlockerRefusal(Data.GetObjectPathString(), Blocker);
+                        // The next step works because a Blueprint that the editor already holds needs no preflight.
+                        const FString ObjectPath = Data.GetObjectPathString();
+                        InspectError = TEXT("error: Cannot safely inspect ") + ObjectPath + TEXT(": ") + Blocker
+                            + TEXT(". Nothing removed. Next step: open ") + ObjectPath + TEXT(" in the editor, so that it is loaded, then preview again.");
                         return false;
                     }
                     Blueprint = Cast<UBlueprint>(Data.GetAsset());
