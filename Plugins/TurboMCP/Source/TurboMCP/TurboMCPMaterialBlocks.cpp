@@ -42,18 +42,6 @@ namespace
 		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
 	}
 
-	/** The input's own name where the engine exposes one, so a report names a pin rather than an index. */
-	FString NameOfInput(const UMaterialExpression* InOwner, int32 InInputIndex)
-	{
-		if (InOwner == nullptr)
-		{
-			return FString();
-		}
-
-		const FName Found = InOwner->GetInputName(InInputIndex);
-		return Found.IsNone() ? FString() : Found.ToString();
-	}
-
 	FString ConsumerRef(const FString& InReaderKey, int32 InInputIndex)
 	{
 		return FString::Printf(TEXT("%s#%d"), *InReaderKey, InInputIndex);
@@ -76,7 +64,6 @@ namespace
 		UMaterialExpression* Reader = nullptr;
 		FString ReaderKey;
 		int32 InputIndex = 0;
-		FString InputName;
 
 		/** What the input actually points at, BEFORE any reroute is followed. */
 		UMaterialExpression* Direct = nullptr;
@@ -122,7 +109,6 @@ namespace
 				Link.Reader = Expression;
 				Link.ReaderKey = FTurboMCPMaterial::KeyOf(Expression);
 				Link.InputIndex = It.Index;
-				Link.InputName = NameOfInput(Expression, It.Index);
 				Link.Direct = Input->Expression;
 				Link.DirectConnection = *Input;
 				Link.SourceConnection = TracePlainInput(*Input);
@@ -166,7 +152,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 	}
 
 	OutPlan.Asset = Read.Asset;
-	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
 	OutPlan.Function = Read.Function;
 	OutPlan.ParentPath = Read.ParentPath;
@@ -316,7 +301,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 
 		for (const FLink* Link : SourceLinks)
 		{
-			++Crossing.InputsToRetarget;
 			Crossing.ConsumerRefs.Add(ConsumerRef(Link->ReaderKey, Link->InputIndex));
 			Crossing.ExpectedConsumers.Add(ConsumerRef(Link->ReaderKey, Link->InputIndex), Link->DirectConnection);
 		}
@@ -384,7 +368,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 				const FString UsageKey = FTurboMCPMaterial::KeyOf(Link.Direct);
 				if (Removed.Contains(UsageKey))
 				{
-					++Merge.InputsToRetarget;
 					Merge.ConsumerRefs.Add(ConsumerRef(Link.ReaderKey, Link.InputIndex));
 				}
 			}
@@ -497,7 +480,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			FString Ref = ConsumerRef(Link->ReaderKey, Link->InputIndex);
 			if (!CrossingRefs.Contains(Ref))
 			{
-				++Removal.InputsToRetarget;
 				Removal.ConsumerRefs.Add(MoveTemp(Ref));
 			}
 		}

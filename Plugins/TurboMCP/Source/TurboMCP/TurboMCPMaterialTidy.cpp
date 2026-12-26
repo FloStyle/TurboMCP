@@ -102,7 +102,6 @@ bool FTurboMCPMaterialTidy::Plan(const FString& InAsset, bool bInForce,
 
 	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 	OutPlan.Asset = Read.Asset;
-	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
 	OutPlan.Function = Read.Function;
 	OutPlan.ParentPath = Read.ParentPath;
