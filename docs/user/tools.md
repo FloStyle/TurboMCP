@@ -146,7 +146,7 @@
 | `PreviewTurboMCPGraphCopy` | Plan a node copy and report external links; loads both Blueprints without applying the copy, compiling or saving |
 | `PreviewTurboMCPGraphCollapse` | Extract a supported selection into a new function |
 | `PreviewTurboMCPStructNew` | Inspect a proposed user-defined struct; type resolution may load referenced assets; does not create, compile or save the struct |
-| `PreviewTurboMCPStructFields` | Inspect proposed struct field edits; loads the struct and referenced types and queries source-control status; does not edit, compile, check out or save the struct |
+| `PreviewTurboMCPStructFields` | Inspect proposed struct field edits; loads the struct and referenced types and queries source-control status; does not edit, compile, check out or save the struct. For a type change it names the assets that do not keep a stored value |
 | `PreviewTurboMCPVcsCheckout` | Inspect checkout eligibility; refreshes provider state and may contact the server, but does not request checkout, asset compilation or saving |
 
 ## UTurboMCPEditToolset
@@ -196,7 +196,7 @@
 | `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save. An event override and a function override are one undo step each |
 | `EditTurboMCPOverrideRemove` | Delete an override event node or an entire override function graph and its contents; uses an undo transaction, may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save |
 | `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function |
-| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
+| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; refuses when a child Blueprint overrides it, or when callers exist and `AcceptCallers` is false; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
 | `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings |
 | `EditTurboMCPWidgetBindAdd` | Add or replace a single-cast designer binding after checking the reflected function signature and property purity |
 | `EditTurboMCPComment` | Create, change, resize or delete comment boxes in an undo transaction; loads/measures the graph and does not compile or save |
@@ -238,7 +238,7 @@
 | `EditTurboMCPGraphCopy` | Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save |
 | `EditTurboMCPGraphCollapse` | Extract a supported selection into a new function |
 | `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save. The new asset has no undo step |
-| `EditTurboMCPStructFields` | Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data; does not save |
+| `EditTurboMCPStructFields` | Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data, and the answer names the assets that do not keep a stored value after a type change; does not save |
 | `EditTurboMCPVcsCheckout` | Request provider checkout per asset; may contact the server and change source-control or file state, with no automatic rollback of partial success and no asset compile/save request |
 
 ### Replace a supported Blueprint graph
@@ -349,6 +349,10 @@ The confirmation token covers each listed item. A change to a slot content, a tr
 
 The edit applies the final state of each row in one owned transaction, then reads each row back. A table that changed after planning is refused.
 
+A composite table has no rows of its own: the engine copies its rows from its parent tables. The preview and the edit refuse a composite table, and the refusal names the parent table of each requested row. `ReadTurboMCPDataTable` names the parent tables of a composite table and the source table of each shown row. An edit of a parent table updates the loaded composite tables.
+
+The engine keeps the namespace and the key of a localized text such as `NSLOCTEXT("Items", "Sword", "Sword")`. It makes a new key when the namespace has the ID of another package, for example `Items [0123456789ABCDEF]`, or when the key is empty. The answer then has a note. An equal text that the row already has keeps its key, except in an instanced struct. To set your own key, write the namespace without the ID in brackets. The property value tools use the same rule.
+
 ### Reads during a play session
 
 TurboMCP applies one rule to its read tools while a Play In Editor session runs. The dispatch checks the rule before the tool runs.
@@ -455,6 +459,8 @@ Each edit tool that changes an existing asset makes one undo step. One Undo in t
 An edit with 0 undo steps also leaves nothing in the undo step of a host, for example the AI Assistant of Unreal 5.9. The undo of the host keeps the new asset, the new parent or the compiled class.
 
 A preview makes no undo step. When a failed edit answers `unchanged: rollback=complete`, the tool restored the state itself and left no undo step.
+
+The undo of `EditTurboMCPStructFields` also restores the values that other structs and data tables store for the struct. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit. An undo after a redo does not restore the rows of a data table.
 
 ### Node IDs and member names
 
@@ -658,7 +664,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPOverrideAdd` | `asset`, `functionOrEvent` | - |
 | `EditTurboMCPOverrideRemove` | `asset`, `functionOrEvent` | - |
 | `EditTurboMCPFunctionAdd` | `asset`, `name` | `inputs`, `outputs` |
-| `EditTurboMCPFunctionRemove` | `asset`, `name` | - |
+| `EditTurboMCPFunctionRemove` | `asset`, `name` | `acceptCallers` |
 | `EditTurboMCPWidgetRetarget` | `asset` | - |
 | `EditTurboMCPWidgetBindAdd` | `asset`, `widget`, `property` | `function` |
 | `EditTurboMCPComment` | `asset`, `graphName`, `action`, `nodes`, `box` | `text`, `color`, `size` |

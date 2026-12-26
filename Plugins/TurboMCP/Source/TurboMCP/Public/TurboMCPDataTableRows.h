@@ -108,6 +108,9 @@ namespace FTurboMCPDataTableRows
 		FString Text;
 	};
 
+	/** One named row of a plan, with its imported values. Private to the implementation. */
+	struct FSequenceRow;
+
 	/** What a plan found, whether or not it is acceptable. */
 	struct FPlan
 	{
@@ -116,6 +119,9 @@ namespace FTurboMCPDataTableRows
 
 		/** One entry per named row, in the order of first use. Empty when the plan has refusals. */
 		TArray<FRowFinal> Finals;
+
+		/** The rows that Apply writes, in the order of `Finals`. Null when the plan has refusals. */
+		TSharedPtr<TArray<FSequenceRow>> Sequence;
 
 		/** Every field a Set would change, INCLUDING the ones already at the requested value, flagged. */
 		TArray<FFieldChange> Changes;
@@ -135,6 +141,15 @@ namespace FTurboMCPDataTableRows
 		bool bAcceptable() const { return Refusals.Num() == 0; }
 	};
 
+	/**
+	 * The table that holds the values of a row: Table itself, or for a composite table the parent table that supplies
+	 * the row, through each composite parent. Null when no table supplies the row.
+	 */
+	const UDataTable* FindRowSource(const UDataTable* Table, FName RowName);
+
+	/** Report lines that name the parent tables of a composite table. Empty for another table. */
+	FString DescribeParentTables(const UDataTable* Table);
+
 	/** Parse the caller's operation text into operations, or return an error naming the accepted spelling. */
 	FString Parse(const TArray<FString>& Lines, TArray<FRowOp>& Out);
 
@@ -143,13 +158,18 @@ namespace FTurboMCPDataTableRows
 	 *
 	 * The operations apply in the given order. A set on an absent row adds the row from the
 	 * struct defaults. A removal of a row that is absent at that point of the sequence is refused.
+	 * A composite table is refused: its rows are copies of the rows of its parent tables.
 	 */
 	FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out);
 
 	/**
 	 * Apply the final planned state of each row in one transaction, then RE-READ the rows back and compare.
-	 * The operations run again on the table as it is now. A result that differs from the plan is refused.
+	 * Writes the values that the plan imported, because a second import can give a text another key.
+	 * Refuses when a planned row appeared, disappeared or changed after the plan. Call Apply in the same call as
+	 * Plan: the plan does not keep the objects that its values name.
 	 * When no row changes, the report starts with `unchanged:` and no transaction is created.
+	 * A failure after the first write undoes the edit. The return value is then the complete answer of the tool: it
+	 * names each field that differs and what the undo did. In an undo capture of the host, the host must undo the edit.
 	 */
 	FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport);
 }
