@@ -57,18 +57,9 @@ namespace
 	using TurboMCPGraphTextLex::ExtractHeadTypeId;
 	using TurboMCPGraphTextLex::IsQuoted;
 	using TurboMCPGraphTextLex::LooksNumeric;
-
-	/** The text split on newlines, keeping every line including blanks. */
-	TArray<FLine> SplitLines(const FString& InText)
-	{
-		return TurboMCPGraphTextLex::SplitLines(InText);
-	}
-
-	/** True when the value is `true` or `false`. */
-	bool LooksBoolean(const FString& InValue)
-	{
-		return InValue == TEXT("true") || InValue == TEXT("false");
-	}
+	using TurboMCPGraphTextLex::LooksBoolean;
+	using TurboMCPGraphTextLex::ParsePinLine;
+	using TurboMCPGraphTextLex::SplitLines;
 
 	/**
 	 * The node ID of each form, by the line of its head. The ID is on the head line or in a later comment line of
@@ -167,20 +158,6 @@ namespace
 			Out.AddUnique(Pin->PinName.ToString());
 		}
 		return Out;
-	}
-
-	/**
-	 * The graph text's own pin line: the keyword, its value, and the column the keyword starts at.
-	 *
-	 * A pin line is `Name value` optionally quoted and optionally followed by `; in <n>`. Parsing the
-	 * TRAILING COMMENT OFF FIRST is what makes a pin name holding a space readable, because the writer
-	 * quotes such a name.
-	 */
-	bool ParsePinLine(const FString& InLine, FString& OutName, FString& OutValue, int32& OutColumn)
-	{
-		// DELEGATED TO THE SHARED LEXER. The rule for what a pin line is now lives with the rule for what
-		// a node form is, so the checker and the writer cannot drift apart about either.
-		return TurboMCPGraphTextLex::ParsePinLine(InLine, OutName, OutValue, OutColumn);
 	}
 }
 
