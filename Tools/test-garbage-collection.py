@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """Check that an undo of a creation tool leaves a complete asset, and that a released Blueprint is collected.
 
-`StructCreationUndo` undoes StructNew in the editor, collects garbage, reads and edits the struct, and redoes it.
-`CreationUndo` undoes each creation tool, a reparent and a compile in a host undo capture. `TemporaryRelease` checks
-the release of a temporary Blueprint. The race of the old release is in test-garbage-race.py.
+`StructCreationUndo` undoes StructNew in a host undo capture, collects garbage, then reads and edits the struct.
+`CreationUndo` undoes each other creation tool, a reparent and a compile in a host undo capture. Two controls call the
+engine without a tool and prove that the undo breaks an unprotected creation and compile. `TemporaryRelease`
+checks the release of a temporary Blueprint. The race of the old release is in test-garbage-race.py.
 """
 import runpy
 import sys

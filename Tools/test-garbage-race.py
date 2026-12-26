@@ -3,7 +3,7 @@
 """Repeat the release of temporary Blueprints under garbage collection, in a separate editor process.
 
 The process makes 50 Blueprints, puts them in the undo buffer, releases them and compiles another Blueprint, 200 times.
-The release in TurboMCPTemporaryBlueprint.h must finish. Set GARBAGE_RACE_OLD=1 to run the old release first, which
+The release of docs/architecture.md, section ARC10, must finish. Set GARBAGE_RACE_OLD=1 to run the old release first, which
 marks each Blueprint as garbage. The old release can stop that process with an access violation in
 FlushQueuedReferences. The suite reports the end of the old run and does not judge it, because the crash is a race.
 """
