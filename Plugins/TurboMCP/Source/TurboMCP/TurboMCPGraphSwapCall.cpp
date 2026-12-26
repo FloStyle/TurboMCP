@@ -3,6 +3,7 @@
 
 #include "TurboMCPGraphSwapCall.h"
 #include "TurboMCPGraphLinks.h"
+#include "TurboMCPGraphScratch.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 
@@ -33,17 +34,6 @@
 
 namespace
 {
-	UEdGraphNode* NodeById(UEdGraph* Graph, const FString& Id, FString& OutError)
-	{
-		return TurboMCPNodeId::SelectNode(Graph, Id, OutError);
-	}
-
-	UEdGraphNode* NodeById(UEdGraph* Graph, const FString& Id)
-	{
-		FString Unused;
-		return NodeById(Graph, Id, Unused);
-	}
-
 	UEdGraphPin* PinByName(UEdGraphNode* Node, const FString& Name, EEdGraphPinDirection Direction)
 	{
 		if (Node == nullptr) return nullptr;
@@ -210,7 +200,7 @@ bool FTurboMCPGraphSwapCall::Plan(const FString& InAsset, const FString& InGraph
 		return false;
 	}
 	OutPlan.NodeCountBefore = Graph->Nodes.Num();
-	UEdGraphNode* Old = NodeById(Graph, OutPlan.OldNodeId, OutError);
+	UEdGraphNode* Old = TurboMCPNodeId::SelectNode(Graph, OutPlan.OldNodeId, OutError);
 	if (Old == nullptr)
 	{
 		return false;
@@ -328,7 +318,7 @@ bool FTurboMCPGraphSwapCall::Plan(const FString& InAsset, const FString& InGraph
 				|| !(*Spec)->TryGetStringField(TEXT("node"), NodeId) || !(*Spec)->TryGetStringField(TEXT("pin"), PinName))
 			{ OutError = TEXT("new_inputs entries require node and pin strings"); return false; }
 			FString SourceError;
-			UEdGraphNode* Source = NodeById(Graph, NodeId, SourceError);
+			UEdGraphNode* Source = TurboMCPNodeId::SelectNode(Graph, NodeId, SourceError);
 			if (Source == nullptr) { OutError = TEXT("new_inputs '") + DestName + TEXT("': ") + SourceError; return false; }
 			UEdGraphPin* From = PinByName(Source, PinName, EGPD_Output);
 			UEdGraphPin* To = PinByName(Probe, DestName, EGPD_Input);
@@ -365,7 +355,7 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 	if (!ResolveError.IsEmpty()) { OutError = ResolveError; return false; }
 	UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
 	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.GraphName);
-	UEdGraphNode* Old = NodeById(Graph, InPlan.OldNodeId);
+	UEdGraphNode* Old = TurboMCPGraphScratch::Find(Graph, InPlan.OldNodeId);
 	if (Blueprint == nullptr || Graph == nullptr || Old == nullptr || !Graph->GetSchema() || Graph->Nodes.Num() != InPlan.NodeCountBefore) { OutError = TEXT("swap plan no longer resolves"); return false; }
 
 	Blueprint->Modify();
@@ -404,7 +394,7 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 	for (const FLink& Link : InPlan.Links)
 	{
 		UEdGraphPin* OldPin = PinByName(Old, Link.PinName, Link.bOldPinIsOutput ? EGPD_Output : EGPD_Input);
-		UEdGraphNode* OtherNode = NodeById(Graph, Link.OtherNodeId);
+		UEdGraphNode* OtherNode = TurboMCPGraphScratch::Find(Graph, Link.OtherNodeId);
 		UEdGraphPin* OtherPin = PinByName(OtherNode, Link.OtherPinName,
 			Link.bOldPinIsOutput ? EGPD_Input : EGPD_Output);
 		UEdGraphPin* NewPin = PinByName(NewNode, Link.NewPinName,
@@ -442,7 +432,7 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
     for (const FLink& Link : InPlan.Links)
     {
         UEdGraphPin* NewPin = PinByName(NewNode, Link.NewPinName, Link.bOldPinIsOutput ? EGPD_Output : EGPD_Input);
-        UEdGraphPin* OtherPin = PinByName(NodeById(Graph, Link.OtherNodeId), Link.OtherPinName, Link.bOldPinIsOutput ? EGPD_Input : EGPD_Output);
+        UEdGraphPin* OtherPin = PinByName(TurboMCPGraphScratch::Find(Graph, Link.OtherNodeId), Link.OtherPinName, Link.bOldPinIsOutput ? EGPD_Input : EGPD_Output);
         if (!HasLink(NewPin, OtherPin))
         { OutError = TEXT("swap final link readback failed; caller must roll back"); return false; }
     }
@@ -502,7 +492,7 @@ FString FTurboMCPGraphSwapCall::RenderPreview(const FPlan& InPlan)
 	if (FTurboMCPAssetResolver::Resolve(InPlan.Asset,R).IsEmpty())
 		if (UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath))
 			if (UEdGraph* G=TurboMCPNodeId::FindGraphByName(BP,InPlan.GraphName))
-				if (UEdGraphNode* N=NodeById(G,InPlan.OldNodeId))
+				if (UEdGraphNode* N=TurboMCPGraphScratch::Find(G,InPlan.OldNodeId))
 					for (const UEdGraphPin* P : N->Pins)
 						if (P && !(InPlan.bTargetSelf && P->PinName == UEdGraphSchema_K2::PN_Self) && !IsImplicitStaticReceiver(N, P) && P->Direction==EGPD_Input && P->LinkedTo.IsEmpty() && P->PinType.PinCategory!=TEXT("exec") && !P->bDefaultValueIsIgnored)
 						{

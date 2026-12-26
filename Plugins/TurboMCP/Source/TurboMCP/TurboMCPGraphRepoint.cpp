@@ -22,13 +22,6 @@
 #include "Editor/TransBuffer.h"
 
 namespace {
-UEdGraphNode* FindNode(UEdGraph* G, const FString& Id, FString& OutError) {
- return TurboMCPNodeId::SelectNode(G, Id, OutError);
-}
-UEdGraphNode* FindNode(UEdGraph* G, const FString& Id) {
- FString Unused;
- return FindNode(G, Id, Unused);
-}
 UEdGraphPin* FindPin(UEdGraphNode* N, const FString& Name, EEdGraphPinDirection Direction) {
  if (!N) return nullptr;
  UEdGraphPin* Match = nullptr;
@@ -88,7 +81,7 @@ bool FTurboMCPGraphRepoint::PlanOnGraph(UBlueprint* B,UEdGraph* G,UEdGraph* Iden
  FString IdError;
  auto Locate=[&](const FString& Id)->UEdGraphNode*
  {
-     UEdGraphNode* Original=FindNode(IdentityGraph,Id,IdError);
+     UEdGraphNode* Original=TurboMCPNodeId::SelectNode(IdentityGraph,Id,IdError);
      return Original?TurboMCPGraphScratch::ByGuid(G,Original->NodeGuid):nullptr;
  };
  // Scratch graphs may be renamed during duplication; apply must resolve the live graph.
@@ -231,7 +224,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 		Out.Rollback = ETurboMCPResultRollback::NotNeeded;  // nothing was touched
 		return false;
 	}
-	UEdGraphNode* DeleteCandidate = FindNode(G, P.SourceNodeId);
+	UEdGraphNode* DeleteCandidate = TurboMCPGraphScratch::Find(G, P.SourceNodeId);
 	UEdGraphPin* PlannedOutput = FindPin(DeleteCandidate, P.SourcePin, EGPD_Output);
 	if (!PlannedOutput || PlannedOutput->LinkedTo.Num() != P.Readers.Num())
 	{
@@ -301,7 +294,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	G->Modify();
     for (UEdGraphNode* Node : G->Nodes) if (Node) Node->Modify();
 
-	UEdGraphNode* Source = FindNode(G, P.SourceNodeId);
+	UEdGraphNode* Source = TurboMCPGraphScratch::Find(G, P.SourceNodeId);
 	UEdGraphPin* SourceOut = FindPin(Source, P.SourcePin, EGPD_Output);
 	if (!SourceOut)
 	{
@@ -333,7 +326,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	}
 	else
 	{
-		Target = FindNode(G, P.TargetNodeId);
+		Target = TurboMCPGraphScratch::Find(G, P.TargetNodeId);
 	}
 	UEdGraphPin* TargetOut = FindPin(Target, P.TargetPin, EGPD_Output);
 	if (!TargetOut)
@@ -352,7 +345,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	NewLinks.Reserve(P.Readers.Num());
 	for (const FReader& Item : P.Readers)
 	{
-		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
+		UEdGraphNode* Consumer = TurboMCPGraphScratch::Find(G, Item.ConsumerNodeId);
 		UEdGraphPin* ConsumerPin = FindPin(Consumer, Item.ConsumerPin, EGPD_Input);
 		if (!ConsumerPin || !ConsumerPin->LinkedTo.Contains(SourceOut) || !SourceOut->LinkedTo.Contains(ConsumerPin))
 		{
@@ -382,7 +375,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	// not contain the new link is a failure even though every engine call returned true.
 	for (const FReader& Item : P.Readers)
 	{
-		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
+		UEdGraphNode* Consumer = TurboMCPGraphScratch::Find(G, Item.ConsumerNodeId);
 		UEdGraphPin* ConsumerPin = FindPin(Consumer, Item.ConsumerPin, EGPD_Input);
 		if (!ConsumerPin || !SourceOut || !TargetOut || !ConsumerPin->LinkedTo.Contains(TargetOut)
             || !TargetOut->LinkedTo.Contains(ConsumerPin)

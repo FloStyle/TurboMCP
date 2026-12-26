@@ -68,7 +68,7 @@ FString Retarget(bool Edit,const FString& Asset,const FString& GraphName,const F
     if (!Graph || Matches!=1 || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
         return Refuse(TEXT("GraphName must resolve to one K2 graph."));
     FString NodeError;
-    UEdGraphNode* Selected=TurboMCPGraphScratch::Find(Graph,NodeId,NodeError);
+    UEdGraphNode* Selected=TurboMCPNodeId::SelectNode(Graph,NodeId,NodeError);
     if (!Selected) return Refuse(NodeError);
     auto* Node=Cast<UK2Node_CreateDelegate>(Selected);
     if (!Node) return Refuse(TEXT("NodeId must identify a Create Event node."));
