@@ -80,25 +80,6 @@ namespace
 		return Cast<UK2Node_Knot>(InNode) != nullptr;
 	}
 
-	/**
-	 * A node's rectangle in graph coordinates.
-	 *
-	 * IT DELEGATES, AND THAT IS REQUIRED RATHER THAN TIDY. `FTurboMCPLayoutReport::RectOf` is the
-	 * only rectangle convention in this project, and `LookTurboMCPLayoutReport` already publishes numbers
-	 * built from it. Two tools disagreeing about where a node IS would be an invisible
-	 * inconsistency, so the arithmetic is not repeated here.
-	 */
-	FTurboMCPLayoutReport::FRect RectOf(const UEdGraphNode* InNode)
-	{
-		auto Rect = FTurboMCPLayoutReport::RectOf(InNode);
-        const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(InNode);
-        Rect.MaxX = Rect.MinX + Size.X; Rect.MaxY = Rect.MinY + Size.Y;
-        return Rect;
-	}
-
-	
-
-	
 	bool SegmentCrossesRect(const FVector2D& InStart, const FVector2D& InEnd,
 		const FTurboMCPLayoutReport::FRect& InRect)
 	{
@@ -190,7 +171,7 @@ namespace
 			FObstacle Obstacle;
 			Obstacle.Node = Node;
 			Obstacle.Key = KeyOf(Node);
-			Obstacle.Rect = RectOf(Node);
+			Obstacle.Rect = FTurboMCPLayoutReport::RectOf(Node);
 
 			if (Obstacle.Rect.Width() <= 0.0 || Obstacle.Rect.Height() <= 0.0)
 			{
@@ -214,7 +195,7 @@ namespace
 		{
 			if (const UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
 			{
-				OutRects.Add(RectOf(Comment));
+				OutRects.Add(FTurboMCPLayoutReport::RectOf(Comment));
 			}
 		}
 	}
@@ -228,7 +209,7 @@ namespace
 			{
 				continue;
 			}
-			FTurboMCPLayoutReport::FRect Rect = RectOf(Node);
+			FTurboMCPLayoutReport::FRect Rect = FTurboMCPLayoutReport::RectOf(Node);
 
 			// A KNOT'S FOOTPRINT IS MEASURED, NOT ASSUMED. `UK2Node_Knot`'s own
 			// `AllocateDefaultPins` does not set `NodeWidth`/`NodeHeight`, and Slate supplies them
@@ -362,8 +343,8 @@ namespace
 	/** True when the two columns are neighbours, which is what `C4` refuses. */
 	bool ColumnsAreNeighbours(const UEdGraphNode* InSource, const UEdGraphNode* InTarget)
 	{
-		const FTurboMCPLayoutReport::FRect A = RectOf(InSource);
-		const FTurboMCPLayoutReport::FRect B = RectOf(InTarget);
+		const FTurboMCPLayoutReport::FRect A = FTurboMCPLayoutReport::RectOf(InSource);
+		const FTurboMCPLayoutReport::FRect B = FTurboMCPLayoutReport::RectOf(InTarget);
 
 		// A COLUMN IS A NODE'S `NodePosX`, and the gap is measured between the rectangles rather
 		// than between the origins, because a wide node and a narrow one at the same origin do not
