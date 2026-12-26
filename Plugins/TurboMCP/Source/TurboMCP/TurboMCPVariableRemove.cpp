@@ -851,7 +851,7 @@ FString Rename(const FString& Asset, const FString& Name, const FString& NewName
     for (UBlueprint* Blueprint : Affected) AssetPaths.Add(Blueprint->GetPathName());
     const FString DeclaredName = Variable.VarName.ToString();
     const FString Token = TurboMCPHash::Md5(Owner->GetPathName() + DeclaredName + NewName + Baseline);
-    const FString Limits = TEXT("\nCoverage: direct referencers of the Blueprint and of its child Blueprints, and resident Blueprint graphs/bindings. Dynamic strings and native code are not verified. Inspection may load assets and run load callbacks. No save or checkout. Edit refreshes skeletons; compile affected assets separately before saving. Undo is not guaranteed across compilation.");
+    const FString Limits = TEXT("\nCoverage: direct referencers of the Blueprint and of its child Blueprints, and resident Blueprint graphs/bindings. Dynamic strings and native code are not verified. Inspection may load assets and run load callbacks. No save or checkout. Edit refreshes skeletons; compile affected assets separately before saving. The edit is one undo step, which restores each affected asset.");
     const FString Summary = FString::Printf(TEXT("\nmember: %s -> %s\nregistered packages inspected: %d\naffected assets (%d):\n"),
         *DeclaredName, *NewName, PackagesInspected, Affected.Num())
         + FString::Join(AssetPaths, TEXT("\n")) + FString::Printf(TEXT("\nreference nodes (%d):\n"), References.Num()) + FString::Join(Paths, TEXT("\n"));
