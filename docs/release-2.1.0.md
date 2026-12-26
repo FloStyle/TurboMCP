@@ -103,7 +103,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - GraphAppend refuses a new value on an existing node, a link on a split pin and a literal path that does not load. It lists the data links that it replaces.
 - After GraphAppend creates an event, the next tool call sees the event without a compile.
 - The graph writers accept at most 24000 characters of graph text in one call. Divide a longer graph.
-- A NodeFind cursor is refused after an edit. Start the search again.
+- A NodeFind cursor is refused when an edit changed the asset list or the nodes that the search already passed. Start the search again.
 - The event graph transfer refuses a duplicate event and an event that is not valid.
 - Tidy does not compile. It lists the comment boxes that lose nodes or expressions.
 - A list of node IDs accepts a graph name that contains a comma, if the name is in quotes.
