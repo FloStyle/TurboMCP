@@ -164,7 +164,7 @@ static FString InterfaceRemove(const FString& Asset,const FString& Interface,con
     }
     if(!Found)return TEXT("error: No directly implemented interface matches. Inherited interfaces cannot be removed here. Nothing changed.");
     const FString Token=BP->GetPathName()+TEXT("|")+Found->GetPathName();
-    if(!Apply)return TEXT("preview: Remove interface contract while preserving its function implementations as ordinary functions. Calls requiring the interface may stop working. No changes made.\nconfirmation: ")+Token;
+    if(!Apply)return TEXT("preview: Remove interface contract while preserving its function implementations as ordinary functions. Calls requiring the interface may stop working. Child Blueprints that are not loaded are not updated. Load and compile them after the edit. No changes made.\nconfirmation: ")+Token;
     if(Confirm!=Token)return TEXT("error: Confirm must equal the confirmation returned by PreviewTurboMCPInterfaceRemove. Nothing changed.");
     const FTurboMCPSourceSnapshot Snapshot(BP);
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","InterfaceRemove","TurboMCP remove interface"),nullptr);
@@ -181,7 +181,7 @@ static FString InterfaceRemove(const FString& Asset,const FString& Interface,con
     if(BP->ImplementedInterfaces.ContainsByPredicate([Found](const FBPInterfaceDescription& I){return I.Interface==Found;}))Failure=TEXT("Unreal did not remove the interface.");
     if(!Failure.IsEmpty()||FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
         return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed,Failure,FTurboMCPRollback::EndAndUndo());
-    return TEXT("edited: Removed the interface contract and preserved its function implementations. Structural refresh may compile dependencies. No save requested. Compile and inspect interface callers before saving. One editor undo restores the interface contract.");
+    return TEXT("edited: Removed the interface contract and preserved its function implementations. Structural refresh may compile dependencies. No save requested. Compile and inspect interface callers before saving. Child Blueprints that are not loaded were not updated. Load and compile them. One editor undo restores the interface contract.");
 }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPInterfaceRemove(const FString& Asset,const FString& Interface){return TurboMCPMergeMembers::InterfaceRemove(Asset,Interface,TEXT(""),false);}
