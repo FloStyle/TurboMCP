@@ -414,6 +414,18 @@ FString LinkState(const UEdGraphNode* Node)
 	return Node->NodeGuid.ToString() + TEXT("{") + FString::Join(Parts, TEXT(",")) + TEXT("}");
 }
 
+/** Converts a member access to the same member of the new class, or blocks the plan when Why gives a reason. Member can be null only with a reason. */
+void ConvertOrBlock(FPlan& Plan, UEdGraphNode* Node, const FString& Label, const FFieldVariant& Member, const FString& Why)
+{
+	if (!Why.IsEmpty())
+	{
+		Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+		return;
+	}
+	AddRetarget(Plan, Node, Member.GetFName());
+	Plan.Add(FString::Printf(TEXT("%s: converted, %s %s.%s"), *Label, Member.IsUObject() ? TEXT("calls") : TEXT("uses"), *Plan.NewClass->GetName(), *Member.GetName()));
+}
+
 /** True when a pin that reads the widget value accepts a value of the new class unchanged. */
 bool PinAccepts(const UEdGraphPin* Pin, const UClass* NewClass)
 {
@@ -490,41 +502,20 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 		}
 		if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
 		{
-			const UFunction* Function = Call->GetTargetFunction();
-			const FString Why = WhyFunctionDiffers(Function, Plan.NewClass);
-			if (Why.IsEmpty())
-			{
-				AddRetarget(Plan, Node, Function->GetFName());
-				Plan.Add(FString::Printf(TEXT("%s: converted, calls %s.%s"), *Label, *Plan.NewClass->GetName(), *Function->GetName()));
-			}
-			else
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+			UFunction* Function = Call->GetTargetFunction();
+			ConvertOrBlock(Plan, Node, Label, Function, WhyFunctionDiffers(Function, Plan.NewClass));
 			return;
 		}
 		if (const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node))
 		{
-			const FProperty* Property = Variable->GetPropertyForVariable();
-			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
-			if (Why.IsEmpty())
-			{
-				AddRetarget(Plan, Node, Property->GetFName());
-				Plan.Add(FString::Printf(TEXT("%s: converted, uses %s.%s"), *Label, *Plan.NewClass->GetName(), *Property->GetName()));
-			}
-			else
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+			FProperty* Property = Variable->GetPropertyForVariable();
+			ConvertOrBlock(Plan, Node, Label, Property, WhyPropertyDiffers(Property, Plan.NewClass));
 			return;
 		}
 		if (const UK2Node_BaseMCDelegate* Delegate = Cast<UK2Node_BaseMCDelegate>(Node))
 		{
-			const FProperty* Property = Delegate->GetProperty();
-			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
-			if (Why.IsEmpty())
-			{
-				AddRetarget(Plan, Node, Property->GetFName());
-				Plan.Add(FString::Printf(TEXT("%s: converted, uses %s.%s"), *Label, *Plan.NewClass->GetName(), *Property->GetName()));
-			}
-			else
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+			FProperty* Property = Delegate->GetProperty();
+			ConvertOrBlock(Plan, Node, Label, Property, WhyPropertyDiffers(Property, Plan.NewClass));
 			return;
 		}
 	}
@@ -582,17 +573,12 @@ void PlanGraphs(FPlan& Plan)
 			{
 				if (!MemberCall->MemberVariableToCallOn.IsSelfContext() || MemberCall->MemberVariableToCallOn.GetMemberName() != Name) continue;
 				Plan.Nodes.AddUnique(Node);
-				const UFunction* Function = MemberCall->GetTargetFunction();
+				UFunction* Function = MemberCall->GetTargetFunction();
 				const FString Label = NodeLabel(Node);
 				if (Function != nullptr && IsDeclaredByAncestorOf(Function->GetOwnerClass(), Plan.NewClass))
 					Plan.Add(Label + TEXT(": kept, the new class has the same function"));
-				else if (const FString Why = WhyFunctionDiffers(Function, Plan.NewClass); Why.IsEmpty())
-				{
-					AddRetarget(Plan, Node, Function->GetFName());
-					Plan.Add(FString::Printf(TEXT("%s: converted, calls %s.%s"), *Label, *Plan.NewClass->GetName(), *Function->GetName()));
-				}
 				else
-					Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+					ConvertOrBlock(Plan, Node, Label, Function, WhyFunctionDiffers(Function, Plan.NewClass));
 			}
 		}
 	}
