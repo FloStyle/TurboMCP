@@ -687,6 +687,23 @@ bool FTurboMCPStructLongTextToNameTest::RunTest(const FString&)
     UDataTable* Fits = MakeTable(Limit, TEXT("_Fits"), TEXT("Mark"), 897);
     TestTrue(TEXT("A text above the limit refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path + TEXT("_Limit"), TEXT("Mark: name")).Contains(TEXT("a text of 897 characters")));
     Set(Limit, Fits->FindRowUnchecked(TEXT("Long")), TEXT("Mark"), FString::ChrN(896, TEXT('a')));
+    // This stands for native storage: the object refers to the struct, and no property leads to a value.
+    Type.PinCategory = UEdGraphSchema_K2::PC_Object; Type.PinSubCategoryObject = UObject::StaticClass();
+    UBlueprint* Native = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), CreatePackage(*(Path + TEXT("_Native"))),
+        TEXT("BP_Native"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    FBlueprintEditorUtils::AddMemberVariable(Native, TEXT("OnlyType"), Type);
+    // A plain variable of the struct is read, so it must not refuse the edit.
+    Type.PinCategory = UEdGraphSchema_K2::PC_Struct; Type.PinSubCategoryObject = Limit;
+    FBlueprintEditorUtils::AddMemberVariable(Native, TEXT("Plain"), Type);
+    FKismetEditorUtilities::CompileBlueprint(Native);
+    const FObjectPropertyBase* TypeProperty = FindFProperty<FObjectPropertyBase>(Native->GeneratedClass, TEXT("OnlyType"));
+    if (!TestNotNull(TEXT("Object variable"), TypeProperty)) return false;
+    TypeProperty->SetObjectPropertyValue_InContainer(Native->GeneratedClass->GetDefaultObject(), Limit);
+    const FString Unread = UTurboMCPEditToolset::EditTurboMCPStructFields(Path + TEXT("_Limit"), TEXT("Mark: name")); AddInfo(Unread);
+    TestTrue(TEXT("A value that was not read refuses"), Unread.StartsWith(TEXT("error:")) && Unread.Contains(TEXT("Default__BP_Native_C (BP_Native_C): refers to the struct itself")));
+    TestTrue(TEXT("The refusal keeps the field"), FStructureEditorUtils::GetPropertyByFriendlyName(Limit, TEXT("Mark"))->IsA<FStrProperty>());
+    TestTrue(TEXT("An integer that becomes a name is not refused"), UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path + TEXT("_Limit"), TEXT("Kept: name")).StartsWith(TEXT("preview:")));
+    TypeProperty->SetObjectPropertyValue_InContainer(Native->GeneratedClass->GetDefaultObject(), nullptr);
     const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path + TEXT("_Limit"), TEXT("Mark: name")); AddInfo(Edited);
     TestTrue(TEXT("A text at the limit becomes a name"), Edited.StartsWith(TEXT("changed:")) && Edited.Contains(TEXT("An asset that is not loaded converts its values when it loads")));
     const FNameProperty* Mark = CastField<FNameProperty>(FStructureEditorUtils::GetPropertyByFriendlyName(Limit, TEXT("Mark")));
