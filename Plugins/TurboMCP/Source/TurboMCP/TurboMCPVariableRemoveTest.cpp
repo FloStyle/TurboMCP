@@ -153,6 +153,9 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
     RenameInput->DefaultValue = TEXT("17");
     const FGuid OutputId = RenameOutput->PinId, InputId = RenameInput->PinId;
     auto RenamePreview = [&]() { return UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, TEXT("LocalScope"), TEXT("KeepValue"), TEXT("RenamedLocal")); };
+    // Unreal would rename the variable of the child at its next compile.
+    TestTrue(TEXT("Local rename to the name of a child variable refuses"), RenamePreview().Contains(TEXT("child conflict: RenamedLocal")));
+    FBlueprintEditorUtils::RemoveMemberVariable(Child, TEXT("RenamedLocal"));
     const FString FirstRename = RenamePreview();
     AddInfo(FirstRename);
     TestTrue(TEXT("Local rename preview succeeds"), FirstRename.StartsWith(TEXT("preview:")));
@@ -168,7 +171,6 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Local setter renamed"), RenameSet->VariableReference.GetMemberName(), FName(TEXT("RenamedLocal")));
     TestEqual(TEXT("Same-name member getter untouched"), MemberGet->VariableReference.GetMemberName(), Local.VarName);
     TestEqual(TEXT("Other function local untouched"), OtherEntries[0]->LocalVariables[0].VarName, Local.VarName);
-    TestEqual(TEXT("Child member untouched"), Child->NewVariables[0].VarName, FName(TEXT("RenamedLocal")));
     UEdGraphPin* RenamedOutput = RenameGet->FindPin(TEXT("RenamedLocal"), EGPD_Output);
     UEdGraphPin* RenamedInput = RenameSet->FindPin(TEXT("RenamedLocal"), EGPD_Input);
     TestTrue(TEXT("Renamed pins preserve identities, connection and literal"),
