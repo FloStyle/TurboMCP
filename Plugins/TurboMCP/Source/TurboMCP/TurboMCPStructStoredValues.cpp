@@ -707,6 +707,7 @@ bool FTurboMCPStructStoredValues::Describe(const UUserDefinedStruct* Struct, con
         TEXT("One undo restores the values in structs and data tables, but an undo after a redo does not restore the data tables. No undo restores a value in an instanced struct, in a property bag, in a table cell of an instanced struct type, or in a Blueprint that was compiled after the edit.");
     if (Inspector.MakesNameOfText())
         Out += FString::Printf(TEXT("\n  Warning: a String or Text of %d or more characters cannot become a Name, and the engine then stops the editor. This check read only the loaded assets. ")
-            TEXT("An asset that is not loaded converts its values when it loads, so look for such a text in these assets before the edit."), NAME_SIZE);
+            TEXT("An asset that is not loaded converts its values when it loads, so look for such a text in these assets before the edit. ")
+            TEXT("The engine keeps the literal of a node pin and converts it when the Blueprint runs, so also look at the Make Struct nodes."), NAME_SIZE);
     return true;
 }
