@@ -42,10 +42,20 @@ inline FString SplitPinIssue(const UEdGraphPin& Pin)
 }
 
 /**
+ * Empty, or the reason why the pin must not get the literal. Call it before the engine reads the literal.
+ *
+ * Refuses a name that is too long. The schema accepts such a literal, and then each compile of the saved asset stops
+ * the editor. Refuses also a struct value that the import does not store completely, because the schema checks only
+ * Vector, Rotator, Transform and LinearColor, and the compiler ignores a bad member of any other struct.
+ * The import of a struct can load an object that the literal names, as the compile does.
+ */
+FString LiteralIssue(const UEdGraphPin& Pin, const FString& Literal);
+
+/**
  * Reads the literal by the type of the pin. Does not change the pin. It can load the named object. For a text pin it
  * can add the localization namespace of the package.
  *
- * @return False with a reason when the pin is split, when the schema refuses the value, or when a hard reference
+ * @return False with a reason when the pin is split, when LiteralIssue or the schema refuses the value, or when a hard reference
  *         names an object that does not load. The engine alone turns that path into an empty reference.
  * @param bKeepTextIdentity Keeps the namespace of a localized text exactly as the literal gives it.
  */
@@ -53,6 +63,7 @@ inline bool Parse(const UEdGraphSchema_K2& Schema, const UEdGraphPin& Pin, const
 	bool bKeepTextIdentity = false)
 {
 	OutError = SplitPinIssue(Pin);
+	if (OutError.IsEmpty()) OutError = LiteralIssue(Pin, Literal);
 	if (!OutError.IsEmpty()) return false;
 	Schema.GetPinDefaultValuesFromString(Pin.PinType, Pin.GetOwningNode(), Literal, Out.String, Out.Object, Out.Text, bKeepTextIdentity);
 	const FName Category = Pin.PinType.PinCategory;

@@ -10,11 +10,13 @@
 #include "TurboMCPHash.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPRollback.h"
+#include "UObject/AnsiStrProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/Utf8StrProperty.h"
 
 namespace TurboMCPDataAssetValues
 {
@@ -359,6 +361,39 @@ bool TokensFitNames(const FString& Text)
 }
 
 /**
+ * True when the struct importer of the engine can read any part of Text as a field name.
+ * Its field name is the text in quotes, or all text up to one of =([.< with commas and spaces. After a bad value the
+ * importer can also start inside a string, because it does not know an escaped quote.
+ */
+bool FieldNamesFit(const FString& Text)
+{
+    const bool bEscapedQuote = Text.Contains(TEXT("\\\""), ESearchCase::CaseSensitive);
+    int32 Name = 0;
+    int32 Quoted = 0;
+    for (const TCHAR Character : Text)
+    {
+        Name = FCString::Strchr(TEXT("=([.<"), Character) ? 0 : Name + 1;
+        Quoted = Character == TCHAR('"') ? 0 : Quoted + 1;
+        if (Name > TurboMCPNameLength::MaxLength || (bEscapedQuote && Quoted > TurboMCPNameLength::MaxLength)) return false;
+    }
+    return true;
+}
+
+/**
+ * True when the spaces before a part cannot make a name too long. The check reads each part without these spaces, but
+ * the engine puts a line end into the name.
+ */
+bool PaddingFits(const FString& Part)
+{
+    return TurboMCPNameLength::Fits(Part) || Part.Len() - Part.TrimStart().Len() < NAME_SIZE - TurboMCPNameLength::MaxLength;
+}
+
+bool IsString(const FProperty* Property)
+{
+    return CastField<FStrProperty>(Property) || CastField<FUtf8StrProperty>(Property) || CastField<FAnsiStrProperty>(Property);
+}
+
+/**
  * Compares each part of an import text with the value that the text asks for.
  * The engine importer reports no message for an unknown field, a field text that does not parse or an
  * unresolved reference. The field then keeps its old value, or it gets a default.
@@ -417,10 +452,17 @@ struct FImportCheck
 
 private:
     /** Check text whose importer makes names from its tokens. A name that is too long stops the editor. */
-    bool NamesFit(const FString& Text, const FString& Path)
+    bool NamesFit(const FString& Text, const FString& Path, bool bFieldNames = false)
     {
-        if (TokensFitNames(Text)) return true;
+        if (TokensFitNames(Text) && (!bFieldNames || FieldNamesFit(Text))) return true;
         Problems.Add(Path + TEXT(": the text is invalid: ") + TurboMCPNameLength::Limit() + TEXT("."));
+        return false;
+    }
+
+    bool PartFits(const FString& Part, const FString& Path)
+    {
+        if (PaddingFits(Part)) return true;
+        Problems.Add(Path + TEXT(": the text has too many spaces or empty lines before a value."));
         return false;
     }
 
@@ -445,7 +487,7 @@ private:
             }
         }
         // JSON text can have a long string, and its importer creates no name from that string.
-        if (Struct->GetFName() != TEXT("JsonObjectWrapper") && !NamesFit(Text, Path)) return;
+        if (Struct->GetFName() != TEXT("JsonObjectWrapper") && !NamesFit(Text, Path, /*bFieldNames=*/true)) return;
         if (Text.TrimStart().StartsWith(TEXT("(")))
         {
             // The engine reads the text as a field list when the native importer refuses it.
@@ -476,6 +518,7 @@ private:
         TArray<FString> Unknown;
         for (int32 PartIndex = 0; PartIndex < Parts.Num(); ++PartIndex)
         {
+            if (!PartFits(Parts[PartIndex], Path)) return;
             const FString Part = Parts[PartIndex].TrimStartAndEnd();
             if (Part.IsEmpty())
             {
@@ -577,11 +620,12 @@ private:
         {
             const FString Element = Parts[Index].TrimStartAndEnd();
             const FString ElementPath = FString::Printf(TEXT("%s[%d]"), *Path, Index);
+            if (!PartFits(Parts[Index], ElementPath)) return true;
             if (Element.IsEmpty()) Problems.Add(ElementPath + TEXT(": the element is empty."));
             else if (Array) Value(Array->Inner, Element, ElementPath, PortFlags,
                 Imported ? FScriptArrayHelper(Array, Imported).GetRawPtr(Index) : nullptr, Depth + 1);
             else if (Set) Value(Set->ElementProp, Element, ElementPath, PortFlags, nullptr, Depth + 1);
-            else if (!SplitList(Element, Pair) || Pair.Num() != 2)
+            else if (!SplitList(Element, Pair) || Pair.Num() != 2 || !PaddingFits(Pair[0]) || !PaddingFits(Pair[1]))
                 Problems.Add(FString::Printf(TEXT("%s: '%s' is not in the form (key,value)."), *ElementPath, *Element.Left(80)));
             else
             {
@@ -616,7 +660,7 @@ private:
                 return Refuse(FString::Printf(TEXT("is not a number that the type %s can hold."), *Property->GetCPPType()));
             Bits = bTrue ? 1 : 0;
         }
-        if (!Numeric && !CastField<FStrProperty>(Property) && !CastField<FTextProperty>(Property) && !CastField<FStructProperty>(Property)
+        if (!Numeric && !IsString(Property) && !CastField<FTextProperty>(Property) && !CastField<FStructProperty>(Property)
             && !CastField<FOptionalProperty>(Property) && !TurboMCPNameLength::Fits(Text))
             return Refuse(TEXT("is invalid: ") + TurboMCPNameLength::Limit() + TEXT("."));
         // The importer makes a name from the table identifier of a string table text. Other text has no limit.
@@ -742,6 +786,18 @@ bool ImportValue(const FProperty* Property, const FString& InText, void* Tempora
         }
     }
     return true;
+}
+
+FString LongTextIssue(const FProperty* Property, const FString& Text, UObject* Owner)
+{
+    if (!Property || TurboMCPNameLength::Fits(Text) || IsString(Property)) return FString();
+    // The text importer makes a name only from the table identifier of a string table text.
+    if (CastField<FTextProperty>(Property))
+        return !Text.Contains(TEXT("LOCTABLE")) || TokensFitNames(Text) ? FString() : TurboMCPNameLength::Limit() + TEXT(".");
+    FString Error;
+    FValue Scratch(Property);
+    ImportValue(Property, Text, Scratch.Get(), Owner, Error);
+    return Error;
 }
 
 bool ResolveReference(const FProperty* Property, const FString& Path, UObject* Owner,
