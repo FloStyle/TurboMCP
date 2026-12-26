@@ -186,9 +186,10 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { World->GetPackage()->SetDirtyFlag(bLevelDirty); };
 	auto CheckPlaced = [&](const TCHAR* Label, TFunctionRef<FString()> Compile, bool bControl)
 	{
-		World->SpawnActor<AActor>(Placed->GeneratedClass);
-		RunCapturedAndUndo(*this, Label, Compile, [&] { return static_cast<bool>(TActorIterator<AActor>(World, Placed->GeneratedClass)); }, bControl);
-		for (TActorIterator<AActor> It(World, Placed->GeneratedClass); It; ++It) World->DestroyActor(*It, false, false);
+		UClass* const Class = Placed->GeneratedClass;
+		World->SpawnActor<AActor>(Class);
+		RunCapturedAndUndo(*this, Label, Compile, [World, Class] { return static_cast<bool>(TActorIterator<AActor>(World, Class)); }, bControl);
+		for (TActorIterator<AActor> It(World, Class); It; ++It) World->DestroyActor(*It, false, false);
 	};
 	CheckPlaced(TEXT("Control: engine compile with a placed actor"), [&] { FKismetEditorUtilities::CompileBlueprint(Placed); return FString(); }, true);
 	CheckPlaced(TEXT("Compile with a placed actor"), [&] { return UTurboMCPEditToolset::EditTurboMCPCompile(Placed->GetPathName()); }, false);
