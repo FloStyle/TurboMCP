@@ -32,6 +32,8 @@ public class TurboMCP : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				// The tests are skipped outside the test project with the exclusion list of this module.
+				"AutomationTest",
                 "ApplicationCore",
                 "SourceControl",
 				"BlueprintEditorLibrary",

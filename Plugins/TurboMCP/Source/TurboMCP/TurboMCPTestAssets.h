@@ -14,7 +14,11 @@
  * the constructor.
  *
  * A play start compiles each loaded Blueprint, so an asset that stays makes a later test fail. The end of each
- * `TurboMCP.` test reports a live asset as an error of that test.
+ * `TurboMCP.` test reports a live asset as an error of that test. The engine sets the test state before this check.
+ * So the state stays `Success`, and a runner MUST read the errors.
+ *
+ * The log names each released package, because the release also hides an asset that a product tool left by mistake.
+ * Outside the test project, the object does nothing.
  */
 struct FTurboMCPTestAssets
 {
@@ -28,5 +32,20 @@ struct FTurboMCPTestAssets
 private:
 	TSet<FName> Before;
 };
+
+/**
+ * Keeps the tests out of the project of a user: they change assets, delete files and reset the undo buffer.
+ * Each test session outside `TurboMCPTest` skips every `TurboMCP.` test before it starts and gives the reason.
+ */
+namespace TurboMCPTestProject
+{
+	bool IsCurrent();
+
+	/** Adds the exclusion for this session. It does nothing in the test project. */
+	void SkipTests();
+
+	/** Removes the exclusion, so that a later save of the exclusion list does not write it to the project. */
+	void AllowTests();
+}
 
 #endif

@@ -466,8 +466,15 @@ function Test-TurboMCPOwnsProcess {
         if (-not $actual) {
             return [pscustomobject]@{
                 Owned = $false
-                Reason = ("no .uproject was named on the command line of process {0}, so ownership could not be " +
-                          "established - and an unprovable owner is not an owner" -f $ProcessId)
+                Reason = (("no .uproject was named on the command line of process {0}, so ownership could not be " +
+                           "established - and an unprovable owner is not an owner") -f $ProcessId)
+            }
+        }
+        # The process resolves a relative path from its own folder, and this script would use the folder of the caller.
+        if ($actual -notmatch '^([A-Za-z]:|\\)[\\/]') {
+            return [pscustomobject]@{
+                Owned = $false
+                Reason = "process $ProcessId names the relative project path '$actual', so its project is not known"
             }
         }
         try { $actualFull = [System.IO.Path]::GetFullPath($actual) } catch { $actualFull = $actual }

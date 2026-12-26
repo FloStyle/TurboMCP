@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "AutomationTestExcludelist.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Engine/Blueprint.h"
@@ -9,8 +10,10 @@
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -70,6 +73,40 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("the file is deleted"), IFileManager::Get().FileExists(*File));
 	TestTrue(TEXT("the asset of the earlier test stays"), IsValid(Earlier));
+
+	// In the project of a user, the release does nothing and the session skips the tests.
+	const UAutomationTestExcludelist* const Exclusions = UAutomationTestExcludelist::Get();
+	TurboMCPTestProject::SkipTests();
+	TestFalse(TEXT("the test project runs the tests"), Exclusions->IsTestExcluded(GetTestFullName()));
+	TOptional<FTurboMCPTestAssets> Foreign{InPlace};
+	UBlueprint* const Kept = Make(TEXT("Kept"));
+	const FString KeptFile = FPackageName::LongPackageNameToFilename(Prefix + TEXT("Kept"), FPackageName::GetAssetPackageExtension());
+	FSavePackageArgs KeptArgs;
+	KeptArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	TestTrue(TEXT("the file of the user is saved"), UPackage::SavePackage(Kept->GetPackage(), Kept, *KeptFile, KeptArgs));
+	{
+		const FScopedTransaction Transaction(NSLOCTEXT("TurboMCPTest", "KeptAsset", "Edit of the user"));
+		Kept->Modify();
+		Kept->BlueprintDescription = TEXT("The buffer drops a transaction without a change");
+	}
+	const int32 UndoSteps = GEditor->Trans->GetQueueLength();
+	TestTrue(TEXT("the user has an undo step"), UndoSteps > 0);
+	{
+		const FString Project = FApp::GetProjectName();
+		FApp::SetProjectName(TEXT("ProjectOfTheUser"));
+		ON_SCOPE_EXIT { FApp::SetProjectName(*Project); };
+		Foreign.Reset();
+		TurboMCPTestProject::SkipTests();
+		FName Reason;
+		TestTrue(TEXT("another project skips the tests"), Exclusions->IsTestExcluded(GetTestFullName(), {}, &Reason, nullptr));
+		TestTrue(TEXT("the reason names the test project"), Reason.ToString().Contains(TEXT("TurboMCPTest")));
+		TestFalse(TEXT("the tests of the user run"), Exclusions->IsTestExcluded(TEXT("TurboMCPGame.Test")));
+		TurboMCPTestProject::AllowTests();
+		TestFalse(TEXT("the exclusion ends with the session"), Exclusions->IsTestExcluded(GetTestFullName()));
+	}
+	TestEqual(TEXT("the undo steps of the user stay"), GEditor->Trans->GetQueueLength(), UndoSteps);
+	TestTrue(TEXT("the asset of the user stays"), Kept->IsAsset());
+	TestTrue(TEXT("the file of the user stays"), IFileManager::Get().FileExists(*KeptFile));
 	return !HasAnyErrors();
 }
 #endif

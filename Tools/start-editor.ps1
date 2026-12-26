@@ -303,7 +303,7 @@ if ($Stop) {
     # reported and never stopped, and a process whose command line cannot be read is not claimed.
     $stopped = Stop-TurboMCPOwnedEditor -ProjectPath $Project -EnginePath $Engine
     if (-not $stopped) {
-        Write-Host "`nRESULT: REFUSED (ownership could not be established; nothing was stopped)" -ForegroundColor Red
+        Write-Host "`nRESULT: REFUSED (the stop is not complete or was not permitted; see the reason above)" -ForegroundColor Red
         exit 7
     }
     if (Get-NetTCPConnection -LocalPort $McpPort -State Listen -ErrorAction SilentlyContinue) {
@@ -419,7 +419,7 @@ if ($Running -or $PortBusy) {
     if ($StopFirst) {
         $stopped = Stop-TurboMCPOwnedEditor -ProjectPath $Project -EnginePath $Engine
         if (-not $stopped) {
-            Fail 'ownership could not be established, so nothing was stopped'
+            Fail 'the stop is not complete or was not permitted; see the reason above'
             exit 7
         }
         Start-Sleep -Seconds 2
