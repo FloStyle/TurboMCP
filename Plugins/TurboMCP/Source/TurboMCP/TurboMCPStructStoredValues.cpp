@@ -443,6 +443,11 @@ FString DescribeUnloaded(const UUserDefinedStruct* Struct)
 }
 }
 
+bool FTurboMCPStructStoredValues::Contains(const UScriptStruct* Type, const UUserDefinedStruct* Struct)
+{
+    return Carries(Type, Struct);
+}
+
 void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struct,
     TFunctionRef<void(const UObject*, const FString&, const UUserDefinedStruct*, const uint8*)> Visit)
 {

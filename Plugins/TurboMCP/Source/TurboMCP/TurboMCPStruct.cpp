@@ -22,7 +22,9 @@
 #include "K2Node_StructOperation.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "Engine/CompositeDataTable.h"
 #include "Engine/DataTable.h"
+#include "Hash/xxhash.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "Misc/Change.h"
@@ -110,10 +112,12 @@ namespace
 	/**
 	 * What a rolled back struct edit must leave as it was outside the struct itself.
 	 *
-	 * Each compile of a user struct marks the packages of its dependents. The undo gives data tables their rows, and
-	 * a Blueprint keeps its values until its next compile. Another user struct stores the default of its member as
-	 * text. The compile writes this text again without a record, so the undo does not restore it. The compile also
-	 * converts the values in instanced structs and property bags without a record.
+	 * Each compile of a user struct marks the packages of its dependents. A Blueprint keeps its values until its next
+	 * compile. A data table records the bytes of its rows, and these bytes hold only the differences from the default of
+	 * the row struct. So the rows are correct only when the compile of the undo already has the old defaults. Another
+	 * user struct stores the default of its member as text. The compile writes this text again without a record, so
+	 * `FOuterDefaultsChange` writes the old text before the compile of the undo. The compile also converts the values in
+	 * instanced structs and property bags without a record.
 	 */
 	struct FDependentState
 	{
@@ -126,10 +130,27 @@ namespace
 		{
 			TWeakObjectPtr<UUserDefinedStruct> Struct;
 			FString State;
-			TArray<FString> Defaults;
+			/** The stored default of each field, with the ID of the field. */
+			TArray<TPair<FGuid, FString>> Defaults;
+
+			/** Does not compile. Changes nothing when the struct has other fields than before the edit. */
+			void WriteDefaults() const
+			{
+				TArray<FStructVariableDescription>* const Fields = Struct.IsValid() ? FStructureEditorUtils::GetVarDescPtr(Struct.Get()) : nullptr;
+				if (Fields == nullptr || Fields->Num() != Defaults.Num()) return;
+				for (int32 Index = 0; Index < Defaults.Num(); ++Index)
+					if ((*Fields)[Index].VarGuid != Defaults[Index].Key) return;
+				for (int32 Index = 0; Index < Defaults.Num(); ++Index) (*Fields)[Index].DefaultValue = Defaults[Index].Value;
+			}
+		};
+		struct FTable
+		{
+			TWeakObjectPtr<const UDataTable> Table;
+			uint64 Rows = 0;
 		};
 		TSet<TObjectKey<UPackage>> Dirty;
 		TArray<FOuterStruct> OuterStructs;
+		TArray<FTable> Tables;
 		TMap<FString, FInstance> Instances;
 		TWeakObjectPtr<const UUserDefinedStruct> EditedStruct;
 
@@ -145,6 +166,22 @@ namespace
 			return Out;
 		}
 
+		/** A hash of the names and the values of all rows, because a table can have thousands of rows. */
+		static uint64 HashRows(const UDataTable& Table)
+		{
+			const UScriptStruct* const RowStruct = Table.GetRowStruct();
+			FXxHash64Builder Hash;
+			FString Text;
+			for (const TPair<FName, uint8*>& Row : Table.GetRowMap())
+			{
+				Text.Reset();
+				Row.Key.AppendString(Text);
+				if (RowStruct && Row.Value) RowStruct->ExportText(Text, Row.Value, nullptr, nullptr, PPF_None, nullptr);
+				Hash.Update(*Text, (Text.Len() + 1) * sizeof(TCHAR));
+			}
+			return Hash.Finalize().Hash;
+		}
+
 		/** The search for instanced structs visits each loaded object, so ask for it only when the edit can lose a value. */
 		FDependentState(const UUserDefinedStruct* Edited, bool bCanLoseValues) : EditedStruct(Edited)
 		{
@@ -153,39 +190,22 @@ namespace
 				if (It->IsDirty()) Dirty.Add(*It);
 			for (TObjectIterator<UUserDefinedStruct> It; It; ++It)
 			{
-				if (*It == Edited || !It->IsAsset() || It->EditorData == nullptr) continue;
+				if (*It == Edited || !It->IsAsset() || It->EditorData == nullptr || !FTurboMCPStructStoredValues::Contains(*It, Edited)) continue;
 				const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(*It);
-				const bool bHasUserStruct = Fields.ContainsByPredicate([](const FStructVariableDescription& Field)
-				{
-					return Cast<UUserDefinedStruct>(Field.SubCategoryObject.Get()) || Cast<UUserDefinedStruct>(Field.PinValueType.TerminalSubCategoryObject.Get());
-				});
-				if (!bHasUserStruct) continue;
 				FOuterStruct& Outer = OuterStructs.AddDefaulted_GetRef();
 				Outer.Struct = *It;
 				Outer.State = StateOf(*It);
 				Outer.Defaults.Reserve(Fields.Num());
-				for (const FStructVariableDescription& Field : Fields) Outer.Defaults.Add(Field.DefaultValue);
+				for (const FStructVariableDescription& Field : Fields) Outer.Defaults.Emplace(Field.VarGuid, Field.DefaultValue);
 			}
-		}
-
-		/** Writes the stored defaults of the outer structs back. Call when the edited struct has its old fields again. */
-		void RestoreOuterStructs() const
-		{
-			for (const FOuterStruct& Outer : OuterStructs)
-			{
-				UUserDefinedStruct* const Struct = Outer.Struct.Get();
-				if (Struct == nullptr || StateOf(Struct) == Outer.State) continue;
-				TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
-				if (Fields.Num() != Outer.Defaults.Num()) continue;
-				for (int32 Index = 0; Index < Fields.Num(); ++Index) Fields[Index].DefaultValue = Outer.Defaults[Index];
-				FStructureEditorUtils::OnStructureChanged(Struct);
-			}
+			// A composite table copies its rows from its parent tables.
+			for (TObjectIterator<UDataTable> It; It; ++It)
+				if (IsValid(*It) && It->IsAsset() && !It->IsA<UCompositeDataTable>() && FTurboMCPStructStoredValues::Contains(It->GetRowStruct(), Edited)) Tables.Add({*It, HashRows(**It)});
 		}
 
 		/** Call after the undo. Makes clean the packages that only this edit marked. Returns the assets that stay different. */
 		FString Restore() const
 		{
-			RestoreOuterStructs();
 			FString Different;
 			TSet<const UPackage*> Keep;
 			if (!Instances.IsEmpty())
@@ -206,6 +226,13 @@ namespace
 				Keep.Add(Struct->GetPackage());
 				Different += TEXT(" ") + Struct->GetPathName();
 			}
+			for (const FTable& Snapshot : Tables)
+			{
+				const UDataTable* const Table = Snapshot.Table.Get();
+				if (Table == nullptr || HashRows(*Table) == Snapshot.Rows) continue;
+				Keep.Add(Table->GetPackage());
+				Different += TEXT(" ") + Table->GetPathName();
+			}
 			for (TObjectIterator<UPackage> It; It; ++It)
 				if (It->IsDirty() && !Dirty.Contains(*It) && !Keep.Contains(*It)) It->SetDirtyFlag(false);
 			return Different;
@@ -213,9 +240,13 @@ namespace
 	};
 
 	/**
-	 * Gives the outer structs their defaults back when the user undoes the edit. A record of the outer struct is not
-	 * sufficient: the undo compiles the structs in no fixed order, and an outer struct that compiles first reads its
-	 * old text with the new fields. A redo needs nothing, because its compile converts the text again.
+	 * Gives the outer structs their defaults back when the edit is undone. The engine calls `Revert` while it loads the
+	 * records. The compile comes later, in `PostUndo` of the edited struct. This one compile builds each inner struct
+	 * before its outer struct and then loads the rows of the data tables, so all of them get the old defaults.
+	 *
+	 * A second compile after the undo is not safe: it saves the rows against the wrong default and loses values.
+	 * An undo record of an outer struct is not sufficient: `PostUndo` then compiles each recorded struct in no fixed
+	 * order. A redo needs nothing, because its compile converts the text again.
 	 */
 	class FOuterDefaultsChange final : public FCommandChange
 	{
@@ -224,16 +255,7 @@ namespace
 		virtual void Apply(UObject*) override {}
 		virtual void Revert(UObject*) override
 		{
-			// The compiles of the undo run after this call and before this event.
-			const TSharedRef<FDelegateHandle> Handle = MakeShared<FDelegateHandle>();
-			*Handle = FEditorDelegates::PostUndoRedo.AddLambda([Handle, Kept = State]()
-			{
-				const FDelegateHandle Bound = *Handle;
-				const TSharedRef<const FDependentState> Restored = Kept;
-				// The removal frees this function and its captures.
-				FEditorDelegates::PostUndoRedo.Remove(Bound);
-				Restored->RestoreOuterStructs();
-			});
+			for (const FDependentState::FOuterStruct& Outer : State->OuterStructs) Outer.WriteDefaults();
 		}
 		virtual FString ToString() const override { return TEXT("TurboMCP defaults of outer structs"); }
 
