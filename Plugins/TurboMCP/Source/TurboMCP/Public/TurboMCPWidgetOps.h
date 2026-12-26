@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/WidgetTree.h"
+#include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 
@@ -50,5 +51,22 @@ namespace TurboMCPWidgetOps
 				if (Dependency->WidgetTree) Dependency->WidgetTree->ForEachWidget([&Pending](UWidget* Item) { Pending.Add(Item->GetClass()); });
 		}
 		return false;
+	}
+
+	/**
+	 * True for a plain value, or a struct of plain values only. A whole struct import must not replace an object
+	 * reference: assets are shared, so their identity must stay explicit.
+	 */
+	inline bool IsValueType(const FProperty* Property, int32 Depth = 0)
+	{
+		if (!Property || Property->ArrayDim != 1 || Depth > 12) return false;
+		if (const FStructProperty* Struct = CastField<FStructProperty>(Property))
+		{
+			for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
+				if (!IsValueType(*It, Depth + 1)) return false;
+			return true;
+		}
+		return CastField<FNumericProperty>(Property) || CastField<FBoolProperty>(Property) ||
+			CastField<FEnumProperty>(Property) || CastField<FStrProperty>(Property) || CastField<FNameProperty>(Property);
 	}
 }
