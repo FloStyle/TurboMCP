@@ -412,6 +412,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructStoredValuesTest,
     "TurboMCP.Struct.StoredValues", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_Stored_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
