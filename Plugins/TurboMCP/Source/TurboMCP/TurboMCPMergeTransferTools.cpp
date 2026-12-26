@@ -26,6 +26,8 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallParentFunction.h"
 #include "K2Node_Variable.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_CustomEvent.h"
@@ -35,6 +37,8 @@
 #include "K2Node_Timeline.h"
 #include "K2Node_WidgetAnimationEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "KismetCompilerMisc.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/WidgetNavigation.h"
@@ -391,6 +395,47 @@ static bool IsParentScaffold(UBlueprint* BP, UEdGraph* Graph)
         }
     return true;
 }
+// The type of a pin after the next refresh of its node, which gives a value pin the type of the target variable.
+static FEdGraphPinType TypeInTarget(UBlueprint* T, const UEdGraphPin& Pin)
+{
+    const auto* Node = Cast<UK2Node_Variable>(Pin.GetOwningNode());
+    if (!Node || !(Node->IsA<UK2Node_VariableGet>() || Node->IsA<UK2Node_VariableSet>()) || !Node->VariableReference.IsSelfContext() || Node->VariableReference.IsLocalScope()
+        || Pin.ParentPin || Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Exec || Pin.PinName == UEdGraphSchema_K2::PN_Self) return Pin.PinType;
+    if (const auto* Declared = Variable(T, Node->GetVarName())) return Declared->VarType;
+    const FProperty* Property = T->SkeletonGeneratedClass ? FindFProperty<FProperty>(T->SkeletonGeneratedClass, Node->GetVarName()) : nullptr;
+    FEdGraphPinType Type;
+    return Property && GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Property, Type) ? Type : Pin.PinType;
+}
+// False when the target does not compile with the copied pin. A compile compares the pin with the property of the target. A load
+// refreshes the node first, and then compares the linked pins. The declarations can thus differ, for example in the class.
+static bool FitsTarget(UBlueprint* T, UEdGraphPin& Pin)
+{
+    const FEdGraphPinType Type = TypeInTarget(T, Pin);
+    if (SameMemberType(Pin.PinType, Type)) return true;
+    const bool Output = Pin.Direction == EGPD_Output;
+    if (Output && Pin.LinkedTo.IsEmpty() && Pin.SubPins.IsEmpty()) return true;
+    if (FProperty* Property = T->SkeletonGeneratedClass ? FindFProperty<FProperty>(T->SkeletonGeneratedClass, Pin.PinName) : nullptr)
+    {
+        // The log must not write the error on the node of the source.
+        FCompilerResultsLog Log;
+        Log.SetSilentMode(true);
+        Log.bAnnotateMentionedNodes = false;
+        if (!FKismetCompilerUtilities::IsTypeCompatibleWithProperty(&Pin, Property, Log, GetDefault<UEdGraphSchema_K2>(), T->SkeletonGeneratedClass)) return false;
+    }
+    auto Fits = [&](const FEdGraphPinType& Other)
+    {
+        return GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(Output ? Type : Other, Output ? Other : Type, T->SkeletonGeneratedClass);
+    };
+    // A split pin has links on the fields of its own type, and a pin without a link has a value of its own type.
+    if (!Pin.SubPins.IsEmpty() || (!Output && Pin.LinkedTo.IsEmpty())) return Fits(Pin.PinType);
+    for (const UEdGraphPin* Linked : Pin.LinkedTo) if (Linked && !Fits(TypeInTarget(T, *Linked))) return false;
+    return true;
+}
+static FString TypeText(const FEdGraphPinType& Type)
+{
+    const UObject* Object = Type.PinSubCategoryObject.Get();
+    return UEdGraphSchema_K2::TypeToText(Type).ToString() + (Object ? TEXT(" (") + Object->GetPathName() + TEXT(")") : FString());
+}
 // True when one Blueprint cannot hold both events. A bound event is unique for one component and one delegate.
 static bool SameEntryPoint(const UK2Node_Event& A, const UK2Node_Event& B)
 {
@@ -493,6 +538,11 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         if(auto* V=Cast<UK2Node_Variable>(N))
         {
             if(!V->VariableReference.IsLocalScope() && V->VariableReference.IsSelfContext() && !HasVariable(T,V->GetVarName()))Missing+=TEXT("\nvariable/widget: ")+V->GetVarName().ToString();
+            for(UEdGraphPin* P:V->Pins)if(P && !FitsTarget(T,*P))
+            {
+                const FString Conflict=TEXT("\nvariable with another type: ")+V->GetVarName().ToString()+TEXT(" | source: ")+TypeText(P->PinType)+TEXT(" | target: ")+TypeText(TypeInTarget(T,*P));
+                if(!Missing.Contains(Conflict))Missing+=Conflict;
+            }
         }
         if(auto* C=Cast<UK2Node_CallFunction>(N))
         {
