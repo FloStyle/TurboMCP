@@ -7,8 +7,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonReader.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -23,8 +23,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGraphInventoryTest, "TurboMCP.GraphApp
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPGraphInventoryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/GraphInventory_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
         TEXT("BP_Inventory"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;
@@ -161,8 +161,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeSearchJsonTest, "TurboMCP.Read.Nod
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPNodeSearchJsonTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/GraphInventory_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
         TEXT("BP_Inventory"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;

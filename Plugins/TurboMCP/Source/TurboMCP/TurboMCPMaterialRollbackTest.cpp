@@ -22,6 +22,7 @@
 #include "TurboMCPMaterialLabelsPromote.h"
 #include "TurboMCPMaterialTidy.h"
 #include "TurboMCPRollback.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Engine/Texture2D.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -37,6 +38,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialRollbackTest,
 
 bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
     // The queue also holds undone records, so only this difference counts the steps that an undo can revert.
@@ -134,19 +136,6 @@ bool FTurboMCPMaterialRollbackTest::RunTest(const FString& Parameters)
             Instance->PostEditChange();
             InstancePackage->SetDirtyFlag(false);
             Package->SetDirtyFlag(bDirty);
-            ON_SCOPE_EXIT
-            {
-                for (UObject* Asset : {static_cast<UObject*>(Instance), static_cast<UObject*>(Material)})
-                {
-                    Asset->ClearFlags(RF_Public | RF_Standalone);
-                    Asset->MarkAsGarbage();
-                }
-                for (UPackage* Fixture : {InstancePackage, Package})
-                {
-                    Fixture->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-                    Fixture->MarkAsGarbage();
-                }
-            };
 
             // Expressions, positions, comments, each connection with its output and mask, and the material inputs.
             auto Describe = [](const FExpressionInput& Input)
@@ -234,15 +223,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialDeletedNodeUndoTest,
 
 bool FTurboMCPMaterialDeletedNodeUndoTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialDeletedNodeUndo_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     const TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(Package, TEXT("M_DeletedNodeUndo"), RF_Public | RF_Standalone | RF_Transactional));
-    ON_SCOPE_EXIT
-    {
-        Material->ClearFlags(RF_Public | RF_Standalone);
-        Material->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     Material->MaterialDomain = MD_UI;
     FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
     int32 NextX = 0;
@@ -350,19 +333,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialMergedUsageSourceTest,
 
 bool FTurboMCPMaterialMergedUsageSourceTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // The key order selects the usage that is deleted, so the reroute reads each of the two usages once.
     for (const bool bReadDeleted : {false, true})
     {
         const FString Case = bReadDeleted ? TEXT("Reroute of the deleted usage: ") : TEXT("Reroute of the kept usage: ");
         UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialMergedUsage_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
         const TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(Package, TEXT("M_MergedUsage"), RF_Public | RF_Standalone | RF_Transactional));
-        ON_SCOPE_EXIT
-        {
-            Material->ClearFlags(RF_Public | RF_Standalone);
-            Material->MarkAsGarbage();
-            Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-            Package->MarkAsGarbage();
-        };
         Material->MaterialDomain = MD_UI;
         FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();
         int32 NextX = 0;
@@ -431,6 +408,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialOpenEditorTest,
 
 bool FTurboMCPMaterialOpenEditorTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UAssetEditorSubsystem* Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
     if (!TestNotNull(TEXT("Asset editor subsystem"), Editors)) return false;
     UTexture2D* Original = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
@@ -446,11 +424,7 @@ bool FTurboMCPMaterialOpenEditorTest::RunTest(const FString& Parameters)
         for (UObject* Asset : {static_cast<UObject*>(Instance), static_cast<UObject*>(Material)})
         {
             Editors->CloseAllEditorsForAsset(Asset);
-            Asset->ClearFlags(RF_Public | RF_Standalone);
-            Asset->MarkAsGarbage();
         }
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
     };
     Material->MaterialDomain = MD_UI;
     FMaterialExpressionCollection& Collection = Material->GetExpressionCollection();

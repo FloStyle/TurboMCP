@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
@@ -17,12 +16,14 @@
 #include "TurboMCPComment.h"
 #include "TurboMCPGraphTidy.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCommentTest, "TurboMCP.Comment.ColorAndFit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTurboMCPCommentTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/CommentFixture_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("CommentFixture"),
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPCommentTest"));
@@ -31,14 +32,6 @@ bool FTurboMCPCommentTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	FAssetRegistryModule::AssetCreated(Blueprint);
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
-	};
 	UEdGraph* Graph = Blueprint->UbergraphPages[0];
 	for (UEdGraphNode* Node : TArray<UEdGraphNode*>(Graph->Nodes))
 	{

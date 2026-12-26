@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPCaptureFiles.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
 
 #include "Blueprint/UserWidget.h"
@@ -210,10 +211,10 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 			const FString ValueText = Pair.Value.IsValid()
 				? Pair.Value->AsString() : FString();
 
-			if (!TurboMCPNameLength::FitsImport(*Property, ValueText))
+			if (const FString LongText = TurboMCPDataAssetValues::LongTextIssue(Property, ValueText, Instance); !LongText.IsEmpty())
 			{
-				ValueErrors += FString::Printf(TEXT("\n  could not set '%s' (%s): the text is too long, %s."),
-					*Pair.Key, *Property->GetCPPType(), *TurboMCPNameLength::Limit());
+				ValueErrors += FString::Printf(TEXT("\n  could not set '%s' (%s): %s"),
+					*Pair.Key, *Property->GetCPPType(), *LongText);
 				++ValuesRefused;
 				continue;
 			}

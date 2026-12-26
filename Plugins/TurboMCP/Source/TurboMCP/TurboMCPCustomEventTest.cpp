@@ -16,10 +16,12 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/Package.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCustomEventTest,"TurboMCP.Workflow.CustomEvent",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCustomEventTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix=FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/CustomEvent_")+Suffix));
     FString Transcript;

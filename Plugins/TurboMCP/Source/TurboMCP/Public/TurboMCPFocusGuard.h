@@ -58,6 +58,6 @@ public:
 	 */
 	static bool IsActive();
 
-	/** True when the guard knows a window of another process to give the foreground to. For tests. */
-	static bool HasRememberedWindow();
+	/** The native handle of the window that gets the foreground back, or null. A test can set a closed window. */
+	static void*& RememberedWindowForTest();
 };

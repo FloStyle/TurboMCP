@@ -15,12 +15,14 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSequenceReviewTest,
     "TurboMCP.Graph.SequenceReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPSequenceReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/SequenceReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("SequenceReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -128,8 +130,9 @@ bool FTurboMCPSequenceReviewTest::RunTest(const FString& Parameters)
     Out(C)->MakeLinkTo(In(Tail));
     // Reapply and use the existing layout tool as part of the human-readable workflow.
     Graph->RemoveNode(Unrelated);
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphSequence(Asset,Graph->GetName(),Groups,false));
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{}));
+    for (const FString& Edited : {UTurboMCPEditToolset::EditTurboMCPGraphSequence(Asset,Graph->GetName(),Groups,false),
+        UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{})})
+        TestTrue(TEXT("The reviewed graph is refactored: ")+Edited,Edited.StartsWith(TEXT("changed")));
     const FString Capture=UTurboMCPLookToolset::LookTurboMCPCapture(Asset,Graph->GetName(),TEXT("graph"),TEXT(""),TEXT("1600x900"));
     AddInfo(TEXT("Sequence capture: ")+Capture); TestTrue(TEXT("Capture succeeds"),Capture.StartsWith(TEXT("look:")));
     FKismetEditorUtilities::CompileBlueprint(BP);

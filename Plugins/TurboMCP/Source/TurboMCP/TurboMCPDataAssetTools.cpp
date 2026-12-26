@@ -29,9 +29,7 @@ namespace
 using TurboMCPDataAssetValues::FValue;
 FString Export(const FProperty* Property, const void* Value, UObject* Owner)
 {
-    FString Text;
-    Property->ExportTextItem_Direct(Text, Value, nullptr, Owner, PPF_None);
-    return Text;
+    return TurboMCPDataAssetValues::ExportValue(Property, Value, Owner);
 }
 FString ExportReadValue(const FProperty* Property, const void* Value, UObject* Owner)
 {

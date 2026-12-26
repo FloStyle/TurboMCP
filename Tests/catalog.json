@@ -247,6 +247,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-client-imports",
+      "path": "Tools/test-client-imports.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-client-retry",
       "path": "Tools/test-client-retry.py",
       "tier": "offline",
@@ -1236,6 +1243,13 @@
     {
       "id": "test-transaction-marker",
       "path": "Tools/test-transaction-marker.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-garbage-marks",
+      "path": "Tools/test-garbage-marks.py",
       "tier": "offline",
       "timeout_seconds": 60,
       "acceptance": "not_mapped"

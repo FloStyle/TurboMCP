@@ -9,6 +9,7 @@
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
 #include "TurboMCPToolPolicy.h"
+#include "TurboMCPTestAssets.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -38,6 +39,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeTypeBoundEventTest, "TurboMCP.Grap
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPNodeTypeBoundEventTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     TArray<UPackage*> Packages;
     ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
     auto CountBound = [](UBlueprint* BP, FName Property, FName Delegate)

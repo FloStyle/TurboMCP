@@ -19,9 +19,9 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 namespace TurboMCPGraphPatchLinkTest
@@ -135,20 +135,13 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FTurboMCPCompileBaselineTest, FTurboMCPC
 	"TurboMCP.Compile.Baseline", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCompileBaselineTest::RunTest(const FString&)
 {
+	const FTurboMCPTestAssets TestAssets;
 	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/CompileBaseline_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("CompileBaselineFixture"),
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPCompileBaselineTest"));
 	if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
 	FAssetRegistryModule::AssetCreated(Blueprint);
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
-	};
 
 	// A set node of a deprecated variable gives one real warning that names the variable, when an event reaches it.
 	FEdGraphPinType StringType;

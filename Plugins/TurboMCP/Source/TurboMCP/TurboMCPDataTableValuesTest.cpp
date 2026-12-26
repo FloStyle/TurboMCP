@@ -12,6 +12,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataTableRows.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPValueFixture.h"
 #include "UObject/Package.h"
 
@@ -29,12 +30,6 @@ struct FValueTable
         Package->SetFlags(RF_Transient);
         Table = NewObject<UDataTable>(Package, TEXT("ValueRows"), RF_Transient | RF_Transactional);
         Table->RowStruct = FTurboMCPValueRow::StaticStruct();
-    }
-    ~FValueTable()
-    {
-        Table->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
     }
     const FTurboMCPValueRow* Find(const TCHAR* Name) const { return Table->FindRow<FTurboMCPValueRow>(Name, TEXT("values"), false); }
     FString Preview(const FString& Row) const { return UTurboMCPPreviewToolset::PreviewTurboMCPDataTableRows(Table->GetPathName(), {Row}); }
@@ -149,6 +144,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableLocalizedTextTest,
     "TurboMCP.DataTable.LocalizedText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPDataTableLocalizedTextTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // The engine keeps each key in a transient package, so this package has a saved path. It is never saved.
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DataTableText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UDataTable* Table = NewObject<UDataTable>(Package, TEXT("TextRows"), RF_Public | RF_Standalone | RF_Transactional);
@@ -159,10 +155,6 @@ bool FTurboMCPDataTableLocalizedTextTest::RunTest(const FString& Parameters)
     ON_SCOPE_EXIT
     {
         FStringTableRegistry::Get().UnregisterStringTable(StringTable);
-        Table->ClearFlags(RF_Public | RF_Standalone);
-        Table->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
     };
     const FString Asset = Table->GetPathName();
     auto Edit = [&](const FString& Row) { return UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, {Row}); };

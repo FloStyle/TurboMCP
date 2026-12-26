@@ -2065,33 +2065,14 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		}
 	}
 
-	// TA-18: AN ANIMATION BLUEPRINT WITH A STATE MACHINE AND AN ANIM SEQUENCE. NOT BUILT, AND THE
-	// REASON IS A MODULE DEPENDENCY - WHICH IS A QUESTION FOR THE OWNER OF `TurboMCP.Build.cs` RATHER
-	// THAN A LIMIT OF THE COMMANDLET.
+	// TA-18: an Animation Blueprint with a state machine, and an Anim Sequence. Not built.
 	//
-	// THE ROW ASKS FOR TWO THINGS, AND EACH HAS ITS OWN DECIDING LINE:
+	// The state machine is possible: TurboMCP.Build.cs lists `AnimGraph`, but no code here makes the graph.
+	// The sequence is not possible: its 3 keys need a skeleton with a bone. `USkeleton` gives its reference
+	// skeleton as const, each engine function that adds a bone takes a `USkinnedAsset`, and this project has no
+	// skeletal mesh. `FEditableSkeleton` is private to the SkeletonEditor module.
 	//
-	//   "A state machine with two states and one transition" IS NOT AN ENGINE OBJECT. The state
-	//   machine of an Animation Blueprint is authored with `UAnimGraphNode_StateMachine`
-	//   (`Engine/Source/Editor/AnimGraph/Public/AnimGraphNode_StateMachine.h`) and
-	//   `UAnimStateTransitionNode` (`Engine/Source/Editor/AnimGraph/Public/AnimStateTransitionNode.h`),
-	//   and BOTH live in the `AnimGraph` module. `Source/TurboMCP/TurboMCP.Build.cs` lists `AnimGraph`
-	//   nowhere, so those headers are not on this module include path and no state machine can be
-	//   referenced, let alone saved.
-	//
-	//   "A sequence of 1 second with 3 keys on one bone" NEEDS A SKELETON THAT HAS A BONE, AND THERE IS
-	//   NO REACHABLE WAY TO GIVE ONE A BONE. `USkeleton::GetReferenceSkeleton` returns a CONST
-	//   reference and says so - *"Accessor to Reference Skeleton to make data read only"*
-	//   (`Engine/Source/Runtime/Engine/Classes/Animation/Skeleton.h:365-369`) - while `ReferenceSkeleton`
-	//   itself is `protected` (`:301`, `:317`). Every engine function that adds bones takes a
-	//   `USkinnedAsset` (`:797` `MergeBonesToBoneTree`, `:809` `MergeAllBonesToBoneTree`, `:820`
-	//   `RecreateBoneTree`), and this project holds NO skeletal mesh at all. The one remaining route is
-	//   `FEditableSkeleton`, whose header is `Engine/Source/Editor/SkeletonEditor/Private/EditableSkeleton.h`
-	//   - a PRIVATE header of a module that is not a dependency, so it is not even on an include path.
-	//
-	// SO IT IS REPORTED MISSING RATHER THAN APPROXIMATED. A skeletonless sequence can carry a track
-	// NAME, and that name would be a bone no skeleton declares - which is a fixture that does not
-	// answer its row, the one outcome this kit exists to prevent.
+	// A sequence without a skeleton would name a bone that no skeleton declares, so the row stays missing.
 	{
 		FKitResult Ta18;
 		Ta18.Id = TEXT("TA-18");
@@ -2102,30 +2083,14 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		Ta18.bMeasured = true;
 		Ta18.Detail = TEXT("NOT BUILT: needs a state machine with two states and a sequence with 3 keys "
 			"on one bone");
-		Ta18.Why = TEXT("ONE BLOCKER REMAINS, AND IT IS NAMED. (1) *** THE AnimGraph MODULE IS LINKED - "
-			"TurboMCP.Build.cs lists `AnimGraph` - SO THE STATE MACHINE IS NOT BLOCKED BY A "
-			"DEPENDENCY; what remains for it is AUTHORING, not a permission. (2) *** The 3 keys on ONE BONE need a USkeleton with "
-			"a bone: Skeleton.h:365-369 returns the reference skeleton as CONST on purpose, "
-			"ReferenceSkeleton is protected at :301/:317, the bone-adding engine functions at :797/:809/"
-			":820 all take a USkinnedAsset and this project has no skeletal mesh, and the only other "
-			"route is FEditableSkeleton, a PRIVATE header of the SkeletonEditor module. *** THE FIRST "
-			"IS RESOLVED, SO THIS REFUSAL NAMES ONE REAL BLOCKER, NOT TWO. ***");
+		Ta18.Why = TEXT("The sequence needs a skeleton with a bone. USkeleton gives its reference skeleton as const, "
+			"each engine function that adds a bone takes a USkinnedAsset, and this project has no skeletal mesh. "
+			"The state machine needs only authoring code, because TurboMCP.Build.cs lists the AnimGraph module.");
 		Builder.Results.Add(Ta18);
 	}
 
-	// TA-19: A NIAGARA SYSTEM WITH ONE EMITTER. NOT BUILT, AND THIS ONE IS A `TurboMCP.Build.cs`
-	// QUESTION RATHER THAN A LIMIT OF THE COMMANDLET.
-	//
-	// `UNiagaraSystem` is `Engine/Plugins/FX/Niagara/Source/Niagara/Classes/NiagaraSystem.h:237`, a
-	// PLUGIN module. `Source/TurboMCP/TurboMCP.Build.cs` lists `Niagara` NOWHERE, so no Niagara header
-	// is on the include path and no Niagara object can be named in this module. The plugin itself IS
-	// enabled - `Engine/Plugins/FX/Niagara/Niagara.uplugin:13` is `"EnabledByDefault" : true` - so the
-	// gap is the module dependency and NOT the plugin, which is the distinction `WORKING_PLAN.md:89`
-	// records and `TurboMCPCaptureAsset.cpp:242-250` had to correct in the other direction.
-	//
-	// AND AUTHORING IS A SECOND MODULE: the editor creates one through `UNiagaraSystemFactoryNew`
-	// (`Engine/Plugins/FX/Niagara/Source/NiagaraEditor/Public/NiagaraSystemFactoryNew.h:16`), so
-	// `NiagaraEditor` would be needed as well.
+	// TA-19: a Niagara system with one emitter. Not built: no code here makes one. The modules are not the cause,
+	// because TurboMCP.Build.cs lists `Niagara` and `NiagaraEditor`. `UNiagaraSystemFactoryNew` is the engine route.
 	{
 		FKitResult Ta19;
 		Ta19.Id = TEXT("TA-19");
@@ -2133,13 +2098,8 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		Ta19.bBuilt = false;
 		Ta19.bMeasured = true;
 		Ta19.Detail = TEXT("NOT BUILT: needs one emitter and a NiagaraSystem object");
-		Ta19.Why = TEXT("UNiagaraSystem is a plugin class "
-			"(Engine/Plugins/FX/Niagara/Source/Niagara/Classes/NiagaraSystem.h:237) and TurboMCP.Build.cs "
-			"lists the Niagara module nowhere, so its header is not on the include path. The plugin is "
-			"enabled (Niagara.uplugin:13, EnabledByDefault true), so the missing piece is the module "
-			"dependency, and authoring one would need NiagaraEditor too "
-			"(NiagaraEditor/Public/NiagaraSystemFactoryNew.h:16). TurboMCP.Build.cs is not mine to edit, "
-			"so the question is recorded instead of answered by a change to a shared build file.");
+		Ta19.Why = TEXT("No code makes the asset yet. TurboMCP.Build.cs lists the Niagara and NiagaraEditor modules, so "
+			"UNiagaraSystemFactoryNew can make the system and one emitter.");
 		Builder.Results.Add(Ta19);
 	}
 

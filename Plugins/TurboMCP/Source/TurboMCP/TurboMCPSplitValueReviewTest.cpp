@@ -15,12 +15,14 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSplitValueReviewTest,
     "TurboMCP.Graph.SplitValueReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPSplitValueReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/SplitValueReview_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("SplitValueReview"),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass());
     if(!TestNotNull(TEXT("Fixture"),BP)) return false;
@@ -106,8 +108,9 @@ bool FTurboMCPSplitValueReviewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Undo linked source"),GEditor->UndoTransaction(false));
     TestEqual(TEXT("Undo restores upstream link"),UpstreamOutput->LinkedTo.Num(),1);
     Upstream->BreakAllNodeLinks(); Graph->RemoveNode(Upstream);
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphSplitValue(Asset,Graph->GetName(),Id));
-    AddInfo(UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{}));
+    for (const FString& Edited : {UTurboMCPEditToolset::EditTurboMCPGraphSplitValue(Asset,Graph->GetName(),Id),
+        UTurboMCPEditToolset::EditTurboMCPGraphTidy(Asset,Graph->GetName(),false,{})})
+        TestTrue(TEXT("The reviewed graph is refactored: ")+Edited,Edited.StartsWith(TEXT("changed")));
     const FString Capture=UTurboMCPLookToolset::LookTurboMCPCapture(Asset,Graph->GetName(),TEXT("graph"),TEXT(""),TEXT("1600x900"));
     AddInfo(TEXT("Split-value capture: ")+Capture); TestTrue(TEXT("Capture succeeds"),Capture.StartsWith(TEXT("look:")));
     FKismetEditorUtilities::CompileBlueprint(BP); TestTrue(TEXT("Compile succeeds"),BP->Status!=BS_Error);

@@ -7,6 +7,7 @@
 
 
 #include "TurboMCPDataAssetSafetyFixture.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -21,6 +22,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataAssetSafetyTest,
 
 bool FTurboMCPDataAssetSafetyTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // The fixture owns its package and objects. No save, unload or workplace asset is involved.
     const FString PackageName = TEXT("/Game/Tests/TurboMCPDataSafety_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
@@ -57,7 +59,6 @@ bool FTurboMCPDataAssetSafetyTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("write reproduction evidence"), FFileHelper::SaveStringToFile(Evidence, *(Directory / TEXT("data-asset-stock-writer.txt"))));
     AddInfo(Evidence);
     Package->SetDirtyFlag(false); // Owned unsaved fixture only; never hides a production mutation.
-    Asset->MarkAsGarbage();
     return true;
 }
 #endif
