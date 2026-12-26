@@ -41,6 +41,7 @@
 #include "Slate/WidgetRenderer.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPCapture.h"
 #include "TurboMCPCaptureFiles.h"
 
 /** Lists editor kinds and captures their editor presentation. Module availability
@@ -48,9 +49,6 @@
  */
 namespace
 {
-	/** The same 4096 edge cap every capture tool in this plugin applies. */
-	constexpr int32 AssetMaxEdge = 4096;
-
 	/**
 	 * `GUsingNullRHI` is the flag that the engine reads to install the Slate null renderer. This is the same
 	 * decision as in `TurboMCPCaptureSelector::RenderScreen`.
@@ -795,47 +793,13 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 			TEXT("widget, rendered at that size.");
 	}
 
-	int32 Width = FMath::Max(1, FMath::RoundToInt(WidgetSize.X));
-	int32 Height = FMath::Max(1, FMath::RoundToInt(WidgetSize.Y));
-	FString CapNote;
-	if (Width > AssetMaxEdge || Height > AssetMaxEdge)
-	{
-		const double Scale = FMath::Min(
-			static_cast<double>(AssetMaxEdge) / static_cast<double>(Width),
-			static_cast<double>(AssetMaxEdge) / static_cast<double>(Height));
-		Width = FMath::Max(1, FMath::FloorToInt(Width * Scale));
-		Height = FMath::Max(1, FMath::FloorToInt(Height * Scale));
-		CapNote = FString::Printf(
-			TEXT("\n; the widget is larger than the %d edge cap, so it was scaled to ")
-			TEXT("%dx%d with the aspect ratio unchanged."), AssetMaxEdge, Width, Height);
-	}
-
-	// Capture the live widget through Slate's own window renderer. Rendering it in
-	// a temporary offscreen window changes live invalidation/hit-test state and can
-	// leave nested grids with incompatible dimensions on the next editor tick.
 	TArray<FColor> Pixels;
-	FIntVector CapturedSize;
-	if (!FSlateApplication::Get().TakeScreenshot(Widget, Pixels, CapturedSize)
-		|| CapturedSize.X <= 0 || CapturedSize.Y <= 0
-		|| int64(Pixels.Num()) != int64(CapturedSize.X) * CapturedSize.Y)
+	int32 Width = 0;
+	int32 Height = 0;
+	FString CapNote;
+	if (!TurboMCPCaptureSelector::Screenshot(Widget, Pixels, Width, Height, CapNote, OutError))
 	{
-		OutError = TEXT("Slate could not capture the live editor widget completely. No image was written.");
 		return false;
-	}
-	// Size comes from the screenshot, not the pre-capture layout estimate.
-	Width = CapturedSize.X;
-	Height = CapturedSize.Y;
-	CapNote.Empty();
-	const int32 EdgeLimit = 4096;
-	if (Width > EdgeLimit || Height > EdgeLimit)
-	{
-		const double Scale = FMath::Min(double(EdgeLimit) / Width, double(EdgeLimit) / Height);
-		const int32 NewWidth = FMath::Max(1, FMath::FloorToInt(Width * Scale));
-		const int32 NewHeight = FMath::Max(1, FMath::FloorToInt(Height * Scale));
-		TArray<FColor> Scaled;
-		FImageUtils::ImageResize(Width, Height, Pixels, NewWidth, NewHeight, Scaled, false);
-		CapNote = FString::Printf(TEXT("\n; native screenshot %dx%d downscaled to %dx%d for the 4096 edge limit."), Width, Height, NewWidth, NewHeight);
-		Pixels = MoveTemp(Scaled); Width = NewWidth; Height = NewHeight;
 	}
 
 	// *** THE EMPTY FRAME IS REFUSED, AND `D-41` IS WHY IT IS A REFUSAL AND NOT A FILE. ***
