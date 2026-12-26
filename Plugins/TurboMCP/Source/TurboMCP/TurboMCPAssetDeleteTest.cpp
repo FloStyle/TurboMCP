@@ -24,6 +24,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintNodeSignature.h"
+#include "BlueprintNodeSpawner.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/StrongObjectPtr.h"
@@ -190,6 +192,43 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         if (BPPreview.Split(TEXT("confirmation: "), &BPBefore, &BPTail))
         {
             BPTail.Split(TEXT("\n"), &BPToken, &BPBefore);
+            // G1: a refused delete of a loaded Blueprint must leave the node menu database as it was.
+            auto Entries = [&]()
+            {
+                TMap<FObjectKey, TArray<FString>> Out;
+                for (const TPair<FObjectKey, FBlueprintActionDatabase::FActionList>& Pair : Actions.GetAllActions())
+                {
+                    // The reference scan collects garbage, so an entry of a dead object can go away.
+                    if (!Pair.Key.ResolveObjectPtr()) continue;
+                    TArray<FString>& Names = Out.Add(Pair.Key);
+                    for (const UBlueprintNodeSpawner* Spawner : Pair.Value)
+                        Names.Add(Spawner ? Spawner->GetSpawnerSignature().ToString() : FString());
+                    Names.Sort();
+                }
+                return Out;
+            };
+            const TMap<FObjectKey, TArray<FString>> EntriesBefore = Entries();
+            TestTrue(TEXT("The node menu database has entries of other objects"), EntriesBefore.Num() > 1);
+            Holder->HardReference = BP;
+            const FString RefusedDelete = UTurboMCPEditToolset::EditTurboMCPAssetDelete(BPPath, BPToken);
+            Holder->HardReference = nullptr;
+            AddInfo(RefusedDelete);
+            // This text comes from the reference scan, which runs after the release of the node menu entries.
+            TestTrue(TEXT("A loaded reference refuses the Blueprint delete"), RefusedDelete.Contains(TEXT("refused:"))
+                && RefusedDelete.Contains(TEXT("Live, disk or undo references prevent deletion")));
+            TestTrue(TEXT("The refused delete keeps the Blueprint file"), FPaths::FileExists(BPFile));
+            const TMap<FObjectKey, TArray<FString>> EntriesAfter = Entries();
+            const TArray<FString>* const TargetEntries = EntriesAfter.Find(ActionKey);
+            TestTrue(TEXT("The refused delete keeps each node menu entry of the Blueprint"), TargetEntries && *TargetEntries == EntriesBefore.FindRef(ActionKey));
+            TestTrue(TEXT("The database still follows the changes of the Blueprint"),
+                BP->OnChanged().IsBoundToObject(&Actions) && BP->OnCompiled().IsBoundToObject(&Actions));
+            for (const TPair<FObjectKey, TArray<FString>>& Pair : EntriesBefore)
+            {
+                const UObject* const Owner = Pair.Key.ResolveObjectPtr();
+                const TArray<FString>* const After = EntriesAfter.Find(Pair.Key);
+                if (Owner && (!After || *After != Pair.Value))
+                    AddError(TEXT("The refused delete changed the node menu entries of ") + Owner->GetPathName());
+            }
             BP = nullptr; // The delete collects garbage; never dereference the fixture after it.
             const FString BPResult = UTurboMCPEditToolset::EditTurboMCPAssetDelete(BPPath, BPToken);
             AddInfo(BPResult);
