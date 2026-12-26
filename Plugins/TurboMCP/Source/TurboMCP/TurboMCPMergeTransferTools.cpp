@@ -436,14 +436,16 @@ static FString TypeText(const FEdGraphPinType& Type)
     const UObject* Object = Type.PinSubCategoryObject.Get();
     return UEdGraphSchema_K2::TypeToText(Type).ToString() + (Object ? TEXT(" (") + Object->GetPathName() + TEXT(")") : FString());
 }
-// True when one Blueprint cannot hold both events. A bound event is unique for one component and one delegate.
+// True when one Blueprint cannot hold both events. The editor allows one event for each component and delegate, and the compiler makes
+// one function for each event. Input and animation events share the member name of a delegate, so that name does not identify them.
 static bool SameEntryPoint(const UK2Node_Event& A, const UK2Node_Event& B)
 {
     const auto* BoundA = Cast<UK2Node_ComponentBoundEvent>(&A);
     const auto* BoundB = Cast<UK2Node_ComponentBoundEvent>(&B);
-    if (BoundA || BoundB)
-        return BoundA && BoundB && BoundA->ComponentPropertyName == BoundB->ComponentPropertyName && BoundA->DelegatePropertyName == BoundB->DelegatePropertyName;
-    return A.EventReference.GetMemberName() == B.EventReference.GetMemberName();
+    if (BoundA && BoundB && BoundA->ComponentPropertyName == BoundB->ComponentPropertyName && BoundA->DelegatePropertyName == BoundB->DelegatePropertyName) return true;
+    // The compiler makes a unique name for an event without one.
+    const FName Name = A.GetFunctionName();
+    return !Name.IsNone() && Name == B.GetFunctionName();
 }
 // The nodes of the graph and of its collapsed graphs.
 static TArray<UEdGraphNode*> AllNodes(const UEdGraph* Graph)

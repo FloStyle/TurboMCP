@@ -4,7 +4,6 @@
 
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
-#include "Kismet2/Kismet2NameValidators.h"
 #include "TurboMCPResult.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -59,23 +58,7 @@ namespace TurboMCPChildNames
 
 TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindConflicts(const UBlueprint& Parent, const TSet<FName>& Names)
 {
-	TArray<TPair<FName, const UBlueprint*>> Result;
-	if (Names.IsEmpty())
-	{
-		return Result;
-	}
-	TurboMCPChildNames::ForEachChild(Parent, [&](const UBlueprint& Child)
-	{
-		FKismetNameValidator Validator(&Child);
-		for (const FName Name : Names)
-		{
-			if (Validator.IsValid(Name) == EValidatorResult::AlreadyInUse)
-			{
-				Result.Emplace(Name, &Child);
-			}
-		}
-	});
-	return Result;
+	return FindChanged(Parent, Names, ECause::Member);
 }
 
 TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindChanged(const UBlueprint& Parent, const TSet<FName>& Names, ECause Cause)
@@ -98,9 +81,15 @@ TArray<TPair<FName, const UBlueprint*>> FTurboMCPChildNames::FindChanged(const U
 			// The class also has a property for each component, timeline, widget variable and widget animation of the child.
 			const bool bProperty = Cause != ECause::Local && Child.SkeletonGeneratedClass
 				&& FindFProperty<FProperty>(Child.SkeletonGeneratedClass, Name, EFieldIterationFlags::None);
-			const bool bFunction = Cause == ECause::Override
+			const bool bFunction = (Cause == ECause::Member || Cause == ECause::Override)
 				&& Child.FunctionGraphs.ContainsByPredicate([Name](const UEdGraph* Graph) { return Graph && Graph->GetFName() == Name; });
-			if (bVariable || bProperty || bFunction)
+			// The class also has a function for each custom event and for each function of an interface.
+			const bool bEvent = Cause == ECause::Member && Child.SkeletonGeneratedClass
+				&& FindUField<UFunction>(Child.SkeletonGeneratedClass, Name, EFieldIterationFlags::None);
+			// The compile of the child adds a graph for the interface function, and gives another name to a graph that has this name.
+			const bool bGraph = Cause == ECause::Member && Parent.BlueprintType == BPTYPE_Interface
+				&& FindObjectFast<UEdGraph>(const_cast<UBlueprint*>(&Child), Name);
+			if (bVariable || bProperty || bFunction || bEvent || bGraph)
 			{
 				Result.Emplace(Name, &Child);
 			}

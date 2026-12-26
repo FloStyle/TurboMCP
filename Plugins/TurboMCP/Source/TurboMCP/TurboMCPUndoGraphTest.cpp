@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPUndoTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Animation/WidgetAnimation.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/CanvasPanel.h"
 #include "EdGraphNode_Comment.h"
@@ -16,6 +17,7 @@
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_InputAxisEvent.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MathExpression.h"
 #include "K2Node_Timeline.h"
@@ -468,6 +470,13 @@ bool FTurboMCPUndoGraphTransferNeedsTest::RunTest(const FString& Parameters)
 	Refuses(Source, TEXT("NotifyWork"), Target, TEXT("interface of an event: ") + Interface->GeneratedClass->GetPathName());
 	UTurboMCPEditToolset::EditTurboMCPInterfaceAdd(Target->GetPathName(), Interface->GetPathName());
 	TestTrue(TEXT("The event is accepted when the target has the interface"), Preview(Source, TEXT("NotifyWork"), Target).StartsWith(TEXT("preview:")));
+	// The class of the parent does not have the interface before a compile, so only the declaration shows it.
+	UBlueprint* const Heir = Fixture.NewBlueprint(Target->GeneratedClass, TEXT("BP_NeedHeir"));
+	if (!Heir) return false;
+	TestFalse(TEXT("The class of the parent does not have the interface"), Target->GeneratedClass->ImplementsInterface(Interface->GeneratedClass));
+	TestTrue(TEXT("The event is accepted when a parent of the target has the interface"), Preview(Source, TEXT("NotifyWork"), Heir).StartsWith(TEXT("preview:")));
+	FKismetEditorUtilities::CompileBlueprint(Target);
+	TestTrue(TEXT("The event is also accepted after the compile of the parent"), Preview(Source, TEXT("NotifyWork"), Heir).StartsWith(TEXT("preview:")));
 
 	const FEdGraphPinType Component(UEdGraphSchema_K2::PC_Object, NAME_None, USceneComponent::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType());
 	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Lamp"), Component);
@@ -497,6 +506,66 @@ bool FTurboMCPUndoGraphTransferNeedsTest::RunTest(const FString& Parameters)
 		Node->CustomFunctionName = TEXT("OnFadeIn");
 	});
 	Refuses(Animated, TEXT("FadeWork"), Still, TEXT("widget animation of an event: FadeIn"));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTransferEventsTest, "TurboMCP.Undo.GraphTransferEvents",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// All events of one input or animation class have the same signature name, but each of them is a different event.
+bool FTurboMCPUndoGraphTransferEventsTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	auto Transfer = [&](UBlueprint* From, const TCHAR* Page, UBlueprint* To, const TCHAR* TargetPage)
+	{
+		const FString Answer = UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From->GetPathName(), Page, To->GetPathName(), TargetPage);
+		AddInfo(Answer);
+		return Answer;
+	};
+	auto Accepts = [&](UBlueprint* From, const TCHAR* Page, UBlueprint* To)
+	{
+		TestTrue(FString(Page) + TEXT(" is copied"), Transfer(From, Page, To, TEXT("Copied")).StartsWith(TEXT("edited:")));
+		FKismetEditorUtilities::CompileBlueprint(To);
+		TestTrue(FString(Page) + TEXT(" compiles beside the other event"), To->Status != BS_Error);
+		for (const TCHAR* const TargetPage : {TEXT("CopiedAgain"), TEXT("Copied")})
+			TestTrue(FString(Page) + TEXT(" is refused as a duplicate"), Transfer(From, Page, To, TargetPage).Contains(TEXT("matching event entry point")));
+	};
+
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_EventSource"));
+	UBlueprint* const Target = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_EventTarget"));
+	if (!Source || !Target) return false;
+	auto AddAxis = [](UEdGraph* Graph, const TCHAR* Axis)
+	{
+		FTurboMCPUndoTestFixture::AddNode<UK2Node_InputAxisEvent>(Graph, 0, [Axis](UK2Node_InputAxisEvent* Node) { Node->Initialize(Axis); });
+	};
+	AddAxis(AddPage(Source, TEXT("TurnWork")), TEXT("Turn"));
+	AddAxis(AddPage(Target, TEXT("MoveWork")), TEXT("MoveForward"));
+	// The project has no axis mappings, and the compiler only warns about them.
+	AddExpectedMessagePlain(TEXT("references unknown Axis"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	Accepts(Source, TEXT("TurnWork"), Target);
+
+	auto NewWidget = [&](const TCHAR* Name, const TCHAR* Page, const TCHAR* Animation)
+	{
+		UWidgetBlueprint* const Result = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Fixture.NewPackage(Name), Name, BPTYPE_Normal,
+			UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPUndoTest"), false);
+		if (!TestNotNull(Name, Result)) return Result;
+		Fixture.Own(Result);
+		for (const TCHAR* const Variable : {TEXT("FadeIn"), TEXT("FadeOut")})
+			FBlueprintEditorUtils::AddMemberVariable(Result, Variable, FEdGraphPinType(UEdGraphSchema_K2::PC_Object, NAME_None, UWidgetAnimation::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType()));
+		FTurboMCPUndoTestFixture::AddNode<UK2Node_WidgetAnimationEvent>(AddPage(Result, Page), 0, [Result, Animation](UK2Node_WidgetAnimationEvent* Node)
+		{
+			Node->SourceWidgetBlueprint = Result;
+			Node->AnimationPropertyName = Animation;
+			// The engine gives this name to a new node and to a copy of it.
+			Node->CustomFunctionName = FName(*FString::Printf(TEXT("WidgetAnimationEvt_%s_%s"), Animation, *Node->GetName()));
+		});
+		return Result;
+	};
+	UWidgetBlueprint* const Opening = NewWidget(TEXT("WBP_EventSource"), TEXT("OpenWork"), TEXT("FadeIn"));
+	UWidgetBlueprint* const Closing = NewWidget(TEXT("WBP_EventTarget"), TEXT("CloseWork"), TEXT("FadeOut"));
+	if (!Opening || !Closing) return false;
+	Accepts(Opening, TEXT("OpenWork"), Closing);
 	return !HasAnyErrors();
 }
 #endif

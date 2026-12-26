@@ -111,6 +111,9 @@ FString RenameFunction(const FString& Asset,const FString& Function,const FStrin
                 { Delegates.Add(Delegate); Affected.AddUnique(BP); }
         }
     }
+    // The engine renames an override without a check, and a rename onto a macro or an event page stops the editor.
+    for(const auto& Override:Overrides) if(!Override.Value->Rename(*NewName,Override.Value->GetOuter(),REN_Test))
+        return TEXT("error: NewName conflicts in child Blueprint: ")+Override.Key->GetPathName()+TEXT(". Nothing renamed.");
     // The engine renames override graphs only. An event keeps the old name, and the next compile of the child fails.
     if(!ChildEvents.IsEmpty())
         return TEXT("error: A child Blueprint overrides this function with an event node, and the rename cannot update this node. Convert each event to a function in the editor, or rename the function there and place the event again. Nothing renamed.")+ChildEvents;
