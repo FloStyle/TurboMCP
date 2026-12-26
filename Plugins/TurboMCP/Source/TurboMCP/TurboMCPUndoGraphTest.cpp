@@ -1,0 +1,232 @@
+// Copyright (c) 2026 FloStyle
+// SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPUndoTestFixture.h"
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "EdGraphNode_Comment.h"
+#include "GameFramework/Actor.h"
+#include "K2Node_AddDelegate.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_MathExpression.h"
+#include "Kismet/KismetStringLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "TurboMCPNodeId.h"
+#include "UObject/UnrealType.h"
+
+namespace TurboMCPUndoGraphTest
+{
+	UK2Node_CallFunction* AddCallNode(UEdGraph* Graph, int32 X, UClass* Library, const TCHAR* Function)
+	{
+		return FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Graph, X, [Library, Function](UK2Node_CallFunction* Node)
+		{
+			Node->SetFromFunction(Library->FindFunctionByName(Function));
+		});
+	}
+
+	UK2Node_CustomEvent* AddEventNode(UEdGraph* Graph, int32 X, const TCHAR* Name)
+	{
+		return FTurboMCPUndoTestFixture::AddNode<UK2Node_CustomEvent>(Graph, X, [Name](UK2Node_CustomEvent* Node)
+		{
+			Node->CustomFunctionName = Name;
+		});
+	}
+
+	UEdGraph* AddPage(UBlueprint* Blueprint, const TCHAR* Name)
+	{
+		UEdGraph* const Page = FBlueprintEditorUtils::CreateNewGraph(Blueprint, Name, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddUbergraphPage(Blueprint, Page);
+		return Page;
+	}
+
+	UEdGraph* FunctionNamed(UBlueprint* Blueprint, const TCHAR* Name)
+	{
+		const TObjectPtr<UEdGraph>* const Found = Blueprint->FunctionGraphs.FindByPredicate([Name](const UEdGraph* Graph) { return Graph->GetName() == Name; });
+		return Found ? Found->Get() : nullptr;
+	}
+
+	FString Id(const UEdGraphNode* Node) { return TurboMCPNodeId::MakeForNode(Node, true); }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTest, "TurboMCP.Undo.Graph",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPUndoGraphTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Blueprint = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_Graph"));
+	if (!Blueprint) return false;
+	const FString Asset = Blueprint->GetPathName();
+	const UEdGraphSchema_K2* const Schema = GetDefault<UEdGraphSchema_K2>();
+	const FTurboMCPUndoTestFixture::FCapture Source = FTurboMCPUndoTestFixture::SourceOf({Blueprint});
+
+	// GraphCollapse of pure nodes in a comment, with one input and one output at the boundary.
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Asset, TEXT("FormatLabel"), TEXT("Value:string"), TEXT("ReturnValue:string"));
+	UEdGraph* const Format = FunctionNamed(Blueprint, TEXT("FormatLabel"));
+	if (!TestNotNull(TEXT("Function for the collapse"), Format)) return false;
+	TArray<UK2Node_FunctionEntry*> Entries;
+	TArray<UK2Node_FunctionResult*> Results;
+	Format->GetNodesOfClass(Entries);
+	Format->GetNodesOfClass(Results);
+	if (!TestTrue(TEXT("The function has its terminators"), Entries.Num() == 1 && Results.Num() == 1)) return false;
+	Results[0]->NodePosX = 1500;
+	UEdGraphPin* Previous = Entries[0]->FindPinChecked(TEXT("Value"));
+	TArray<FString> Pure;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		UK2Node_CallFunction* const Node = AddCallNode(Format, 320 + Index * 320, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"));
+		Node->NodePosY = 160;
+		Node->FindPinChecked(TEXT("B"))->DefaultValue = FString::FromInt(Index + 1);
+		TestTrue(TEXT("Chain link"), Schema->TryCreateConnection(Previous, Node->FindPinChecked(TEXT("A"))));
+		Previous = Node->GetReturnValuePin();
+		Pure.Add(Id(Node));
+	}
+	TestTrue(TEXT("Consumer link"), Schema->TryCreateConnection(Previous, Results[0]->FindPinChecked(TEXT("ReturnValue"))));
+	UEdGraphNode_Comment* const Box = FTurboMCPUndoTestFixture::AddNode<UEdGraphNode_Comment>(Format, 280, [](UEdGraphNode_Comment* Node)
+	{
+		Node->NodeComment = TEXT("Append the suffixes");
+	});
+	Box->NodePosY = 120;
+	Box->NodeWidth = 1000;
+	Box->NodeHeight = 220;
+	Pure.Add(Id(Box));
+
+	// GraphCollapse of execution nodes and a math expression, which owns a graph below its source graph.
+	UEdGraph* const Work = AddPage(Blueprint, TEXT("Work"));
+	UK2Node_CustomEvent* const Start = AddEventNode(Work, 0, TEXT("StartWork"));
+	UK2Node_CallFunction* const Delay = AddCallNode(Work, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	UK2Node_CallFunction* const Text = AddCallNode(Work, 200, UKismetStringLibrary::StaticClass(), TEXT("Conv_DoubleToString"));
+	UK2Node_CallFunction* const Last = AddCallNode(Work, 900, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	UK2Node_MathExpression* const Math = FTurboMCPUndoTestFixture::AddNode<UK2Node_MathExpression>(Work, 0, [](UK2Node_MathExpression*) {});
+	Math->NodePosY = 300;
+	Math->OnRenameNode(TEXT("1.5 + 2.5"));
+	TestTrue(TEXT("Event link"), Schema->TryCreateConnection(Start->FindPinChecked(UEdGraphSchema_K2::PN_Then), Delay->GetExecPin()));
+	TestTrue(TEXT("Execution link"), Schema->TryCreateConnection(Delay->GetThenPin(), Last->GetExecPin()));
+	TestTrue(TEXT("Text link"), Schema->TryCreateConnection(Text->GetReturnValuePin(), Delay->FindPinChecked(TEXT("InString"))));
+	UEdGraphPin* const* const MathOut = Math->Pins.FindByPredicate([](const UEdGraphPin* Pin) { return Pin->Direction == EGPD_Output; });
+	if (TestNotNull(TEXT("Math expression output"), MathOut))
+	{
+		TestTrue(TEXT("Math link"), Schema->TryCreateConnection(*MathOut, Text->FindPinChecked(TEXT("InDouble"))));
+	}
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	TestTrue(TEXT("The fixture compiles"), Blueprint->Status != BS_Error);
+
+	Fixture.Prove(TEXT("GraphCollapse pure"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphCollapse(Asset, TEXT("FormatLabel"), Pure, TEXT("AppendSuffix"), TEXT("function"));
+	}, Asset);
+	Fixture.Prove(TEXT("GraphCollapse execution"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphCollapse(Asset, TEXT("Work"), {Id(Delay), Id(Text), Id(Math)}, TEXT("PrintSum"), TEXT("function"));
+	}, Asset);
+
+	// Comment. The result node is outside the box, so the fit makes the box larger.
+	const FString Function = Format->GetName();
+	Fixture.Prove(TEXT("Comment create"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPComment(Asset, TEXT("Work"), TEXT("create"), Id(Delay) + TEXT(",") + Id(Last), FString(), TEXT("Print"));
+	}, Asset);
+	Fixture.Prove(TEXT("Comment set"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPComment(Asset, Function, TEXT("set"), FString(), Id(Box), TEXT("Other text"), TEXT("#3A6EA5"), TEXT("1200x400"));
+	}, Asset);
+	Fixture.Prove(TEXT("Comment fit"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPComment(Asset, Function, TEXT("fit"), Id(Results[0]), Id(Box));
+	}, Asset);
+	Fixture.Prove(TEXT("Comment delete"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPComment(Asset, Function, TEXT("delete"), FString(), Id(Box));
+	}, Asset);
+
+	// GraphReplace of a small page, GraphDead of the node without an entry, and CustomEventAdd.
+	UEdGraph* const Small = AddPage(Blueprint, TEXT("Small"));
+	UK2Node_CallFunction* const Used = AddCallNode(Small, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	TestTrue(TEXT("Small event link"), Schema->TryCreateConnection(
+		AddEventNode(Small, 0, TEXT("SmallEvent"))->FindPinChecked(UEdGraphSchema_K2::PN_Then), Used->GetExecPin()));
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	Fixture.Prove(TEXT("GraphReplace"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPGraphReplace(Asset, TEXT("Small"), UTurboMCPReadToolset::ReadTurboMCPGraphLoad(Asset, TEXT("Small"), TEXT("edit"))
+			+ TEXT("(Development|PrintString\n InString \"added\"\n execute (-> ") + Used->NodeGuid.ToString(EGuidFormats::DigitsLower) + TEXT(":then)\n)\n"));
+	}, Asset);
+	AddCallNode(Small, 800, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	Fixture.Prove(TEXT("GraphDead"), Source, [&] { return UTurboMCPEditToolset::EditTurboMCPGraphDead(Asset, TEXT("Small")); }, Asset);
+	Fixture.Prove(TEXT("CustomEventAdd"), Source, [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPCustomEventAdd(Asset, TEXT("Small"), TEXT("OnMeasured"), TEXT("Value:int"));
+	}, Asset);
+
+	// BindNewEvent, first into an empty delegate input, then as a replacement of an existing handler.
+	UEdGraph* const Bindings = AddPage(Blueprint, TEXT("Bindings"));
+	FMulticastDelegateProperty* const Destroyed = FindFProperty<FMulticastDelegateProperty>(AActor::StaticClass(), TEXT("OnDestroyed"));
+	if (!TestNotNull(TEXT("Delegate of the fixture"), Destroyed)) return false;
+	UK2Node_AddDelegate* const Bind = FTurboMCPUndoTestFixture::AddNode<UK2Node_AddDelegate>(Bindings, 400, [Destroyed](UK2Node_AddDelegate* Node)
+	{
+		Node->SetFromProperty(Destroyed, true, AActor::StaticClass());
+	});
+	auto BindNew = [&]
+	{
+		return UTurboMCPEditToolset::EditTurboMCPBindNewEvent(Asset, TEXT("Bindings"), Id(Bind), Bind->GetDelegatePin()->PinName.ToString(), TEXT("HandleDestroyed"));
+	};
+	Fixture.Prove(TEXT("BindNewEvent"), Source, BindNew, Asset);
+	const FString FirstHandler = UTurboMCPEditToolset::EditTurboMCPBindNewEvent(Asset, TEXT("Bindings"), Id(Bind),
+		Bind->GetDelegatePin()->PinName.ToString(), TEXT("FirstHandler"));
+	TestEqual(TEXT("The delegate input has a handler: ") + FirstHandler, Bind->GetDelegatePin()->LinkedTo.Num(), 1);
+	Fixture.Prove(TEXT("BindNewEvent replacement"), Source, BindNew, Asset);
+
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	TestTrue(TEXT("The Blueprint compiles after the undo steps"), Blueprint->Status != BS_Error);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTransferTest, "TurboMCP.Undo.GraphTransfer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTurboMCPUndoGraphTransferTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_TransferSource"));
+	UBlueprint* const Target = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_TransferTarget"));
+	if (!Source || !Target) return false;
+	const UEdGraphSchema_K2* const Schema = GetDefault<UEdGraphSchema_K2>();
+	const FString From = Source->GetPathName(), To = Target->GetPathName();
+
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(From, TEXT("Announce"));
+	UEdGraph* const Announce = FunctionNamed(Source, TEXT("Announce"));
+	if (!TestNotNull(TEXT("Source function"), Announce)) return false;
+	TArray<UK2Node_FunctionEntry*> Entries;
+	Announce->GetNodesOfClass(Entries);
+	UK2Node_CallFunction* const Print = AddCallNode(Announce, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	TestTrue(TEXT("Function body link"), Schema->TryCreateConnection(Entries[0]->FindPinChecked(UEdGraphSchema_K2::PN_Then), Print->GetExecPin()));
+
+	UEdGraph* const Page = AddPage(Source, TEXT("Work"));
+	UK2Node_CallFunction* const EventPrint = AddCallNode(Page, 400, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+	TestTrue(TEXT("Event body link"), Schema->TryCreateConnection(AddEventNode(Page, 0, TEXT("OnWork"))->FindPinChecked(UEdGraphSchema_K2::PN_Then), EventPrint->GetExecPin()));
+	// The target has an empty declaration of the event, which the transfer replaces.
+	AddEventNode(AddPage(Target, TEXT("Work")), 0, TEXT("OnWork"));
+	FKismetEditorUtilities::CompileBlueprint(Source);
+	FKismetEditorUtilities::CompileBlueprint(Target);
+
+	const FTurboMCPUndoTestFixture::FCapture Both = FTurboMCPUndoTestFixture::SourceOf({Source, Target});
+	auto Transfer = [&](const TCHAR* Graph)
+	{
+		return [&From, &To, Graph] { return UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From, Graph, To, FString()); };
+	};
+	Fixture.ProveWithFailure(TEXT("GraphTransfer new function"), Both, Transfer(TEXT("Announce")), To);
+	Fixture.ProveWithFailure(TEXT("GraphTransfer append to an event page"), Both, Transfer(TEXT("Work")), To);
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(To, TEXT("Announce"));
+	Fixture.ProveWithFailure(TEXT("GraphTransfer into a declaration"), Both, Transfer(TEXT("Announce")), To);
+
+	for (UBlueprint* const Blueprint : {Source, Target})
+	{
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		TestTrue(Blueprint->GetName() + TEXT(" compiles after the undo steps"), Blueprint->Status != BS_Error);
+	}
+	return !HasAnyErrors();
+}
+#endif

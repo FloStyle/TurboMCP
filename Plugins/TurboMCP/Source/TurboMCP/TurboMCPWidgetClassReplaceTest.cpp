@@ -151,13 +151,10 @@ namespace TurboMCPWidgetClassReplaceTest
 		{
 			TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
 			TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = false;
-			if (BP != nullptr)
-			{
-				BP->ClearFlags(RF_Public | RF_Standalone);
-				BP->MarkAsGarbage();
-			}
+			// The undo buffer keeps the generated classes. If the Blueprint of a live class is marked as garbage, the
+			// parallel garbage collector clears that reference and can read it again as null, which stops the editor.
+			if (BP != nullptr) BP->ClearFlags(RF_Public | RF_Standalone);
 			Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-			Package->MarkAsGarbage();
 		}
 
 		/** Creates a designer widget outside the tree. The widget compiler expects a guid for each one. */
@@ -249,9 +246,7 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	{
 		TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
 		BP->ClearFlags(RF_Public | RF_Standalone);
-		BP->MarkAsGarbage();
 		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
 	};
 	UWidgetTree* Tree = BP->WidgetTree;
 	UVerticalBox* Root = Cast<UVerticalBox>(Tree->RootWidget);
