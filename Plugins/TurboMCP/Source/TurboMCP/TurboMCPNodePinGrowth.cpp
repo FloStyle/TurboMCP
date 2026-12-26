@@ -95,7 +95,7 @@ FString Execute(bool Edit,const FString& Asset,const FString& GraphName,const FS
     UEdGraph* Graph=TurboMCPNodeId::FindGraphByName(BP,GraphName,Matches);
     if (!Graph || Matches!=1) return TEXT("unchanged\nrefused: GraphName must identify one graph.");
     FString NodeError;
-    UEdGraphNode* Node=TurboMCPGraphScratch::Find(Graph,NodeId,NodeError);
+    UEdGraphNode* Node=TurboMCPNodeId::SelectNode(Graph,NodeId,NodeError);
     if (!Node) return TEXT("unchanged\nrefused: ")+NodeError;
     const int32 Current=OperandCount(Node);
     if (Current==INDEX_NONE) return TEXT("unchanged\nrefused: only Make Array, Sequence and operator nodes with an Add Pin button (for example Add, Multiply, AND) support this tool.");
