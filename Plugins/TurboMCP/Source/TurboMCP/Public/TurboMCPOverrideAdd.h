@@ -58,6 +58,9 @@ public:
 
 		/** Where it is already implemented, when it is. */
 		FString AlreadyImplementedIn;
+
+		/** The complete refusal when the override would rename a member of a child Blueprint, or an empty text. */
+		FString ChildRefusal;
 	};
 
 	/** Resolves and validates the request without creating anything. */

@@ -3,6 +3,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPRollback.h"
@@ -131,6 +132,7 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
                 if (Pin && Pin->PinName == FName(*Name)) return TEXT("error: Name conflicts with a function parameter. Nothing changed.");
     if (BP->SkeletonGeneratedClass && FindFProperty<FProperty>(BP->SkeletonGeneratedClass, FName(*Name)))
         return TEXT("error: Name conflicts with a member variable. Choose a distinct local name. Nothing changed.");
+    if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*BP, {FName(*Name)}, FTurboMCPChildNames::ECause::Local); !Refusal.IsEmpty()) return Refusal;
     const FString Summary = FString::Printf(TEXT("asset: %s\nfunction: %s\nlocal: %s\ntype: %s\ndefault: %s\n"), *BP->GetPathName(), *Graph->GetName(), *Name, *Type, Default.IsEmpty() ? TEXT("Unreal type default") : *StoredDefault);
     if (!bApply) return TEXT("preview: Declare function local. No changes made.\n") + Summary + TEXT("This declares storage only; it does not add getter/setter nodes or copy source logic. Structural refresh may compile dependent Blueprints. Nothing will be saved.");
     const FTurboMCPSourceSnapshot Snapshot(BP);
@@ -140,7 +142,7 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
     if (!FBlueprintEditorUtils::AddLocalVariable(BP, Graph, FName(*Name), PinType, StoredDefault)) Failure = TEXT("Unreal refused the local declaration.");
     if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
         return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, Failure, FTurboMCPRollback::EndAndUndo());
-    return TEXT("edited: Function local declared.\n") + Summary + TEXT("No getter/setter nodes or source logic were added. Structural refresh requested; this is not compile-success evidence. No save requested. One editor undo removes the local. Read the function and compile the target before continuing the merge.");
+    return TEXT("edited: Function local declared.\n") + Summary + TEXT("No getter/setter nodes or source logic were added. Structural refresh requested; this is not compile-success evidence. No save requested. One editor undo removes the local. Read the function and compile the target before continuing the merge.") + FTurboMCPChildNames::Limit();
 }
 }
 

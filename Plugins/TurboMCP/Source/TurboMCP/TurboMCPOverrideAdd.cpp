@@ -18,6 +18,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPDescribe.h"
 #include "TurboMCPNodeId.h"
@@ -215,12 +216,21 @@ bool FTurboMCPOverrideAdd::Plan(const FString& InAsset, const FString& InFunctio
 	{
 		OutPlan.AlreadyImplementedIn = Existing->GetName();
 	}
+	// The engine renames nothing for an event, because an event is a node and not a graph.
+	else if (!OutPlan.bIsEvent)
+	{
+		OutPlan.ChildRefusal = FTurboMCPChildNames::ChangeRefusal(*Blueprint, {OutPlan.ResolvedName}, FTurboMCPChildNames::ECause::Override);
+	}
 
 	return true;
 }
 
 FString FTurboMCPOverrideAdd::RenderPreview(const FPlan& InPlan)
 {
+	if (!InPlan.ChildRefusal.IsEmpty())
+	{
+		return InPlan.ChildRefusal;
+	}
 	FString Out = FString::Printf(TEXT("preview: override %s in %s"),
 		*InPlan.ResolvedName.ToString(), *InPlan.Asset);
 	Out += FString::Printf(TEXT("\nkind: %s"), InPlan.bIsEvent ? TEXT("event") : TEXT("function"));
@@ -269,6 +279,10 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 			TEXT("unchanged: %s is already overridden in '%s', so nothing was created. ")
 			TEXT("Inspect the existing implementation before deciding what to edit."),
 			*InPlan.ResolvedName.ToString(), *Existing->GetName()));
+	}
+	if (!InPlan.ChildRefusal.IsEmpty())
+	{
+		return InPlan.ChildRefusal;
 	}
 
 	const FTurboMCPSourceSnapshot Snapshot(Blueprint);
@@ -345,6 +359,10 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 
 	Out += TEXT("\nThe override has no user-authored body. Connect the intended behavior, inspect parent-call requirements, and tidy the affected nodes before compiling. Creation does not prove runtime behavior.");
 	Out += TEXT("\n; The change is in memory and is not saved. One editor undo removes the override. Review it, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
+	if (!InPlan.bIsEvent)
+	{
+		Out += FTurboMCPChildNames::Limit();
+	}
 
 	return Out;
 }

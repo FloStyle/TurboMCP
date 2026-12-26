@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPUndoTestFixture.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Blueprint/UserWidget.h"
+#include "Components/CanvasPanel.h"
 #include "EdGraphNode_Comment.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "Engine/TimelineTemplate.h"
 #include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CallFunctionOnMember.h"
 #include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
@@ -15,11 +19,17 @@
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MathExpression.h"
 #include "K2Node_Timeline.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
+#include "K2Node_WidgetAnimationEvent.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "TurboMCPNodeId.h"
+#include "UObject/Interface.h"
 #include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 namespace TurboMCPUndoGraphTest
 {
@@ -313,6 +323,180 @@ bool FTurboMCPUndoGraphTransferDataTest::RunTest(const FString& Parameters)
 	TArray<UK2Node_MacroInstance*> Instances;
 	FBlueprintEditorUtils::GetAllNodesOfClass(Target, Instances);
 	TestTrue(TEXT("The copied macro instance uses the macro of the target"), Instances.Num() == 1 && Instances[0]->GetMacroGraph() == TargetMacro);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTransferTypesTest, "TurboMCP.Undo.GraphTransferTypes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// The target has each variable of the graph, but some of them have another type.
+bool FTurboMCPUndoGraphTransferTypesTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_TypeSource"));
+	UBlueprint* const Base = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_TypeBase"));
+	if (!Source || !Base) return false;
+	auto ObjectType = [](FName Category, UClass* Class, EPinContainerType Container = EPinContainerType::None)
+	{
+		return FEdGraphPinType(Category, NAME_None, Class, Container, false, FEdGraphTerminalType());
+	};
+	auto RealType = [](FName SubCategory) { return FEdGraphPinType(UEdGraphSchema_K2::PC_Real, SubCategory, nullptr, EPinContainerType::None, false, FEdGraphTerminalType()); };
+	const FEdGraphPinType Text = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_String), Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+	const FEdGraphPinType Actor = ObjectType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass()), Pawn = ObjectType(UEdGraphSchema_K2::PC_Object, APawn::StaticClass());
+	const FEdGraphPinType SoftActors = ObjectType(UEdGraphSchema_K2::PC_SoftObject, AActor::StaticClass(), EPinContainerType::Array);
+	FEdGraphPinType Scores = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Name);
+	Scores.ContainerType = EPinContainerType::Map;
+	Scores.PinValueType.TerminalCategory = UEdGraphSchema_K2::PC_SoftClass;
+	Scores.PinValueType.TerminalSubCategoryObject = AActor::StaticClass();
+
+	struct FMember { const TCHAR* Name; FEdGraphPinType InSource; FEdGraphPinType InTarget; };
+	for (const FMember& Member : {FMember{TEXT("Label"), Text, Integer}, FMember{TEXT("Step"), Integer, Text}, FMember{TEXT("Driver"), Pawn, Actor},
+		FMember{TEXT("Keeper"), Actor, Pawn}, FMember{TEXT("Targets"), SoftActors, SoftActors}, FMember{TEXT("Scores"), Scores, Scores},
+		FMember{TEXT("Ratio"), RealType(UEdGraphSchema_K2::PC_Float), RealType(UEdGraphSchema_K2::PC_Double)}})
+	{
+		FBlueprintEditorUtils::AddMemberVariable(Source, Member.Name, Member.InSource);
+		FBlueprintEditorUtils::AddMemberVariable(Base, Member.Name, Member.InTarget);
+	}
+	for (UBlueprint* const Blueprint : {Source, Base}) FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	// The target inherits the variables, so the check reads the types from class properties and not from declarations.
+	UBlueprint* const Target = Fixture.NewBlueprint(Base->GeneratedClass, TEXT("BP_TypeTarget"));
+	if (!Target) return false;
+	const FString From = Source->GetPathName(), To = Target->GetPathName();
+
+	const UEdGraphSchema_K2* const Schema = GetDefault<UEdGraphSchema_K2>();
+	auto Get = [](UEdGraph* Graph, const TCHAR* Name) { return FTurboMCPUndoTestFixture::AddNode<UK2Node_VariableGet>(Graph, 200, [Name](UK2Node_VariableGet* Node) { Node->VariableReference.SetSelfMember(Name); }); };
+	auto Set = [](UEdGraph* Graph, const TCHAR* Name) { return FTurboMCPUndoTestFixture::AddNode<UK2Node_VariableSet>(Graph, 500, [Name](UK2Node_VariableSet* Node) { Node->VariableReference.SetSelfMember(Name); }); };
+	auto Links = [&](UEdGraphPin* Output, UEdGraphPin* Input) { TestTrue(TEXT("The fixture has the link"), Output && Input && Schema->TryCreateConnection(Output, Input)); };
+
+	UEdGraph* const LabelPage = AddPage(Source, TEXT("LabelWork"));
+	Links(Get(LabelPage, TEXT("Label"))->GetValuePin(), AddCallNode(LabelPage, 500, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"))->FindPin(TEXT("InString")));
+	UEdGraph* const StepPage = AddPage(Source, TEXT("StepWork"));
+	Schema->TrySetDefaultValue(*Set(StepPage, TEXT("Step"))->FindPinChecked(TEXT("Step"), EGPD_Input), TEXT("5"));
+	UEdGraph* const DriverPage = AddPage(Source, TEXT("DriverWork"));
+	Links(Get(DriverPage, TEXT("Driver"))->GetValuePin(), AddCallNode(DriverPage, 500, APawn::StaticClass(), TEXT("GetController"))->FindPin(UEdGraphSchema_K2::PN_Self));
+
+	UEdGraph* const RatioPage = AddPage(Source, TEXT("RatioWork"));
+	Links(Get(RatioPage, TEXT("Ratio"))->GetValuePin(), Set(RatioPage, TEXT("Ratio"))->FindPin(TEXT("Ratio"), EGPD_Input));
+	UEdGraph* const KeeperPage = AddPage(Source, TEXT("KeeperWork"));
+	Links(Get(KeeperPage, TEXT("Keeper"))->GetValuePin(), AddCallNode(KeeperPage, 500, AActor::StaticClass(), TEXT("K2_DestroyActor"))->FindPin(UEdGraphSchema_K2::PN_Self));
+
+	UEdGraph* const SamePage = AddPage(Source, TEXT("SameWork"));
+	UEdGraphPin* Flow = AddEventNode(SamePage, 0, TEXT("RunSame"))->FindPinChecked(UEdGraphSchema_K2::PN_Then);
+	for (const TCHAR* const Name : {TEXT("Targets"), TEXT("Scores")})
+	{
+		UK2Node_VariableSet* const Write = Set(SamePage, Name);
+		Links(Get(SamePage, Name)->GetValuePin(), Write->FindPin(Name, EGPD_Input));
+		Links(Flow, Write->GetExecPin());
+		Flow = Write->GetThenPin();
+	}
+	UK2Node_CallFunction* const Destroy = AddCallNode(SamePage, 800, AActor::StaticClass(), TEXT("K2_DestroyActor"));
+	Links(Get(SamePage, TEXT("Driver"))->GetValuePin(), Destroy->FindPin(UEdGraphSchema_K2::PN_Self));
+	Links(Flow, Destroy->GetExecPin());
+
+	const FTurboMCPUndoTestFixture::FCapture Both = FTurboMCPUndoTestFixture::SourceOf({Source, Target});
+	auto Refuses = [&](const TCHAR* Page, const TCHAR* Name, const FEdGraphPinType& InSource, const FEdGraphPinType& InTarget)
+	{
+		const FTurboMCPUndoTestFixture::FCompare Before = Both();
+		const int32 Steps = Fixture.Steps();
+		for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPGraphTransfer(From, Page, To, FString()),
+			UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From, Page, To, FString())})
+		{
+			AddInfo(Answer);
+			TestTrue(FString(Name) + TEXT(" is refused with both types"), Answer.StartsWith(TEXT("error:"))
+				&& Answer.Contains(FString::Printf(TEXT("variable with another type: %s | source: %s"), Name, *UEdGraphSchema_K2::TypeToText(InSource).ToString()))
+				&& Answer.Contains(TEXT(" | target: ") + UEdGraphSchema_K2::TypeToText(InTarget).ToString()));
+		}
+		TestEqual(FString(Name) + TEXT(" changes nothing"), Before(), FString());
+		TestEqual(FString(Name) + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	Refuses(TEXT("LabelWork"), TEXT("Label"), Text, Integer);
+	Refuses(TEXT("StepWork"), TEXT("Step"), Integer, Text);
+	Refuses(TEXT("DriverWork"), TEXT("Driver"), Pawn, Actor);
+	// The links accept these two types, but the compiler compares the pin with the property and refuses them.
+	Refuses(TEXT("RatioWork"), TEXT("Ratio"), RealType(UEdGraphSchema_K2::PC_Float), RealType(UEdGraphSchema_K2::PC_Double));
+	Refuses(TEXT("KeeperWork"), TEXT("Keeper"), Actor, Pawn);
+
+	// Equal containers of soft paths, and a parent class for a call that accepts each actor.
+	const FString Copied = UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From, TEXT("SameWork"), To, FString());
+	TestTrue(TEXT("A type that the compiler accepts is not a conflict: ") + Copied, Copied.StartsWith(TEXT("edited")));
+	FKismetEditorUtilities::CompileBlueprint(Target);
+	TestTrue(TEXT("The target compiles with the copied pins"), Target->Status != BS_Error);
+	FBlueprintEditorUtils::RefreshAllNodes(Target);
+	FKismetEditorUtilities::CompileBlueprint(Target);
+	TestTrue(TEXT("The target compiles after a refresh"), Target->Status != BS_Error);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTransferNeedsTest, "TurboMCP.Undo.GraphTransferNeeds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A node also needs a member that is not a pin: the interface of an event, the component of a call, the animation of an event.
+bool FTurboMCPUndoGraphTransferNeedsTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	auto Preview = [&](UBlueprint* From, const TCHAR* Page, UBlueprint* To)
+	{
+		const FString Answer = UTurboMCPPreviewToolset::PreviewTurboMCPGraphTransfer(From->GetPathName(), Page, To->GetPathName(), FString());
+		AddInfo(Answer);
+		return Answer;
+	};
+	auto Refuses = [&](UBlueprint* From, const TCHAR* Page, UBlueprint* To, const FString& Reason)
+	{
+		const FTurboMCPUndoTestFixture::FCompare Before = FTurboMCPUndoTestFixture::SourceOf({From, To})();
+		const int32 Steps = Fixture.Steps();
+		for (const FString& Answer : {Preview(From, Page, To), UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From->GetPathName(), Page, To->GetPathName(), FString())})
+		{
+			TestTrue(Reason + TEXT(" is named"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("\n") + Reason));
+		}
+		TestEqual(Reason + TEXT(" changes nothing"), Before(), FString());
+		TestEqual(Reason + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	UBlueprint* const Interface = Fixture.NewBlueprint(UInterface::StaticClass(), TEXT("BPI_Need"), BPTYPE_Interface);
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NeedSource"));
+	UBlueprint* const Target = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NeedTarget"));
+	if (!Interface || !Source || !Target) return false;
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Interface->GetPathName(), TEXT("Notify"));
+	FKismetEditorUtilities::CompileBlueprint(Interface);
+	UTurboMCPEditToolset::EditTurboMCPInterfaceAdd(Source->GetPathName(), Interface->GetPathName());
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_Event>(AddPage(Source, TEXT("NotifyWork")), 0, [Interface](UK2Node_Event* Node)
+	{
+		Node->EventReference.SetExternalMember(TEXT("Notify"), Interface->GeneratedClass);
+		Node->bOverrideFunction = true;
+	});
+	Refuses(Source, TEXT("NotifyWork"), Target, TEXT("interface of an event: ") + Interface->GeneratedClass->GetPathName());
+	UTurboMCPEditToolset::EditTurboMCPInterfaceAdd(Target->GetPathName(), Interface->GetPathName());
+	TestTrue(TEXT("The event is accepted when the target has the interface"), Preview(Source, TEXT("NotifyWork"), Target).StartsWith(TEXT("preview:")));
+
+	const FEdGraphPinType Component(UEdGraphSchema_K2::PC_Object, NAME_None, USceneComponent::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType());
+	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Lamp"), Component);
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunctionOnMember>(AddPage(Source, TEXT("LampWork")), 0, [](UK2Node_CallFunctionOnMember* Node)
+	{
+		Node->SetFromFunction(USceneComponent::StaticClass()->FindFunctionByName(TEXT("ToggleVisibility")));
+		Node->MemberVariableToCallOn.SetSelfMember(TEXT("Lamp"));
+	});
+	Refuses(Source, TEXT("LampWork"), Target, TEXT("component/variable of a call: Lamp"));
+	FBlueprintEditorUtils::AddMemberVariable(Target, TEXT("Lamp"), Component);
+	TestTrue(TEXT("The call is accepted when the target has the component"), Preview(Source, TEXT("LampWork"), Target).StartsWith(TEXT("preview:")));
+
+	auto NewWidget = [&](const TCHAR* Name)
+	{
+		UWidgetBlueprint* const Result = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Fixture.NewPackage(Name), Name, BPTYPE_Normal,
+			UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("TurboMCPUndoTest"), false);
+		if (TestNotNull(Name, Result)) Fixture.Own(Result);
+		return Result;
+	};
+	UWidgetBlueprint* const Animated = NewWidget(TEXT("WBP_NeedSource"));
+	UWidgetBlueprint* const Still = NewWidget(TEXT("WBP_NeedTarget"));
+	if (!Animated || !Still) return false;
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_WidgetAnimationEvent>(AddPage(Animated, TEXT("FadeWork")), 0, [Animated](UK2Node_WidgetAnimationEvent* Node)
+	{
+		Node->SourceWidgetBlueprint = Animated;
+		Node->AnimationPropertyName = TEXT("FadeIn");
+		Node->CustomFunctionName = TEXT("OnFadeIn");
+	});
+	Refuses(Animated, TEXT("FadeWork"), Still, TEXT("widget animation of an event: FadeIn"));
 	return !HasAnyErrors();
 }
 #endif
