@@ -19,4 +19,14 @@ public:
 	 * @return empty on success, otherwise the reason. `InOutDefault` then stays the same.
 	 */
 	static FString NormalizeDefault(const FEdGraphPinType& Type, FString& InOutDefault);
+
+	/**
+	 * Splits on a separator, except inside `<>`, `()`, `[]` and `{}`.
+	 *
+	 * A `Map<String, Int>` has a comma at depth 1, and a split there makes two broken entries of one variable or field.
+	 */
+	static void SplitTopLevel(const FString& In, TCHAR InSeparator, TArray<FString>& Out);
+
+	/** @return false with the reason in `OutWhy` when a `<` has no `>`, or a `>` comes before its `<`. */
+	static bool BracketsBalance(const FString& In, FString& OutWhy);
 };

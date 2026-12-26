@@ -80,25 +80,6 @@ namespace
 		return Cast<UK2Node_Knot>(InNode) != nullptr;
 	}
 
-	/**
-	 * A node's rectangle in graph coordinates.
-	 *
-	 * IT DELEGATES, AND THAT IS REQUIRED RATHER THAN TIDY. `FTurboMCPLayoutReport::RectOf` is the
-	 * only rectangle convention in this project, and `LookTurboMCPLayoutReport` already publishes numbers
-	 * built from it. Two tools disagreeing about where a node IS would be an invisible
-	 * inconsistency, so the arithmetic is not repeated here.
-	 */
-	FTurboMCPLayoutReport::FRect RectOf(const UEdGraphNode* InNode)
-	{
-		auto Rect = FTurboMCPLayoutReport::RectOf(InNode);
-        const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(InNode);
-        Rect.MaxX = Rect.MinX + Size.X; Rect.MaxY = Rect.MinY + Size.Y;
-        return Rect;
-	}
-
-	
-
-	
 	bool SegmentCrossesRect(const FVector2D& InStart, const FVector2D& InEnd,
 		const FTurboMCPLayoutReport::FRect& InRect)
 	{
@@ -190,7 +171,7 @@ namespace
 			FObstacle Obstacle;
 			Obstacle.Node = Node;
 			Obstacle.Key = KeyOf(Node);
-			Obstacle.Rect = RectOf(Node);
+			Obstacle.Rect = FTurboMCPLayoutReport::RectOf(Node);
 
 			if (Obstacle.Rect.Width() <= 0.0 || Obstacle.Rect.Height() <= 0.0)
 			{
@@ -214,7 +195,7 @@ namespace
 		{
 			if (const UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
 			{
-				OutRects.Add(RectOf(Comment));
+				OutRects.Add(FTurboMCPLayoutReport::RectOf(Comment));
 			}
 		}
 	}
@@ -228,7 +209,7 @@ namespace
 			{
 				continue;
 			}
-			FTurboMCPLayoutReport::FRect Rect = RectOf(Node);
+			FTurboMCPLayoutReport::FRect Rect = FTurboMCPLayoutReport::RectOf(Node);
 
 			// A KNOT'S FOOTPRINT IS MEASURED, NOT ASSUMED. `UK2Node_Knot`'s own
 			// `AllocateDefaultPins` does not set `NodeWidth`/`NodeHeight`, and Slate supplies them
@@ -253,14 +234,6 @@ namespace
 			Rect.MaxY += StackClearance;
 			OutRects.Add(Rect);
 		}
-	}
-
-	/** True when two rectangles overlap, touching edges NOT counting. */
-	bool RectsOverlap(const FTurboMCPLayoutReport::FRect& A,
-		const FTurboMCPLayoutReport::FRect& B)
-	{
-		return A.MinX < B.MaxX && B.MinX < A.MaxX
-			&& A.MinY < B.MaxY && B.MinY < A.MaxY;
 	}
 
 	/** The knot's own footprint, measured from a throwaway knot rather than guessed. */
@@ -296,20 +269,18 @@ namespace
         return Out;
     }
 
-	/** One candidate knot position, and why it was refused when it was. */
+	/** One candidate knot position. */
 	struct FCandidate
 	{
 		double X = 0.0;
 		double Y = 0.0;
 		bool bFree = false;
-		FString Reason;
 	};
 
-	/** True when the candidate footprint meets nothing it must avoid (`C5`). */
+	/** Why the candidate footprint is not free, or empty when it meets nothing that it must avoid (`C5`). */
 	FString FreeSpaceReason(const FCandidate& InCandidate, const FFootprint& InFootprint,
 		const TArray<FObstacle>& InObstacles, const TArray<FTurboMCPLayoutReport::FRect>& InComments,
-		const TArray<FTurboMCPLayoutReport::FRect>& InKnots,
-		const UEdGraphNode* InSource, const UEdGraphNode* InTarget)
+		const TArray<FTurboMCPLayoutReport::FRect>& InKnots)
 	{
 		FTurboMCPLayoutReport::FRect Footprint;
 		Footprint.MinX = InCandidate.X;
@@ -319,25 +290,21 @@ namespace
 
 		for (const FObstacle& Obstacle : InObstacles)
 		{
-			if (Obstacle.Node == InSource || Obstacle.Node == InTarget)
-			{
-				continue;
-			}
-			if (RectsOverlap(Footprint, Obstacle.Rect))
+			if (Footprint.Overlaps(Obstacle.Rect))
 			{
 				return FString::Printf(TEXT("a node (%s) is already there"), *Obstacle.Key);
 			}
 		}
 		for (const FTurboMCPLayoutReport::FRect& Comment : InComments)
 		{
-			if (RectsOverlap(Footprint, Comment))
+			if (Footprint.Overlaps(Comment))
 			{
 				return TEXT("a comment box is already there");
 			}
 		}
 		for (const FTurboMCPLayoutReport::FRect& Knot : InKnots)
 		{
-			if (RectsOverlap(Footprint, Knot))
+			if (Footprint.Overlaps(Knot))
 			{
 				return TEXT("another knot is too close, and two knots are never stacked");
 			}
@@ -362,8 +329,8 @@ namespace
 	/** True when the two columns are neighbours, which is what `C4` refuses. */
 	bool ColumnsAreNeighbours(const UEdGraphNode* InSource, const UEdGraphNode* InTarget)
 	{
-		const FTurboMCPLayoutReport::FRect A = RectOf(InSource);
-		const FTurboMCPLayoutReport::FRect B = RectOf(InTarget);
+		const FTurboMCPLayoutReport::FRect A = FTurboMCPLayoutReport::RectOf(InSource);
+		const FTurboMCPLayoutReport::FRect B = FTurboMCPLayoutReport::RectOf(InTarget);
 
 		// A COLUMN IS A NODE'S `NodePosX`, and the gap is measured between the rectangles rather
 		// than between the origins, because a wide node and a narrow one at the same origin do not
@@ -390,7 +357,7 @@ namespace
         if (!FMath::IsFinite(Candidate.X) || !FMath::IsFinite(Candidate.Y)
             || Candidate.X < MIN_int32 || Candidate.X > MAX_int32 || Candidate.Y < MIN_int32 || Candidate.Y > MAX_int32)
             return TEXT("the proposed position is outside the supported coordinate range");
-        const FString Space = FreeSpaceReason(Candidate, Footprint, Obstacles, Comments, Knots, nullptr, nullptr);
+        const FString Space = FreeSpaceReason(Candidate, Footprint, Obstacles, Comments, Knots);
         if (!Space.IsEmpty()) return Space;
         const FVector2D Start = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.SourcePin);
         const FVector2D End = FTurboMCPGraphTidy::AlignmentPinPosition(Wire.TargetPin);
@@ -458,23 +425,15 @@ namespace
 					}
 
 					// Count each physical segment once, including every branch of a reroute.
-					UEdGraphPin* LogicalSource = Pin;
-					UEdGraphPin* LogicalTarget = Linked;
-					if (LogicalSource == nullptr || LogicalTarget == nullptr
-						|| LogicalSource == LogicalTarget)
-					{
-						continue;
-					}
-
-					const TPair<UEdGraphPin*, UEdGraphPin*> Route(LogicalSource, LogicalTarget);
+					const TPair<UEdGraphPin*, UEdGraphPin*> Route(Pin, Linked);
 					if (Seen.Contains(Route))
 					{
 						continue;
 					}
 					Seen.Add(Route);
 
-					const FVector2D Source = FTurboMCPGraphTidy::AlignmentPinPosition(LogicalSource);
-					const FVector2D Target = FTurboMCPGraphTidy::AlignmentPinPosition(LogicalTarget);
+					const FVector2D Source = FTurboMCPGraphTidy::AlignmentPinPosition(Pin);
+					const FVector2D Target = FTurboMCPGraphTidy::AlignmentPinPosition(Linked);
 
 					TArray<FString> Crossed;
 					for (const FObstacle& Obstacle : InObstacles)
@@ -497,16 +456,12 @@ namespace
 					Crossed.Sort();
 
 					FFoundWire Found;
-					Found.SourcePin = LogicalSource;
-					Found.TargetPin = LogicalTarget;
+					Found.SourcePin = Pin;
+					Found.TargetPin = Linked;
 					Found.SourceNode = SourceNode;
 					Found.TargetNode = TargetNode;
 					Found.CrossedIds = MoveTemp(Crossed);
-					// ALREADY KNOTTED IS READ FROM THE IMMEDIATE PINS, NOT THE LOGICAL ONES. The
-					// logical pins are the far ends of the route, so testing them would report a
-					// freshly placed knot as pre-existing and the pass would never place a second one.
-					Found.bAlreadyKnotted = IsKnot(Pin->GetOwningNode())
-						|| IsKnot(Linked->GetOwningNode());
+					Found.bAlreadyKnotted = IsKnot(SourceNode) || IsKnot(TargetNode);
 					OutCrossings += Found.CrossedIds.Num();
 					OutWires.Add(MoveTemp(Found));
 				}
@@ -542,6 +497,12 @@ namespace
 		Wire.bRefused = true;
 		Wire.RefusalReason = InReason;
 		return Wire;
+	}
+
+	/** Wires with the same key share one knot. The plan, the preview count and the edit use this key. */
+	FString KnotKey(const FTurboMCPGraphKnots::FWire& InWire)
+	{
+		return FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *InWire.SourceId, *InWire.SourcePin, InWire.KnotX, InWire.KnotY);
 	}
 
 	/** The resolved request, ready to be planned against. */
@@ -814,19 +775,12 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 			const FString SharedWhy = SharedRefusal.Contains(Group.Key)
 				? SharedRefusal[Group.Key] : FString();
 
-			if (ReasonWithTarget.IsEmpty())
+			if (ReasonWithTarget.IsEmpty() || ReasonWithSource.IsEmpty())
 			{
+				const FCandidate& Free = ReasonWithTarget.IsEmpty() ? WithTarget : WithSource;
 				FWire Described = DescribeWire(Wire);
-				Described.KnotX = WithTarget.X;
-				Described.KnotY = WithTarget.Y;
-				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
-				OutPlan.Wires.Add(MoveTemp(Described));
-			}
-			else if (ReasonWithSource.IsEmpty())
-			{
-				FWire Described = DescribeWire(Wire);
-				Described.KnotX = WithSource.X;
-				Described.KnotY = WithSource.Y;
+				Described.KnotX = Free.X;
+				Described.KnotY = Free.Y;
 				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
 				OutPlan.Wires.Add(MoveTemp(Described));
 			}
@@ -852,13 +806,13 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
     for (int32 Index : OutPlan.AcceptedIndices)
     {
         FWire& Wire = OutPlan.Wires[Index];
-        const FString Key = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Wire.SourceId, *Wire.SourcePin, Wire.KnotX, Wire.KnotY);
+        const FString Key = KnotKey(Wire);
         FTurboMCPLayoutReport::FRect Bounds;
         Bounds.MinX = Wire.KnotX - StackClearance; Bounds.MinY = Wire.KnotY - StackClearance;
         Bounds.MaxX = Wire.KnotX + Footprint.Width + StackClearance; Bounds.MaxY = Wire.KnotY + Footprint.Height + StackClearance;
         bool Conflict = false;
         for (const auto& Other : Reserved)
-            if (Other.Key != Key && RectsOverlap(Bounds, Other.Value)) { Conflict = true; break; }
+            if (Other.Key != Key && Bounds.Overlaps(Other.Value)) { Conflict = true; break; }
         if (Conflict) { Wire.bRefused = true; Wire.RefusalReason = TEXT("another planned reroute reserves this space"); }
         else { Reserved.Add(Key, Bounds); Accepted.Add(Index); }
     }
@@ -889,10 +843,7 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 	TSet<FString> ProposedKnots;
     for (int32 Index : InPlan.AcceptedIndices)
-    {
-        const FWire& Wire = InPlan.Wires[Index];
-        ProposedKnots.Add(FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Wire.SourceId, *Wire.SourcePin, Wire.KnotX, Wire.KnotY));
-    }
+        ProposedKnots.Add(KnotKey(InPlan.Wires[Index]));
     Out += FString::Printf(TEXT("would place %d knot(s) for %d wire(s):\n"), ProposedKnots.Num(), InPlan.AcceptedIndices.Num());
 
 	int32 Listed = 0;
@@ -1046,7 +997,7 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		// `UEdGraph::AddNode` does not either: the editor allocates them when the node is
 		// RECONSTRUCTED FOR DISPLAY, which never happens in a commandlet. READING THOSE PINS WITHOUT
 		// ALLOCATING THEM FIRST IS `Array index out of bounds: 1 into an array of size 0`.
-		const FString SharedKey = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Item.Wire->SourceId, *Item.Wire->SourcePin, Item.Wire->KnotX, Item.Wire->KnotY);
+		const FString SharedKey = KnotKey(*Item.Wire);
         UK2Node_Knot* Knot = SharedKnots.FindRef(SharedKey);
         const bool bNewKnot = Knot == nullptr;
         if (bNewKnot) Knot = NewObject<UK2Node_Knot>(Graph, NAME_None, RF_Transactional);

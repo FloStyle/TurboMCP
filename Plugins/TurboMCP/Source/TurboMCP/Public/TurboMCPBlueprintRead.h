@@ -184,7 +184,4 @@ public:
 	 */
 	static FVariableDefault DescribeVariableDefault(const UBlueprint* InBlueprint,
 		const struct FBPVariableDescription& InVariable);
-
-	/** A function or event's inputs and outputs, with direction marked. */
-	static FString DescribeSignature(const UFunction* InFunction);
 };

@@ -9,9 +9,10 @@
 
 namespace
 {
+	/** A rule on a result code: on the full code, or on its start or its end. */
 	struct FCodeRule
 	{
-		const TCHAR* ResultCode;
+		const TCHAR* Text;
 		ETurboMCPRefusal Refusal;
 	};
 
@@ -46,19 +47,12 @@ namespace
 		{ TEXT("widget_class_incompatible"),      ETurboMCPRefusal::UnsupportedKind },
 	};
 
-	/** A rule on the start or the end of a result code. */
-	struct FAffixRule
-	{
-		const TCHAR* Text;
-		ETurboMCPRefusal Refusal;
-	};
-
-	constexpr FAffixRule PrefixRules[] = {
+	constexpr FCodeRule PrefixRules[] = {
 		{ TEXT("invalid_"), ETurboMCPRefusal::InvalidArgument },
 		{ TEXT("stale_"),   ETurboMCPRefusal::StaleState },
 	};
 
-	constexpr FAffixRule SuffixRules[] = {
+	constexpr FCodeRule SuffixRules[] = {
 		{ TEXT("_missing"),    ETurboMCPRefusal::NotFound },
 		{ TEXT("_unresolved"), ETurboMCPRefusal::NotFound },
 		{ TEXT("_not_found"),  ETurboMCPRefusal::NotFound },
@@ -855,19 +849,19 @@ namespace TurboMCPRefusal
 		}
 		for (const FCodeRule& Rule : ResultCodeRules)
 		{
-			if (ResultCode.Equals(Rule.ResultCode, ESearchCase::CaseSensitive))
+			if (ResultCode.Equals(Rule.Text, ESearchCase::CaseSensitive))
 			{
 				return Rule.Refusal;
 			}
 		}
-		for (const FAffixRule& Rule : SuffixRules)
+		for (const FCodeRule& Rule : SuffixRules)
 		{
 			if (ResultCode.EndsWith(Rule.Text, ESearchCase::CaseSensitive))
 			{
 				return Rule.Refusal;
 			}
 		}
-		for (const FAffixRule& Rule : PrefixRules)
+		for (const FCodeRule& Rule : PrefixRules)
 		{
 			if (ResultCode.StartsWith(Rule.Text, ESearchCase::CaseSensitive))
 			{

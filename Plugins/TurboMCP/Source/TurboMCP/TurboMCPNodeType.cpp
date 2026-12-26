@@ -264,6 +264,25 @@ namespace
         return Matches[0];
     }
 
+    /** The refusal for a type ID that no entry has. */
+    FString NoSuchTypeNote(const TArray<FEntry>& InEntries, const FString& InTypeId)
+    {
+        FString Note = FString::Printf(TEXT("No supported creation ID in this graph matches '%s'. Use PreviewTurboMCPNodeType to discover a valid ID; nothing was created."), *InTypeId);
+        // Guidance only: a familiar word never authorizes a fuzzy creation match.
+        // Suggest self only when the filtered stock action actually supports it here.
+        if (InTypeId.Contains(TEXT("self"), ESearchCase::IgnoreCase))
+        {
+            TArray<FString> Suggestions;
+            for (const FEntry& Entry : InEntries)
+                if (Entry.Spawner && Entry.Spawner->NodeClass == UK2Node_Self::StaticClass())
+                    Suggestions.AddUnique(Entry.TypeId);
+            Suggestions.Sort();
+            if (!Suggestions.IsEmpty())
+                Note += TEXT(" Supported self-reference creation ID(s): ") + FString::Join(Suggestions, TEXT(", ")) + TEXT(".");
+        }
+        return Note;
+    }
+
     /**
      * One entry per assignable delegate of every component and child widget property.
      *
@@ -793,19 +812,7 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
 	}
 
     if (!OutNote.IsEmpty()) return nullptr;
-    OutNote = FString::Printf(TEXT("No supported creation ID in this graph matches '%s'. Use PreviewTurboMCPNodeType to discover a valid ID; nothing was created."), *InTypeId);
-    // Guidance only: a familiar word never authorizes a fuzzy creation match.
-    // Suggest self only when the filtered stock action actually supports it here.
-    if (InTypeId.Contains(TEXT("self"), ESearchCase::IgnoreCase))
-    {
-        TArray<FString> Suggestions;
-        for (const FEntry& Entry : Entries)
-            if (Entry.Spawner && Entry.Spawner->NodeClass == UK2Node_Self::StaticClass())
-                Suggestions.AddUnique(Entry.TypeId);
-        Suggestions.Sort();
-        if (!Suggestions.IsEmpty())
-            OutNote += TEXT(" Supported self-reference creation ID(s): ") + FString::Join(Suggestions, TEXT(", ")) + TEXT(".");
-    }
+    OutNote = NoSuchTypeNote(Entries, InTypeId);
 	return nullptr;
 }
 
@@ -906,19 +913,7 @@ FTurboMCPNodeType::ESpawnResult FTurboMCPNodeType::SpawnNodeOfType(
 	}
 
     if (!OutNote.IsEmpty()) return ESpawnResult::NoSuchTypeId;
-    OutNote = FString::Printf(TEXT("No supported creation ID in this graph matches '%s'. Use PreviewTurboMCPNodeType to discover a valid ID; nothing was created."), *InTypeId);
-    // Guidance only: a familiar word never authorizes a fuzzy creation match.
-    // Suggest self only when the filtered stock action actually supports it here.
-    if (InTypeId.Contains(TEXT("self"), ESearchCase::IgnoreCase))
-    {
-        TArray<FString> Suggestions;
-        for (const FEntry& Entry : Entries)
-            if (Entry.Spawner && Entry.Spawner->NodeClass == UK2Node_Self::StaticClass())
-                Suggestions.AddUnique(Entry.TypeId);
-        Suggestions.Sort();
-        if (!Suggestions.IsEmpty())
-            OutNote += TEXT(" Supported self-reference creation ID(s): ") + FString::Join(Suggestions, TEXT(", ")) + TEXT(".");
-    }
+    OutNote = NoSuchTypeNote(Entries, InTypeId);
 	return ESpawnResult::NoSuchTypeId;
 }
 

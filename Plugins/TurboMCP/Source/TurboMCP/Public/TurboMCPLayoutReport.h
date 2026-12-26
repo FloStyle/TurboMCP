@@ -31,6 +31,20 @@ class UEdGraphPin;
 class FTurboMCPLayoutReport
 {
 public:
+	/**
+	 * How far apart two pin centres are placed when their positions are computed.
+	 *
+	 * The editor's own row spacing is not exposed, so a constant is used. Any
+	 * constant gives a consistent comparison, which is what a layout measure needs.
+	 */
+	static constexpr double PinRowSpacing = 24.0;
+
+	/** How far from the origin a node counts as "at the origin". */
+	static constexpr double OriginBand = 64.0;
+
+	/** How far a link has to reach for a node at the origin not to count as stray. */
+	static constexpr double StrayLinkDistance = 1200.0;
+
 	/** A node's rectangle in graph coordinates. */
 	struct FRect
 	{
@@ -41,6 +55,18 @@ public:
 
 		double Width() const { return MaxX - MinX; }
 		double Height() const { return MaxY - MinY; }
+
+		/** Touching edges are not an overlap: two nodes side by side share a border and look fine. */
+		bool Overlaps(const FRect& Other) const
+		{
+			return MinX < Other.MaxX && Other.MinX < MaxX && MinY < Other.MaxY && Other.MinY < MaxY;
+		}
+
+		/** True when the other rectangle is inside this one. A shared edge is inside. */
+		bool Encloses(const FRect& Inner) const
+		{
+			return Inner.MinX >= MinX && Inner.MinY >= MinY && Inner.MaxX <= MaxX && Inner.MaxY <= MaxY;
+		}
 	};
 
 	/** One thing worth telling the caller about. */

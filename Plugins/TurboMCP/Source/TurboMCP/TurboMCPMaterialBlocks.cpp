@@ -28,32 +28,6 @@
 
 namespace
 {
-	/** True when an expression is a label declaration, so this pass never adds a second name to a value. */
-	bool IsDeclaration(const UMaterialExpression* InExpression)
-	{
-		FString Ignored;
-		return FTurboMCPMaterial::IsLabelDeclaration(InExpression, Ignored);
-	}
-
-	/** True when an expression is a label usage, which forwards a name rather than a wire. */
-	bool IsUsage(const UMaterialExpression* InExpression)
-	{
-		FString Ignored;
-		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
-	}
-
-	/** The input's own name where the engine exposes one, so a report names a pin rather than an index. */
-	FString NameOfInput(const UMaterialExpression* InOwner, int32 InInputIndex)
-	{
-		if (InOwner == nullptr)
-		{
-			return FString();
-		}
-
-		const FName Found = InOwner->GetInputName(InInputIndex);
-		return Found.IsNone() ? FString() : Found.ToString();
-	}
-
 	FString ConsumerRef(const FString& InReaderKey, int32 InInputIndex)
 	{
 		return FString::Printf(TEXT("%s#%d"), *InReaderKey, InInputIndex);
@@ -76,7 +50,6 @@ namespace
 		UMaterialExpression* Reader = nullptr;
 		FString ReaderKey;
 		int32 InputIndex = 0;
-		FString InputName;
 
 		/** What the input actually points at, BEFORE any reroute is followed. */
 		UMaterialExpression* Direct = nullptr;
@@ -122,7 +95,6 @@ namespace
 				Link.Reader = Expression;
 				Link.ReaderKey = FTurboMCPMaterial::KeyOf(Expression);
 				Link.InputIndex = It.Index;
-				Link.InputName = NameOfInput(Expression, It.Index);
 				Link.Direct = Input->Expression;
 				Link.DirectConnection = *Input;
 				Link.SourceConnection = TracePlainInput(*Input);
@@ -166,7 +138,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 	}
 
 	OutPlan.Asset = Read.Asset;
-	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
 	OutPlan.Function = Read.Function;
 	OutPlan.ParentPath = Read.ParentPath;
@@ -256,7 +227,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			continue;
 		}
 
-		if (IsDeclaration(Link.Reader) || IsUsage(Link.Reader))
+		if (FTurboMCPMaterial::IsLabelNode(Link.Reader))
 		{
 			continue;
 		}
@@ -274,7 +245,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
         const TArray<const FLink*>& SourceLinks = LinksBySource[ValueKey];
         const UMaterialExpression* Source = SourceLinks[0]->Source;
         // This value already has a label. A second label would read the usage node, and a merge below can delete it.
-        if (IsDeclaration(Source) || IsUsage(Source)) continue;
+        if (FTurboMCPMaterial::IsLabelNode(Source)) continue;
         const FString SourceKey = FTurboMCPMaterial::KeyOf(Source);
 
 		TSet<int32> Blocks;
@@ -316,7 +287,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 
 		for (const FLink* Link : SourceLinks)
 		{
-			++Crossing.InputsToRetarget;
 			Crossing.ConsumerRefs.Add(ConsumerRef(Link->ReaderKey, Link->InputIndex));
 			Crossing.ExpectedConsumers.Add(ConsumerRef(Link->ReaderKey, Link->InputIndex), Link->DirectConnection);
 		}
@@ -384,7 +354,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 				const FString UsageKey = FTurboMCPMaterial::KeyOf(Link.Direct);
 				if (Removed.Contains(UsageKey))
 				{
-					++Merge.InputsToRetarget;
 					Merge.ConsumerRefs.Add(ConsumerRef(Link.ReaderKey, Link.InputIndex));
 				}
 			}
@@ -497,7 +466,6 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			FString Ref = ConsumerRef(Link->ReaderKey, Link->InputIndex);
 			if (!CrossingRefs.Contains(Ref))
 			{
-				++Removal.InputsToRetarget;
 				Removal.ConsumerRefs.Add(MoveTemp(Ref));
 			}
 		}
@@ -585,7 +553,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		for (const FLink& Link : Links)
 		{
 			const int32 Block = BlockOf(Read, Link.Reader);
-			if (Block != INDEX_NONE && Link.Source && !IsDeclaration(Link.Source) && !IsUsage(Link.Source)
+			if (Block != INDEX_NONE && Link.Source && !FTurboMCPMaterial::IsLabelNode(Link.Source)
 				&& BlockOf(Read, Link.Source) != Block)
 			{
 				++OutPlan.RawWiresLeft;
@@ -1138,13 +1106,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		FString(), /*bInIncludeInstanceOverrides=*/false, ReadAfter, ReadError);
 	if (bReadBack)
 	{
-		for (const UMaterialExpression* Expression : ReadAfter.Expressions)
-		{
-			if (Expression != nullptr)
-			{
-				KeysAfter.Add(FTurboMCPMaterial::KeyOf(Expression));
-			}
-		}
+		KeysAfter = FTurboMCPMaterial::KeysOf(ReadAfter);
 	}
 
 	if (!bReadBack)
@@ -1178,17 +1140,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		}
 	}
 
-	// A NEW ERROR IS THE FAILURE SIGNAL, not any error. A material that ALREADY had a compiler error
-	// before this pass must not make this pass fail - that would be blaming the edit for what it found.
-	TSet<FString> const ErrorsBefore(CompileErrorsBefore);
-	TArray<FString> NewErrors;
-	for (const FString& Error : CompileErrorsAfter)
-	{
-		if (!ErrorsBefore.Contains(Error))
-		{
-			NewErrors.Add(Error);
-		}
-	}
+	const TArray<FString> NewErrors = FTurboMCPMaterial::NewCompileErrors(CompileErrorsBefore, CompileErrorsAfter);
 
     // Verify both directions: planned additions must exist and planned removals must be absent.
     for (const FString& Key : PlannedGains)

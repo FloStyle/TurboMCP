@@ -33,9 +33,6 @@
 
 namespace
 {
-	/** The largest edge rendered, the same constant `TurboMCPCapture.cpp` uses. */
-	constexpr int32 ScreenMaxEdge = 4096;
-
 	/** One window for mode screen, and the text that says why it was chosen. */
 	struct FScreenWindow
 	{
@@ -288,7 +285,6 @@ bool TurboMCPCaptureSelector::Resolve(
 	FString& OutWhy)
 {
 	OutSelection = FSelection();
-	OutSelection.Mode = InMode;
 	OutWhy.Empty();
 
 	if (InGraph == nullptr)
@@ -557,7 +553,6 @@ bool TurboMCPCaptureSelector::Resolve(
 			return false;
 		}
 
-		OutSelection.TargetBox = Seed;
 		const int32 NodeCount = OutSelection.Targets.Num();
 		OutSelection.FrameLabel = FString::Printf(
 			TEXT("comment box %d plus the %d box(es) it links to within %d hop(s), %d box(es) and %d node(s)"),
@@ -840,6 +835,37 @@ void TurboMCPCaptureSelector::DescribeScreenAvailability(FString& InOutDescripti
 	DescribeRenderingState(InOutDescription);
 }
 
+bool TurboMCPCaptureSelector::Screenshot(const TSharedRef<SWidget>& Widget, TArray<FColor>& OutPixels,
+	int32& OutWidth, int32& OutHeight, FString& OutCapNote, FString& OutError)
+{
+	// Capture the live widget through Slate's own window renderer. Rendering it in
+	// a temporary offscreen window changes live invalidation/hit-test state and can
+	// leave nested grids with incompatible dimensions on the next editor tick.
+	FIntVector CapturedSize;
+	if (!FSlateApplication::Get().TakeScreenshot(Widget, OutPixels, CapturedSize)
+		|| CapturedSize.X <= 0 || CapturedSize.Y <= 0
+		|| int64(OutPixels.Num()) != int64(CapturedSize.X) * CapturedSize.Y)
+	{
+		OutError = TEXT("Slate could not capture the live editor widget completely. No image was written.");
+		return false;
+	}
+	OutWidth = CapturedSize.X;
+	OutHeight = CapturedSize.Y;
+	OutCapNote.Empty();
+	const int32 EdgeLimit = 4096;
+	if (OutWidth > EdgeLimit || OutHeight > EdgeLimit)
+	{
+		const double Scale = FMath::Min(double(EdgeLimit) / OutWidth, double(EdgeLimit) / OutHeight);
+		const int32 NewWidth = FMath::Max(1, FMath::FloorToInt(OutWidth * Scale));
+		const int32 NewHeight = FMath::Max(1, FMath::FloorToInt(OutHeight * Scale));
+		TArray<FColor> Scaled;
+		FImageUtils::ImageResize(OutWidth, OutHeight, OutPixels, NewWidth, NewHeight, Scaled, false);
+		OutCapNote = FString::Printf(TEXT("\n; native screenshot %dx%d downscaled to %dx%d for the 4096 edge limit."), OutWidth, OutHeight, NewWidth, NewHeight);
+		OutPixels = MoveTemp(Scaled); OutWidth = NewWidth; OutHeight = NewHeight;
+	}
+	return true;
+}
+
 bool TurboMCPCaptureSelector::RenderScreen(
 	FString& InOutDescription, FString& OutImagePath, FString& OutError)
 {
@@ -896,51 +922,13 @@ bool TurboMCPCaptureSelector::RenderScreen(
 		return false;
 	}
 
-	// "AT ITS CURRENT SIZE" is the window's own size, and the ONLY change made is the
-	// 4096 edge cap this project applies to every capture, applied to BOTH edges so
-	// the aspect ratio cannot change.
-	int32 Width = WindowWidth;
-	int32 Height = WindowHeight;
-	FString CapNote;
-	if (Width > ScreenMaxEdge || Height > ScreenMaxEdge)
-	{
-		const double Scale = FMath::Min(
-			static_cast<double>(ScreenMaxEdge) / static_cast<double>(Width),
-			static_cast<double>(ScreenMaxEdge) / static_cast<double>(Height));
-		Width = FMath::Max(1, FMath::FloorToInt(Width * Scale));
-		Height = FMath::Max(1, FMath::FloorToInt(Height * Scale));
-		CapNote = FString::Printf(
-			TEXT("\n; the window is %dx%d and the %d edge cap scaled it to %dx%d, so the ")
-			TEXT("aspect ratio is unchanged."),
-			WindowWidth, WindowHeight, ScreenMaxEdge, Width, Height);
-	}
-
-	// Capture the live widget through Slate's own window renderer. Rendering it in
-	// a temporary offscreen window changes live invalidation/hit-test state and can
-	// leave nested grids with incompatible dimensions on the next editor tick.
 	TArray<FColor> Pixels;
-	FIntVector CapturedSize;
-	if (!FSlateApplication::Get().TakeScreenshot(Window.ToSharedRef(), Pixels, CapturedSize)
-		|| CapturedSize.X <= 0 || CapturedSize.Y <= 0
-		|| int64(Pixels.Num()) != int64(CapturedSize.X) * CapturedSize.Y)
+	int32 Width = 0;
+	int32 Height = 0;
+	FString CapNote;
+	if (!Screenshot(Window.ToSharedRef(), Pixels, Width, Height, CapNote, OutError))
 	{
-		OutError = TEXT("Slate could not capture the live editor widget completely. No image was written.");
 		return false;
-	}
-	// Size comes from the screenshot, not the pre-capture layout estimate.
-	Width = CapturedSize.X;
-	Height = CapturedSize.Y;
-	CapNote.Empty();
-	const int32 EdgeLimit = 4096;
-	if (Width > EdgeLimit || Height > EdgeLimit)
-	{
-		const double Scale = FMath::Min(double(EdgeLimit) / Width, double(EdgeLimit) / Height);
-		const int32 NewWidth = FMath::Max(1, FMath::FloorToInt(Width * Scale));
-		const int32 NewHeight = FMath::Max(1, FMath::FloorToInt(Height * Scale));
-		TArray<FColor> Scaled;
-		FImageUtils::ImageResize(Width, Height, Pixels, NewWidth, NewHeight, Scaled, false);
-		CapNote = FString::Printf(TEXT("\n; native screenshot %dx%d downscaled to %dx%d for the 4096 edge limit."), Width, Height, NewWidth, NewHeight);
-		Pixels = MoveTemp(Scaled); Width = NewWidth; Height = NewHeight;
 	}
 
 	// The alpha is forced opaque because a Slate widget background is transparent by

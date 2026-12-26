@@ -16,6 +16,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphNode_Comment.h"
 #include "Engine/Blueprint.h"
+#include "Math/Box2D.h"
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Class.h"
@@ -185,12 +186,7 @@ namespace
 		double& OutX, double& OutY, double& OutWidth, double& OutHeight,
 		TArray<FString>& OutMissing)
 	{
-		bool bAny = false;
-		double MinX = 0.0;
-		double MinY = 0.0;
-		double MaxRight = 0.0;
-		double MaxBottom = 0.0;
-
+		FBox2D Bounds(ForceInit);
 		for (const FString& Key : InKeys)
 		{
 			// A missing or ambiguous key is reported with the shared refusal text, so a box never
@@ -202,35 +198,22 @@ namespace
 				OutMissing.Add(KeyError);
 				continue;
 			}
-			const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(Node);
-			if (!bAny)
-			{
-				MinX = Node->NodePosX;
-				MinY = Node->NodePosY;
-				MaxRight = Node->NodePosX + Size.X;
-				MaxBottom = Node->NodePosY + Size.Y;
-				bAny = true;
-			}
-			else
-			{
-				MinX = FMath::Min<double>(MinX, Node->NodePosX);
-				MinY = FMath::Min<double>(MinY, Node->NodePosY);
-				MaxRight = FMath::Max<double>(MaxRight, Node->NodePosX + Size.X);
-				MaxBottom = FMath::Max<double>(MaxBottom, Node->NodePosY + Size.Y);
-			}
+			const FVector2D Position(Node->NodePosX, Node->NodePosY);
+			Bounds += Position;
+			Bounds += Position + FTurboMCPGraphTidy::AlignmentNodeSize(Node);
 		}
 
-		if (!bAny)
+		if (!Bounds.bIsValid)
 		{
 			return false;
 		}
 
-		OutX = MinX - FTurboMCPComment::FitPadding;
+		OutX = Bounds.Min.X - FTurboMCPComment::FitPadding;
 		// The title bar sits above the rectangle, so the top is lifted by its height as well as
 		// the padding, or the first row of nodes is drawn under the title.
-		OutY = MinY - FTurboMCPComment::FitPadding - FTurboMCPComment::TitleBarHeight;
-		OutWidth = (MaxRight - MinX) + FTurboMCPComment::FitPadding * 2.0;
-		OutHeight = (MaxBottom - MinY) + FTurboMCPComment::FitPadding * 2.0
+		OutY = Bounds.Min.Y - FTurboMCPComment::FitPadding - FTurboMCPComment::TitleBarHeight;
+		OutWidth = (Bounds.Max.X - Bounds.Min.X) + FTurboMCPComment::FitPadding * 2.0;
+		OutHeight = (Bounds.Max.Y - Bounds.Min.Y) + FTurboMCPComment::FitPadding * 2.0
 			+ FTurboMCPComment::TitleBarHeight;
 		return true;
 	}
@@ -361,6 +344,8 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
     OutPlan.bRefit = ActionText == TEXT("refit");
     if (OutPlan.bRefit && (OutPlan.BoxKey.IsEmpty() || OutPlan.NodeKeys.IsEmpty()))
     { OutError = TEXT("refit requires one Box and explicit Nodes. Nothing changed."); return false; }
+	// The box is found while planning, so a key that names nothing is refused by the preview
+	// too rather than only by the edit (`D-02`).
 	if (!OutPlan.BoxKey.IsEmpty())
 	{
 		FString BoxError;
@@ -493,23 +478,7 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 				TEXT("ReadTurboMCPCommentList reports it. Its nodes are never removed.");
 			return false;
 		}
-		// The box is FOUND while planning, so a key that names nothing is refused by the preview
-		// too rather than only by the edit (`D-02`).
-		for (const FBox& Box : OutPlan.Boxes)
-		{
-			if (Box.Key.Equals(OutPlan.BoxKey, ESearchCase::IgnoreCase))
-			{
-				return true;
-			}
-		}
-		OutError = FString::Printf(
-			TEXT("'%s' is not a comment box in %s. Its boxes are: %s"),
-			*OutPlan.BoxKey, *OutPlan.GraphName,
-			OutPlan.Boxes.Num() > 0
-				? *FString::JoinBy(OutPlan.Boxes,
-					TEXT(", "), [](const FBox& Box) { return Box.Key; })
-				: TEXT("(none)"));
-		return false;
+		return true;
 	}
 
 	if (OutPlan.Action == EAction::Set)
@@ -525,16 +494,7 @@ bool FTurboMCPComment::Plan(const FString& InAsset, const FString& InGraphName,
 			OutError = TEXT("set was given nothing to change. Pass text=, color= or size=.");
 			return false;
 		}
-		for (const FBox& Box : OutPlan.Boxes)
-		{
-			if (Box.Key.Equals(OutPlan.BoxKey, ESearchCase::IgnoreCase))
-			{
-				return true;
-			}
-		}
-		OutError = FString::Printf(
-			TEXT("'%s' is not a comment box in %s."), *OutPlan.BoxKey, *OutPlan.GraphName);
-		return false;
+		return true;
 	}
 
 	if (!OutPlan.BoxKey.IsEmpty())
@@ -843,13 +803,7 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			{
 				Comment->NodeComment = InPlan.Text;
 			}
-			if (InPlan.bHasColor)
-			{
-				FLinearColor Parsed;
-				FString Why;
-				ParseColor(InPlan.Color, Parsed, Why);
-				Comment->CommentColor = Parsed;
-			}
+			Comment->CommentColor = DesiredColor;
 			if (InPlan.Width > 0.0)
 			{
 				Comment->NodeWidth = static_cast<int32>(InPlan.Width);
@@ -860,17 +814,6 @@ FString FTurboMCPComment::Apply(const FPlan& InPlan)
 			}
 			Graph->MarkPackageDirty();
 		Graph->NotifyGraphChanged();
-
-			const bool bChanged = bTextDiffers
-				|| !OldColor.Equals(Comment->CommentColor)
-				|| OldWidth != Comment->NodeWidth
-				|| OldHeight != Comment->NodeHeight;
-
-			if (!bChanged)
-			{
-				return FString::Printf(
-					TEXT("unchanged: box %s already has those values."), *InPlan.BoxKey);
-			}
 
 			FString Out = FString::Printf(TEXT("changed: updated comment box %s in %s"),
 				*InPlan.BoxKey, *Graph->GetName());

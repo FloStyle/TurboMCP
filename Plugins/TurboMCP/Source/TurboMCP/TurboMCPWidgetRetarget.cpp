@@ -56,6 +56,17 @@ namespace
 		}
 		return EDelegateKind::None;
 	}
+
+	/** The widget that a binding names, or null. bOutDelegate is true when the class of the widget has the delegate. */
+	UWidget* FindBoundWidget(const UWidgetBlueprint* InBlueprint, const FDelegateEditorBinding& InBinding, bool& bOutDelegate)
+	{
+		UWidget* const Widget = InBlueprint->WidgetTree != nullptr
+			? InBlueprint->WidgetTree->FindWidget(FName(*InBinding.ObjectName)) : nullptr;
+		FString LookedFor;
+		bOutDelegate = Widget != nullptr
+			&& FindBindingDelegate(Widget->GetClass(), InBinding.PropertyName, LookedFor) != EDelegateKind::None;
+		return Widget;
+	}
 }
 
 int32 FTurboMCPWidgetRetarget::FPlan::NumBroken() const
@@ -299,17 +310,8 @@ FString FTurboMCPWidgetRetarget::Apply(const FPlan& InPlan)
 
 		// The same test the Plan made, re-made here so the write does not depend on a list that
 		// may have been built from an asset read earlier.
-		UWidget* TargetWidget = WidgetBlueprint->WidgetTree != nullptr
-			? WidgetBlueprint->WidgetTree->FindWidget(FName(*Binding.ObjectName)) : nullptr;
-
 		bool bOk = false;
-		if (TargetWidget != nullptr)
-		{
-			FString LookedFor;
-			bOk = FindBindingDelegate(TargetWidget->GetClass(), Binding.PropertyName,
-				LookedFor) != EDelegateKind::None;
-		}
-
+		const UWidget* TargetWidget = FindBoundWidget(WidgetBlueprint, Binding, bOk);
 		if (bOk)
 		{
 			++Remaining;
@@ -344,15 +346,8 @@ FString FTurboMCPWidgetRetarget::Apply(const FPlan& InPlan)
 	int32 StillBroken = 0;
 	for (const FDelegateEditorBinding& Binding : WidgetBlueprint->Bindings)
 	{
-		UWidget* TargetWidget = WidgetBlueprint->WidgetTree != nullptr
-			? WidgetBlueprint->WidgetTree->FindWidget(FName(*Binding.ObjectName)) : nullptr;
 		bool bOk = false;
-		if (TargetWidget != nullptr)
-		{
-			FString LookedFor;
-			bOk = FindBindingDelegate(TargetWidget->GetClass(), Binding.PropertyName,
-				LookedFor) != EDelegateKind::None;
-		}
+		FindBoundWidget(WidgetBlueprint, Binding, bOk);
 		if (!bOk)
 		{
 			++StillBroken;

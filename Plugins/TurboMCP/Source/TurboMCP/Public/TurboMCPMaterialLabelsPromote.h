@@ -89,7 +89,6 @@ public:
 	struct FPlan
 	{
 		FString Asset;
-		FString AssetName;
 
 		/** Wiring and placement used to reject a stale in-memory plan. */
 		FString ConnectionSnapshot;
