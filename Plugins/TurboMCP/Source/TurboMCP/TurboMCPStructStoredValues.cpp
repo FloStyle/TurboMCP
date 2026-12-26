@@ -480,7 +480,8 @@ private:
             InspectValue(Layout, Value, Default, bLeavesCells ? EStore::Tagged : EStore::Resaved, Path);
         }, &Unread);
         End();
-        if (bFindTooLong) return;
+        // The engine also converts a value that this search cannot read.
+        if (bFindTooLong && !MakesNameOfText()) return;
         for (const UObject* Object : Unread)
             Assets.Add(FString::Printf(TEXT("\n  %s (%s): refers to the struct itself, so it can store a value that was not read"), *Object->GetPathName(), *Object->GetClass()->GetName()));
     }
@@ -695,7 +696,7 @@ bool FTurboMCPStructStoredValues::Describe(const UUserDefinedStruct* Struct, con
     const FString TooLong = Inspector.FindTooLong();
     if (!TooLong.IsEmpty())
     {
-        OutError = FString::Printf(TEXT("the new type makes a name of a stored text that is too long: %s, and a name of %d characters stops the editor. Nothing changed. Make these texts shorter first, then repeat the edit:%s"),
+        OutError = FString::Printf(TEXT("the new type makes a name of each stored text, but %s, and a name of %d characters stops the editor. Nothing changed. These loaded assets have a longer text, or a value that was not read. Make the texts shorter and unload the assets that were not read, then repeat the edit:%s"),
             *TurboMCPNameLength::Limit(), NAME_SIZE, *TooLong);
         return false;
     }
@@ -706,7 +707,7 @@ bool FTurboMCPStructStoredValues::Describe(const UUserDefinedStruct* Struct, con
         TEXT("Node pins were not read. A child Blueprint or a map that is not loaded can also store a value. ")
         TEXT("One undo restores the values in structs and data tables, but an undo after a redo does not restore the data tables. No undo restores a value in an instanced struct, in a property bag, in a table cell of an instanced struct type, or in a Blueprint that was compiled after the edit.");
     if (Inspector.MakesNameOfText())
-        Out += FString::Printf(TEXT("\n  Warning: a String or Text of %d or more characters cannot become a Name, and the engine then stops the editor. This check read only the loaded assets. ")
+        Out += FString::Printf(TEXT("\n  Warning: a String or Text of %d or more characters cannot become a Name, and the engine then stops the editor. This check read only the loaded assets, and no temporary object of the editor. ")
             TEXT("An asset that is not loaded converts its values when it loads, so look for such a text in these assets before the edit. ")
             TEXT("The engine keeps the literal of a node pin and converts it when the Blueprint runs, so also look at the Make Struct nodes."), NAME_SIZE);
     return true;
