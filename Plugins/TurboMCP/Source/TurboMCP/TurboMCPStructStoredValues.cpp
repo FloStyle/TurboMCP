@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -20,10 +21,14 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "TurboMCPTypeParser.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/PropertyVisitor.h"
+#include "UObject/ReferencerFinder.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UObjectHash.h"
@@ -72,11 +77,11 @@ bool IsLayoutOf(const UScriptStruct* Candidate, const UUserDefinedStruct* Struct
 
 bool Carries(const FProperty* Property, const UUserDefinedStruct* Struct);
 
-/** Only a user struct can have a member of a user struct type. */
+/** Only a user struct or a property bag can have a member of a user struct type. */
 bool Carries(const UScriptStruct* Type, const UUserDefinedStruct* Struct)
 {
     if (IsLayoutOf(Type, Struct)) return true;
-    if (!Type || !Type->IsA<UUserDefinedStruct>()) return false;
+    if (!Type || !(Type->IsA<UUserDefinedStruct>() || Type->IsA<UPropertyBag>())) return false;
     for (TFieldIterator<FProperty> It(Type); It; ++It)
         if (Carries(*It, Struct)) return true;
     return false;
@@ -136,6 +141,14 @@ public:
         InspectStructs();
         InspectTables();
         InspectBlueprints();
+        const UObject* Last = nullptr;
+        FTurboMCPStructStoredValues::VisitInstanced(Struct, [&](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value)
+        {
+            if (Last && Last != Holder) EndAsset(Last, TEXT(""));
+            Last = Holder;
+            InspectValue(Layout, Value, Layout->GetDefaultInstance(), EStore::Tagged, Path);
+        });
+        if (Last) EndAsset(Last, TEXT(""));
         Assets.Sort();
         FString Out;
         for (const FString& Asset : Assets) Out += Asset;
@@ -225,8 +238,8 @@ private:
             {
                 FString Text;
                 Old->ExportText_Direct(Text, OldValue, OldValue, nullptr, PPF_SerializedAsImportText | PPF_Delimited);
-                const TCHAR* Rest = New->ImportText_Direct(*Text, NewValue, nullptr, PPF_SerializedAsImportText | PPF_Delimited | PPF_DuplicateVerbatim, &Messages);
-                bRead = Rest && *Rest == TEXT('\0');
+                // The struct importer skips the text that a field leaves, so 5.5 gives the integer 5.
+                bRead = New->ImportText_Direct(*Text, NewValue, nullptr, PPF_SerializedAsImportText | PPF_Delimited | PPF_DuplicateVerbatim, &Messages) != nullptr;
             }
             const bool bSame = bRead && IsSameValue(Old, OldValue, New, NewValue);
             const bool bEmpty = !bRead || New->Identical(NewValue, EmptyValue);
@@ -343,6 +356,7 @@ private:
     {
         TArray<const FProperty*> Members;
         TArray<UK2Node_FunctionEntry*> Entries;
+        TArray<UObject*> Objects;
         for (TObjectIterator<UBlueprint> It; It; ++It)
         {
             UBlueprint* Blueprint = *It;
@@ -351,7 +365,12 @@ private:
             for (TFieldIterator<FProperty> Member(Blueprint->GeneratedClass); Member; ++Member)
                 if (Carries(*Member, Struct)) Members.Add(*Member);
             if (!Members.IsEmpty())
-                ForEachObjectOfClass(Blueprint->GeneratedClass, [&](UObject* Object) { InspectObject(Object, Members); }, false, RF_Transient, EInternalObjectFlags::Garbage);
+            {
+                // An inspection can create a probe, and the engine permits no new object during a visit of its class table.
+                Objects.Reset();
+                GetObjectsOfClass(Blueprint->GeneratedClass, Objects, false, RF_Transient, EInternalObjectFlags::Garbage);
+                for (const UObject* Object : Objects) InspectObject(Object, Members);
+            }
             Entries.Reset();
             FBlueprintEditorUtils::GetAllNodesOfClass(Blueprint, Entries);
             for (const UK2Node_FunctionEntry* Entry : Entries)
@@ -424,6 +443,45 @@ FString DescribeUnloaded(const UUserDefinedStruct* Struct)
 }
 }
 
+void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struct,
+    TFunctionRef<void(const UObject*, const FString&, const UUserDefinedStruct*, const uint8*)> Visit)
+{
+    // An instanced struct refers to its type, and a property bag refers to the bag type that has the members.
+    TSet<UObject*> Types;
+    for (TObjectIterator<UScriptStruct> It; It; ++It)
+        if (Carries(*It, Struct)) Types.Add(*It);
+    TArray<UObject*> Holders = FReferencerFinder::GetAllReferencers(Types, nullptr, EReferencerFinderFlags::SkipInnerReferences | EReferencerFinderFlags::SkipWeakReferences);
+    Holders.RemoveAll([](const UObject* Object)
+    {
+        // These refer to the type itself, not to a value.
+        const UPackage* Package = Object->GetPackage();
+        return !IsValid(Object) || Object->IsA<UField>() || Object->IsA<UEdGraphNode>() || Object->IsA<UBlueprint>()
+            || Package == GetTransientPackage() || Package->HasAnyPackageFlags(PKG_PlayInEditor);
+    });
+    Holders.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
+    for (UObject* Holder : Holders)
+    {
+        // The visitor calls the function for each property. The first property of the struct stands for the value.
+        Holder->GetClass()->Visit(Holder, [&](const FPropertyVisitorContext& Context)
+        {
+            const TArray<FPropertyVisitorInfo>& Path = Context.Path.GetPath();
+            const FPropertyVisitorInfo& Top = Path.Last();
+            if (Top.Property->IsA<FObjectPropertyBase>()) return EPropertyVisitorControlFlow::StepOver;
+            const UUserDefinedStruct* Layout = Cast<UUserDefinedStruct>(Top.ParentStructType);
+            if (!Layout || Top.Property != Layout->PropertyLink || !IsLayoutOf(Layout, Struct)) return EPropertyVisitorControlFlow::StepInto;
+            const bool bInstanced = Path.ContainsByPredicate([](const FPropertyVisitorInfo& Info)
+            {
+                const FStructProperty* Property = CastField<FStructProperty>(Info.Property);
+                return Property && Property->Struct == FInstancedStruct::StaticStruct();
+            });
+            if (bInstanced)
+                Visit(Holder, Holder->GetPathName() + TEXT(" ") + PropertyVisitorHelpers::PathToString(MakeArrayView(Path).LeftChop(1)), Layout,
+                    static_cast<const uint8*>(Context.Data.ParentStructData));
+            return EPropertyVisitorControlFlow::StepInto;
+        });
+    }
+}
+
 FString FTurboMCPStructStoredValues::Describe(const UUserDefinedStruct* Struct, const TArray<FTurboMCPStruct::FFieldChange>& Changes)
 {
     TArray<FTypeChange> TypeChanges;
@@ -445,5 +503,6 @@ FString FTurboMCPStructStoredValues::Describe(const UUserDefinedStruct* Struct, 
     return TEXT("\nstored values that the type change does not keep:") + (Assets.IsEmpty() ? FString(TEXT("\n  none in the loaded assets")) : Assets)
         + DescribeUnloaded(Struct)
         + TEXT("\n  A lost value becomes the default of the field, or the empty value in a struct that contains this struct. ")
-        TEXT("Node pins, instanced structs and property bags were not read. A child Blueprint or a map that is not loaded can also store a value.");
+        TEXT("Node pins were not read. A child Blueprint or a map that is not loaded can also store a value. ")
+        TEXT("One undo restores the values in structs and data tables, but an undo after a redo does not restore the data tables. No undo restores a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit.");
 }
