@@ -552,9 +552,12 @@ bool FTurboMCPCollapseLoopReadTest::RunTest(const FString&)
 		Completed->BreakAllPinLinks();
 		SetA->FindPinChecked(ThenPin)->BreakAllPinLinks();
 		F.Link(Loop, TEXT("LoopBody"), SetA, ExecPin);
+		// A new function gives a value only when an execution output leaves the selection.
+		F.Link(SetA, ThenPin, F.Set(TEXT("Next"), TEXT("0")), ExecPin);
 		F.Link(Loop, TEXT("Completed"), SetB, ExecPin);
 		Accepted(*FString::Printf(TEXT("A reader after the body of %s"), Name), {GetA, SetA});
 		Completed->BreakAllPinLinks();
+		SetA->FindPinChecked(ThenPin)->BreakAllPinLinks();
 		F.Link(SetA, ThenPin, SetB, ExecPin);
 		Accepted(*FString::Printf(TEXT("A reader after the selection in the body of %s"), Name), {GetA, SetA});
 	}
@@ -587,6 +590,7 @@ bool FTurboMCPCollapseLoopReadTest::RunTest(const FString&)
 		F.Link(Loop, TEXT("LoopBody"), Delay, ExecPin);
 		F.Link(Delay, ThenPin, SetB, ExecPin);
 		F.Link(Loop, TEXT("Completed"), SetA, ExecPin);
+		F.Link(SetA, ThenPin, F.Set(TEXT("Next"), TEXT("0")), ExecPin);
 		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
 		Accepted(TEXT("A reader after a delay in the loop body"), {GetA, SetA});
 	}
