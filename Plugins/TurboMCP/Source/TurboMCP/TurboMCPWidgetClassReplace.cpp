@@ -1135,19 +1135,6 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 const TCHAR* Limits = TEXT("Checks cover this Blueprint only. External assets, child Blueprints and string lookups are not checked. "
 	"Values that equal the class default of the old class are not copied: the new widget keeps its own class defaults.");
 
-FString Preview(const FString& Asset, const FString& Widget, const FString& NewClass)
-{
-	FRun Run;
-	FPlan Plan;
-	const FString Refusal = BuildPlan(Run, Asset, Widget, NewClass, /*bEdit=*/false, Plan);
-	if (!Refusal.IsEmpty()) return Refusal;
-	Run.Result.Outcome = ETurboMCPResultOutcome::Planned;
-	return Run.Respond(TEXT("preview: Replace the class of one placed widget. Nothing changed.\n") + Body(Plan)
-		+ TEXT("\nconfirm: ") + Plan.Token
-		+ TEXT("\nThe edit needs this confirm token. A change to the tree, to a listed value or to a listed reference makes the token stale. ")
-		+ Limits + TEXT(" The edit runs a structural refresh, not a full compile, and does not save."));
-}
-
 /** Detaches and discards a staged widget that never entered the tree. */
 void Discard(UWidget* Staged)
 {
@@ -1315,8 +1302,22 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Plan.Blueprint);
 	return {};
 }
+}
 
-FString Edit(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm)
+FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass)
+{
+	FRun Run;
+	FPlan Plan;
+	const FString Refusal = BuildPlan(Run, Asset, Widget, NewClass, /*bEdit=*/false, Plan);
+	if (!Refusal.IsEmpty()) return Refusal;
+	Run.Result.Outcome = ETurboMCPResultOutcome::Planned;
+	return Run.Respond(TEXT("preview: Replace the class of one placed widget. Nothing changed.\n") + Body(Plan)
+		+ TEXT("\nconfirm: ") + Plan.Token
+		+ TEXT("\nThe edit needs this confirm token. A change to the tree, to a listed value or to a listed reference makes the token stale. ")
+		+ Limits + TEXT(" The edit runs a structural refresh, not a full compile, and does not save."));
+}
+
+FString UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm)
 {
 	FRun Run;
 	FPlan Plan;
@@ -1344,11 +1345,11 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 	}
 	New->SetFlags(RF_Transactional);
 	Run.Result.Effects.Add(TEXT("widget_constructor_executed"));
-	for (const FCopy& Copy : Plan.Copies) CopyValue(Copy, Plan.Old, New);
+	for (const auto& Copy : Plan.Copies) CopyValue(Copy, Plan.Old, New);
 	// The flag is an authored choice even when it equals the default of the old class, and the two defaults can differ.
 	New->bIsVariable = Plan.Old->bIsVariable;
 	TArray<FString> Staged;
-	for (const FCopy& Copy : Plan.Copies)
+	for (const auto& Copy : Plan.Copies)
 		if (!IsCopied(Copy, Plan.Old, New)) Staged.Add(Copy.To->GetName());
 	if (!Staged.IsEmpty())
 	{
@@ -1449,15 +1450,4 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 		+ FString::Printf(TEXT("\npackage: %s is dirty%s."), *Package->GetName(), Before.bDirty ? TEXT(", as before") : TEXT(" now, it was clean before"))
 		+ TEXT("\nOne undo restores the old widget. The structural refresh is not a full compile. Compile with EditTurboMCPCompile, read the tree, then save with EditTurboMCPSave. ")
 		+ Limits);
-}
-}
-
-FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass)
-{
-	return Preview(Asset, Widget, NewClass);
-}
-
-FString UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm)
-{
-	return Edit(Asset, Widget, NewClass, Confirm);
 }
