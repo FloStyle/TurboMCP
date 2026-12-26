@@ -470,6 +470,13 @@ bool FTurboMCPUndoGraphTransferNeedsTest::RunTest(const FString& Parameters)
 	Refuses(Source, TEXT("NotifyWork"), Target, TEXT("interface of an event: ") + Interface->GeneratedClass->GetPathName());
 	UTurboMCPEditToolset::EditTurboMCPInterfaceAdd(Target->GetPathName(), Interface->GetPathName());
 	TestTrue(TEXT("The event is accepted when the target has the interface"), Preview(Source, TEXT("NotifyWork"), Target).StartsWith(TEXT("preview:")));
+	// The class of the parent does not have the interface before a compile, so only the declaration shows it.
+	UBlueprint* const Heir = Fixture.NewBlueprint(Target->GeneratedClass, TEXT("BP_NeedHeir"));
+	if (!Heir) return false;
+	TestFalse(TEXT("The class of the parent does not have the interface"), Target->GeneratedClass->ImplementsInterface(Interface->GeneratedClass));
+	TestTrue(TEXT("The event is accepted when a parent of the target has the interface"), Preview(Source, TEXT("NotifyWork"), Heir).StartsWith(TEXT("preview:")));
+	FKismetEditorUtilities::CompileBlueprint(Target);
+	TestTrue(TEXT("The event is also accepted after the compile of the parent"), Preview(Source, TEXT("NotifyWork"), Heir).StartsWith(TEXT("preview:")));
 
 	const FEdGraphPinType Component(UEdGraphSchema_K2::PC_Object, NAME_None, USceneComponent::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType());
 	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Lamp"), Component);
