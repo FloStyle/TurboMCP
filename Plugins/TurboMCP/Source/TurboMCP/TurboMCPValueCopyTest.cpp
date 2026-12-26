@@ -10,6 +10,7 @@
 #include "Components/TextBlock.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "DataTableEditorUtils.h"
 #include "Engine/DataTable.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -17,10 +18,12 @@
 #include "Modules/ModuleManager.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPKitRow.h"
 #include "TurboMCPTestAssets.h"
 #include "TurboMCPValueFixture.h"
 #include "TurboMCPWidgetTree.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
@@ -144,6 +147,28 @@ bool FTurboMCPCopiedTextTest::RunTest(const FString& Parameters)
     return !HasAnyErrors();
 }
 
+// The pickers of the editor list each type of a loaded module, and a user build has these test types.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPHiddenFixtureTest,
+    "TurboMCP.DataAsset.HiddenFixtures", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPHiddenFixtureTest::RunTest(const FString& Parameters)
+{
+    const UPackage* Module = UTurboMCPCopyAsset::StaticClass()->GetOutermost();
+    TArray<UClass*> Classes;
+    GetDerivedClasses(UDataAsset::StaticClass(), Classes);
+    int32 Found = 0;
+    for (const UClass* Class : Classes)
+        if (Class->GetOutermost() == Module)
+        {
+            ++Found;
+            TestTrue(Class->GetName() + TEXT(" is not in the picker for data assets"), Class->HasAnyClassFlags(CLASS_HideDropDown | CLASS_Abstract));
+        }
+    TestTrue(TEXT("The test finds the fixtures"), Found >= 4);
+    for (const UScriptStruct* Struct : FDataTableEditorUtils::GetPossibleStructs())
+        if (Struct->GetOutermost() == Module)
+            TestTrue(Struct->GetName() + TEXT(" is the only row struct of the plugin in the picker"), Struct == FTurboMCPKitRow::StaticStruct());
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedEntryTest,
     "TurboMCP.DataAsset.CopiedEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedEntryTest::RunTest(const FString& Parameters)
@@ -182,7 +207,7 @@ bool FTurboMCPCopiedRowTest::RunTest(const FString& Parameters)
     UDataTable* Table = NewObject<UDataTable>(NewPackage(TEXT("TurboMCPCopyRows_")), TEXT("CopyRows"), RF_Public | RF_Standalone | RF_Transactional);
     Table->RowStruct = FTurboMCPCopyRow::StaticStruct();
     const FTurboMCPCopyRow Zero = ZeroRow();
-    Table->AddRow(TEXT("Old"), Zero);
+    Table->AddRow(TEXT("Old"), reinterpret_cast<const uint8*>(&Zero), Table->RowStruct);
     const FString Read = UTurboMCPReadToolset::ReadTurboMCPDataTable(Table->GetPathName(), TEXT("rows"));
     const auto Find = [Table](const TCHAR* Name) { return Table->FindRow<FTurboMCPCopyRow>(Name, TEXT("copy"), false); };
     const auto Edit = [&](const FString& Row)

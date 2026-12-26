@@ -717,16 +717,25 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TEXT("written: 1 row(s) set"), NoPreparation, [&]() { return Table->GetTableAsString(); });
 	}
 
-	// (d5) A DataTable row edit that fails its read-back, because a callback of the row corrects the value.
+	// (d5) A DataTable row edit that fails its read-back, because a callback of the table corrects the value.
 	{
 		UPackage* TablePackage = CreatePackage(*(TEXT("/Game/Tests/HostCaptureCorrected_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 		CorrectedTable = NewObject<UDataTable>(TablePackage, TEXT("HostCaptureCorrected"), RF_Public | RF_Standalone | RF_Transactional);
 		CorrectedTable->RowStruct = FTurboMCPCorrectedRow::StaticStruct();
-		FTurboMCPCorrectedRow Seed;
-		Seed.Count = 3;
-		CorrectedTable->AddRow(TEXT("Small"), Seed);
-		Seed.Count = 100;
-		CorrectedTable->AddRow(TEXT("Full"), Seed);
+		CorrectedTable->OnDataTableChanged().AddLambda([Rows = CorrectedTable]
+		{
+			for (const TPair<FName, uint8*>& Row : Rows->GetRowMap())
+			{
+				int32& Count = reinterpret_cast<FTurboMCPCorrectedRow*>(Row.Value)->Count;
+				Count = FMath::Min(Count, 100);
+			}
+		});
+		for (const TPair<const TCHAR*, int32>& Row : {TPair<const TCHAR*, int32>(TEXT("Small"), 3), TPair<const TCHAR*, int32>(TEXT("Full"), 100)})
+		{
+			FTurboMCPCorrectedRow Seed;
+			Seed.Count = Row.Value;
+			CorrectedTable->AddRow(Row.Key, reinterpret_cast<const uint8*>(&Seed), CorrectedTable->RowStruct);
+		}
 		FAssetRegistryModule::AssetCreated(CorrectedTable);
 		TablePackage->SetDirtyFlag(false);
 		const FString Before = CorrectedTable->GetTableAsString();
