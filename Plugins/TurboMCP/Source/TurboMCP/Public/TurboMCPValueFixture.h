@@ -4,7 +4,6 @@
 #pragma once
 #include "Containers/Utf8String.h"
 #include "Engine/DataAsset.h"
-#include "Engine/DataTable.h"
 #include "Misc/Optional.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TurboMCPDataAssetSafetyFixture.h"
@@ -12,6 +11,8 @@
 
 // Native fixtures of the value import tests. Production tools never use them.
 // Each default differs from zero, so a test sees a field that a write resets to its default or to zero.
+// Hide each data asset class with HideDropDown. A row struct MUST NOT use FTableRowBase: the row struct picker of the
+// user shows each such struct, and no specifier hides it. A table also accepts a struct without this base.
 
 UENUM()
 enum class ETurboMCPValueKind : uint8
@@ -32,7 +33,7 @@ struct FTurboMCPValueStats
 };
 
 USTRUCT()
-struct FTurboMCPValueRow : public FTableRowBase
+struct FTurboMCPValueRow
 {
     GENERATED_BODY()
 
@@ -66,7 +67,7 @@ struct FTurboMCPValueRow : public FTableRowBase
 
 /** A row with localized text at the top level, in an array and in a map. */
 USTRUCT()
-struct FTurboMCPTextRow : public FTableRowBase
+struct FTurboMCPTextRow
 {
     GENERATED_BODY()
 
@@ -82,16 +83,14 @@ struct FTurboMCPTextRow : public FTableRowBase
     int32 Count = 0;
 };
 
-/** The table change callback corrects a large value, so the read-back of an edit fails. */
+/** The test corrects a large value when the table changes, so the read-back of an edit fails. */
 USTRUCT()
-struct FTurboMCPCorrectedRow : public FTableRowBase
+struct FTurboMCPCorrectedRow
 {
     GENERATED_BODY()
 
     UPROPERTY(EditAnywhere, Category="Test")
     int32 Count = 0;
-
-    virtual void OnDataTableChanged(const UDataTable*, const FName) override { Count = FMath::Min(Count, 100); }
 };
 
 /** Each kind of text whose importer makes a name. */
@@ -125,7 +124,7 @@ struct FTurboMCPNameValues
 };
 
 /** The constructor gives Stats.Count another value than the default of the struct. */
-UCLASS()
+UCLASS(NotBlueprintable, HideDropDown)
 class UTurboMCPValueAsset : public UDataAsset
 {
     GENERATED_BODY()
@@ -220,8 +219,20 @@ struct FTurboMCPCopyParts
     int32 Last = 4;
 };
 
+/** Keys in a struct that only the engine text of an instanced struct or an optional value holds. */
 USTRUCT()
-struct FTurboMCPCopyRow : public FTableRowBase
+struct FTurboMCPCopyKeys
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    TSet<FTurboMCPCopyKey> Keys;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FTurboMCPCopyKey, int32> Costs;
+};
+
+USTRUCT()
+struct FTurboMCPCopyRow
 {
     GENERATED_BODY()
 
@@ -235,9 +246,13 @@ struct FTurboMCPCopyRow : public FTableRowBase
     TSet<FTurboMCPCopyKey> Keys;
     UPROPERTY(EditAnywhere, Category="Test")
     FTurboMCPCopyParts Parts;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FInstancedStruct Any;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TOptional<FTurboMCPCopyKeys> Maybe;
 };
 
-UCLASS()
+UCLASS(NotBlueprintable, HideDropDown)
 class UTurboMCPCopyAsset : public UDataAsset
 {
     GENERATED_BODY()

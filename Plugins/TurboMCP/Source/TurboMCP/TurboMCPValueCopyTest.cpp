@@ -10,17 +10,20 @@
 #include "Components/TextBlock.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "DataTableEditorUtils.h"
 #include "Engine/DataTable.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPKitRow.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPValueFixture.h"
 #include "TurboMCPWidgetTree.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
@@ -55,9 +58,12 @@ FTurboMCPCopyRow ZeroRow()
 {
     FTurboMCPCopyRow Row;
     Row.Value = ZeroValue();
-    Row.List = {ZeroValue(), FTurboMCPCopyValue()};
+    // The default is "DefaultLabel". Only the letter case differs.
+    FTurboMCPCopyValue Capitals;
+    Capitals.Label = TEXT("DEFAULTLABEL");
+    Row.List = {ZeroValue(), FTurboMCPCopyValue(), Capitals};
     Row.Entries.Add(ZeroKey(), ZeroValue());
-    Row.Entries.Add(FTurboMCPCopyKey(), FTurboMCPCopyValue());
+    Row.Entries.Add(FTurboMCPCopyKey(), Capitals);
     Row.Keys = {ZeroKey(), FTurboMCPCopyKey()};
     Row.Parts.Title = FText::GetEmpty();
     Row.Parts.Icon = nullptr;
@@ -66,7 +72,21 @@ FTurboMCPCopyRow ZeroRow()
     Row.Parts.Fixed[1].Weight = 0.f;
     Row.Parts.Keys = {ZeroKey()};
     Row.Parts.Last = 0;
+    FTurboMCPCopyKeys Keys;
+    Keys.Keys = {ZeroKey(), FTurboMCPCopyKey()};
+    Keys.Costs.Add(ZeroKey(), 0);
+    Row.Any = FInstancedStruct::Make(Keys);
+    Row.Maybe = Keys;
     return Row;
+}
+
+/** The labels of the array and of the map. The comparison of the engine ignores their letter case. */
+FString Labels(const FTurboMCPCopyRow& Row)
+{
+    FString Text;
+    for (const FTurboMCPCopyValue& Value : Row.List) Text += Value.Label + TEXT("|");
+    for (const TPair<FTurboMCPCopyKey, FTurboMCPCopyValue>& Entry : Row.Entries) Text += Entry.Value.Label + TEXT("|");
+    return Text;
 }
 
 template <typename StructType>
@@ -84,16 +104,6 @@ FString Line(const FString& Answer, const TCHAR* Label)
     int32 End = INDEX_NONE;
     if (Text.FindChar(TCHAR('\n'), End)) Text.LeftInline(End);
     return Text;
-}
-
-/** Releases a disposable asset that was never saved. The next collection removes it. */
-void Release(UObject* Asset)
-{
-    if (!Asset) return;
-    FAssetRegistryModule::AssetDeleted(Asset);
-    Asset->ClearFlags(RF_Public | RF_Standalone);
-    if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset)) Blueprint->Status = BS_UpToDate;
-    Asset->GetPackage()->SetDirtyFlag(false);
 }
 
 UPackage* NewPackage(const TCHAR* Name)
@@ -126,6 +136,7 @@ bool FTurboMCPCopiedTextTest::RunTest(const FString& Parameters)
                     TestTrue(FString::Printf(TEXT("%s=%s imports: %s"), *It->GetName(), *Text, *Error), bImported);
                     TestTrue(FString::Printf(TEXT("%s=%s gives an equal value"), *It->GetName(), *Text), It->Identical_InContainer(&Copy, &From));
                 }
+                TestEqualSensitive(TEXT("The labels have the same letter case"), Labels(Copy), Labels(From));
             }
     const FProperty* Value = FindFProperty<FProperty>(FTurboMCPCopyRow::StaticStruct(), TEXT("Value"));
     TestEqual(TEXT("The text names each member"), TurboMCPDataAssetValues::ExportValue(Value, &Source.Value, nullptr),
@@ -136,12 +147,34 @@ bool FTurboMCPCopiedTextTest::RunTest(const FString& Parameters)
     return !HasAnyErrors();
 }
 
+// The pickers of the editor list each type of a loaded module, and a user build has these test types.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPHiddenFixtureTest,
+    "TurboMCP.DataAsset.HiddenFixtures", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPHiddenFixtureTest::RunTest(const FString& Parameters)
+{
+    const UPackage* Module = UTurboMCPCopyAsset::StaticClass()->GetOutermost();
+    TArray<UClass*> Classes;
+    GetDerivedClasses(UDataAsset::StaticClass(), Classes);
+    int32 Found = 0;
+    for (const UClass* Class : Classes)
+        if (Class->GetOutermost() == Module)
+        {
+            ++Found;
+            TestTrue(Class->GetName() + TEXT(" is not in the picker for data assets"), Class->HasAnyClassFlags(CLASS_HideDropDown | CLASS_Abstract));
+        }
+    TestTrue(TEXT("The test finds the fixtures"), Found >= 4);
+    for (const UScriptStruct* Struct : FDataTableEditorUtils::GetPossibleStructs())
+        if (Struct->GetOutermost() == Module)
+            TestTrue(Struct->GetName() + TEXT(" is the only row struct of the plugin in the picker"), Struct == FTurboMCPKitRow::StaticStruct());
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedEntryTest,
     "TurboMCP.DataAsset.CopiedEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedEntryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UTurboMCPCopyAsset* Asset = NewObject<UTurboMCPCopyAsset>(NewPackage(TEXT("TurboMCPCopy_")), TEXT("Copy"), RF_Public | RF_Standalone | RF_Transactional);
-    ON_SCOPE_EXIT { Release(Asset); };
     FAssetRegistryModule::AssetCreated(Asset);
     const FTurboMCPCopyValue Zero = ZeroValue();
     Asset->Entries.Add(TEXT("Old"), Zero);
@@ -170,11 +203,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedRowTest,
     "TurboMCP.DataTable.CopiedRow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedRowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UDataTable* Table = NewObject<UDataTable>(NewPackage(TEXT("TurboMCPCopyRows_")), TEXT("CopyRows"), RF_Public | RF_Standalone | RF_Transactional);
-    ON_SCOPE_EXIT { Release(Table); };
     Table->RowStruct = FTurboMCPCopyRow::StaticStruct();
     const FTurboMCPCopyRow Zero = ZeroRow();
-    Table->AddRow(TEXT("Old"), Zero);
+    Table->AddRow(TEXT("Old"), reinterpret_cast<const uint8*>(&Zero), Table->RowStruct);
     const FString Read = UTurboMCPReadToolset::ReadTurboMCPDataTable(Table->GetPathName(), TEXT("rows"));
     const auto Find = [Table](const TCHAR* Name) { return Table->FindRow<FTurboMCPCopyRow>(Name, TEXT("copy"), false); };
     const auto Edit = [&](const FString& Row)
@@ -191,9 +224,15 @@ bool FTurboMCPCopiedRowTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("The new row exists"), Row)) return false;
     for (TFieldIterator<FProperty> It(FTurboMCPCopyRow::StaticStruct()); It; ++It)
         TestTrue(FString::Printf(TEXT("%s of the new row is equal"), *It->GetName()), It->Identical_InContainer(Row, &Zero));
+    TestEqualSensitive(TEXT("The labels of the new row have the same letter case"), Labels(*Row), Labels(Zero));
     // The answer gives the old text of a field.
     const FString Changed = Edit(TEXT("New = Value=(bEnabled=True,Stats=(Count=5))"));
     TestTrue(TEXT("The old text has the members that are zero: ") + Changed, Changed.Contains(TEXT("(bEnabled=False,bFirst=False,bSecond=True,Flags=0")));
+    // A change of the letter case only is a change, also in an array element that goes back to its default.
+    Edit(TEXT("New = List=((Label=\"DEFAULTLABEL\"))"));
+    Edit(TEXT("New = List=((Label=\"DefaultLabel\"))"));
+    Row = Find(TEXT("New"));
+    TestTrue(TEXT("The array element has the new letter case"), Row && Row->List.Num() == 1 && Row->List[0].Label.Equals(TEXT("DefaultLabel"), ESearchCase::CaseSensitive));
     return !HasAnyErrors();
 }
 
@@ -201,10 +240,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedWidgetValueTest,
     "TurboMCP.WidgetTreeEdit.CopiedValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedWidgetValueTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(NewPackage(TEXT("TurboMCPCopyWidget_")), TEXT("WBP_Copy"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("ValueCopyTest"), false);
     if (!TestNotNull(TEXT("The Widget Blueprint exists"), Blueprint)) return false;
-    ON_SCOPE_EXIT { Release(Blueprint); };
     UBorder* Border = Blueprint->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border"));
     UCanvasPanelSlot* Slot = Cast<UCanvasPanel>(Blueprint->WidgetTree->RootWidget)->AddChildToCanvas(Border);
     Blueprint->OnVariableAdded(Border->GetFName());
@@ -249,10 +288,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPChangedWidgetValueTest,
     "TurboMCP.WidgetTreeEdit.ChangedValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPChangedWidgetValueTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(NewPackage(TEXT("TurboMCPChangedWidget_")), TEXT("WBP_Changed"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("ValueCopyTest"), false);
     if (!TestNotNull(TEXT("The Widget Blueprint exists"), Blueprint)) return false;
-    ON_SCOPE_EXIT { Release(Blueprint); };
     UTextBlock* Title = Blueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
     UBorder* Border = Blueprint->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border"));
     for (UWidget* Widget : TArray<UWidget*>{Title, Border})
@@ -279,13 +318,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedStyleValueTest,
     "TurboMCP.WidgetTreeEdit.CopiedStyleValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedStyleValueTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // CommonUI is enabled in TestProject. It is not a dependency of the plugin.
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
     if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
     UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, NewPackage(TEXT("TurboMCPCopyStyle_")), TEXT("BS_Copy"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("ValueCopyTest"));
-    ON_SCOPE_EXIT { Release(Style); };
     FKismetEditorUtilities::CompileBlueprint(Style);
     const FString Asset = Style->GetPathName();
     const auto Edit = [&](const FString& Value)

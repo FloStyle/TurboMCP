@@ -31,6 +31,7 @@ struct FValueTable
         Table = NewObject<UDataTable>(Package, TEXT("ValueRows"), RF_Transient | RF_Transactional);
         Table->RowStruct = FTurboMCPValueRow::StaticStruct();
     }
+    void Add(const FTurboMCPValueRow& Row) const { Table->AddRow(TEXT("Row"), reinterpret_cast<const uint8*>(&Row), Table->RowStruct); }
     const FTurboMCPValueRow* Find(const TCHAR* Name) const { return Table->FindRow<FTurboMCPValueRow>(Name, TEXT("values"), false); }
     FString Preview(const FString& Row) const { return UTurboMCPPreviewToolset::PreviewTurboMCPDataTableRows(Table->GetPathName(), {Row}); }
     FString Edit(const FString& Row) const { return UTurboMCPEditToolset::EditTurboMCPDataTableRows(Table->GetPathName(), {Row}); }
@@ -62,7 +63,7 @@ bool FTurboMCPDataTableUnnamedFieldsTest::RunTest(const FString& Parameters)
 {
     FValueTable Fixture;
     const FTurboMCPValueRow Zero = ZeroRow();
-    Fixture.Table->AddRow(TEXT("Row"), Zero);
+    Fixture.Add(Zero);
     const FString Edited = Fixture.Edit(TEXT("Row = Label=\"x\""));
     AddInfo(Edited);
     TestTrue(TEXT("The edit writes"), Edited.StartsWith(TEXT("written: 1 row(s) set")));
@@ -104,7 +105,7 @@ bool FTurboMCPDataTableLetterCaseTest::RunTest(const FString& Parameters)
     FTurboMCPValueRow Start;
     Start.Tag = TEXT("Plain");
     Start.Label = TEXT("Plain");
-    Fixture.Table->AddRow(TEXT("Row"), Start);
+    Fixture.Add(Start);
     Fixture.Package->SetDirtyFlag(false);
     auto Has = [&](const TCHAR* Tag, const TCHAR* Label)
     {
@@ -237,7 +238,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableRefusedValuesTest,
 bool FTurboMCPDataTableRefusedValuesTest::RunTest(const FString& Parameters)
 {
     FValueTable Fixture;
-    Fixture.Table->AddRow(TEXT("Row"), ZeroRow());
+    Fixture.Add(ZeroRow());
     const FString Before = Fixture.Table->GetTableAsString();
     for (const TCHAR* Field : {TEXT("Health=abc"), TEXT("Health=12abc"), TEXT("Ratio=abc"), TEXT("Ratio=nan"), TEXT("bEnabled=maybe"),
         TEXT("Kind=NoSuchValue"), TEXT("Icon=/Game/TurboMCPTypo.TurboMCPTypo"), TEXT("Label=unquoted"), TEXT("Tag=two words"),
