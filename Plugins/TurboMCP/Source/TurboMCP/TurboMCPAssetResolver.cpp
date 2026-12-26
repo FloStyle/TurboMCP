@@ -155,42 +155,6 @@ FString FTurboMCPAssetResolver::Resolve(const FString& InInput, FResolved& OutRe
 	return Error;
 }
 
-void FTurboMCPAssetResolver::ResolveMany(
-	const TArray<FString>& InInputs,
-	TArray<FResolved>& OutAssets,
-	TArray<FString>& OutErrors)
-{
-	for (const FString& Raw : InInputs)
-	{
-		// One element may itself be a comma or pipe list, because agents send
-		// both shapes for a list parameter (D-04).
-		const TArray<FString> Parts = SplitList(Raw);
-
-		if (Parts.Num() == 0)
-		{
-			// An empty element is a caller mistake worth naming, but it must not
-			// stop the other elements from resolving.
-			OutErrors.Add(TEXT("error: empty entry in the asset list, ignored."));
-			continue;
-		}
-
-		for (const FString& Part : Parts)
-		{
-			FResolved Resolved;
-			const FString Error = Resolve(Part, Resolved);
-
-			if (Error.IsEmpty())
-			{
-				OutAssets.Add(Resolved);
-			}
-			else
-			{
-				OutErrors.Add(Error);
-			}
-		}
-	}
-}
-
 TArray<FString> FTurboMCPAssetResolver::SplitList(const FString& InRaw)
 {
 	TArray<FString> CommaParts;
