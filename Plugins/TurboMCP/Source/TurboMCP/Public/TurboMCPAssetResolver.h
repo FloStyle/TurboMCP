@@ -72,21 +72,6 @@ public:
 	static FString Resolve(const FString& InInput, FResolved& OutResolved);
 
 	/**
-	 * Resolves a list of inputs, one error line per input that failed.
-	 *
-	 * A list input accepts a JSON array AND one string split on `,` or `|`,
-	 * because agents write both and both must work (`D-04`).
-	 *
-	 * @param InInputs  The raw inputs, in order.
-	 * @param OutAssets  Appended to, one entry per input that resolved.
-	 * @param OutErrors  Appended to, one line per input that failed.
-	 */
-	static void ResolveMany(
-		const TArray<FString>& InInputs,
-		TArray<FResolved>& OutAssets,
-		TArray<FString>& OutErrors);
-
-	/**
 	 * Splits one string on `,` or `|` into trimmed, empty-free parts.
 	 *
 	 * Exposed because every list parameter in the plugin uses it, so the split
