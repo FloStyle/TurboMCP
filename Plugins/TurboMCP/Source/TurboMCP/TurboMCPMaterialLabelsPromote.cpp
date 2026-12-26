@@ -73,7 +73,6 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 
 	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 	OutPlan.Asset = Read.Asset;
-	OutPlan.AssetName = Read.AssetName;
 	OutPlan.Material = Read.Material;
 	OutPlan.Function = Read.Function;
 	OutPlan.ParentPath = Read.ParentPath;

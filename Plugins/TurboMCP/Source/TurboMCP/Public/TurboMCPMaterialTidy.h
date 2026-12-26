@@ -129,7 +129,6 @@ public:
 	struct FPlan
 	{
 		FString Asset;
-		FString AssetName;
 		FString ConnectionSnapshot;
 		int32 PlannedOutputX = 0;
 		int32 PlannedOutputY = 0;
