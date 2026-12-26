@@ -540,11 +540,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 
         // Validated/exec-dependent getters must follow execution flow, not pure-input placement.
-        bool bHasExecutionPin = false;
-        for (const UEdGraphPin* GetterPin : Getter->Pins)
-            if (GetterPin && GetterPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-                bHasExecutionPin = true;
-        if (bHasExecutionPin) continue;
+        if (TurboMCPGraphReachability::HasExecPin(Getter)) continue;
 
 		const FRect GetterRect = RectOf(Getter);
 

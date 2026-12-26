@@ -35,6 +35,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPComment.h"
+#include "TurboMCPGraphReachability.h"
 #include "TurboMCPLayoutReport.h"
 #include "TurboMCPNodeId.h"
 
@@ -734,11 +735,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		// Only pure getters without execution pins participate in data-input placement.
 		UK2Node_VariableGet* GetterK2 = Cast<UK2Node_VariableGet>(GetterNode);
         if (!GetterK2 || !GetterK2->IsNodePure()) continue;
-        bool bHasExecutionPin = false;
-        for (const UEdGraphPin* GetterPin : GetterK2->Pins)
-            if (GetterPin && GetterPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-                bHasExecutionPin = true;
-        if (bHasExecutionPin) continue;
+        if (TurboMCPGraphReachability::HasExecPin(GetterK2)) continue;
 		// Inspect all outputs, including split value pins. Pick the leftmost
 		// offending consumer, then stable node identity and input-pin order.
 		UEdGraphNode* ConsumerNode = nullptr;
