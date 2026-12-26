@@ -9,7 +9,7 @@ from pathlib import Path
 from tmcp import Session
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-NAMES = ("Graph", "GraphTransfer", "GraphTransferData", "GraphTransferTypes", "GraphTransferNeeds", "Members", "ChildNames", "ChildMembers", "Contracts", "Widgets", "ChildWidgets", "Structs", "DataAssets", "NoStep")
+NAMES = ("Graph", "GraphTransfer", "GraphTransferData", "GraphTransferTypes", "GraphTransferNeeds", "GraphTransferEvents", "Members", "ChildNames", "ChildMembers", "Contracts", "Widgets", "ChildWidgets", "Structs", "DataAssets", "NoStep")
 
 session = Session()
 session.connect()
