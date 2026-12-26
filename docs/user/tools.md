@@ -456,6 +456,8 @@ Each edit tool that changes an existing asset makes one undo step. One Undo in t
 | `EditTurboMCPBlueprintReparent` | 0. Reparent the Blueprint again. |
 | `EditTurboMCPAssetDelete`, `EditTurboMCPAssetRevert`, `EditTurboMCPSave`, `EditTurboMCPSaveWithoutThumbnail`, `EditTurboMCPCompile` and `EditTurboMCPVcsCheckout` | 0 |
 
+An edit with 0 undo steps also leaves nothing in the undo step of a host, for example the AI Assistant of Unreal 5.9. The undo of the host keeps the new asset, the new parent or the compiled class.
+
 A preview makes no undo step. When a failed edit answers `unchanged: rollback=complete`, the tool restored the state itself and left no undo step.
 
 The undo of `EditTurboMCPStructFields` also restores the values that other structs and data tables store for the struct. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit. An undo after a redo does not restore the rows of a data table.

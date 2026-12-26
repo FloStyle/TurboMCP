@@ -358,6 +358,41 @@ It must not spawn into live graphs or recompile live materials.
 Destroy transient probe ownership deterministically after use.
 Do not use forced global garbage collection as the ordinary cleanup mechanism.
 
+### Garbage marks, creation and undo
+
+A Blueprint that owns a class MUST NOT be marked as garbage while its generated class or skeleton class can stay alive.
+The undo buffer can keep both classes alive. `ClassGeneratedBy` of the live class then refers to a garbage Blueprint.
+The parallel collector visits this reference two times: as a property, and in `UClass::AddReferencedObjects`.
+One thread clears the reference while another thread reads it again, and the editor stops in `FlushQueuedReferences`.
+The crash is a race, so a run without a crash does not prove that the code is correct.
+
+**Creation in a transaction.** The engine records an object with `RF_Transactional` that is made while a transaction is open.
+An undo then marks the object as garbage. The engine never records the creation of a class, a struct or an enum, so these stay alive.
+A tool MUST NOT leave such a record for one of these objects:
+
+- a Blueprint with its class, new or duplicated
+- the editor data of a struct
+- the actors that a full compile replaces in a level: the undo removes them, and their originals no longer exist
+
+Refuse in a foreign transaction. In the undo capture of a host, set `GUndo` to null with a `TGuardValue` around the creation or the compile.
+`FScopedTransaction::Cancel` is not sufficient there, because the capture transaction stays open and keeps the record.
+A new Blueprint, struct, enum or duplicate then has no undo step, in the editor and in a host.
+Do not use this guard for a graph, a node or a widget: the undo also restores the owner, which removes the reference.
+A new data asset owns no class, so its creation keeps one undo step.
+
+**Release of a temporary Blueprint.** `FTurboMCPTestAssets` does these steps for a test:
+
+1. Close the editors of the asset, and tell the asset registry that the asset is deleted.
+2. Clear `RF_Public` and `RF_Standalone`.
+3. Set the status to `BS_UpToDate`, so that the start of a play session does not compile the Blueprint.
+4. Clear the dirty flag of the package.
+
+Do not mark the Blueprint, its classes, their default objects or the package as garbage. The next collection removes them.
+`FTurboMCPTestAssets` also resets the undo buffer. Product code MUST NOT reset the undo buffer of the user.
+
+**Scratch owner.** `TurboMCPGraphScratch::NewOwner` makes a transient Blueprint that borrows the classes of a live one.
+Mark this owner as garbage after use. The mark is safe, because `ClassGeneratedBy` refers to the live Blueprint.
+
 Widget construction can execute project code even without a named callback.
 Add an explicit `Execution` string argument to the widget preview tool.
 Accepted values are empty/deny and allow. Empty means deny.
