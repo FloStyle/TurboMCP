@@ -133,6 +133,9 @@ namespace TurboMCPGraphTextLex
 	 */
 	bool ParsePinLine(const FString& InLine, FString& OutName, FString& OutValue, int32& OutColumn);
 
+	/** The index of the `;` that starts the comment of a line, or INDEX_NONE. A `;` inside quotes is content. */
+	int32 CommentStart(const FString& InLine);
+
 	/** True when a value is written as a quoted string, which the writer does for text and for structs. */
 	bool IsQuoted(const FString& InValue);
 

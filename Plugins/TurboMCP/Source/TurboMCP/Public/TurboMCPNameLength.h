@@ -5,14 +5,14 @@
 
 #include "CoreMinimal.h"
 
-class FProperty;
 struct FEdGraphPinType;
 
 /**
  * The length limit of client text that becomes an engine name.
  *
  * Unreal stops the editor when text of NAME_SIZE or more characters becomes an FName. The object lookup functions
- * also make a name from their path. The tool gate checks each argument once, before a tool body runs.
+ * also make a name from their path. CheckArguments protects the tool arguments. TurboMCPDataAssetValues::ImportValue
+ * protects property text, and TurboMCPPinLiteral::Parse protects pin literals.
  */
 namespace TurboMCPNameLength
 {
@@ -25,18 +25,15 @@ namespace TurboMCPNameLength
 	/** The end of a refusal sentence for text that does not fit. */
 	FString Limit();
 
-	/** True when a literal of a pin type fits. Only names and object references have a limit. */
+	/**
+	 * False when the complete literal is too long and is one name, for example an object path or an enumerator.
+	 * True for a string, a text, a struct and a container, because only a part of such a literal can be a name.
+	 */
 	bool FitsPin(const FEdGraphPinType& InType, const FString& InLiteral);
 
 	/**
-	 * True when `FProperty::ImportText_Direct` can read the text without a name that is too long.
-	 * A string or a text has no limit, also as a struct field or a container element.
-	 */
-	bool FitsImport(const FProperty& InProperty, const FString& InText);
-
-	/**
-	 * Checks the string arguments of a tool call. An argument of free text, such as `Text` or `Value`, has no
-	 * limit here, so a tool that reads names from free text checks them itself.
+	 * Checks the string arguments of a tool call: one name, each name of a list, of JSON and of graph text.
+	 * A free text argument, such as `Value`, has no limit here. The tool that reads names from it checks them.
 	 * @return false with a complete refusal in `OutError` when a name or a path is too long.
 	 */
 	bool CheckArguments(const UFunction& InFunction, const FString& InJson, FString& OutError);
