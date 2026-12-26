@@ -340,6 +340,23 @@ namespace
         return true;
 	}
 
+	/**
+	 * Plans the position when the comment guard and the overlap guard accept it, and restores the node when
+	 * one refuses. An empty blocker means that the comment guard refused.
+	 */
+	bool TryPlanPosition(const TArray<FTurboMCPGraphFixBackward::FNode>& InNodes, FTurboMCPGraphFixBackward::FNode& InOutNode,
+		double InToX, double InToY, const TArray<FTurboMCPLayoutReport::FRect>& InBoxRects, FString& OutBlockerKey)
+	{
+		const double OldX = InOutNode.PlannedX;
+		const double OldY = InOutNode.PlannedY;
+		InOutNode.PlannedX = InToX;
+		InOutNode.PlannedY = InToY;
+		if (MoveStaysInsideItsBox(InOutNode, InBoxRects) && PlannedRectIsClear(InNodes, InOutNode, OutBlockerKey)) return true;
+		InOutNode.PlannedX = OldX;
+		InOutNode.PlannedY = OldY;
+		return false;
+	}
+
 	/** Records a move on the plan AND applies it to the planned position, so the next rule sees it. */
 	void CommitMove(FTurboMCPGraphFixBackward::FPlan& InOutPlan,
 		TArray<FTurboMCPGraphFixBackward::FNode>& InOutNodes, int32 InNodeIndex,
@@ -600,27 +617,14 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				// half-applied plan.
 				const double OldX = Target.PlannedX;
 				const double OldY = Target.PlannedY;
-				Target.PlannedX = ToX;
-				Target.PlannedY = ToY;
-
-				if (!MoveStaysInsideItsBox(Target, BoxRects))
+				FString Blocker;
+				if (!TryPlanPosition(Nodes, Target, ToX, ToY, BoxRects, Blocker))
 				{
-					Target.PlannedX = OldX;
-					Target.PlannedY = OldY;
-					AddRefusal(OutPlan, FString::Printf(
+					AddRefusal(OutPlan, Blocker.IsEmpty() ? FString::Printf(
 						TEXT("%s: placing it right of %s would change its comment membership or cross a comment boundary. The move "
 							"was refused rather than clamped, because a clamped position is not the one "
 							"the rule asked for."),
-						*Target.Key, *Source.Key));
-					continue;
-				}
-
-				FString Blocker;
-				if (!PlannedRectIsClear(Nodes, Target, Blocker))
-				{
-					Target.PlannedX = OldX;
-					Target.PlannedY = OldY;
-					AddRefusal(OutPlan, FString::Printf(
+						*Target.Key, *Source.Key) : FString::Printf(
 						TEXT("%s: the planned position overlaps %s. The move was refused rather than "
 							"forced."), *Target.Key, *Blocker));
 					continue;
@@ -810,27 +814,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const double OldX = Getter.PlannedX;
-		const double OldY = Getter.PlannedY;
-		Getter.PlannedX = ToX;
-		Getter.PlannedY = ToY;
-
-		if (!MoveStaysInsideItsBox(Getter, BoxRects))
-		{
-			Getter.PlannedX = OldX;
-			Getter.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
-				TEXT("%s: moving it left of %s would change its comment membership or cross a comment boundary. Refused rather "
-					"than clamped."), *Getter.Key, *Consumer.Key));
-			continue;
-		}
-
 		FString Blocker;
-		if (!PlannedRectIsClear(Nodes, Getter, Blocker))
+		if (!TryPlanPosition(Nodes, Getter, ToX, ToY, BoxRects, Blocker))
 		{
-			Getter.PlannedX = OldX;
-			Getter.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
+			AddRefusal(OutPlan, Blocker.IsEmpty() ? FString::Printf(
+				TEXT("%s: moving it left of %s would change its comment membership or cross a comment boundary. Refused rather "
+					"than clamped."), *Getter.Key, *Consumer.Key) : FString::Printf(
 				TEXT("%s: the position left of %s overlaps %s. Refused."),
 				*Getter.Key, *Consumer.Key, *Blocker));
 			continue;
@@ -939,27 +928,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const double OldX = Stray.PlannedX;
-		const double OldY = Stray.PlannedY;
-		Stray.PlannedX = ToX;
-		Stray.PlannedY = ToY;
-
-		if (!MoveStaysInsideItsBox(Stray, BoxRects))
-		{
-			Stray.PlannedX = OldX;
-			Stray.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
-				TEXT("%s: bringing it next to %s would change its comment membership or cross a comment boundary. Refused."),
-				*Stray.Key, *Target.Key));
-			continue;
-		}
-
 		FString Blocker;
-		if (!PlannedRectIsClear(Nodes, Stray, Blocker))
+		if (!TryPlanPosition(Nodes, Stray, ToX, ToY, BoxRects, Blocker))
 		{
-			Stray.PlannedX = OldX;
-			Stray.PlannedY = OldY;
-			AddRefusal(OutPlan, FString::Printf(
+			AddRefusal(OutPlan, Blocker.IsEmpty() ? FString::Printf(
+				TEXT("%s: bringing it next to %s would change its comment membership or cross a comment boundary. Refused."),
+				*Stray.Key, *Target.Key) : FString::Printf(
 				TEXT("%s: the position next to %s overlaps %s. Refused."),
 				*Stray.Key, *Target.Key, *Blocker));
 			continue;
