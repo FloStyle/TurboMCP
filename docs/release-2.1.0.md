@@ -118,6 +118,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - The event graph transfer refuses a duplicate event and an event that is not valid.
 - GraphTransfer refuses a graph with a Timeline node or an AddComponent node, because their data is not in the graph. Copy these nodes in the Blueprint editor. It also refuses when the target does not have the interface, the component or the widget animation that a node uses.
 - GraphCopy refuses an AddComponent node. MergeMembers names the components, timelines and macros that it does not copy.
+- GraphTransfer refuses a target variable whose type does not compile with the copied nodes, and gives both types.
 - Tidy does not compile. It lists the comment boxes that lose nodes or expressions.
 - A list of node IDs accepts a graph name that contains a comma, if the name is in quotes.
 - An ambiguous node type ID is refused. The reader then prints the ID with its owner path.
@@ -133,6 +134,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - A vector, rotator, transform or color default with a member that is not a number is refused. In 2.0.0 the member became 0.
 - FunctionRename and FunctionFlags refuse a function that a child Blueprint implements as an event. The refusal names the node.
 - VarsAdd, FunctionAdd, DispatcherAdd, MergeMembers and GraphTransfer refuse a name that a loaded child Blueprint already uses. Before, the engine renamed the member of the child, and the answer did not say it. Child Blueprints that are not loaded are not checked.
+- GraphCollapse, OverrideAdd, the local variable tools and the widget tools refuse a name when the engine would rename or break a member of a loaded child Blueprint. The answer names the child and the member.
 - InterfaceRemove says that child Blueprints that are not loaded were not updated.
 - OverrideAdd refuses during play and inside an open transaction. BlueprintReparent refuses a parent that has a component with the same name.
 - A new enum has at most 254 values.
