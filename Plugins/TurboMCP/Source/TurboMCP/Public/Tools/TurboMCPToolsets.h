@@ -1472,7 +1472,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPWidgetEvent(const FString& Asset,const FString& GraphName,const FString& WidgetName,const FString& EventName);
 
-    /** Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step.
+    /** Preview Blueprint reparenting; execution refreshes nodes and compiles with reinstancing, never saves, and leaves no undo step.
      * @param Asset Exact Blueprint asset path. Normal actor/object/widget Blueprints only; loading may execute project callbacks.
      * @param NewParent Exact class object path, including _C for Blueprint-generated classes. Incompatible families, cycles and declaration conflicts refuse.
      */
@@ -2543,7 +2543,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetEvent(const FString& Asset,const FString& GraphName,const FString& WidgetName,const FString& EventName);
 
-    /** Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step.
+    /** Edit Blueprint reparenting; execution refreshes nodes and compiles with reinstancing, never saves, and leaves no undo step.
      * @param Asset Exact Blueprint asset path. Normal actor/object/widget Blueprints only; loading may execute project callbacks.
      * @param NewParent Exact class object path, including _C for Blueprint-generated classes. Incompatible families, cycles and declaration conflicts refuse.
      * @param ExpectedParent Exact current parent class path returned by preview. A changed parent refuses before mutation.
