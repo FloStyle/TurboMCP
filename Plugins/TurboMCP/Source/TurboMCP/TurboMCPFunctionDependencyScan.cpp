@@ -52,7 +52,7 @@ void LoadChildren(const UBlueprint* Owner, TArray<FString>& OutNotSearched)
 FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
     const TArray<FName>& KnownClassPackages,
     TFunctionRef<void(FName, TArray<FName>&)> GetDirectReferencers,
-    TFunctionRef<bool(FName, FString&)> InspectCandidate, const TFunction<bool(FName)>& CanSkip)
+    TFunctionRef<bool(FName, FString&)> InspectCandidate, const TFunction<bool(FName)>& CanSkip, int32 Limit)
 {
     FTurboMCPFunctionPackageScan Result;
     TSet<FName> Candidates;
@@ -65,10 +65,10 @@ FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
         Candidates.Add(Package);
         ClassFrontier.Add(Package);
     }
-    if (Candidates.IsEmpty() || Candidates.Num() > FTurboMCPFunctionPackageScan::MaxCandidates)
+    if (Candidates.IsEmpty() || Candidates.Num() > Limit)
     {
-        Result.bLimitExceeded = Candidates.Num() > FTurboMCPFunctionPackageScan::MaxCandidates;
-        Result.Error = TEXT("error: The defining Blueprint has no usable package, or its loaded child classes exceed the 4096-package discovery limit. Nothing changed.");
+        Result.bLimitExceeded = Candidates.Num() > Limit;
+        Result.Error = FString::Printf(TEXT("error: The defining Blueprint has no usable package, or its loaded child classes exceed the %d-package discovery limit. Nothing changed."), Limit);
         return Result;
     }
     ClassFrontier.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
@@ -80,10 +80,10 @@ FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
         for (FName Package : Referencers)
         {
             if (Candidates.Contains(Package) || (CanSkip && CanSkip(Package))) continue;
-            if (Candidates.Num() >= FTurboMCPFunctionPackageScan::MaxCandidates)
+            if (Candidates.Num() >= Limit)
             {
                 Result.bLimitExceeded = true;
-                Result.Error = FString::Printf(TEXT("error: More than %d direct candidate packages refer to the defining Blueprint or its child classes. Nothing changed; use the editor for this project-wide change."), FTurboMCPFunctionPackageScan::MaxCandidates);
+                Result.Error = FString::Printf(TEXT("error: More than %d direct candidate packages refer to the defining Blueprint or its child classes. Nothing changed; use the editor for this project-wide change."), Limit);
                 return Result;
             }
             Candidates.Add(Package);
@@ -106,7 +106,7 @@ FTurboMCPFunctionPackageScan FTurboMCPFunctionDependencyScan::CollectPackages(
     return Result;
 }
 
-FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBlueprint* Owner, TArray<FString>* OutNotSearched)
+FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBlueprint* Owner, TArray<FString>* OutNotSearched, int32 Limit)
 {
     FTurboMCPFunctionDependencyScan Result;
     if (!Owner || !Owner->GetOutermost())
@@ -230,7 +230,7 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
                 InspectError.Reset();
             }
             return bChildClass;
-        }, CanSkip);
+        }, CanSkip, Limit);
     if (!Packages.Error.IsEmpty())
     {
         Result.Error = Packages.Error;
@@ -245,7 +245,7 @@ FTurboMCPFunctionDependencyScan FTurboMCPFunctionDependencyScan::Collect(UBluepr
     return Result;
 }
 
-FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGraph* Function, bool bAcceptIncomplete)
+FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGraph* Function, bool bAcceptIncomplete, int32 Limit)
 {
     FTurboMCPFunctionUses Result;
     const FName Name = Function->GetFName();
@@ -255,7 +255,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
         return Result;
     }
     TArray<FString> NotSearched;
-    const FTurboMCPFunctionDependencyScan Scan = FTurboMCPFunctionDependencyScan::Collect(Owner, &NotSearched);
+    const FTurboMCPFunctionDependencyScan Scan = FTurboMCPFunctionDependencyScan::Collect(Owner, &NotSearched, Limit);
     const bool bIncomplete = Scan.bLimitExceeded && bAcceptIncomplete;
     if (!Scan.Error.IsEmpty() && !bIncomplete)
     {
@@ -327,7 +327,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
     Result.NameTexts.Sort();
     Result.Limits = bIncomplete
         ? FString::Printf(TEXT("\nThe search is not complete, because more than %d packages refer to this Blueprint or its child Blueprints. Searched: each child Blueprint that the asset registry lists, and each loaded Blueprint. ")
-            TEXT("A Blueprint that is not loaded can still use the function, and then it does not compile. "), FTurboMCPFunctionPackageScan::MaxCandidates)
+            TEXT("A Blueprint that is not loaded can still use the function, and then it does not compile. "), Limit)
         : FString::Printf(TEXT("\nSearched: this Blueprint, its child Blueprints and the packages that refer directly to them (total %d), and each loaded Blueprint. "),
             Scan.PackagesInspected - NotSearched.Num());
     Result.Limits += TEXT("The search can load a package and run its load callbacks. Dynamic strings, native code, animation node functions, property access paths, view model bindings and unregistered content were not searched.");
