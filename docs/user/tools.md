@@ -460,6 +460,8 @@ A preview makes no undo step. When a failed edit answers `unchanged: rollback=co
 
 The undo of `EditTurboMCPStructFields` also restores the values that other structs and data tables store for the struct. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit. An undo after a redo does not restore the rows of a data table.
 
+The engine does not convert a struct in an instanced struct cell of a loaded data table. After the edit, do not save such a table. Reload it from disk. The preview of a type change names it.
+
 ### Node IDs and member names
 
 All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::SelectNode`.
