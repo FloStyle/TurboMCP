@@ -17,7 +17,7 @@
 
     Source-only, pure-Python and commandlet suites run first without an interactive editor. The runner then starts
     one editor and reuses it. Between normal suites, the editor releases package handles, the runner restores exact
-    run-start bytes, and the editor reloads those packages. This proves both disk and in-memory fixture isolation
+    run-start bytes, and the editor reloads those packages, then unloads each fixture package. This proves both disk and in-memory fixture isolation
     without a per-suite stop/start. A suite that kills the editor is detected and recovered before the next suite.
 
     IT DOES NOT BUILD. A build takes a mutex and replaces the DLL; doing it here would reintroduce exactly
@@ -423,6 +423,8 @@ function Restore-FixtureSnapshot {
         if ($LASTEXITCODE -ne 0) {
             throw "the editor could not reload the restored fixture packages: $($reloadOutput -join ' | ')"
         }
+        # Name the packages: they show which suite loaded a fixture.
+        foreach ($line in $reloadOutput | Where-Object { "$_" -match '"(released|kept)": "[^"]' }) { Write-Host "  $line" }
         $restorePlan = Get-Content $plan -Raw | ConvertFrom-Json
         $restoredCount = @($restorePlan.asset_paths).Count + $extras.Count
     } else {
