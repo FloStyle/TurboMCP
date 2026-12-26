@@ -61,10 +61,6 @@ public:
   ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
   ETurboMCPResultSave Save = ETurboMCPResultSave::NotRequested;
   TArray<FString> Effects;
-  /** Whether the package was dirty before the edit, so a refusal can restore that exact state. */
-  bool bDirtyBefore = false;
-  bool bChanged = false;
-  double ElapsedMs = 0.0;
  };
 
  static bool Plan(const FString& Asset, const FString& GraphName, const FString& SourceNodeId,

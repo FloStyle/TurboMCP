@@ -96,7 +96,6 @@ private:
 		UEdGraphNode* Node = nullptr;
 		FString Kind;   // `event` or `fn`
 		FString Name;
-		bool bIsCustomEvent = false;
 	};
 
 	/** Every entry point of a graph, in a stable order. */

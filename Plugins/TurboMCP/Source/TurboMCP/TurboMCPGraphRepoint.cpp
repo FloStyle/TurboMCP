@@ -186,7 +186,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 {
 	Out = FApplyOutcome();
 	Report.Empty(); Error.Empty();
-	const double StartSeconds = FPlatformTime::Seconds();
 
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
     // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
@@ -246,7 +245,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	Out.Assets.Add(R.PackagePath);
 
     const bool bDirtyBefore = B->GetOutermost()->IsDirty();
-    Out.bDirtyBefore = bDirtyBefore;
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
     // A joined transaction belongs to the caller, and the caller verifies its own rollback.
     TOptional<FTurboMCPSourceSnapshot> Snapshot;
@@ -271,7 +269,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     {
         // The state is unknown until the comparison with the snapshot.
         Out.Rollback = ETurboMCPResultRollback::Failed;
-        Out.bChanged = true;
         Out.Changed = 2;
         DirtyGuard.bKeepChange = true;
         if (bJoinCallerTransaction) return;
@@ -286,7 +283,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
         if (bRestored)
         {
             Out.Rollback = ETurboMCPResultRollback::Complete;
-            Out.bChanged = false;
             Out.Changed = 0;
         }
     };
@@ -412,7 +408,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	}
 
     FBlueprintEditorUtils::MarkBlueprintAsModified(B);
-    Out.bChanged = true;
     Out.Changed = 1;
     Out.Compile = ETurboMCPResultCompile::NotRun;
     // Keep the owned transaction open through final readback.
@@ -422,7 +417,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 		Out.Code = TEXT("ok");
 		Out.Rollback = ETurboMCPResultRollback::NotNeeded;
 		Out.Save = ETurboMCPResultSave::NotRequested;
-		Out.ElapsedMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 
 		CreatedTargetId = P.bCreateTarget ? TurboMCPNodeId::MakeForNode(Target, true) : P.TargetNodeId;
 	}
