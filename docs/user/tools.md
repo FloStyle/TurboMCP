@@ -133,7 +133,7 @@
 | `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `PreviewTurboMCPVariableFlags` | Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `PreviewTurboMCPWidgetEvent` | Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
-| `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
+| `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step |
 | `PreviewTurboMCPDelegateRetarget` | Preview the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save |
 | `PreviewTurboMCPBindNewEvent` | Preview creating a typed custom event wired to an existing delegate input, such as the Event pin of a Bind Event node |
 | `PreviewTurboMCPGraphSplitValue` | Preview copies of a shared pure value on a transient graph without editing, compiling or saving the asset; requires an idle editor |
@@ -180,8 +180,8 @@
 | `EditTurboMCPCompile` | Compile up to 25 named assets and report compiler and engine diagnostics; does not save |
 | `EditTurboMCPSave` | Write named asset packages to disk, including packages whose dirty flag is clear; does not explicitly compile |
 | `EditTurboMCPSaveWithoutThumbnail` | Write named asset packages directly to disk without refreshing thumbnails; does not explicitly compile |
-| `EditTurboMCPEnumAdd` | Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no tool-owned undo transaction, explicit Blueprint compile or save |
-| `EditTurboMCPVarsAdd` | Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, can leave partial changes without rollback, and does not perform a full compile or save or create a dedicated undo transaction |
+| `EditTurboMCPEnumAdd` | Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no undo step, explicit Blueprint compile or save |
+| `EditTurboMCPVarsAdd` | Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, and does not perform a full compile or save. One undo removes all variables of the call; an editor failure undoes the whole list |
 | `EditTurboMCPVariableRemove` | Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally |
 | `EditTurboMCPVariableRename` | Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving |
 | `EditTurboMCPLocalVariableRemove` | Remove one unused local declaration from an exact owned function |
@@ -193,9 +193,9 @@
 | `EditTurboMCPWidgetClassReplace` | Replace the class of one placed designer widget and keep its identity, in one undo transaction |
 | `EditTurboMCPWidgetRename` | Rename an existing designer widget using Unreal's undoable editor operation |
 | `EditTurboMCPWidgetsAsVars` | Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save. One undo restores the flags |
-| `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
+| `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save. An event override and a function override are one undo step each |
 | `EditTurboMCPOverrideRemove` | Delete an override event node or an entire override function graph and its contents; uses an undo transaction, may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save |
-| `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save or provide a dedicated undo transaction |
+| `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function |
 | `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
 | `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings |
 | `EditTurboMCPWidgetBindAdd` | Add or replace a single-cast designer binding after checking the reflected function signature and property purity |
@@ -223,7 +223,7 @@
 | `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `EditTurboMCPVariableFlags` | Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `EditTurboMCPWidgetEvent` | Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
-| `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
+| `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step |
 | `EditTurboMCPDelegateRetarget` | Edit the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save |
 | `EditTurboMCPBindNewEvent` | Create a typed custom event wired to an existing delegate input in one undo transaction |
 | `EditTurboMCPGraphSplitValue` | Copy a shared pure value per connected input in one undo transaction; removes the original and marks the asset modified, without compile, save or automatic tidy |
@@ -237,7 +237,7 @@
 | `EditTurboMCPDataTableRows` | Set or remove DataTable rows in an undo transaction; removals discard row data and edits may run editor callbacks and mark the package dirty; does not explicitly compile or save |
 | `EditTurboMCPGraphCopy` | Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save |
 | `EditTurboMCPGraphCollapse` | Extract a supported selection into a new function |
-| `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory within an undo transaction in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save |
+| `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save. The new asset has no undo step |
 | `EditTurboMCPStructFields` | Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data; does not save |
 | `EditTurboMCPVcsCheckout` | Request provider checkout per asset; may contact the server and change source-control or file state, with no automatic rollback of partial success and no asset compile/save request |
 
@@ -437,6 +437,22 @@ Each TurboMCP tool gives its access mode to Unreal 5.9. The MCP server sends `re
 ### Capture files
 
 Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. TurboMCP never deletes an image that the current call wrote, so the folder can hold more files than the limit until the next write.
+
+### Undo of an edit
+
+Each edit tool that changes an existing asset makes one undo step. One Undo in the editor restores the state before the call, and one Redo runs the change again. `EditTurboMCPAssetUndo` accepts these steps for a Blueprint when the step changes only that Blueprint.
+
+| Edit | Undo steps |
+| --- | --- |
+| A change of an existing asset, also when the tool changes many members or nodes | 1 |
+| `EditTurboMCPOverrideAdd` for an event | 1 |
+| `EditTurboMCPOverrideAdd` for a function | 1 |
+| `EditTurboMCPDataAssetCreate` | 1, which removes the new object from memory |
+| Each other tool that creates an asset: Blueprint, function library, duplicate, enum or struct | 0. `EditTurboMCPAssetDelete` can remove the new asset only after a save. Without a save, the asset is lost when the editor closes. |
+| `EditTurboMCPBlueprintReparent` | 0. Reparent the Blueprint again. |
+| `EditTurboMCPAssetDelete`, `EditTurboMCPAssetRevert`, `EditTurboMCPSave`, `EditTurboMCPSaveWithoutThumbnail`, `EditTurboMCPCompile` and `EditTurboMCPVcsCheckout` | 0 |
+
+A preview makes no undo step. When a failed edit answers `unchanged: rollback=complete`, the tool restored the state itself and left no undo step.
 
 ### Node IDs and member names
 

@@ -187,7 +187,7 @@ def main():
     check("event preview describes an event node", "event node at (0, 0)" in out)
     check("event preview does not promise a result node", "its result node" not in out)
     check("preview explains its effects", "does not create the override, compile or save" in out)
-    check("edit effects are visible", "editor callbacks" in out and "engine-managed undo" in out)
+    check("edit effects are visible", "editor callbacks" in out and "One editor undo removes the override" in out)
 
 
     print()

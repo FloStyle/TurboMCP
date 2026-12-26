@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "TurboMCPTypeParser.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
 
 #include "BlueprintEditorLibrary.h"
@@ -300,10 +301,20 @@ FString FTurboMCPTypeParser::NormalizeDefault(const FEdGraphPinType& Type, FStri
 	}
 
 	FDefaultConstructedPropertyElement Imported(Property.Get());
-	FDefaultImportMessages ImportMessages;
-	const TCHAR* End = Property->ImportText_Direct(*InOutDefault, Imported.GetObjAddress(), nullptr, PPF_None, &ImportMessages);
-	if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !ImportMessages.Text.IsEmpty())
-		return TEXT("provide complete Unreal property text with no trailing characters. ") + ImportMessages.Text;
+	FString ImportError;
+	if (Struct || Type.IsContainer())
+	{
+		// The engine importer skips an unknown or a bad member and gives no message.
+		TurboMCPDataAssetValues::ImportValue(Property.Get(), InOutDefault, Imported.GetObjAddress(), nullptr, ImportError);
+	}
+	else
+	{
+		FDefaultImportMessages ImportMessages;
+		const TCHAR* End = Property->ImportText_Direct(*InOutDefault, Imported.GetObjAddress(), nullptr, PPF_None, &ImportMessages);
+		if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !ImportMessages.Text.IsEmpty())
+			ImportError = TEXT("provide complete Unreal property text with no trailing characters. ") + ImportMessages.Text;
+	}
+	if (!ImportError.IsEmpty()) return ImportError;
 	if (Numeric && Numeric->IsFloatingPoint() && !FMath::IsFinite(Numeric->GetFloatingPointPropertyValue(Imported.GetObjAddress())))
 		return TEXT("floating-point default must be finite and fit the declared type.");
 	// The importer stores None for an object that it cannot find, and it reports no message.
