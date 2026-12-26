@@ -16,6 +16,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphNode_Comment.h"
 #include "Engine/Blueprint.h"
+#include "Math/Box2D.h"
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Class.h"
@@ -185,12 +186,7 @@ namespace
 		double& OutX, double& OutY, double& OutWidth, double& OutHeight,
 		TArray<FString>& OutMissing)
 	{
-		bool bAny = false;
-		double MinX = 0.0;
-		double MinY = 0.0;
-		double MaxRight = 0.0;
-		double MaxBottom = 0.0;
-
+		FBox2D Bounds(ForceInit);
 		for (const FString& Key : InKeys)
 		{
 			// A missing or ambiguous key is reported with the shared refusal text, so a box never
@@ -202,35 +198,22 @@ namespace
 				OutMissing.Add(KeyError);
 				continue;
 			}
-			const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(Node);
-			if (!bAny)
-			{
-				MinX = Node->NodePosX;
-				MinY = Node->NodePosY;
-				MaxRight = Node->NodePosX + Size.X;
-				MaxBottom = Node->NodePosY + Size.Y;
-				bAny = true;
-			}
-			else
-			{
-				MinX = FMath::Min<double>(MinX, Node->NodePosX);
-				MinY = FMath::Min<double>(MinY, Node->NodePosY);
-				MaxRight = FMath::Max<double>(MaxRight, Node->NodePosX + Size.X);
-				MaxBottom = FMath::Max<double>(MaxBottom, Node->NodePosY + Size.Y);
-			}
+			const FVector2D Position(Node->NodePosX, Node->NodePosY);
+			Bounds += Position;
+			Bounds += Position + FTurboMCPGraphTidy::AlignmentNodeSize(Node);
 		}
 
-		if (!bAny)
+		if (!Bounds.bIsValid)
 		{
 			return false;
 		}
 
-		OutX = MinX - FTurboMCPComment::FitPadding;
+		OutX = Bounds.Min.X - FTurboMCPComment::FitPadding;
 		// The title bar sits above the rectangle, so the top is lifted by its height as well as
 		// the padding, or the first row of nodes is drawn under the title.
-		OutY = MinY - FTurboMCPComment::FitPadding - FTurboMCPComment::TitleBarHeight;
-		OutWidth = (MaxRight - MinX) + FTurboMCPComment::FitPadding * 2.0;
-		OutHeight = (MaxBottom - MinY) + FTurboMCPComment::FitPadding * 2.0
+		OutY = Bounds.Min.Y - FTurboMCPComment::FitPadding - FTurboMCPComment::TitleBarHeight;
+		OutWidth = (Bounds.Max.X - Bounds.Min.X) + FTurboMCPComment::FitPadding * 2.0;
+		OutHeight = (Bounds.Max.Y - Bounds.Min.Y) + FTurboMCPComment::FitPadding * 2.0
 			+ FTurboMCPComment::TitleBarHeight;
 		return true;
 	}
