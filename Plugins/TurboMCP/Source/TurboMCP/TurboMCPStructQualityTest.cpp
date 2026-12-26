@@ -768,7 +768,8 @@ bool FTurboMCPStructOuterTablesTest::RunTest(const FString&)
     FTurboMCPStruct::FindReaders(Struct, Readers);
     const FString Removal = FString::Printf(TEXT("remove:Part, force=%d"), Readers.Num());
     const FString DefaultsBefore = Defaults();
-    for (const FString& Changes : {Removal, FString(TEXT("Part: int"))})
+    // The tool does not compare the rows after a move, so this list proves that a move changes no row.
+    for (const FString& Changes : {Removal, FString(TEXT("Part: int")), FString(TEXT("Part: default=6")), FString(TEXT("Extra: int, default=2")), FString(TEXT("move:Part, below=Kept"))})
     {
         // The engine records the rows only for the first undo, so each list starts with new rows.
         Fill();
