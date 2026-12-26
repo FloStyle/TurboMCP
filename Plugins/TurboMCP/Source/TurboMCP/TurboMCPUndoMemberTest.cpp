@@ -214,6 +214,8 @@ bool FTurboMCPUndoContractTest::RunTest(const FString& Parameters)
 	const FString Added = AddInterface();
 	const FString Implemented = FTools::EditTurboMCPOverrideAdd(Asset, TEXT("Notify"));
 	TestTrue(TEXT("The interface event has a body: ") + Implemented, Added.StartsWith(TEXT("edited")) && GiveBody(Owner, TEXT("Notify")));
+	const FString RemovePreview = FPreviews::PreviewTurboMCPInterfaceRemove(Asset, InterfacePath);
+	TestTrue(TEXT("The preview names the children that it does not update: ") + RemovePreview, RemovePreview.Contains(TEXT("Child Blueprints that are not loaded are not updated.")));
 	Fixture.ProveWithFailure(TEXT("InterfaceRemove"), OwnerSource, [&]
 	{
 		return FTools::EditTurboMCPInterfaceRemove(Asset, InterfacePath,
