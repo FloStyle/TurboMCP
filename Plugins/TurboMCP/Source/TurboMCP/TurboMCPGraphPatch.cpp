@@ -75,15 +75,6 @@ namespace
         return false;
     }
 
-	/** One graph is looked up the same way in all three writers. A local copy of APPEND's helper. */
-	UEdGraph* FindGraphLocal(UBlueprint* InBlueprint, const FString& InGraphName)
-	{
-        int32 Matches = 0;
-        UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName.TrimStartAndEnd(), Matches);
-        if (!Graph) return nullptr;
-        return Matches == 1 ? Graph : nullptr;
-    }
-
 	/** The one non-orphaned pin with this name and direction, matched case-sensitively as the format prints it. */
 	UEdGraphPin* PinOf(UEdGraphNode* InNode, const FString& InName, EEdGraphPinDirection InDirection)
 	{
@@ -394,7 +385,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 			*Resolved.PackagePath);
 		return false;
 	}
-	UEdGraph* Graph = FindGraphLocal(Blueprint, OutPlan.Append.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, OutPlan.Append.GraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
@@ -848,7 +839,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		OutError = FString::Printf(TEXT("'%s' is not a Blueprint"), *Resolved.PackagePath);
 		return false;
 	}
-	UEdGraph* Graph = FindGraphLocal(Blueprint, InPlan.Append.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.Append.GraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),

@@ -33,14 +33,6 @@
 
 namespace
 {
-	UEdGraph* FindGraph(UBlueprint* Blueprint, const FString& Name)
-	{
-        int32 Matches = 0;
-        UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, Name, Matches);
-        if (Graph == nullptr) return nullptr;
-        return Matches == 1 ? Graph : nullptr;
-	}
-
 	UEdGraphNode* NodeById(UEdGraph* Graph, const FString& Id, FString& OutError)
 	{
 		return TurboMCPNodeId::SelectNode(Graph, Id, OutError);
@@ -211,7 +203,7 @@ bool FTurboMCPGraphSwapCall::Plan(const FString& InAsset, const FString& InGraph
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(OutPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty()) { OutError = ResolveError; return false; }
 	UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
-	UEdGraph* Graph = FindGraph(Blueprint, OutPlan.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, OutPlan.GraphName);
 	if (Blueprint == nullptr || Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"), *OutPlan.GraphName, *Resolved.PackagePath);
@@ -372,7 +364,7 @@ bool FTurboMCPGraphSwapCall::ApplyCore(const FPlan& InPlan, const FApplyContext&
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty()) { OutError = ResolveError; return false; }
 	UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
-	UEdGraph* Graph = FindGraph(Blueprint, InPlan.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.GraphName);
 	UEdGraphNode* Old = NodeById(Graph, InPlan.OldNodeId);
 	if (Blueprint == nullptr || Graph == nullptr || Old == nullptr || !Graph->GetSchema() || Graph->Nodes.Num() != InPlan.NodeCountBefore) { OutError = TEXT("swap plan no longer resolves"); return false; }
 
@@ -509,7 +501,7 @@ FString FTurboMCPGraphSwapCall::RenderPreview(const FPlan& InPlan)
 	FTurboMCPAssetResolver::FResolved R;
 	if (FTurboMCPAssetResolver::Resolve(InPlan.Asset,R).IsEmpty())
 		if (UBlueprint* BP=LoadObject<UBlueprint>(nullptr,*R.ObjectPath))
-			if (UEdGraph* G=FindGraph(BP,InPlan.GraphName))
+			if (UEdGraph* G=TurboMCPNodeId::FindGraphByName(BP,InPlan.GraphName))
 				if (UEdGraphNode* N=NodeById(G,InPlan.OldNodeId))
 					for (const UEdGraphPin* P : N->Pins)
 						if (P && !(InPlan.bTargetSelf && P->PinName == UEdGraphSchema_K2::PN_Self) && !IsImplicitStaticReceiver(N, P) && P->Direction==EGPD_Input && P->LinkedTo.IsEmpty() && P->PinType.PinCategory!=TEXT("exec") && !P->bDefaultValueIsIgnored)

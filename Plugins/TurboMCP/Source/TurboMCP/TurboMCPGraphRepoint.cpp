@@ -22,25 +22,6 @@
 #include "Editor/TransBuffer.h"
 
 namespace {
-// *** ONE RESOLUTION POLICY, NOT TWO THAT CAN DRIFT. ***
-//
-// This was a SECOND graph resolver. It searched UbergraphPages, FunctionGraphs and MacroGraphs; the reader's
-// `TurboMCPNodeId::FindGraphByName` searches those THREE PLUS EventGraphs, and nothing compared the two.
-// MEASURED on the acceptance fixture they returned the same pointer with one match each, so they agreed by luck
-// of the fixture rather than by construction - and a graph name matching two graphs in different arrays would
-// have made this tool EDIT ONE AND REPORT ON ANOTHER, because a node id carries only the graph NAME
-// (`...:GraphName:<hash>`). That is the ARC06 family: identity that cannot be verified across calls.
-//
-// It now DELEGATES, so the tool and the reader resolve a name identically. The local name is kept so no call site
-// changes. The ambiguity refusal belongs in the shared resolver; until that lands, this is one resolver instead
-// of two that can disagree.
-UEdGraph* FindGraph(UBlueprint* B, const FString& Name) {
- int32 Matches = 0;
- UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(B, Name, Matches);
- if (!Graph) return nullptr;
-        return Matches == 1 ? Graph : nullptr;
-}
-
 UEdGraphNode* FindNode(UEdGraph* G, const FString& Id, FString& OutError) {
  return TurboMCPNodeId::SelectNode(G, Id, OutError);
 }
@@ -241,7 +222,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	if (!Error.IsEmpty()) { Out.Outcome = ETurboMCPResultOutcome::Failed; Out.Code = TEXT("asset_unresolved"); return false; }
 
 	UBlueprint* B = LoadObject<UBlueprint>(nullptr, *R.ObjectPath);
-	UEdGraph* G = FindGraph(B, P.GraphName);
+	UEdGraph* G = TurboMCPNodeId::FindGraphByName(B, P.GraphName);
 	if (!B || !G || !G->GetSchema())
 	{
 		Error = TEXT("graph disappeared before apply");
@@ -465,7 +446,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	// `$anyForeign.Count -eq 0` both hid real defects. Both operands are printed on failure.
 	{
 		int32 NodeCountAfter = -1;
-		if (UEdGraph* GAfter = FindGraph(B, P.GraphName))
+		if (UEdGraph* GAfter = TurboMCPNodeId::FindGraphByName(B, P.GraphName))
 		{
 			NodeCountAfter = GAfter->Nodes.Num();
 		}
