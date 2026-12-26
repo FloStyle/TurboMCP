@@ -3,11 +3,11 @@
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "TurboMCPCapture.h"
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTrace.h"
+#include "TurboMCPTestAssets.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
@@ -26,8 +26,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeIdBareKeyEveryToolTest, "TurboMCP.
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPNodeIdBareKeyEveryToolTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/NodeIdBareKey_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_NodeIdBareKey"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;

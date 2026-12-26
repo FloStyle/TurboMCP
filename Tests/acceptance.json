@@ -1380,20 +1380,21 @@
       "action": "Same-type swap with custom literal/object/text defaults",
       "expected": "All compatible defaults and all edges preserved",
       "status": "mapped_pending",
-      "existingEquivalent": "TurboMCP.Graph.EditAcceptance",
+      "existingEquivalent": "TurboMCP.Graph.EditAcceptance (defaults) and TurboMCP.Workflow.CallSwap (edges)",
       "command": [
         "python",
         "Tools/execute-tests.py",
         "--profile",
         "engine",
         "--suites",
-        "test-edit-acceptance",
+        "test-edit-acceptance,test-call-swap-workflow",
         "--execute"
       ],
-      "selector": "TurboMCP.Graph.EditAcceptance (W07 section)",
+      "selector": "TurboMCP.Graph.EditAcceptance (W07 section) and TurboMCP.Workflow.CallSwap",
       "dependencyFiles": [
         "Plugins/TurboMCP/Source/TurboMCP/TurboMCPGraphSwapCall.cpp",
-        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPEditAcceptanceTest.cpp"
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPEditAcceptanceTest.cpp",
+        "Plugins/TurboMCP/Source/TurboMCP/TurboMCPCallSwapWorkflowTest.cpp"
       ],
       "fixture": "Owned transient Blueprint",
       "evidence": [],

@@ -16,10 +16,12 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/Package.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBlueprintReparentTest,"TurboMCP.GraphAppend.BlueprintReparent",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBlueprintReparentTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* Parent=LoadClass<UUserWidget>(nullptr,TEXT("/Script/CommonUI.CommonActivatableWidget"));
     if (!TestNotNull(TEXT("CommonUI activatable parent"),Parent)) return false;
