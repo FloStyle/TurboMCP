@@ -517,8 +517,10 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         for (UEdGraphNode* Node : SourceNodes)
             if (auto* Incoming = Cast<UK2Node_Event>(Node); Incoming && !Incoming->IsA<UK2Node_CustomEvent>())
             {
-                // The compiler makes a graph with the name of the event, and it stops when the Blueprint has a graph with this name.
-                if (const FName FunctionName = Incoming->GetFunctionName(); Incoming->IsNodeEnabled() && !FunctionName.IsNone() && FindObjectFast<UEdGraph>(T, FunctionName))
+                // The compiler makes a transient graph with the name of the event. It refuses the event when another graph has this name.
+                const FName FunctionName = Incoming->GetFunctionName();
+                const UEdGraph* const Taken = FunctionName.IsNone() ? nullptr : FindObjectFast<UEdGraph>(T, FunctionName);
+                if (Incoming->IsNodeEnabled() && Taken && !Taken->HasAnyFlags(RF_Transient))
                     return FString::Printf(TEXT("error: The target already has a graph named '%s', and an event of the source needs this name. Nothing changed."), *FunctionName.ToString());
                 for (UEdGraph* Page : T->UbergraphPages) if (Page)
                     for (UEdGraphNode* Existing : Page->Nodes)
