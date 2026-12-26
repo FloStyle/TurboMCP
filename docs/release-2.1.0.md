@@ -78,7 +78,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - `EditTurboMCPFunctionRename` updates RepNotify variables and the local variables of child overrides. It lists text that names the function, for example in a timer node.
 - `PreviewTurboMCPLocalVars` and `EditTurboMCPLocalVars` refuse an empty graph name and list the functions.
 - One undo restores a function that `EditTurboMCPFunctionRemove` removed.
-- `EditTurboMCPFunctionRemove` refuses when nodes, variables, bindings or other Blueprints use the function, and it names each use. Set `AcceptCallers` to true to remove the function and keep the broken uses. An override in a child Blueprint always refuses.
+- `EditTurboMCPFunctionRemove` refuses when nodes, variables, bindings or other Blueprints use the function, and it names each use. Set `AcceptCallers` to true to remove the function and keep the broken uses. An override in a child Blueprint always refuses. Above 4096 referencing packages, the answer says that the search is not complete.
 
 ### Undo and failed edits
 
@@ -128,6 +128,8 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - After a type change, the preview and the edit of struct fields name each loaded asset that loses a stored value. They also name the packages that were not read.
 - One undo of a struct field edit also restores the defaults that other structs store. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit.
 - A struct edit that only moves a field to its present place answers `unchanged`.
+- A String or Text field cannot become a Name while a loaded asset has more than 896 characters in it. The refusal names each asset. Look for such texts in unloaded assets and in Make Struct nodes before the edit.
+- After a struct edit, do not save a loaded DataTable that holds this struct in an instanced struct cell. Reload the table from disk. This is a limit of the engine.
 - A vector, rotator, transform or color default with a member that is not a number is refused. In 2.0.0 the member became 0.
 - FunctionRename and FunctionFlags refuse a function that a child Blueprint implements as an event. The refusal names the node.
 - VarsAdd, FunctionAdd, DispatcherAdd, MergeMembers and GraphTransfer refuse a name that a loaded child Blueprint already uses. Before, the engine renamed the member of the child, and the answer did not say it. Child Blueprints that are not loaded are not checked.
