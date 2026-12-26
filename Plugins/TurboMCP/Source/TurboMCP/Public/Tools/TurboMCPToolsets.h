@@ -889,7 +889,7 @@ public:
     /**
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
-     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
+     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. A target variable with a type that does not compile with a copied node refuses with both types. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
      * Preview only: may load assets but does not edit them. An unchanged response means no work is needed.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -929,7 +929,7 @@ public:
      * @param Asset Required destination Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Parent Required existing designer panel name from ReadTurboMCPWidgetTree, such as CardList. Empty does not select or create a root. Named-slot insertion is not supported.
      * @param WidgetClass Required compiled Widget Blueprint path/name, such as /Game/UI/WBP_Card, or concrete native class path such as /Script/UMG.TextBlock. Dirty source Blueprints must be compiled first.
-     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class.
+     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class. When the widget is a variable, a name that a member of a loaded child Blueprint has is refused.
      * @param SlotFieldsJSON Optional, default empty for class defaults. JSON object of parent-slot field paths to Unreal property text, at most 32 fields. Example for an overlay: {"HorizontalAlignment":"HAlign_Fill","VerticalAlignment":"VAlign_Fill","Padding":"(Left=0,Top=0,Right=0,Bottom=0)"}. Box slots also take Size, for example "(Value=1,SizeRule=Fill)". Canvas slots take LayoutData, LayoutData.Offsets, LayoutData.Anchors, LayoutData.Alignment, bAutoSize and ZOrder. Grid slots take Row, Column, RowSpan, ColumnSpan, Layer and Nudge. Names are case-sensitive; an unknown field refuses and lists the fields of the slot class. Value fields only; set references with EditTurboMCPWidgetProperty.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -968,7 +968,7 @@ public:
      * @param SourceWidget Required exact designer object name, such as PurchasePanel. Use the widget-tree reader; this is not displayed text or a runtime PIE path.
      * @param TargetAsset Required different target Blueprint asset path or unambiguous name. Its parent class must equal or derive from the source parent class.
      * @param Parent Required string naming an existing target panel, such as RootCanvas. Pass an empty string only when the target widget tree is empty. A panel must have room; its class must match the source parent class when preserving the root slot.
-     * @param AutoRename Optional, default false. Rename colliding copied widgets with _Copy, _Copy2, etc.; preview/edit list every mapping. The source and existing target widgets are untouched. Explicit navigation inside the subtree is remapped; outside navigation refuses. Graphs, animations and custom string references are not migrated. Edit recalculates names, so inspect its returned mapping.
+     * @param AutoRename Optional, default false. Rename colliding copied widgets with _Copy, _Copy2, etc.; preview/edit list every mapping. The source and existing target widgets are untouched. Explicit navigation inside the subtree is remapped; outside navigation refuses. Graphs, animations and custom string references are not migrated. Edit recalculates names, so inspect its returned mapping. A copied variable with the name of a member of a loaded child Blueprint refuses.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
      */
@@ -1003,7 +1003,7 @@ public:
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
      * @param Function Required owned function graph name, for example CalculatePurchase, including implemented interface functions. Matching is case-insensitive and must be unique. Event graphs and inherited functions are not accepted.
-     * @param Name Required identifier starting with a letter or underscore and containing only letters, digits or underscores. Must not conflict with parameters or members; None is reserved.
+     * @param Name Required identifier starting with a letter or underscore and containing only letters, digits or underscores. Must not conflict with parameters or members; None is reserved. A name that a variable of a loaded direct child Blueprint has is refused.
      * @param Type Required shared Blueprint type syntax, for example int, float, vector, or object</Script/Engine.Actor>. For structs, pass the plain object path, for example /Script/CoreUObject.Vector or /Game/Types/ST_Item.ST_Item; do not add a struct: prefix. The struct must support Blueprint variables.
      * @param Default Pass an empty string for the Unreal type default. Otherwise provide a schema-valid scalar/struct literal, for example 7 for int. Explicit object/class/container defaults refuse; assign them in graph logic.
      *
@@ -1065,7 +1065,7 @@ public:
      * @param Asset Blueprint asset path or unique name; prefer a full path.
      * @param Function Exact owned function graph name.
      * @param Name Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
-     * @param NewName New identifier; collisions with function parameters or locals refuse.
+     * @param NewName New identifier; collisions with function parameters or locals refuse. A name that a variable of a loaded direct child Blueprint has is refused.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPLocalVariableRename(const FString& Asset, const FString& Function, const FString& Name, const FString& NewName);
@@ -1076,7 +1076,7 @@ public:
 	 * Existing implementations are reported; edit will return unchanged without creating a duplicate. Preview is not a reservation; edit checks again.
 	 * Edit creates only the override entry, not its behavior, and reports its exact node ID and graph. Connect the body, inspect parent-call requirements and tidy affected nodes before compiling.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty is refused.
-	 * @param FunctionOrEvent Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default.
+	 * @param FunctionOrEvent Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default. A function whose name a member or an override of a loaded child Blueprint has is refused, because Unreal would rename it.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPOverrideAdd(
@@ -1127,7 +1127,7 @@ public:
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
      * @param Asset Required Blueprint asset path or unique asset name, for example /Game/Blueprints/BP_Player; surrounding whitespace is trimmed and empty is refused. Prefer a full path to avoid ambiguity.
      * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. An empty name is refused, and the answer lists the function graphs.
-     * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit.
+     * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Collisions include a variable of a loaded direct child Blueprint. Use the same mapping for preview and edit.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString PreviewTurboMCPLocalVars(const FString& Asset, const FString& GraphName, const FString& Names = TEXT("{}"));
@@ -1624,7 +1624,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * @param Asset Required Blueprint path or unique name, for example /Game/BP_Menu.
      * @param GraphName Required exact source graph name from the reader.
      * @param NodeIds Required selected reader node IDs. Entry/event/result, latent calls, local captures, macros and unsupported boundary pins refuse. Include all contents of a selected comment.
-     * @param MemberName Required unused valid function name, for example FormatLabel.
+     * @param MemberName Required unused valid function name, for example FormatLabel. A name that a loaded child Blueprint uses is refused.
      * @param MemberKind Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1863,7 +1863,7 @@ public:
     /**
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
-     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
+     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. A target variable with a type that does not compile with a copied node refuses with both types. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
      * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -1891,7 +1891,7 @@ public:
      * @param SourceWidget Required exact designer object name, such as PurchasePanel. Use the widget-tree reader; this is not displayed text or a runtime PIE path.
      * @param TargetAsset Required different target Blueprint asset path or unambiguous name. Its parent class must equal or derive from the source parent class.
      * @param Parent Required string naming an existing target panel, such as RootCanvas. Pass an empty string only when the target widget tree is empty. A panel must have room; its class must match the source parent class when preserving the root slot.
-     * @param AutoRename Optional, default false. Rename colliding copied widgets with _Copy, _Copy2, etc.; preview/edit list every mapping. The source and existing target widgets are untouched. Explicit navigation inside the subtree is remapped; outside navigation refuses. Graphs, animations and custom string references are not migrated. Edit recalculates names, so inspect its returned mapping.
+     * @param AutoRename Optional, default false. Rename colliding copied widgets with _Copy, _Copy2, etc.; preview/edit list every mapping. The source and existing target widgets are untouched. Explicit navigation inside the subtree is remapped; outside navigation refuses. Graphs, animations and custom string references are not migrated. Edit recalculates names, so inspect its returned mapping. A copied variable with the name of a member of a loaded child Blueprint refuses.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
      */
@@ -1926,7 +1926,7 @@ public:
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
      * @param Function Required owned function graph name, for example CalculatePurchase, including implemented interface functions. Matching is case-insensitive and must be unique. Event graphs and inherited functions are not accepted.
-     * @param Name Required identifier starting with a letter or underscore and containing only letters, digits or underscores. Must not conflict with parameters or members; None is reserved.
+     * @param Name Required identifier starting with a letter or underscore and containing only letters, digits or underscores. Must not conflict with parameters or members; None is reserved. A name that a variable of a loaded direct child Blueprint has is refused.
      * @param Type Required shared Blueprint type syntax, for example int, float, vector, or object</Script/Engine.Actor>. For structs, pass the plain object path, for example /Script/CoreUObject.Vector or /Game/Types/ST_Item.ST_Item; do not add a struct: prefix. The struct must support Blueprint variables.
      * @param Default Pass an empty string for the Unreal type default. Otherwise provide a schema-valid scalar/struct literal, for example 7 for int. Explicit object/class/container defaults refuse; assign them in graph logic.
      *
@@ -2029,7 +2029,7 @@ public:
      * @param Asset Blueprint asset path or unique name; prefer a full path.
      * @param Function Exact owned function graph name.
      * @param Name Current local declaration name; letter case is ignored. Two locals that differ only in letter case refuse with their names.
-     * @param NewName New identifier; collisions with function parameters or locals refuse.
+     * @param NewName New identifier; collisions with function parameters or locals refuse. A name that a variable of a loaded direct child Blueprint has is refused.
      * @param Confirm Copy the confirm token from the latest preview. Stale tokens refuse without edits.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2061,7 +2061,7 @@ public:
      * @param Asset Required destination Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Parent Required existing designer panel name from ReadTurboMCPWidgetTree, such as CardList. Empty does not select or create a root. Named-slot insertion is not supported.
      * @param WidgetClass Required compiled Widget Blueprint path/name, such as /Game/UI/WBP_Card, or concrete native class path such as /Script/UMG.TextBlock. Dirty source Blueprints must be compiled first.
-     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class.
+     * @param Name Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Example: NewCard. Duplicate names refuse rather than adding a numbered copy. The name of a C++ BindWidget property is accepted when WidgetClass is a child of the property class. When the widget is a variable, a name that a member of a loaded child Blueprint has is refused.
      * @param SlotFieldsJSON Optional, default empty for class defaults. JSON object of parent-slot field paths to Unreal property text, at most 32 fields. Example for an overlay: {"HorizontalAlignment":"HAlign_Fill","VerticalAlignment":"VAlign_Fill","Padding":"(Left=0,Top=0,Right=0,Bottom=0)"}. Box slots also take Size, for example "(Value=1,SizeRule=Fill)". Canvas slots take LayoutData, LayoutData.Offsets, LayoutData.Anchors, LayoutData.Alignment, bAutoSize and ZOrder. Grid slots take Row, Column, RowSpan, ColumnSpan, Layer and Nudge. Names are case-sensitive; an unknown field refuses and lists the fields of the slot class. Value fields only; set references with EditTurboMCPWidgetProperty.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -2092,7 +2092,7 @@ public:
      * Refreshes graph/designer references handled by Unreal, including bindings, animation names and navigation. Arbitrary string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. No full compile or save is requested; inspect and compile before saving.
      * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Widget Required existing designer object name from ReadTurboMCPWidgetTree, not display text or a PIE instance path. Matching ignores case.
-     * @param NewName Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. The name of a C++ BindWidget property is accepted when the widget has the class of the property. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton.
+     * @param NewName Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. The name of a C++ BindWidget property is accepted when the widget has the class of the property. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton. A name that a loaded child Blueprint uses is refused.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetRename(const FString& Asset, const FString& Widget, const FString& NewName);
@@ -2105,7 +2105,7 @@ public:
 	 * Review the result, then use EditTurboMCPCompile and EditTurboMCPSave as needed.
 	 * @param Asset Required Widget Blueprint name or package/object path, for example /Game/UI/WBP_Menu; empty is refused.
 	 * @param Widgets Required widget names separated by commas or pipes, for example TitleText,BodyText; whitespace is trimmed, duplicates are ignored, and empty never means all widgets.
-	 * @param bIsVariable Required boolean: true exposes the named widgets as variables; false removes that flag. No default is assumed.
+	 * @param bIsVariable Required boolean: true exposes the named widgets as variables; false removes that flag. No default is assumed. true refuses when a member of a loaded child Blueprint has the name of a widget.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPWidgetsAsVars(
@@ -2118,7 +2118,7 @@ public:
 	 * Existing implementations return unchanged without creating a duplicate. Preview is not a reservation; edit checks again.
 	 * Creates only the override entry, not its behavior. Event results include the exact node ID and graph. Connect the body, inspect parent-call requirements and tidy affected nodes before compiling.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty is refused.
-	 * @param FunctionOrEvent Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default.
+	 * @param FunctionOrEvent Required reflected name from ReadTurboMCPOverrides, for example ReceiveActorOnClicked; case-insensitive with surrounding whitespace trimmed. Empty or unavailable names are refused; no default. A function whose name a member or an override of a loaded child Blueprint has is refused, because Unreal would rename it.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPOverrideAdd(
@@ -2171,7 +2171,7 @@ public:
      * Add or replace a single-cast designer binding after checking the reflected function signature and property purity. One undo step; no full compile or save.
      * Invalid targets leave existing bindings intact. Identical requests return unchanged. Multicast events require graph binding tools instead.
      * @param Asset Existing Widget Blueprint path or unique name, for example /Game/UI/WBP_Menu.
-     * @param Widget Existing widget name from ReadTurboMCPWidgetTree; matching ignores case.
+     * @param Widget Existing widget name from ReadTurboMCPWidgetTree; matching ignores case. A binding makes the widget a variable, so a widget with the name of a member of a loaded child Blueprint refuses.
      * @param Property Bindable property or single-cast delegate, for example Text or TextDelegate. Property aliases normalize to Text. Multicast OnClicked is refused.
      * @param Function Existing reflected function, for example GetPurchaseText. Property getters must be pure or const and signature-compatible. Empty selects WidgetName_OnPropertyName but does not create that function. Compile first if reflection is stale.
      */
@@ -2279,7 +2279,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * Pure-node classification is not proof of deterministic behavior or equivalent execution.
      * @param Asset Required Blueprint asset path or unique asset name, for example /Game/Blueprints/BP_Player; surrounding whitespace is trimmed and empty is refused. Prefer a full path to avoid ambiguity.
      * @param GraphName Function graph name, matched without case sensitivity after trimming whitespace; event graphs are refused. An empty name is refused, and the answer lists the function graphs.
-     * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Use the same mapping for preview and edit.
+     * @param Names JSON object mapping exact output IDs from the local-variable preview to meaningful local names, for example {"<exact output ID>":"Subtotal"}. A nonempty map selects only its exact output IDs. Default {} preserves automatic selection of reviewed entry-stable arithmetic; input-array counts and loop values always require explicit selection. Unknown IDs, invalid names and name collisions are refused. Collisions include a variable of a loaded direct child Blueprint. Use the same mapping for preview and edit.
      */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPLocalVars(const FString& Asset, const FString& GraphName, const FString& Names = TEXT("{}"));
@@ -2720,7 +2720,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * @param Asset Required Blueprint path or unique name, for example /Game/BP_Menu.
      * @param GraphName Required exact source graph name from the reader.
      * @param NodeIds Required selected reader node IDs. Entry/event/result, latent calls, local captures, macros and unsupported boundary pins refuse. Include all contents of a selected comment.
-     * @param MemberName Required unused valid function name, for example FormatLabel.
+     * @param MemberName Required unused valid function name, for example FormatLabel. A name that a loaded child Blueprint uses is refused.
      * @param MemberKind Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))

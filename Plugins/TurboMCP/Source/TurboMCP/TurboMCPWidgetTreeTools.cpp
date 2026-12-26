@@ -14,6 +14,7 @@
 #include "TurboMCPWidgetTreeSync.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPRollback.h"
@@ -168,6 +169,9 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     if (IsTreeNameUsed(Blueprint->WidgetTree, FName(*Name)) || (!BindWidget && Validator.IsValid(Name) != EValidatorResult::Ok))
         return TEXT("error: NewName conflicts with an existing widget, Blueprint member or reserved name. Choose an unused identifier. Nothing changed.");
     if (BindWidget && !Target->IsA(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Target->GetClass());
+    // The engine renames the members of a child here also when the widget is not a variable. A child inherits a BindWidget name.
+    if (!BindWidget)
+        if (const FString Refusal = FTurboMCPChildNames::Refusal(*Blueprint, {FName(*Name)}); !Refusal.IsEmpty()) return Refusal;
     // The stock operation updates designer bindings, navigation, desired focus and graph references, and
     // requests the structural refresh. Its transaction nests in this one, so one undo reverts everything.
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "WidgetRename", "Rename designer widget"), nullptr);
@@ -186,7 +190,7 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetRename(
     }
     if (!bRenamed || Target->GetFName() != FName(*Name))
         return FString::Printf(TEXT("error: Unreal did not confirm the requested rename from %s to %s. Current widget name: %s. Inspect the tree before retrying; no save was requested."), *OldName, *Name, *Target->GetName());
-    return FString::Printf(TEXT("edited: Renamed widget %s to %s in %s using Unreal's editor rename operation. Graph and designer references handled by Unreal were refreshed. Dynamic string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. Compile and inspect references before saving; no full compile or save was requested."), *OldName, *Target->GetName(), *Resolved.ObjectPath);
+    return FString::Printf(TEXT("edited: Renamed widget %s to %s in %s using Unreal's editor rename operation. Graph and designer references handled by Unreal were refreshed. Dynamic string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. Compile and inspect references before saving; no full compile or save was requested."), *OldName, *Target->GetName(), *Resolved.ObjectPath) + (BindWidget ? TEXT("") : FTurboMCPChildNames::Limit());
 }
 
 namespace
@@ -367,6 +371,9 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     if (!Class || !Class->IsChildOf(UWidget::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
         return TEXT("error: WidgetClass must be a concrete, current widget class. Nothing changed.");
     if (BindWidget && !Class->IsChildOf(BindWidget->PropertyClass)) return RefuseBindWidgetClass(BindWidget, Class);
+    const bool bNewVariable = !BindWidget && Class->GetDefaultObject<UWidget>()->bIsVariable;
+    if (bNewVariable)
+        if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*Blueprint, {FName(*NewName)}, FTurboMCPChildNames::ECause::Widget); !Refusal.IsEmpty()) return Refusal;
     // Traverse class ancestry and designer dependencies before constructing anything.
     // This also catches an indirect dependency back to the destination Blueprint.
     TArray<UClass*> Pending { Class };
@@ -451,7 +458,8 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     else
         SlotResult = TEXT("\nClass defaults and default slot layout were used.");
     return TEXT("edited: Added one widget.\n") + Details + SlotResult + TEXT("\nslot after add:\n") + DescribeSlotFields(NewSlot)
-        + TEXT("\nOne undo removes the widget and its slot values. Structural refresh requested; loaded dependent Blueprints may be affected. Native constructors and palette hooks may run. No full compile or save was requested. Read the tree and compile before saving. Change slot fields later with EditTurboMCPWidgetProperty, Target=slot.");
+        + TEXT("\nOne undo removes the widget and its slot values. Structural refresh requested; loaded dependent Blueprints may be affected. Native constructors and palette hooks may run. No full compile or save was requested. Read the tree and compile before saving. Change slot fields later with EditTurboMCPWidgetProperty, Target=slot.")
+        + (bNewVariable ? FTurboMCPChildNames::Limit() : TEXT(""));
 }
 }
 

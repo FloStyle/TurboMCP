@@ -11,6 +11,7 @@
 
 #include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPNodeId.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -1195,6 +1196,12 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
         OutPlan.Refusals.Add(TEXT("The proposed function name is invalid or conflicts with an existing member."));
         return true;
     }
+    if (const auto Conflicts = FTurboMCPChildNames::FindConflicts(*Blueprint, {FName(*InMemberName)}); !Conflicts.IsEmpty())
+    {
+        for (const auto& Conflict : Conflicts)
+            OutPlan.Refusals.Add(FString::Printf(TEXT("The child Blueprint '%s' already uses the name '%s'. Unreal would rename the member of the child or make it an override. Use another name, or rename the member of the child first."), *Conflict.Value->GetPathName(), *InMemberName));
+        return true;
+    }
 
 	TArray<UEdGraphNode*> Selected;
 	if (!CollectSelected(Graph, InNodeKeys, Selected, OutPlan.Refusals))
@@ -1588,6 +1595,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     for (const FString& Warning:Plan.Warnings) Report+=TEXT("\nwarning: ")+Warning;
     // The position does not change the behavior, so it is no reason to refuse the collapse.
     if (!Placed) Report+=TEXT("\nwarning: the area of the selection has no clear position for the replacement call, so the call overlaps another node. Move it, or tidy the graph.");
+    Report+=FTurboMCPChildNames::Limit();
     return true;
 }
 }

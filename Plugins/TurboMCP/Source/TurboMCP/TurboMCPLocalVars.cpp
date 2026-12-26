@@ -46,6 +46,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPNodeId.h"
 
 namespace
@@ -705,6 +706,11 @@ bool FTurboMCPLocalVars::Plan(const FString& InAsset, const FString& InGraphName
             return false;
         }
         UsedNames.Add(Name);
+    }
+    if (const auto Changed = FTurboMCPChildNames::FindChanged(*Blueprint, UsedNames, FTurboMCPChildNames::ECause::Local); !Changed.IsEmpty())
+    {
+        OutError = FString::Printf(TEXT("The child Blueprint %s has a variable with the local name %s. Unreal would rename the variable of the child at its next compile. Choose another local name."), *Changed[0].Value->GetPathName(), *Changed[0].Key.ToString());
+        return false;
     }
     return true;
 }
