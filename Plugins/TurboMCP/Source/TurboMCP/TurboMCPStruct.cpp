@@ -279,41 +279,6 @@ namespace
 		return In.TrimStartAndEnd();
 	}
 
-	/**
-	 * Split on a separator, ignoring separators nested inside brackets.
-	 *
-	 * A `Map<String, Int>` carries a comma at depth 1, and splitting there would turn one field into two broken
-	 * ones. Depth is counted rather than pattern-matched, so any nesting works. This is the same rule
-	 * `TurboMCPVarsAdd.cpp:31-56` applies to the same class of input, restated here rather than shared, because the
-	 * original sits in an anonymous namespace and cannot be reached from this file.
-	 */
-	void SplitTopLevel(const FString& In, TCHAR InSeparator, TArray<FString>& Out)
-	{
-		Out.Reset();
-		int32 Depth = 0;
-		int32 Start = 0;
-		for (int32 Index = 0; Index < In.Len(); ++Index)
-		{
-			const TCHAR Character = In[Index];
-			if (Character == TEXT('<') || Character == TEXT('(')
-				|| Character == TEXT('[') || Character == TEXT('{'))
-			{
-				++Depth;
-			}
-			else if (Character == TEXT('>') || Character == TEXT(')')
-				|| Character == TEXT(']') || Character == TEXT('}'))
-			{
-				--Depth;
-			}
-			else if (Character == InSeparator && Depth == 0)
-			{
-				Out.Add(In.Mid(Start, Index - Start));
-				Start = Index + 1;
-			}
-		}
-		Out.Add(In.Mid(Start));
-	}
-
 	/** True when the string is usable as a display name for a struct field. */
 	bool IsValidFieldName(const FString& InName, FString& OutWhy)
 	{
@@ -487,7 +452,7 @@ namespace
 	void SplitItemsWithOptions(const FString& In, TArray<FString>& Out)
 	{
 		TArray<FString> Parts;
-		SplitTopLevel(In, TEXT(','), Parts);
+		FTurboMCPTypeParser::SplitTopLevel(In, TEXT(','), Parts);
 
 		Out.Reset();
 		for (const FString& Raw : Parts)
@@ -694,7 +659,7 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 		// The type is everything up to the first option. The options are named, so one can never be mistaken for
 		// part of the type, and an unknown one is refused rather than silently made part of the type text.
 		TArray<FString> Segments;
-		SplitTopLevel(Rest, TEXT(','), Segments);
+		FTurboMCPTypeParser::SplitTopLevel(Rest, TEXT(','), Segments);
 		// No type text contains '=', so a first segment with one is an option and the declaration names no type.
 		const bool bNamesType = !Segments[0].Contains(TEXT("="));
 		Field.TypeText = bNamesType ? Trim(Segments[0]) : FString();
@@ -1182,7 +1147,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		{
 			// The field name is the tail, up to any option.
 			TArray<FString> Segments;
-			SplitTopLevel(Tail, TEXT(','), Segments);
+			FTurboMCPTypeParser::SplitTopLevel(Tail, TEXT(','), Segments);
 			const FString FieldName = Trim(Segments.Num() > 0 ? Segments[0] : FString());
 			if (FieldName.IsEmpty())
 			{
@@ -1233,7 +1198,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		else if (HeadLower == TEXT("move"))
 		{
 			TArray<FString> Segments;
-			SplitTopLevel(Tail, TEXT(','), Segments);
+			FTurboMCPTypeParser::SplitTopLevel(Tail, TEXT(','), Segments);
 			Change.Field.Name = Trim(Segments.Num() > 0 ? Segments[0] : FString());
 			if (Change.Field.Name.IsEmpty())
 			{
