@@ -1,6 +1,6 @@
 # 2.1.0 release plan
 
-Status: in development on branch `dev/v2.1-fixes`. The release is not approved, and `release/status.json` says `not_ready`.
+Status: complete on branch `dev/v2.1-fixes`, and not merged. The release is not approved, and `release/status.json` says `not_ready`.
 
 [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Milestone 2.1.0](https://github.com/FloStyle/TurboMCP/milestone/3) | [2.0.0 record](release-2.0.0.md) | [Engine compatibility](engine-compatibility.md)
 
@@ -17,7 +17,7 @@ The only supported engine stays the Unreal Engine 5.9.0 source build of `engine.
 
 ## Scope
 
-The merge to `main` closes #4, #64 and #69. Each other issue stays open, because a part of its acceptance list is open.
+The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` closes #8 and #9. Each other issue stays open, because a part of its acceptance list is open.
 
 | Issue | Change | Main commits |
 | --- | --- | --- |
@@ -25,12 +25,12 @@ The merge to `main` closes #4, #64 and #69. Each other issue stays open, because
 | Optional parameters | Each parameter that the help calls optional has a default, because Unreal 5.9 requires a parameter without one. | `eab96b9c`, `f73cd3e1`, `5fa48501` |
 | [#4](https://github.com/FloStyle/TurboMCP/issues/4), [#5](https://github.com/FloStyle/TurboMCP/issues/5) | The 5.9.0 results of the PIE stop and of the native asset lookup are recorded and tested. | `e5ba0218`, `caf1b06d`, `7167d985` |
 | [#6](https://github.com/FloStyle/TurboMCP/issues/6), [#7](https://github.com/FloStyle/TurboMCP/issues/7) | Blocks tidy routes the cascade handoff wires, keeps fan-out wires clear of sibling boxes, reserves comment box space and proposes a local variable. The fix-backward preview lists the wires that the edit leaves. | `fb4af2ed`, `f44f9cfc`, `559e7652`, `81ead735`, `dcfbe060`, `64e193ed` |
-| [#8](https://github.com/FloStyle/TurboMCP/issues/8) | A console answer names each other live world that a process-wide change reaches. A two-client probe covers gamepad input. | `80af4e10`, `5cdc3a54`, `052cc5cf` |
-| [#9](https://github.com/FloStyle/TurboMCP/issues/9) | New tools: `PreviewTurboMCPWidgetClassReplace` and `EditTurboMCPWidgetClassReplace`. | `515cb041`, `ed0af166` |
+| [#8](https://github.com/FloStyle/TurboMCP/issues/8) | A console answer names each other live world that a process-wide change reaches. A two-client probe covers gamepad input. Input, captures and Slate text accept a player or a client as the target. | `80af4e10`, `5cdc3a54`, `052cc5cf` |
+| [#9](https://github.com/FloStyle/TurboMCP/issues/9) | New tools: `PreviewTurboMCPWidgetClassReplace` and `EditTurboMCPWidgetClassReplace`. The replacement keeps animations, named slots and the variable flag, and checks the bindings. | `515cb041`, `ed0af166` |
 | [#12](https://github.com/FloStyle/TurboMCP/issues/12) | Design record only, see [the saved index review](audit/nov13-03-saved-index-ue59.md). | `e5ba0218` |
-| [#33](https://github.com/FloStyle/TurboMCP/issues/33) | GraphPatch makes and breaks links between existing nodes. DataTable row operations run in the given order. | `98048400`, `812ef0e7`, `be52f5e1`, `4c553a33` |
+| [#33](https://github.com/FloStyle/TurboMCP/issues/33) | GraphPatch makes and breaks links between existing nodes. DataTable row operations run in the given order. Edits are one undo step, and a failed edit undoes itself. | `98048400`, `812ef0e7`, `be52f5e1`, `4c553a33` |
 | [#64](https://github.com/FloStyle/TurboMCP/issues/64) | One node ID rule and one member name rule for every graph tool, the tidy tools and the captures. | `567ad262`, `c1484d05`, `b2ebc810`, `a80e353d` |
-| [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. | `bc54baf1`, `0cec1bd0`, `96bcabfb`, `2231804d`, `9922dc94` |
+| [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. A capture restores the editor layout. | `bc54baf1`, `0cec1bd0`, `96bcabfb`, `2231804d`, `9922dc94` |
 | [#69](https://github.com/FloStyle/TurboMCP/issues/69) | The variable remove and rename scans no longer refuse a widely used Blueprint that has no reader. | `89a20491`, `040cdb69` |
 
 ## Defects of 2.0.0 that 2.1.0 corrects
@@ -171,16 +171,16 @@ The option `category=` of `EditTurboMCPStructNew` and `EditTurboMCPStructFields`
 
 ## Evidence
 
-The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-24, on commit `d27d8c0d` (plugin tree `ec142be6`) and engine commit `3eff67728f3a`. Later commits on the branch change documents only.
+The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-26, on commit `40b57710` (plugin tree `696b17ad`) and engine commit `3eff67728f3a`. The commit that adds this section changes documents only.
 
 | # | Item | Evidence |
 | --- | --- | --- |
-| E1 | Offline gate: `python Tools/validate.py`. | Pass, validation `b10be4ea`: 54 of 54 entries, with Windows PowerShell 5.1 as `pwsh`. |
-| E2 | Build on the pin: zero errors, zero warnings. | Pass, MSVC 14.50.35739. The build of the merged branch ran 179 actions. The builds of the two help fixes ran 4 actions each. Each build has zero errors and zero warnings. |
-| E3 | Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree. | Pass, matrix `4d8fecc0`: leg A MSVC 14.50, leg B MSVC 14.44.35229, leg C clang-cl 22.1.3, with 274 translation units each for B and C. Leg A was up to date (build `99adcbaf`). Each leg has zero errors and zero warnings. |
-| E5 | Engine suites: all 149 catalogued engine suites. | 148 pass, 1 is blocked by design. See [the engine suites](#engine-suites). |
-| E6 | The eight V1 gate suites in one request. | Pass, run `bb329799`: 8 of 8 at the first attempt on this tree. |
-| E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `bf02c42c`: 2 of 2. S7 did not run again. |
+| E1 | Offline gate: `python Tools/validate.py`. | Pass, validation `e50398bd`: 59 of 59 entries, with Windows PowerShell 5.1 as `pwsh`. |
+| E2 | Build on the pin: zero errors, zero warnings. | Pass, MSVC 14.50. Each engine run builds the plugin before its suites. |
+| E3 | Compiler gate: `python Tools/compile-matrix.py --full` on a clean tree. | Pass, matrix `b46a9831`: leg A MSVC 14.50, leg B MSVC 14.44.35229, leg C clang-cl 22.1.3. Each leg has zero errors and zero warnings. |
+| E5 | Engine suites: all 163 catalogued engine suites. | 161 pass, 2 are blocked. See [the engine suites](#engine-suites). |
+| E6 | The eight V1 gate suites in one request. | Pass, run `516804b3`: 8 of 8. |
+| E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `7ab0cd50`: 2 of 2. S7 did not run again. |
 | E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Pending: part of the release. |
 | E10 | Clean consumers on that exact archive. | Pending: part of the release. |
 | E11 | Owner approval in `release/status.json`. | Pending: part of the release. |
@@ -188,35 +188,35 @@ The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence)
 
 ### Engine suites
 
-The runs use the suite lists of [the eighth pass](audit/ue59-candidate.md#host-capture-fix-and-final-gate-2026-12-21-eighth-pass). The last list is split in two. test-capture-retention, test-optional-parameters and test-widget-class-replace are new.
-
 | Run | Suites | Result |
 | --- | --- | --- |
-| `acd085e2` | 38: test-agent-help to test-fixture-privacy-inventory | 38 passed |
-| `c2d3b3d6` | 36: test-data-asset-create to test-graph-tidy-scope | 36 passed |
-| `dba3eb11` | 36: test-input-entry to test-read-budget-floor | 36 passed |
-| `b252cb7b` | 14: test-refs to test-tool-text-inventory | 13 passed, test-tool-controls failed |
-| `41bb8928` | 1: test-tool-controls | 1 passed |
-| `8b0471d3` | 23: test-trace to test-widgets-as-vars | 22 passed, test-widget-persistence blocked (expected) |
-| `bf02c42c` | 2: test-host-capture, test-mcp-media-runtime | 2 passed |
+| `06380eeb` | 39: test-agent-help to test-editor-log-cost | 39 passed |
+| `76e9ea67` | 40: test-data-asset-create to test-kit-ta17-ta19 | 40 passed |
+| `4247e25d` | 38: test-input-entry to test-variable-dispatcher-refusal | 38 passed |
+| `a067a7a4` | 17: test-refs to test-mcp-agreement | 17 passed |
+| `44207527` | 27: test-capture-asset-layout to test-widgets-as-vars | 25 passed, test-widget-persistence blocked (expected), test-play-targets blocked |
+| `7ab0cd50` | 2: test-host-capture, test-mcp-media-runtime | 2 passed |
 
-test-tool-controls failed because the editor had no active window: `LookTurboMCPCapture` answered "no active top-level Slate window is available". This is the desktop focus fault of [the third pass](audit/ue59-candidate.md#order-dependencies-and-intermittent-results). The suite passed with no change in run `41bb8928`.
+Two suites are blocked, and no suite failed.
+
+- test-widget-persistence is blocked by design, as in 2.0.0.
+- test-play-targets needs a window of another process in the foreground, and the unattended desktop had none. A run of this suite alone gave the same result (`c73ecb8c`). Its other checks passed. The foreground check passed in run `57faf9e9`, with the same code of the focus guard.
 
 ### Defects that the gate found
 
+Earlier runs on this branch found these defects. The runs above are complete runs after the corrections.
+
 | Defect | Found by | Result |
 | --- | --- | --- |
-| The shortened help of `EditTurboMCPBatchEdit` lost the whole description of its parameter. | test-batch-sequence and test-batch-edit, run `43c9e85a` | Fixed in `aebd783a`. |
-| The name list of the Edit toolset (85 tools) needed two pages. | test-agent-help, run `43c9e85a` | Fixed in `aebd783a`: a page has at most 9000 characters. |
-| The shortened help of the graph tidy tools lost the limits that `Force` does not bypass. | test-scoped-tidy, run `bf51d278` | Fixed in `c2001acc`: these limits come first. |
-| test-vision-workflow refuses the network warnings of the engine during play. | Run `a5a43fbc`: the host `datarouter.ol.epicgames.com` did not resolve | Not a plugin defect. The suite passed in run `8b0471d3`. The suite is not changed. |
-
-The runs before `c2001acc` used other plugin trees. They are not evidence for this tree.
+| The help of BlueprintReparent no longer named the reinstancing. | test-graph-append, run `b46507b6` | Fixed in `9a066131`. |
+| test-read-budget-floor required a sentence that the review removed, because it was false. | Run `2f9237a7` | Test corrected in `fc561f42`. |
+| A new check of GraphTransfer refused an event after each compile of the target. | test-undo, run `92aff3bc` | Fixed in `e2656f8c`. |
+| test-graph-append expected a local rename to the name of a child variable. The tool now refuses it. | Run `92aff3bc` | Test corrected in `e2656f8c`. |
+| Seven warnings of clang-cl. | Compile matrix `cc614a46` | Fixed in `a78c3f85`. |
 
 ## Open items
 
-- test-tool-controls depends on the desktop focus, and test-vision-workflow depends on the network. Each can fail with no plugin defect.
-
+- test-tool-controls and test-play-targets depend on the desktop focus. They can fail or stay blocked with no plugin defect.
 - #6, #7: the owner has not accepted the layout of the full cascade by eye.
 - #8: each console effect is process-wide. No tool limits a console change to one client.
 - #9: the migration of entries and selection from a ListView to a DynamicEntryBox is not part of the class replacement.
