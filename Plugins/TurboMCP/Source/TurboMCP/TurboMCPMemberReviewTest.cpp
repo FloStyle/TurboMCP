@@ -158,6 +158,71 @@ bool FTurboMCPMemberChildEventTest::RunTest(const FString&)
     return true;
 }
 
+// A removal must name what it breaks before it changes a graph.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRemoveUsesTest, "TurboMCP.Members.FunctionRemoveUses",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
+    FFixture Fixture;
+    UBlueprint* Owner = Fixture.Make(TEXT("BP_RemoveOwner"));
+    if (!TestNotNull(TEXT("Owner"), Owner)) return false;
+    UEdGraph* Shared = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("Shared"));
+    UEdGraph* Alone = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("Alone"));
+    UEdGraph* OpenDoor = UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("OpenDoor"));
+    if (!TestTrue(TEXT("Owner compiles"), Shared && Alone && OpenDoor && Compiles(Owner))) return false;
+    auto Call = [Owner](UEdGraph* Graph, const TCHAR* Function)
+    {
+        return AddNode<UK2Node_CallFunction>(Graph, [&](UK2Node_CallFunction& Node) { Node.SetFromFunction(Owner->GeneratedClass->FindFunctionByName(Function)); });
+    };
+    Call(Alone, TEXT("Alone"));
+    UBlueprint* User = Fixture.Make(TEXT("BP_RemoveUser"));
+    UBlueprint* Child = Fixture.Make(TEXT("BP_RemoveChild"), Owner->GeneratedClass);
+    if (!TestNotNull(TEXT("User"), User) || !TestNotNull(TEXT("Child"), Child)) return false;
+    const UK2Node_CallFunction* Outside = Call(User->UbergraphPages[0], TEXT("Shared"));
+    AddNode<UK2Node_CallFunction>(Child->UbergraphPages[0], [](UK2Node_CallFunction& Node)
+        { Node.SetFromFunction(UKismetSystemLibrary::StaticClass()->FindFunctionByName(TEXT("K2_SetTimer"))); })
+        ->FindPinChecked(TEXT("FunctionName"))->DefaultValue = TEXT("Shared");
+    UK2Node_Event* Event = AddNode<UK2Node_Event>(Child->UbergraphPages[0], [Owner](UK2Node_Event& Node)
+        { Node.EventReference.SetExternalMember(TEXT("OpenDoor"), Owner->GeneratedClass); Node.bOverrideFunction = true; });
+    if (!TestTrue(TEXT("Child compiles"), Compiles(Child))) return false;
+    const FString Asset = Owner->GetPathName();
+    Owner->GetOutermost()->SetDirtyFlag(false);
+
+    const FString Refused = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared")); AddInfo(Refused);
+    TestTrue(TEXT("Callers refuse the removal"), Refused.StartsWith(TEXT("unchanged:")) && Refused.Contains(TEXT("AcceptCallers")));
+    TestTrue(TEXT("The refusal names the caller"), Refused.Contains(TEXT("call node: ") + Outside->GetPathName() + TEXT(" | ") + Outside->NodeGuid.ToString()));
+    TestTrue(TEXT("The refusal names the function name text"), Refused.Contains(TEXT("function name text: ") + Child->UbergraphPages[0]->GetPathName()));
+    TestTrue(TEXT("The refusal states what was not searched"), Refused.Contains(TEXT("were not searched")));
+    for (const bool bAccept : {false, true})
+    {
+        const FString Overridden = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), bAccept); AddInfo(Overridden);
+        TestTrue(TEXT("A child event always refuses the removal"), Overridden.StartsWith(TEXT("unchanged:")) && Overridden.Contains(Event->GetPathName()));
+    }
+    TestTrue(TEXT("A refusal keeps the functions"), Owner->FunctionGraphs.Contains(Shared) && Owner->FunctionGraphs.Contains(OpenDoor));
+    TestFalse(TEXT("A refusal keeps the package clean"), Owner->GetOutermost()->IsDirty());
+
+    const FString Accepted = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared"), true); AddInfo(Accepted);
+    TestTrue(TEXT("The accepted removal runs and names the caller"), Accepted.StartsWith(TEXT("changed:")) && Accepted.Contains(Outside->GetPathName()));
+    TestFalse(TEXT("The function is gone"), Owner->FunctionGraphs.Contains(Shared));
+    TestTrue(TEXT("One undo restores the function"), GEditor->UndoTransaction() && Owner->FunctionGraphs.Contains(Shared));
+    const FString Recursive = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Alone")); AddInfo(Recursive);
+    TestTrue(TEXT("A call in the function itself is not a caller"), Recursive.StartsWith(TEXT("changed:")) && Recursive.Contains(TEXT("broken uses found before the removal: 0")));
+
+    // A child override graph is refused in the parent. In the child, its removal leaves the function of the parent.
+    FBlueprintEditorUtils::RemoveNode(Child, Event, true);
+    UEdGraph* Override = FBlueprintEditorUtils::CreateNewGraph(Child, TEXT("OpenDoor"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+    FBlueprintEditorUtils::AddFunctionGraph<UClass>(Child, Override, false, Owner->GeneratedClass);
+    AddNode<UK2Node_CallFunction>(Child->UbergraphPages[0], [](UK2Node_CallFunction& Node) { Node.FunctionReference.SetSelfMember(TEXT("OpenDoor")); });
+    if (!TestTrue(TEXT("Child with an override graph compiles"), Compiles(Child))) return false;
+    TestTrue(TEXT("The override graph refuses the removal in the parent"),
+        UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), true).Contains(TEXT("override graph: ") + Override->GetPathName()));
+    const FString Inherited = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Child->GetPathName(), TEXT("OpenDoor")); AddInfo(Inherited);
+    TestTrue(TEXT("The override itself can go, because its callers use the parent"), Inherited.StartsWith(TEXT("changed:")) && Inherited.Contains(TEXT("parent class also has this function")));
+    TestTrue(TEXT("Child compiles after that"), Compiles(Child));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberDefaultsTest, "TurboMCP.Members.VariableDefaults",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberDefaultsTest::RunTest(const FString&)
