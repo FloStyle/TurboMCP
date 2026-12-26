@@ -29,6 +29,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "WidgetBlueprint.h"
 #include "Widgets/SNullWidget.h"
+#include "TurboMCPTestAssets.h"
 
 namespace
 {
@@ -171,6 +172,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCheckoutProviderTest, "TurboMCP.Source
 
 bool FTurboMCPCheckoutProviderTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	ISourceControlModule& Module = ISourceControlModule::Get();
 	const FName NoProvider(TEXT("None"));
 	// A selected provider can have a real server, so this test never replaces one.

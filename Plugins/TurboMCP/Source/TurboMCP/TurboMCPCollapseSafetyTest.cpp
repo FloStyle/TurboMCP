@@ -34,6 +34,7 @@
 #include "Misc/AutomationTest.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphStructure.h"
 #include "TurboMCPGraphText.h"
@@ -216,6 +217,7 @@ namespace
 			return nullptr;
 		}
 
+		FTurboMCPTestAssets TestAssets;
 		FAutomationTestBase& Test;
 		UPackage* Package = nullptr;
 		UBlueprint* Blueprint = nullptr;

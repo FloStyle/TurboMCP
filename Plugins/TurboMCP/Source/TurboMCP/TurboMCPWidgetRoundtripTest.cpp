@@ -16,6 +16,7 @@
 #include "TurboMCPGraphText.h"
 #include "TurboMCPGraphTextLex.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPWidgetTree.h"
 #include "TurboMCPWidgetTreeSync.h"
 #include "Components/Overlay.h"
@@ -122,7 +123,7 @@ namespace
 					bSkippedRooted = true;
 					return;
 				}
-				Object->MarkAsGarbage();
+				Object->ClearFlags(RF_Public | RF_Standalone);
 			};
 			TSet<UEdGraph*> RetiredGraphs;
 			auto RetireGraph = [&RetireObject, &RetiredGraphs](UEdGraph* Graph)
@@ -992,6 +993,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPWidgetRoundtripTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	// Exercise both reader formats on fractional and very small nonzero padding.
 	UWidgetBlueprint* PaddingBlueprint = NewObject<UWidgetBlueprint>(GetTransientPackage());
 	PaddingBlueprint->WidgetTree = NewObject<UWidgetTree>(PaddingBlueprint);
@@ -1025,7 +1027,6 @@ bool FTurboMCPWidgetRoundtripTest::RunTest(const FString& Parameters)
 		const FString PaddingText = TurboMCPWidgetTreeText::Render(PaddingTree);
 		TestTrue(TEXT("hierarchy reader preserves the same padding values"), bZero ? !PaddingText.Contains(TEXT("padding=")) : PaddingText.Contains(TEXT("padding=") + Entry->Padding));
 	}
-	PaddingBlueprint->MarkAsGarbage();
 
 	FFixture Fixture;
 	FScopedFixtureCleanup Cleanup(Fixture);

@@ -21,6 +21,7 @@
 #include "HAL/FileManager.h"
 #include "TurboMCPGraphSwapCall.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -31,6 +32,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCallSwapWorkflowTest,
 
 bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/CallSwap_") + Suffix));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
@@ -42,8 +44,6 @@ bool FTurboMCPCallSwapWorkflowTest::RunTest(const FString& Parameters)
         const FString Folder = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TurboMCP/Workflow"), Suffix);
         IFileManager::Get().MakeDirectory(*Folder, true);
         FFileHelper::SaveStringToFile(Transcript, *FPaths::Combine(Folder, TEXT("call-swap-review.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-        BP->ClearFlags(RF_Public | RF_Standalone); BP->MarkAsGarbage();
-        Package->SetDirtyFlag(false); Package->MarkAsGarbage(); // Only this disposable package.
     };
     auto Record = [&](const TCHAR* Tool, const FString& Text)
     { Transcript += FString::Printf(TEXT("\n=== %s ===\n%s\n"), Tool, *Text); return Text; };

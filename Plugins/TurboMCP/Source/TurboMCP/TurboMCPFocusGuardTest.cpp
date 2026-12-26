@@ -9,8 +9,7 @@
 #include <windows.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 
-// The guard must look for a window again after it lost the remembered one. A removed guard has none, the same
-// as a guard whose window was closed.
+// The guard must forget a closed window and look for another one.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFocusGuardTest, "TurboMCP.Workflow.FocusGuard", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPFocusGuardTest::RunTest(const FString&)
 {
@@ -24,21 +23,31 @@ bool FTurboMCPFocusGuardTest::RunTest(const FString&)
 	for (int32 Round = 0; Round < 2; ++Round)
 	{
 		FTurboMCPFocusGuard::Remove();
-		TestFalse(TEXT("A removed guard remembers no window"), FTurboMCPFocusGuard::HasRememberedWindow());
+		TestNull(TEXT("A removed guard remembers no window"), FTurboMCPFocusGuard::RememberedWindowForTest());
 		FTurboMCPFocusGuard::Install();
+		const HWND Closed = ::CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+		if (!TestTrue(TEXT("The test window opens and closes"), Closed != nullptr && ::DestroyWindow(Closed) && !::IsWindow(Closed)))
+		{
+			return false;
+		}
+		FTurboMCPFocusGuard::RememberedWindowForTest() = Closed;
 		DWORD Owner = 0;
 		const HWND Foreground = ::GetForegroundWindow();
 		if (Foreground != nullptr) ::GetWindowThreadProcessId(Foreground, &Owner);
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Broadcast(true);
+		TestTrue(TEXT("The guard forgets a closed window"), FTurboMCPFocusGuard::RememberedWindowForTest() != Closed);
 		if (Owner != 0 && Owner != ::GetCurrentProcessId())
 		{
-			TestTrue(FString::Printf(TEXT("Installation %d remembers the window of the other process"), Round + 1), FTurboMCPFocusGuard::HasRememberedWindow());
+			TestTrue(FString::Printf(TEXT("Installation %d remembers the window of the other process"), Round + 1), FTurboMCPFocusGuard::RememberedWindowForTest() != nullptr);
 			++Compared;
 		}
 	}
 	if (!bWasActive) FTurboMCPFocusGuard::Remove();
-	// The operating system decides which window has the foreground, so the evidence says what was measured.
-	AddInfo(FString::Printf(TEXT("focus guard rounds with a foreign foreground window: %d of 2"), Compared));
+	// The operating system decides which window has the foreground. The suite reports this warning as blocked.
+	if (Compared == 0)
+	{
+		AddWarning(TEXT("No window of another process has the foreground, so the search for a window is not proven."));
+	}
 	return true;
 }
 #endif

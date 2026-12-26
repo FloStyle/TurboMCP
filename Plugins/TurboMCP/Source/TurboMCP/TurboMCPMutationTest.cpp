@@ -35,6 +35,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPRollback.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -131,6 +132,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPMutationSharedContractTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	UTransBuffer* Buffer = GEditor != nullptr ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
 	if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)
 		|| !TestFalse(TEXT("The editor is idle"), Buffer->IsActive() || GEditor->IsPlaySessionInProgress()))
@@ -147,14 +149,6 @@ bool FTurboMCPMutationSharedContractTest::RunTest(const FString& Parameters)
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPMutationTest"));
 	if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
 	FAssetRegistryModule::AssetCreated(Blueprint);
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
-	};
 	UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("ContractGraph"), RF_Transactional);
 	Graph->Schema = UEdGraphSchema_K2::StaticClass();
 	Blueprint->UbergraphPages.Add(Graph);

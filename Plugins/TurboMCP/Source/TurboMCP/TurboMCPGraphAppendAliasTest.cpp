@@ -18,6 +18,7 @@
 #include "BlueprintActionDatabase.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "K2Node_Self.h"
 #include "K2Node_PromotableOperator.h"
 
@@ -52,9 +53,9 @@
  * `Graph->Nodes`. The same text linked a different node after the same block was inserted in a different
  * order, and nothing refused.
  *
- * WHAT THIS TEST DOES: it builds disposable Blueprints and graphs IN MEMORY, never saves them and never calls
- * `Apply`, forces the GUIDs so the collision is deterministic, and calls the production
- * `FTurboMCPGraphAppend::Plan`. The fixture is resolved through the same asset resolver a tool call uses, by
+ * WHAT THIS TEST DOES: it builds disposable Blueprints and graphs IN MEMORY and never saves them, forces the
+ * GUIDs so the collision is deterministic, and calls the production `FTurboMCPGraphAppend::Plan` and the edit
+ * tools. The fixture is resolved through the same asset resolver a tool call uses, by
  * its full object path, so the in-memory Blueprint must be addressable exactly like a loaded asset.
  *
  * WHY AN IN-MEMORY FIXTURE: a saved collision asset would be a committed binary and a fixture generator;
@@ -63,10 +64,8 @@
  * cannot collide, the package and Blueprint are marked transient, and a scoped cleanup retires only the
  * fixture's own objects on every return. The package is never added to the asset registry or saved.
  *
- * WHAT IT DOES NOT PROVE: the MCP tool text (`unchanged:`), `Apply`, compilation, saving, or a reopened
- * editor. Those are editor acceptance steps for the integrator, not claims of this file, and the test
- * records the dirty flag rather than asserting it is untouched because `Plan` builds and removes probe
- * nodes through the engine's own spawner.
+ * WHAT IT DOES NOT PROVE: saving, or a reopened editor. The test records the dirty flag of a plan and does not
+ * check it, because `Plan` builds and removes probe nodes through the engine's own spawner.
  */
 
 namespace
@@ -106,60 +105,6 @@ namespace
 		UK2Node_CallFunction* ReverseB = nullptr;
 		UK2Node_CallFunction* UniqueNode = nullptr;
 		FString AssetPath;
-	};
-
-	/**
-	 * Retires only this fixture's objects, on every return path.
-	 *
-	 * The package keeps its /Game name so the resolver can address a loaded object by it, and it is marked
-	 * transient so the editor never treats it as a save candidate. `MarkAsGarbage` is the engine's package
-	 * cleanup pattern; no global collection is requested, and `IsRooted` guards the engine's own check.
-	 */
-	struct FScopedFixtureCleanup
-	{
-		explicit FScopedFixtureCleanup(FFixture& InFixture) : Fixture(InFixture) {}
-
-		~FScopedFixtureCleanup()
-		{
-			auto Retire = [](UObject* Object)
-			{
-				if (Object != nullptr && !Object->IsRooted())
-				{
-					Object->MarkAsGarbage();
-				}
-			};
-
-			auto RetireGraph = [&Retire](UEdGraph* Graph)
-			{
-				if (Graph == nullptr)
-				{
-					return;
-				}
-				for (UEdGraphNode* Node : Graph->Nodes)
-				{
-					Retire(Node);
-				}
-				Retire(Graph);
-			};
-
-			if (Fixture.Blueprint != nullptr)
-			{
-				Retire(Fixture.Blueprint->GeneratedClass.Get());
-				Retire(Fixture.Blueprint->SkeletonGeneratedClass.Get());
-				Retire(Fixture.Blueprint);
-			}
-			RetireGraph(Fixture.Forward);
-			RetireGraph(Fixture.Reverse);
-			RetireGraph(Fixture.Unique);
-			RetireGraph(Fixture.Returns);
-			if (Fixture.Package != nullptr)
-			{
-				Fixture.Package->SetDirtyFlag(false);
-				Retire(Fixture.Package);
-			}
-		}
-
-		FFixture& Fixture;
 	};
 
 	struct FPlanResult
@@ -480,6 +425,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
     // NOV04-40: create a real library without copying another Blueprint.
     const FString LibraryPackage = TEXT("/Game/Tests/LibraryCreate_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString LibraryName = LibraryPackage.Mid(LibraryPackage.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromEnd) + 1);
@@ -557,7 +503,6 @@ bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
 
 	FFixture Fixture;
 	// CLEANUP IS SCOPED, NOT A SUCCESS-ONLY TAIL: every return below, including a partial fixture, runs it.
-	FScopedFixtureCleanup Cleanup(Fixture);
 	FString FixtureError;
 	if (!BuildFixture(Fixture, FixtureError))
 	{

@@ -15,6 +15,7 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "UObject/Package.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "TurboMCPTestAssets.h"
 
 namespace
 {
@@ -76,6 +77,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCaptureAssetLayoutTest, "TurboMCP.Capt
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCaptureAssetLayoutTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
     if (!TestNotNull(TEXT("Asset editor subsystem"), AssetEditors) || !TestTrue(TEXT("Slate"), FSlateApplication::IsInitialized())) return false;
     UMaterial* Front = MakeMaterial(TEXT("M_Front"), 400);

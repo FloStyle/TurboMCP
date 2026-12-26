@@ -21,6 +21,7 @@
 #include "Misc/ScopeExit.h"
 #include "HAL/FileManager.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -31,6 +32,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPEventConnectWorkflowTest,
 
 bool FTurboMCPEventConnectWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/EventConnect_") + Suffix));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
@@ -42,8 +44,6 @@ bool FTurboMCPEventConnectWorkflowTest::RunTest(const FString& Parameters)
         const FString Folder = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TurboMCP/Workflow"), Suffix);
         IFileManager::Get().MakeDirectory(*Folder, true);
         FFileHelper::SaveStringToFile(Transcript, *FPaths::Combine(Folder, TEXT("event-connect-review.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-        BP->ClearFlags(RF_Public | RF_Standalone); BP->MarkAsGarbage();
-        Package->SetDirtyFlag(false); Package->MarkAsGarbage(); // Only this disposable package.
     };
     auto Record = [&](const TCHAR* Tool, const FString& Text)
     { Transcript += FString::Printf(TEXT("\n=== %s ===\n%s\n"), Tool, *Text); return Text; };
@@ -118,7 +118,7 @@ bool FTurboMCPEventConnectWorkflowTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Binding inspection preserves dirty flag"), Package->IsDirty(), BindingDirtyBefore);
     Delegate->SetFunction(NAME_None);
     TestTrue(TEXT("Unbound delegate is explicit"), UTurboMCPReadToolset::ReadTurboMCPNodeContext(Asset, GraphName, DelegateId, 0).Contains(TEXT("none (unbound)")));
-    Graph->RemoveNode(Delegate); Delegate->MarkAsGarbage();
+    Graph->RemoveNode(Delegate);
     const FString Before = Snapshot(); const bool DirtyBefore = Package->IsDirty();
     const FString Overview = Record(TEXT("ReadTurboMCPBlueprintLoad"), UTurboMCPReadToolset::ReadTurboMCPBlueprintLoad(Asset, TEXT("signatures"), TEXT(""), TEXT("read"), TEXT("60000")));
     TestTrue(TEXT("Overview identifies both graphs"), Overview.Contains(GraphName) && Overview.Contains(OtherGraph->GetName()));
@@ -224,7 +224,6 @@ bool FTurboMCPEventConnectWorkflowTest::RunTest(const FString& Parameters)
     UK2Node_IfThenElse* BranchProbe = NewObject<UK2Node_IfThenElse>(Graph);
     BranchProbe->AllocateDefaultPins();
     const FString BranchType = TurboMCPNodeId::GetNodeTypeId(BranchProbe);
-    BranchProbe->MarkAsGarbage();
     UEdGraphPin* PurchaseExec = Purchase->FindPinChecked(TEXT("execute"));
     UEdGraphPin* EntryExec = PurchaseExec->LinkedTo[0];
     const FString GuardText = FString::Printf(TEXT("(%s\n execute (-> %s:%s)\n Condition false\n) ; label Guard"),
