@@ -7,6 +7,8 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPResult.h"
 
 #include "BlueprintEditorLibrary.h"
@@ -89,6 +91,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			}
 
 			// Delete only the event node, preserving the graph and its other nodes.
+			const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 			const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveEventOverride", "TurboMCP remove event override"), nullptr);
 			Blueprint->Modify();
 			Graph->Modify();
@@ -105,8 +108,10 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			const FString FromGraph = Graph->GetName();
 			Event->DestroyNode();
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-			if (Graph->Nodes.Contains(Event))
-				return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: event override remains after removal; inspect the asset or undo before retrying"), ETurboMCPResultRollback::NotSupported);
+			FString Failure;
+			if (Graph->Nodes.Contains(Event)) Failure = TEXT("the event override remains after the removal.");
+			if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+				return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 
 			FString Out = FString::Printf(
 				TEXT("changed: removed the override of '%s' from %s"),
@@ -148,12 +153,15 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 				return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: the named function is not a parent/interface override; use EditTurboMCPFunctionRemove for local functions"));
 			if (!Graph->bAllowDeletion)
 				return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: the override graph does not allow deletion"));
+			const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 			const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveFunctionOverride", "TurboMCP remove function override"), nullptr);
 			Blueprint->Modify();
 			Graph->Modify();
 			UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
-			if (Blueprint->FunctionGraphs.Contains(Graph))
-				return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: override graph remains after removal; inspect the asset or undo before retrying"), ETurboMCPResultRollback::NotSupported);
+			FString Failure;
+			if (Blueprint->FunctionGraphs.Contains(Graph)) Failure = TEXT("the override graph remains after the removal.");
+			if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+				return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 
 			FString Out = FString::Printf(
 				TEXT("changed: removed the function override '%s' from %s"),

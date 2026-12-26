@@ -5,6 +5,10 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPResult.h"
+#include "ScopedTransaction.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -76,7 +80,11 @@ static bool HasFunction(UBlueprint* BP,FName Name)
 static FString End(UBlueprint* BP, bool HasSource = true)
 {
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
-    return FString(TEXT("\nStructural refresh requested; compile success is not established. Nothing saved. Undo is not guaranteed across structural compilation. Read back and compile the target before saving.")) + (HasSource ? TEXT(" Source unchanged.") : TEXT(""));
+    return FString(TEXT("\nStructural refresh requested; compile success is not established. Nothing saved. One editor undo restores the target. Read back and compile the target before saving.")) + (HasSource ? TEXT(" Source unchanged.") : TEXT(""));
+}
+static FString Failed(const FTurboMCPSourceSnapshot& Snapshot,const FString& Cause)
+{
+    return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError,Cause,FTurboMCPRollback::EndAndUndo());
 }
 static bool ValidName(const FString& N)
 {
@@ -105,17 +113,23 @@ static FString Dispatcher(const FString& Asset,const FString& Name,const FString
     if(HasVariable(BP,FName(*Name)) || HasFunction(BP,FName(*Name)))return TEXT("error: A member already uses this name. Nothing changed.");
     FString Out=FString::Printf(TEXT("asset: %s\ndispatcher: %s\ninputs: %s"),*BP->GetPathName(),*Name,*Inputs);
     if(!Apply)return TEXT("preview: Create event dispatcher. No changes made.\n")+Out;
+    const FTurboMCPSourceSnapshot Snapshot(BP);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","DispatcherAdd","TurboMCP add dispatcher"),nullptr);
+    BP->Modify();
     FEdGraphPinType DT;DT.PinCategory=UEdGraphSchema_K2::PC_MCDelegate;
-    if(!FBlueprintEditorUtils::AddMemberVariable(BP,FName(*Name),DT))return TEXT("error: Unreal refused the dispatcher variable. No save requested.");
+    if(!FBlueprintEditorUtils::AddMemberVariable(BP,FName(*Name),DT))return Failed(Snapshot,TEXT("Unreal refused the dispatcher variable."));
     UEdGraph* G=FBlueprintEditorUtils::CreateNewGraph(BP,FName(*Name),UEdGraph::StaticClass(),UEdGraphSchema_K2::StaticClass());
     const auto* Schema=GetDefault<UEdGraphSchema_K2>();G->bEditable=false;
     Schema->CreateDefaultNodesForGraph(*G);Schema->CreateFunctionGraphTerminators(*G,(UClass*)nullptr);
     Schema->AddExtraFunctionFlags(G,FUNC_BlueprintCallable|FUNC_BlueprintEvent|FUNC_Public);Schema->MarkFunctionEntryAsEditable(G,true);
     TArray<UK2Node_FunctionEntry*> Entries;G->GetNodesOfClass(Entries);
-    if(Entries.Num()!=1)return TEXT("error: Unreal did not create one dispatcher entry. The variable may already exist; inspect target before retrying. Nothing saved.");
+    if(Entries.Num()!=1)return Failed(Snapshot,TEXT("Unreal did not create one dispatcher entry."));
     for(const auto& P:Pins)Entries[0]->CreateUserDefinedPin(P.Key,P.Value,EGPD_Output,false);
     BP->DelegateSignatureGraphs.Add(G);
-    return TEXT("edited: Event dispatcher created.\n")+Out+End(BP, false);
+    const FString Completion=End(BP,false);
+    FString Failure;
+    if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
+    return TEXT("edited: Event dispatcher created.\n")+Out+Completion;
 }
 
 // Dispatcher pin types contain an asset-specific signature object. Compare
@@ -254,15 +268,18 @@ static FString Members(const FString& Source,const FString& Target,const FString
             if(P && CDO)FBlueprintEditorUtils::PropertyValueToString(P,reinterpret_cast<const uint8*>(CDO),Copy.DefaultValue,CDO);
         }
     } // Source descriptors survive target structural refreshes.
+    const FTurboMCPSourceSnapshot Snapshot(T);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","MergeMembers","TurboMCP merge members"),nullptr);
+    T->Modify();
     for(const auto& V:Copies)
     {
-        if(!FBlueprintEditorUtils::AddMemberVariable(T,V.VarName,V.VarType,V.DefaultValue))return TEXT("error: Member preparation stopped after possible earlier changes; inspect target. No save requested. Failed variable: ")+V.VarName.ToString();
+        if(!FBlueprintEditorUtils::AddMemberVariable(T,V.VarName,V.VarType,V.DefaultValue))return Failed(Snapshot,TEXT("Unreal refused the variable: ")+V.VarName.ToString());
         if(auto* Added=T->NewVariables.FindByPredicate([&](const FBPVariableDescription& X){return X.VarName==V.VarName;}))
         {const FGuid NewGuid=Added->VarGuid;*Added=V;Added->VarGuid=NewGuid;}
     }
     for(UEdGraph* G:Delegates)
     {
-        UEdGraph* Copy=FEdGraphUtilities::CloneGraph(G,T);if(!Copy)return TEXT("error: Dispatcher signature copy failed after possible earlier member changes. Inspect target before retrying. Nothing saved.");Copy->Rename(*G->GetName(),T,REN_DontCreateRedirectors|REN_NonTransactional);Copy->GraphGuid=FGuid::NewGuid();T->DelegateSignatureGraphs.Add(Copy);
+        UEdGraph* Copy=FEdGraphUtilities::CloneGraph(G,T);if(!Copy)return Failed(Snapshot,TEXT("Unreal could not copy the dispatcher signature: ")+G->GetName());Copy->Rename(*G->GetName(),T,REN_DontCreateRedirectors|REN_NonTransactional);Copy->GraphGuid=FGuid::NewGuid();T->DelegateSignatureGraphs.Add(Copy);
     }
     for(UEdGraph* G:Functions)
     {
@@ -277,7 +294,7 @@ static FString Members(const FString& Source,const FString& Target,const FString
         for(UK2Node_CustomEvent* SourceEvent:Events)
         {
             auto* Added=UK2Node_CustomEvent::CreateFromFunction(FVector2D(0,Y),Page,SourceEvent->CustomFunctionName.ToString(),S->SkeletonGeneratedClass->FindFunctionByName(SourceEvent->CustomFunctionName),false);
-            if(!Added) return TEXT("error: Custom-event creation failed after possible earlier member changes. Inspect target. Nothing saved.");
+            if(!Added) return Failed(Snapshot,TEXT("Unreal could not create the custom event: ")+SourceEvent->CustomFunctionName.ToString());
             // Reflection can normalize pin qualifiers and omit editor defaults.
             // Own fresh descriptors so the target never shares mutable source pin data.
             Added->UserDefinedPins.Reset();
@@ -289,7 +306,10 @@ static FString Members(const FString& Source,const FString& Target,const FString
             Y+=160+48*Added->UserDefinedPins.Num();
         }
     }
-    return TEXT("edited: Missing member declarations created; graph bodies were not copied.")+Summary+End(T);
+    const FString Completion=End(T);
+    FString Failure;
+    if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
+    return TEXT("edited: Missing member declarations created; graph bodies were not copied.")+Summary+Completion;
 }
 
 // Recognize only the minimal inherited override scaffold. Position changes are
@@ -464,10 +484,13 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
     if (Function && ParentFunction) Summary += TEXT("\nfunction kind: inherited override");
     if (AppendEvent) Summary += FString::Printf(TEXT("\nmode: append into existing event page; existing nodes and links preserved\nincoming vertical offset: %d; 512-unit fallback height for unmeasured nodes; no automatic execution links or tidy"), AppendOffsetY);
     if(!Apply)return TEXT("preview: Copy the complete graph, including connections, positions, comments and locals. No changes made. Listed IDs belong to the source; use the edit result for target IDs.")+Summary;
+    const FTurboMCPSourceSnapshot Snapshot(T);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","GraphTransfer","TurboMCP transfer graph"),nullptr);
     T->Modify();
     UEdGraph* Copy=FEdGraphUtilities::CloneGraph(G,T);
-    if(!Copy)return TEXT("error: Unreal could not clone the graph. No save requested.");
-    if(Old && !AppendEvent)Old->Rename(nullptr,GetTransientPackage(),REN_DontCreateRedirectors|REN_NonTransactional);
+    if(!Copy)return Failed(Snapshot,TEXT("Unreal could not clone the graph."));
+    // The rename is in the transaction, so the undo gives the declaration its name and its owner back.
+    if(Old && !AppendEvent)Old->Rename(nullptr,GetTransientPackage(),REN_DontCreateRedirectors);
     if (!AppendEvent) Copy->Rename(*Name,T,REN_DontCreateRedirectors|REN_NonTransactional);
     Copy->GraphGuid=FGuid::NewGuid();
     TArray<TPair<FString, FGuid>> IdentityMap;
@@ -513,6 +536,8 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
     if(!Replaced){if(Event)T->UbergraphPages.Add(Copy);else if(Macro)T->MacroGraphs.Add(Copy);else T->FunctionGraphs.Add(Copy);}
     for(auto* Existing:ReplaceEvents) FBlueprintEditorUtils::RemoveNode(T,Existing,true);
     const FString Completion = End(T);
+    FString Failure;
+    if (FTurboMCPSourceSnapshot::TakeTestFailure(Failure)) return Failed(Snapshot, Failure);
     FString Result = FString::Printf(TEXT("edited: Complete graph copied.\nsource: %s:%s\ntarget: %s:%s\nsource-to-target node IDs:"), *S->GetPathName(), *G->GetName(), *T->GetPathName(), *Name);
     UEdGraph* FinalGraph = GraphByName(T, Name);
     for (const auto& Pair : IdentityMap)
@@ -624,19 +649,26 @@ static FString Widgets(const FString& Source,const FString& RootName,const FStri
             if (Nav->Rule == EUINavigationRule::Explicit)
                 if (const FName* NewName = Renames.Find(Nav->WidgetToFocus))
                 { Nav->WidgetToFocus = *NewName; Nav->Widget.Reset(); }
-    T->Modify();TW->WidgetTree->Modify();
     if(UPanelWidget* Previous=Copy->GetParent())Previous->RemoveChild(Copy);
-    for(UWidget* W:Copies){if(!UWidgetTree::TryMoveWidgetToNewTree(W,TW->WidgetTree))return TEXT("error: Unreal could not move a copied widget into the target tree. Inspect target before retrying; no save requested.");TW->WidgetVariableNameToGuidMap.Add(W->GetFName(),FGuid::NewGuid());}
+    // The undo moves the copies back to the staging tree, which also makes their names free in the target.
+    for(UWidget* W:Copies)W->SetFlags(RF_Transactional);
+    const FTurboMCPSourceSnapshot Snapshot(T);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","WidgetSubtreeCopy","TurboMCP copy widget subtree"),nullptr);
+    T->Modify();TW->WidgetTree->Modify();
+    for(UWidget* W:Copies){if(!UWidgetTree::TryMoveWidgetToNewTree(W,TW->WidgetTree))return Failed(Snapshot,TEXT("Unreal could not move a copied widget into the target tree: ")+W->GetName());TW->WidgetVariableNameToGuidMap.Add(W->GetFName(),FGuid::NewGuid());}
     if(Parent)
     {
         Parent->Modify();UPanelSlot* Slot=Parent->AddChild(Copy);
-        if(!Slot)return TEXT("error: Target panel refused the copied root after staging. Inspect target before retrying; no save requested.");
+        if(!Slot)return Failed(Snapshot,TEXT("The target panel refused the copied root."));
         if(Root->Slot && Slot->GetClass()==Root->Slot->GetClass())
             for(TFieldIterator<FProperty> P(Slot->GetClass());P;++P)
                 if(P->HasAnyPropertyFlags(CPF_Edit) && !P->HasAnyPropertyFlags(CPF_Transient))P->CopyCompleteValue_InContainer(Slot,Root->Slot);
     }
     else {Copy->Slot=nullptr;TW->WidgetTree->RootWidget=Copy;}
-    return TEXT("edited: Widget subtree copied. Graphs and animations were not copied.")+Summary+End(T);
+    const FString Completion=End(T);
+    FString Failure;
+    if(FTurboMCPSourceSnapshot::TakeTestFailure(Failure))return Failed(Snapshot,Failure);
+    return TEXT("edited: Widget subtree copied. Graphs and animations were not copied.")+Summary+Completion;
 }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPDispatcherAdd(const FString& Asset,const FString& Name,const FString& Inputs){return TurboMCPMergeTransfer::Dispatcher(Asset,Name,Inputs,false);}
