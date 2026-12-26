@@ -8,6 +8,12 @@
 class UBlueprint;
 class UEdGraph;
 
+namespace TurboMCPBlueprintClass
+{
+/** True when the Blueprint generated the class or one of its parents. False for a null class. */
+bool DerivesFrom(const UClass* Class, const UBlueprint* Owner);
+}
+
 /** Direct candidate packages reached while expanding only Blueprint class inheritance. */
 struct FTurboMCPFunctionPackageScan
 {

@@ -16,14 +16,16 @@
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
 
-namespace
-{
-bool DerivesFromOwner(const UClass* Class, const UBlueprint* Owner)
+bool TurboMCPBlueprintClass::DerivesFrom(const UClass* Class, const UBlueprint* Owner)
 {
     for (; Class; Class = Class->GetSuperClass())
         if (Class->ClassGeneratedBy == Owner) return true;
     return false;
 }
+
+namespace
+{
+using TurboMCPBlueprintClass::DerivesFrom;
 
 /** An old revision that a source control diff loaded, a duplicate of the compiler or a copy of a play session is no asset. */
 bool IsTemporaryCopy(const UBlueprint* Blueprint)
@@ -34,7 +36,7 @@ bool IsTemporaryCopy(const UBlueprint* Blueprint)
 
 bool IsChildOfOwner(const UBlueprint* Candidate, const UBlueprint* Owner)
 {
-    return Candidate && Candidate != Owner && DerivesFromOwner(Candidate->ParentClass, Owner);
+    return Candidate && Candidate != Owner && DerivesFrom(Candidate->ParentClass, Owner);
 }
 
 /** Loads each child Blueprint that the registry lists. A child can override a function, and the removal then breaks it. */
@@ -282,7 +284,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
             for (const UEdGraph* Graph : Blueprint->FunctionGraphs)
                 if (Graph && Graph->GetFName() == Name) Result.ChildOverrides.Add(TEXT("override graph: ") + Graph->GetPathName());
         for (const FBPInterfaceDescription& Interface : Blueprint->ImplementedInterfaces)
-            if (DerivesFromOwner(Interface.Interface, Owner)) Result.Uses.Add(TEXT("implemented interface: ") + Blueprint->GetPathName());
+            if (DerivesFrom(Interface.Interface, Owner)) Result.Uses.Add(TEXT("implemented interface: ") + Blueprint->GetPathName());
         if (bChild || Blueprint == Owner)
         {
             for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
@@ -303,7 +305,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
                 if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
                 {
                     const UClass* Scope = Call->FunctionReference.IsSelfContext() ? Blueprint->GeneratedClass.Get() : Call->FunctionReference.GetMemberParentClass();
-                    if (Call->FunctionReference.GetMemberName() == Name && DerivesFromOwner(Scope, Owner))
+                    if (Call->FunctionReference.GetMemberName() == Name && DerivesFrom(Scope, Owner))
                         Result.Uses.Add(Describe(TEXT("call node"), Call));
                     const UEdGraphPin* NamePin = bChild || Blueprint == Owner ? Call->FindPin(TEXT("FunctionName"), EGPD_Input) : nullptr;
                     if (NamePin && NamePin->LinkedTo.IsEmpty() && NamePin->DefaultValue.Equals(NameText, ESearchCase::IgnoreCase))
@@ -316,7 +318,7 @@ FTurboMCPFunctionUses FTurboMCPFunctionUses::Find(UBlueprint* Owner, const UEdGr
                 }
                 else if (const UK2Node_CreateDelegate* Delegate = Cast<UK2Node_CreateDelegate>(Node))
                 {
-                    if (Delegate->GetFunctionName() == Name && DerivesFromOwner(Delegate->GetScopeClass(), Owner))
+                    if (Delegate->GetFunctionName() == Name && DerivesFrom(Delegate->GetScopeClass(), Owner))
                         Result.Uses.Add(Describe(TEXT("delegate node"), Delegate));
                 }
             }

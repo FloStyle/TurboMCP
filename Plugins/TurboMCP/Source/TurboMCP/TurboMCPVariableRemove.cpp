@@ -38,12 +38,7 @@ namespace TurboMCPVariableRemoval
 {
 constexpr int32 MaxUnloadedDependencies = 2048;
 
-bool DerivesFrom(UClass* Class, const UBlueprint* Owner)
-{
-    for (UClass* Current=Class; Current; Current=Current->GetSuperClass())
-        if (Current->ClassGeneratedBy==Owner) return true;
-    return false;
-}
+using TurboMCPBlueprintClass::DerivesFrom;
 
 // The packages of the owner and of its loaded children.
 // They seed the frontier because registry inheritance data can lag unsaved edits.
