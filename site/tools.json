@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "Plugins/TurboMCP/Source/TurboMCP/Public/Tools/TurboMCPToolsets.h",
-  "sourceTextSha256": "5b5eeb03c83351102672b4d806435ba1910e1aa8bda82ef2b5d1b62905042a81",
+  "sourceTextSha256": "18b041f9b0b19cf0003a19222dc8f3af6e4b23ec0f3f1a6ca40eb8ae67c0c62d",
   "count": 204,
   "counts": {
     "Read": 42,
@@ -6403,7 +6403,7 @@
           "type": "const FString&",
           "required": false,
           "default": "TEXT(\"auto\")",
-          "description": "auto (default), asset, folder, or project (/Game and enabled project content plugins). auto selects project for an empty Asset, folder for an existing content folder path, and asset otherwise. Unloaded Blueprints load only after a check of their hard dependencies: map, redirector or unknown dependencies skip the asset."
+          "description": "auto (default), asset, folder, or project (/Game and enabled project content plugins). auto selects project for an empty Asset, folder for an existing content folder path, and asset otherwise. Unloaded Blueprints load only after a check of their hard dependencies: map, redirector or unknown dependencies skip the asset. For a skipped asset, saved_index_candidates lists nodes of its saved search tag that match, without a load. A candidate is not a match. saved_index_gaps gives the reason for a tag that is not readable."
         },
         {
           "name": "Recursive",
