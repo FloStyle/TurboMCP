@@ -42,6 +42,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 | Struct creation and struct field edits with `category=` | The category text replaces the type of the field. | Yes, see [the repair steps](#repair-struct-fields-that-200-edited-with-category). |
 | Struct field edits | An undo does not restore the compiled fields when the first change sets a default. | Compile the struct and compare its fields. |
 | Struct creation, then an editor undo | The undo removes the field data and keeps the asset. The next read can stop the editor. | Delete such a struct and create it again. |
+| Blueprint creation or duplication, or a compile, then the undo of an AI host | The asset stays incomplete, and the next garbage collection can stop the editor. After a compile, the undo can remove the placed actors of the Blueprint from the level. | Delete an incomplete asset and create it again. Look for missing actors before you save the level. |
 | DataTable row edits | A field that the request does not name can change. A bad value can write a default. | Compare the edited rows with source control. |
 | DataTable row edits in a composite table | The answer is `written`, but the engine discards the change. | Make the edit in the parent table. |
 | Save without thumbnail | The save of a level writes a `.uasset` file beside the `.umap` file. The `.umap` file keeps the old content, and the editor closes without a save prompt. | Look for a `.uasset` file beside a `.umap` file with the same name. Make the lost level changes again. |
@@ -50,6 +51,8 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 | Dead-node removal | The tool can remove live nodes: the pose chain of an animation graph, a Timeline with its nodes, or the Return node of a function with outputs. | Compare the graph with source control. |
 | Collapse to function | The new function can execute other nodes or read other values than the graph did. In a macro library, the tool stops the editor. | Test the collapsed function. |
 | Graph edits near macro nodes and split pins | A node that rebuilds its pins can lose its links. | Read the graph again after each edit. |
+| Graph transfer with a Timeline | The answer is "complete", but the timeline is not copied. | Look at the timelines of the target. |
+| New member with the name of a member in a child Blueprint | The engine renames the member of the child, and the answer does not say it. | Look for names such as `Health_0` in child Blueprints. |
 | Names of 1024 characters or more | The editor stops. | No. |
 
 ## Behavior changes for users
@@ -82,7 +85,9 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - One editor undo reverts each edit of FunctionAdd, VarsAdd, LocalVariableAdd, DispatcherAdd, InterfaceAdd, InterfaceRemove, MergeMembers, OverrideAdd, GraphTransfer and WidgetSubtreeCopy.
 - These tools leave no undo step: StructNew, EnumAdd, BlueprintCreate, FunctionLibraryCreate, AssetDuplicate and BlueprintReparent.
 - A failed edit undoes itself and compares the result with the state before the edit. The answer starts with `unchanged` only when the two states are equal. In all other cases it starts with `partial`.
-- Compile the Blueprint after a redo of a function rename. Until then, a call shows the old name.
+- After an undo or a redo of FunctionAdd or FunctionRename, each call keeps the correct function. No compile is necessary first.
+- An AI host can record the edits for its own undo, for example the AI Assistant of UE 5.9. This undo does not remove an asset that BlueprintCreate, FunctionLibraryCreate, AssetDuplicate, StructNew or EnumAdd made. Delete the asset yourself.
+- `EditTurboMCPCompile` and BlueprintReparent leave no record for the undo of a host.
 - The delete of a loaded Blueprint first releases the node menu entries that can block the delete.
 
 ### Values and data assets
@@ -111,6 +116,8 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - The graph writers accept at most 24000 characters of graph text in one call. Divide a longer graph.
 - A NodeFind cursor is refused when an edit changed the asset list or the nodes that the search already passed. Start the search again.
 - The event graph transfer refuses a duplicate event and an event that is not valid.
+- GraphTransfer refuses a graph with a Timeline node or an AddComponent node, because their data is not in the graph. Copy these nodes in the Blueprint editor. It also refuses when the target does not have the interface, the component or the widget animation that a node uses.
+- GraphCopy refuses an AddComponent node. MergeMembers names the components, timelines and macros that it does not copy.
 - Tidy does not compile. It lists the comment boxes that lose nodes or expressions.
 - A list of node IDs accepts a graph name that contains a comma, if the name is in quotes.
 - An ambiguous node type ID is refused. The reader then prints the ID with its owner path.
@@ -123,6 +130,8 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - A struct edit that only moves a field to its present place answers `unchanged`.
 - A vector, rotator, transform or color default with a member that is not a number is refused. In 2.0.0 the member became 0.
 - FunctionRename and FunctionFlags refuse a function that a child Blueprint implements as an event. The refusal names the node.
+- VarsAdd, FunctionAdd, DispatcherAdd, MergeMembers and GraphTransfer refuse a name that a loaded child Blueprint already uses. Before, the engine renamed the member of the child, and the answer did not say it. Child Blueprints that are not loaded are not checked.
+- InterfaceRemove says that child Blueprints that are not loaded were not updated.
 - OverrideAdd refuses during play and inside an open transaction. BlueprintReparent refuses a parent that has a component with the same name.
 - A new enum has at most 254 values.
 - Function and local variable renames refuse a change of letter case only.
