@@ -3031,8 +3031,10 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                     AnchorPreferences.Add(0.0);
                 }
             }
-            const auto IsClear = [&](const FVector2D& Shift)
+            // OutLowerY gets the smallest vertical shift that is below each node in the way.
+            const auto IsClear = [&](const FVector2D& Shift, double* OutLowerY = nullptr)
             {
+                bool bClear = true;
                 for (int32 I : Component)
                 {
                     const FNode& Node = OutPlan.Nodes[I];
@@ -3042,15 +3044,20 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         if (Members.Contains(J)) continue;
                         const FNode& Other = OutPlan.Nodes[J];
                         if (X < Other.PlannedX + Other.Width + 16.0 && X + Node.Width + 16.0 > Other.PlannedX
-                            && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY) return false;
+                            && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY)
+                        {
+                            if (!OutLowerY) return false;
+                            bClear = false;
+                            *OutLowerY = FMath::Max(*OutLowerY, FMath::CeilToDouble(Other.PlannedY + Other.Height + FMath::Max(SpacingY, 16.0) - Node.PlannedY));
+                        }
                     }
                 }
-                return true;
+                return bClear;
             };
             if (Boundary.IsEmpty())
             {
-                // No wire asks for another place, so the component keeps its corner. When the corner is not
-                // clear, the position to the right of the graph stays.
+                // No wire asks for another place, so the component keeps its corner. When the new shape does not fit
+                // there, the component goes down at the same X, because a position to the right of the graph is far away.
                 FVector2D Corner(TNumericLimits<double>::Max()), PlannedCorner(TNumericLimits<double>::Max());
                 for (int32 I : Component)
                 {
@@ -3058,10 +3065,11 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                     Corner = FVector2D::Min(Corner, FVector2D(Node.X, Node.Y));
                     PlannedCorner = FVector2D::Min(PlannedCorner, FVector2D(Node.PlannedX, Node.PlannedY));
                 }
-                const FVector2D Shift(FMath::RoundToDouble(Corner.X - PlannedCorner.X), FMath::RoundToDouble(Corner.Y - PlannedCorner.Y));
-                if (IsClear(Shift))
-                    for (int32 I : Component)
-                    { OutPlan.Nodes[I].PlannedX += Shift.X; OutPlan.Nodes[I].PlannedY += Shift.Y; }
+                FVector2D Shift(FMath::RoundToDouble(Corner.X - PlannedCorner.X), FMath::RoundToDouble(Corner.Y - PlannedCorner.Y));
+                // Each step goes below at least one node, so the search ends.
+                for (double LowerY = Shift.Y; !IsClear(Shift, &LowerY); Shift.Y = LowerY) {}
+                for (int32 I : Component)
+                { OutPlan.Nodes[I].PlannedX += Shift.X; OutPlan.Nodes[I].PlannedY += Shift.Y; }
                 continue;
             }
             // A selected component may already have a valid boundary position.

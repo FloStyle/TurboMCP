@@ -63,10 +63,9 @@ public:
 	 * filter matched nothing, or when the document would not fit the budget, so a caller can
 	 * tell "refused, and here is why" from "empty document".
 	 *
-	 * THE BUDGET IS A REFUSAL AND NOT A TRUNCATION. A JSON document that stops early is NOT: it does not parse at all, so a
-	 * truncated one is worse than useless, because the caller cannot even find out what went
-	 * wrong. The document is therefore built in full, measured, and refused with a parseable
-	 * error naming what to ask for instead.
+	 * THE BUDGET IS A REFUSAL AND NOT A TRUNCATION. A JSON document that stops early does not
+	 * parse, so the caller cannot find the cause. The document is therefore built in full,
+	 * measured, and refused with a parseable error naming what to ask for instead.
 	 */
 	static FString Write(const UBlueprint* InBlueprint, const FRequest& InRequest,
 		FString& OutError);
