@@ -106,9 +106,9 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	Fixture.bCompileAfterRedo = true;
 	Fixture.ProveWithFailure(TEXT("FunctionRename"), Source, [&] { return FTools::EditTurboMCPFunctionRename(Asset, TEXT("Refresh"), TEXT("Reload")); });
 	Fixture.bCompileAfterRedo = false;
-	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh")); }, Asset);
+	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"), /*AcceptCallers=*/true); }, Asset);
 	// A call node without its function exists after this removal, so the add must refresh that node.
-	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"));
+	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"), /*AcceptCallers=*/true);
 	TestTrue(TEXT("The function of the call is absent: ") + Removed, Removed.StartsWith(TEXT("changed")) && !FunctionNamed(Owner, TEXT("Refresh")));
 	// The engine clears the GUID of an absent function when an undo loads its call, so start without that GUID.
 	Call->FunctionReference.SetSelfMember(TEXT("Refresh"), FGuid());
