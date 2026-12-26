@@ -3,9 +3,9 @@
 
 // The creation and the release of assets that own a class or that own data of a class. See docs/architecture.md, ARC10.
 #include "Tools/TurboMCPToolsets.h"
-#include "TurboMCPTemporaryBlueprint.h"
 #include "TurboMCPTransactionGuard.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Editor.h"
@@ -33,6 +33,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
+#include "WidgetBlueprint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTurboMCPGarbageTest, Log, All);
 
@@ -57,9 +58,24 @@ namespace TurboMCPGarbageCollectionTest
 			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 	}
 
-	/** Runs one call as a host with an undo capture does, then undoes the capture and runs the check. */
-	void RunCapturedAndUndo(FAutomationTestBase& Test, const TCHAR* Label, TFunctionRef<FString()> Call, TFunctionRef<bool()> IsComplete)
+	/** Releases an unsaved asset as ARC10 requires. The next collection removes the asset when no undo step refers to it. */
+	void Release(UObject& Asset)
 	{
+		FAssetRegistryModule::AssetDeleted(&Asset);
+		Asset.ClearFlags(RF_Public | RF_Standalone);
+		// The start of a play session compiles each live Blueprint that is not up to date.
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(&Asset)) Blueprint->Status = BS_UpToDate;
+		Asset.GetPackage()->SetDirtyFlag(false);
+	}
+
+	/**
+	 * Runs one call as a host with an undo capture does, then undoes the capture and runs the check.
+	 * A control calls the engine without a tool. It proves that the undo breaks the result of an unprotected call.
+	 */
+	void RunCapturedAndUndo(FAutomationTestBase& Test, const TCHAR* Label, TFunctionRef<FString()> Call, TFunctionRef<bool()> IsComplete, bool bControl = false)
+	{
+		// A creation can collect garbage, and the editor keeps only the installed buffer alive.
+		const TStrongObjectPtr<UTransactor> EditorBuffer(GEditor->Trans.Get());
 		const TStrongObjectPtr<UTransBuffer> Capture(NewObject<UTransBuffer>(GetTransientPackage()));
 		Capture->Initialize(8 * 1024 * 1024);
 		TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Capture.Get());
@@ -74,7 +90,7 @@ namespace TurboMCPGarbageCollectionTest
 		Test.TestTrue(FString(Label) + TEXT(": the result is complete before the host undo"), IsComplete());
 		const bool bUndone = Capture->CanUndo() && Capture->Undo();
 		const bool bComplete = IsComplete();
-		Test.TestTrue(FString::Printf(TEXT("%s: the result is complete after the host undo (undo applied=%d)"), Label, bUndone), bComplete);
+		Test.TestTrue(FString::Printf(TEXT("%s: the result is %s after the host undo (undo applied=%d)"), Label, bControl ? TEXT("broken") : TEXT("complete"), bUndone), bComplete != bControl);
 		// A collection with a garbage Blueprint and a live class can stop the editor, so a failed case restores the objects.
 		if (!bComplete && bUndone) Capture->Redo();
 	}
@@ -87,47 +103,33 @@ bool FTurboMCPStructCreationUndoTest::RunTest(const FString& Parameters)
 	using namespace TurboMCPGarbageCollectionTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
 	const FString Path = NewPath(TEXT("S_UndoCreate"));
-	const FString Answer = UTurboMCPEditToolset::EditTurboMCPStructNew(Path, TEXT("Count: int, default=3, Label: string, default=Ready"));
-	AddInfo(Answer);
-	TestTrue(TEXT("StructNew succeeds"), Answer.StartsWith(TEXT("changed:")));
-	TestTrue(TEXT("The answer says what one undo does"), Answer.Contains(TEXT("One undo removes the requested fields")));
+	auto IsComplete = [&Path]
+	{
+		const UUserDefinedStruct* Struct = FindAsset<UUserDefinedStruct>(Path);
+		if (!IsValid(Struct) || !IsValid(Struct->EditorData) || Struct->Status != UDSS_UpToDate) return false;
+		int32 Compiled = 0;
+		for (TFieldIterator<FProperty> It(Struct); It; ++It) ++Compiled;
+		const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
+		return Compiled == 2 && Fields.Num() == 2 && Fields[0].FriendlyName == TEXT("Count") && Fields[0].DefaultValue == TEXT("3")
+			&& Fields[1].FriendlyName == TEXT("Label");
+	};
+	RunCapturedAndUndo(*this, TEXT("StructNew"),
+		[&] { return UTurboMCPEditToolset::EditTurboMCPStructNew(Path, TEXT("Count: int, default=3, Label: string, default=Ready")); }, IsComplete);
 	UUserDefinedStruct* Struct = FindAsset<UUserDefinedStruct>(Path);
 	if (!TestNotNull(TEXT("StructNew makes a struct"), Struct)) return false;
-	ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
-	auto CompiledFields = [Struct]()
-	{
-		int32 Count = 0;
-		for (TFieldIterator<FProperty> It(Struct); It; ++It) ++Count;
-		return Count;
-	};
+	ON_SCOPE_EXIT { Release(*Struct); };
+	// The engine reads the field data without a null check, so a failed case stops here.
+	if (HasAnyErrors()) return false;
 
-	// `FStructureEditorUtils::GetVarDesc` stops the editor when the field data is null.
-	TestTrue(TEXT("One editor undo runs"), GEditor->UndoTransaction());
-	if (!TestTrue(TEXT("The field data is valid after the undo"), IsValid(Struct->EditorData)))
-	{
-		GEditor->RedoTransaction();
-		return false;
-	}
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-	if (!TestNotNull(TEXT("The field data stays after a collection"), Struct->EditorData.Get())) return false;
-	TestTrue(TEXT("The struct is valid and compiled after the undo"), IsValid(Struct) && Struct->Status == UDSS_UpToDate);
-	const TArray<FStructVariableDescription>& Fields = FStructureEditorUtils::GetVarDesc(Struct);
-	TestTrue(TEXT("The undo gives the one boolean field of the engine"), Fields.Num() == 1 && Fields[0].Category == TEXT("bool"));
-	TestEqual(TEXT("The undo gives one compiled field"), CompiledFields(), 1);
+	if (!TestTrue(TEXT("The struct is complete after a collection"), IsComplete())) return false;
 	const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path, TEXT("Added: int, default=4"));
 	AddInfo(Preview);
-	TestTrue(TEXT("The TurboMCP reader reads the struct after the undo"), Preview.StartsWith(TEXT("preview:")));
-
-	TestTrue(TEXT("The redo runs"), GEditor->RedoTransaction());
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-	const TArray<FStructVariableDescription>& Redone = FStructureEditorUtils::GetVarDesc(Struct);
-	TestTrue(TEXT("The redo gives the requested fields"), Redone.Num() == 2 && Redone[0].FriendlyName == TEXT("Count") && Redone[1].FriendlyName == TEXT("Label"));
-	TestEqual(TEXT("The redo gives the compiled fields"), CompiledFields(), 2);
-
-	TestTrue(TEXT("A second undo runs"), GEditor->UndoTransaction());
+	TestTrue(TEXT("The TurboMCP reader reads the struct"), Preview.StartsWith(TEXT("preview:")));
 	const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, TEXT("Added: int, default=4"));
 	AddInfo(Edited);
-	TestTrue(TEXT("The struct accepts an edit after the undo"), Edited.StartsWith(TEXT("changed:")) && FStructureEditorUtils::GetVarDesc(Struct).Num() == 2);
+	TestTrue(TEXT("The struct accepts an edit"), Edited.StartsWith(TEXT("changed:")) && FStructureEditorUtils::GetVarDesc(Struct).Num() == 3);
+	TestTrue(TEXT("The editor undoes that edit"), GEditor->UndoTransaction() && IsComplete());
 	return !HasAnyErrors();
 }
 
@@ -145,8 +147,12 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 			const UBlueprint* Blueprint = FindAsset<UBlueprint>(Path);
 			return IsValid(Blueprint) && IsValid(Blueprint->GeneratedClass) && Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint;
 		});
-		if (UBlueprint* Blueprint = FindAsset<UBlueprint>(Path)) TurboMCPTemporaryBlueprint::Release(*Blueprint);
+		if (UBlueprint* Blueprint = FindAsset<UBlueprint>(Path)) Release(*Blueprint);
 	};
+	UBlueprint* Control = nullptr;
+	RunCapturedAndUndo(*this, TEXT("Control: engine creation"), [&Control] { Control = MakeBlueprint(); return FString(); },
+		[&Control] { return IsValid(Control) || !IsValid(Control->GeneratedClass); }, true);
+	Release(*Control);
 	const FString ActorPath = NewPath(TEXT("BP_UndoCreate"));
 	CheckBlueprint(TEXT("BlueprintCreate"), ActorPath, [&] { return UTurboMCPEditToolset::EditTurboMCPBlueprintCreate(TEXT("/Script/Engine.Actor"), ActorPath); });
 	const FString NewWidgetPath = NewPath(TEXT("WBP_UndoCreate"));
@@ -166,20 +172,24 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 			return UTurboMCPEditToolset::EditTurboMCPBlueprintReparent(Source->GetPathName(), Parent, TEXT("/Script/Engine.Actor"),
 				TEXT("reparent ") + Source->GetPathName() + TEXT(" to ") + Parent + TEXT(" and compile"));
 		}, [Source] { return Source->ParentClass == APawn::StaticClass() && Source->GeneratedClass->GetSuperClass() == APawn::StaticClass(); });
-		TurboMCPTemporaryBlueprint::Release(*Source);
+		Release(*Source);
 	}
 
 	// A full compile copies the widget tree into the generated class. The class is not in the undo record.
 	const FString WidgetPath = NewPath(TEXT("WBP_UndoCompile"));
 	UTurboMCPEditToolset::EditTurboMCPBlueprintCreate(TEXT("/Script/UMG.UserWidget"), WidgetPath);
-	if (UBlueprint* Widget = FindAsset<UBlueprint>(WidgetPath); TestNotNull(TEXT("Widget Blueprint"), Widget))
+	if (UWidgetBlueprint* Widget = FindAsset<UWidgetBlueprint>(WidgetPath); TestNotNull(TEXT("Widget Blueprint"), Widget))
 	{
-		RunCapturedAndUndo(*this, TEXT("Compile of a widget"), [&] { return UTurboMCPEditToolset::EditTurboMCPCompile(Widget->GetPathName()); }, [Widget]
+		// The designer sets this flag at the first drop of a widget.
+		Widget->WidgetTree->SetFlags(RF_Transactional);
+		auto HasTree = [Widget]
 		{
 			const UWidgetBlueprintGeneratedClass* Class = Cast<UWidgetBlueprintGeneratedClass>(Widget->GeneratedClass);
 			return Class && IsValid(Class->GetWidgetTreeArchetype());
-		});
-		TurboMCPTemporaryBlueprint::Release(*Widget);
+		};
+		RunCapturedAndUndo(*this, TEXT("Control: engine compile of a widget"), [Widget] { FKismetEditorUtilities::CompileBlueprint(Widget); return FString(); }, HasTree, true);
+		RunCapturedAndUndo(*this, TEXT("Compile of a widget"), [&] { return UTurboMCPEditToolset::EditTurboMCPCompile(Widget->GetPathName()); }, HasTree);
+		Release(*Widget);
 	}
 
 	const FString StructPath = NewPath(TEXT("S_UndoSource"));
@@ -200,7 +210,7 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 	});
 	for (const FString& Path : {StructPath, StructCopyPath, EnumPath})
 	{
-		if (UPackage* Package = FindPackage(nullptr, *Path)) Package->SetDirtyFlag(false);
+		if (UObject* Asset = FindAsset<UObject>(Path)) Release(*Asset);
 	}
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	return !HasAnyErrors();
@@ -222,7 +232,7 @@ bool FTurboMCPTemporaryReleaseTest::RunTest(const FString& Parameters)
 	}
 	const TWeakObjectPtr<UBlueprint> WeakBlueprint(Blueprint);
 	const TWeakObjectPtr<UClass> WeakClass(Blueprint->GeneratedClass);
-	TurboMCPTemporaryBlueprint::Release(*Blueprint);
+	Release(*Blueprint);
 	Blueprint = nullptr;
 
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
@@ -239,7 +249,7 @@ bool FTurboMCPTemporaryReleaseTest::RunTest(const FString& Parameters)
 // The old release can stop the editor, so this case runs only with -TurboMCPGarbageRace=old or =new, in a separate
 // process. Tools/test-garbage-race.py starts it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGarbageRaceTest,
-	"TurboMCP.GarbageCollection.ReleaseRace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::StressFilter)
+	"TurboMCP.GarbageCollection.ReleaseRace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPGarbageRaceTest::RunTest(const FString& Parameters)
 {
 	using namespace TurboMCPGarbageCollectionTest;
@@ -295,7 +305,7 @@ bool FTurboMCPGarbageRaceTest::RunTest(const FString& Parameters)
 		for (const TWeakObjectPtr<UBlueprint>& Weak : Blueprints)
 		{
 			UBlueprint* Blueprint = Weak.Get();
-			TurboMCPTemporaryBlueprint::Release(*Blueprint);
+			Release(*Blueprint);
 			if (bOld)
 			{
 				Blueprint->MarkAsGarbage();
@@ -321,7 +331,7 @@ bool FTurboMCPGarbageRaceTest::RunTest(const FString& Parameters)
 			break;
 		}
 	}
-	TurboMCPTemporaryBlueprint::Release(*Other.Get());
+	Release(*Other.Get());
 	TestEqual(TEXT("No Blueprint stays after the undo reset"), Left, 0);
 	if (!bOld) TestEqual(TEXT("No live class loses its Blueprint"), Cleared, 0);
 	UE_LOG(LogTurboMCPGarbageTest, Display, TEXT("race finished mode=%s rounds=%d count=%d cleared=%d left=%d errors=%d"), *Mode, Rounds, Count, Cleared, Left, HasAnyErrors());
