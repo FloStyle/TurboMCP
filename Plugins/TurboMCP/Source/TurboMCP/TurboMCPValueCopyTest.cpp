@@ -7,6 +7,7 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/TextBlock.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/DataTable.h"
@@ -18,6 +19,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPValueFixture.h"
+#include "TurboMCPWidgetTree.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
@@ -240,6 +242,36 @@ bool FTurboMCPCopiedWidgetValueTest::RunTest(const FString& Parameters)
     const FString BrushText = Write(TEXT("(ImageSize=(X=64,Y=64),TintColor=(SpecifiedColor=(R=1,G=1,B=1,A=1)),Margin=(Left=1,Top=1,Right=1,Bottom=1),DrawAs=Box)"));
     Write(BrushText);
     TestTrue(TEXT("The old brush is back: ") + BrushText, FSlateBrush::StaticStruct()->CompareScriptStruct(&Border->Background, &Before, PPF_None));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPChangedWidgetValueTest,
+    "TurboMCP.WidgetTreeEdit.ChangedValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPChangedWidgetValueTest::RunTest(const FString& Parameters)
+{
+    UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(NewPackage(TEXT("TurboMCPChangedWidget_")), TEXT("WBP_Changed"), BPTYPE_Normal,
+        UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("ValueCopyTest"), false);
+    if (!TestNotNull(TEXT("The Widget Blueprint exists"), Blueprint)) return false;
+    ON_SCOPE_EXIT { Release(Blueprint); };
+    UTextBlock* Title = Blueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
+    UBorder* Border = Blueprint->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border"));
+    for (UWidget* Widget : TArray<UWidget*>{Title, Border})
+    {
+        Cast<UCanvasPanel>(Blueprint->WidgetTree->RootWidget)->AddChildToCanvas(Widget);
+        Blueprint->OnVariableAdded(Widget->GetFName());
+    }
+    const FMargin Default = GetDefault<UBorder>()->GetPadding();
+    Border->SetPadding(FMargin(0.f, Default.Top, Default.Right, Default.Bottom));
+    // The default is "Bold". Only the letter case differs.
+    FSlateFontInfo Font = Title->GetFont();
+    Font.TypefaceFontName = TEXT("BOLD");
+    Title->SetFont(Font);
+    FString Error;
+    const FString Tree = FTurboMCPWidgetTree::Render(Blueprint, Error);
+    TestTrue(TEXT("A member that is zero is shown, and equal members are not: ") + Tree,
+        Tree.Contains(FString::Printf(TEXT("Padding=(Left=0.000000) (class default (Left=%f))"), Default.Left)));
+    TestTrue(TEXT("Another letter case is shown"), Tree.Contains(TEXT("TypefaceFontName=\"BOLD\""), ESearchCase::CaseSensitive)
+        && Tree.Contains(TEXT("TypefaceFontName=\"Bold\""), ESearchCase::CaseSensitive));
     return !HasAnyErrors();
 }
 
