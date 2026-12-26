@@ -19,6 +19,7 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "Engine/Blueprint.h"
 #include "K2Node.h"
+#include "K2Node_AddComponent.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
@@ -157,6 +158,13 @@ namespace
 				"GraphCopy cannot carry that reference into graph '%s'. Leave the node out of the selection, recreate it in the destination, and reconnect its pins."),
 				*KeyOf(&Node), *Variable->GetVarName().ToString(), *Variable->VariableReference.GetMemberScopeName(),
 				*Destination.GetName());
+		}
+
+		if (Node.IsA<UK2Node_AddComponent>())
+		{
+			// The node names a template in the source Blueprint. A duplicate shares that template or, in another Blueprint, has none.
+			return FString::Printf(TEXT("node '%s' has a component template, which GraphCopy cannot copy. Leave it out of the selection, and copy and paste it in the Blueprint editor"),
+				*KeyOf(&Node));
 		}
 
 		const UK2Node* K2 = Cast<UK2Node>(&Node);
