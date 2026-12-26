@@ -5,7 +5,7 @@ from pathlib import Path
 from tmcp import Session, READ_TOOLSET, PREVIEW_TOOLSET, EDIT_TOOLSET
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
-name = "TurboMCP.SourceControl.Quality"
+NAMES = ("TurboMCP.SourceControl.Quality", "TurboMCP.SourceControl.CheckoutProvider")
 session = Session()
 session.connect()
 for toolset, tool in ((READ_TOOLSET, "ReadTurboMCPVcsState"), (PREVIEW_TOOLSET, "PreviewTurboMCPVcsCheckout"), (EDIT_TOOLSET, "EditTurboMCPVcsCheckout")):
@@ -18,10 +18,11 @@ def asset_hashes():
     return {str(p.relative_to(content)): hashlib.sha256(p.read_bytes()).hexdigest() for p in content.rglob("*") if p.is_file()}
 before = asset_hashes()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-entry, report = support["parse_run_tests_report"](raw, name)
-if entry["warnings"]:
-    raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
+for name in NAMES:
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    entry, report = support["parse_run_tests_report"](raw, name)
+    if entry["warnings"]:
+        raise RuntimeError("Unexpected native warnings: " + repr(entry["warnings"]))
 assert asset_hashes() == before, "Source-control workflow changed asset files"
 print("RESULT: PASS")

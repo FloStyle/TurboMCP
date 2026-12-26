@@ -4,13 +4,16 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeType.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CustomEvent.h"
@@ -21,8 +24,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDelegateAppendTest,
     "TurboMCP.GraphAppend.DelegateSideEffects", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPDelegateAppendTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DelegateAppend_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_DelegateAppend"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;
@@ -58,6 +61,13 @@ bool FTurboMCPDelegateAppendTest::RunTest(const FString& Parameters)
         if (auto* Delegate = Cast<UK2Node_AssignDelegate>(Node)) Assignment = Delegate;
     }
     if (!TestNotNull(TEXT("Generated handler"), Handler) || !TestNotNull(TEXT("Assignment"), Assignment)) return false;
+    // The next call must see the new event without a compile, as after the same action in the editor menu.
+    auto HasFunction = [BP](FName Name) { return BP->SkeletonGeneratedClass && BP->SkeletonGeneratedClass->FindFunctionByName(Name) != nullptr; };
+    const FName HandlerName = Handler->CustomFunctionName;
+    TestTrue(TEXT("The skeleton class has the new event"), HasFunction(HandlerName));
+    const FString Signatures = UTurboMCPReadToolset::ReadTurboMCPBlueprintLoad(BP->GetPathName(), TEXT("signatures"));
+    AddInfo(Signatures);
+    TestTrue(TEXT("The next read gives the signature of the new event"), Signatures.Contains(HandlerName.ToString() + TEXT("(")) && Signatures.Contains(TEXT("DestroyedActor")));
     const FString HandlerId = TurboMCPNodeId::MakeForNode(Handler, true);
     TestTrue(TEXT("Generated handler ID is reported"), Report.Contains(HandlerId));
     const int32 BeforeExplicit = Graph->Nodes.Num();
@@ -83,10 +93,15 @@ bool FTurboMCPDelegateAppendTest::RunTest(const FString& Parameters)
     BadPin.Value = TEXT("42");
     BadPin.Line = 2;
     FailurePlan.Nodes[0].Pins.Add(BadPin);
-    TestFalse(TEXT("Live failure is reported"), FTurboMCPGraphAppend::ExecuteGraph(FailurePlan, BP, Graph, Report, Error, false, false));
+    TestFalse(TEXT("Live failure is reported"), FTurboMCPGraphAppend::ExecuteGraph(FailurePlan, BP, Graph, Report, Error, false));
     TestTrue(TEXT("Failure reaches missing pin after spawning"), Error.Contains(BadPin.Name));
     TestEqual(TEXT("Failed append removes both generated nodes"), Graph->Nodes.Num(), BeforeFailure);
     TestTrue(TEXT("Failed append preserves existing handler"), Graph->Nodes.Contains(Handler));
+    TestTrue(TEXT("The restoration beside a new event without a compile is verified: ") + Error, Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
+    // The first undo reverts the explicit assignment, the second one reverts the append that made the event.
+    TestTrue(TEXT("Both appends are undone"), GEditor->UndoTransaction(false) && GEditor->UndoTransaction(false));
+    TestEqual(TEXT("The undo removes the new nodes"), Graph->Nodes.Num(), Before);
+    TestFalse(TEXT("The undo removes the event from the skeleton class"), HasFunction(HandlerName));
     return !HasAnyErrors();
 }
 #endif

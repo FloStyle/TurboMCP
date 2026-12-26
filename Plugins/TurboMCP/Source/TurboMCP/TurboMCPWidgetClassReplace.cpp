@@ -12,15 +12,22 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 
+#include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationBinding.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/DynamicEntryBoxBase.h"
+#include "Components/ExpandableArea.h"
+#include "Components/ListViewBase.h"
+#include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
@@ -34,14 +41,20 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallFunctionOnMember.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_CreateDelegate.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_Knot.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/SecureHash.h"
+#include "MovieScene.h"
+#include "MovieSceneBinding.h"
+#include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
+#include "Tracks/MovieScenePropertyTrack.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
@@ -51,6 +64,7 @@ namespace TurboMCPWidgetClassReplace
 {
 #if WITH_DEV_AUTOMATION_TESTS
 bool bFailNextEditForTest = false;
+bool bFailNextEditMidwayForTest = false;
 #endif
 }
 
@@ -101,6 +115,23 @@ struct FRetarget
 	UClass* OldParent = nullptr;
 };
 
+/** The content of one named slot. The edit gives the same widget to the same slot of the new host. */
+struct FSlotContent
+{
+	FName SlotName;
+	UWidget* Content = nullptr;
+};
+
+/** One animated object whose class changes. The animation records the class, so the edit updates the record. */
+struct FAnimatedObject
+{
+	UMovieScene* MovieScene = nullptr;
+	FGuid Binding;
+	/** The recorded class before the edit. The rollback check compares it. */
+	const UClass* OldRecord = nullptr;
+	UClass* NewClass = nullptr;
+};
+
 struct FPlan
 {
 	UWidgetBlueprint* Blueprint = nullptr;
@@ -113,10 +144,14 @@ struct FPlan
 	TArray<FCopy> Copies;
 	TArray<FChild> Children;
 	TArray<FRetarget> Retargets;
+	TArray<FSlotContent> SlotContents;
+	TArray<FAnimatedObject> AnimatedObjects;
 	/** Graph nodes whose links and pin identities the edit must keep: getters, their readers and bound events. */
 	TArray<UEdGraphNode*> Nodes;
 	TArray<FString> Lines;
 	TArray<FString> Blocked;
+	/** What the caller can do instead, for a replacement with no structural equivalent. */
+	FString SafeSteps;
 	const TCHAR* BlockCode = nullptr;
 	int32 Omitted = 0;
 	/** Canonical text of every planned item and of the state that it depends on. Its digest is the confirm token. */
@@ -154,7 +189,7 @@ FString ExportValue(const FProperty* Property, const UObject* Object)
 	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
 	{
 		if (Index > 0) Text += TEXT(", ");
-		Property->ExportText_InContainer(Index, Text, Object, nullptr, const_cast<UObject*>(Object), PPF_None);
+		Text += TurboMCPDataAssetValues::ExportValue(Property, Property->ContainerPtrToValuePtr<void>(Object, Index), const_cast<UObject*>(Object));
 	}
 	return Text;
 }
@@ -192,7 +227,7 @@ void CopyValue(const FCopy& Copy, const UObject* From, UObject* To)
 	Copy.To->CopyCompleteValue(Copy.To->ContainerPtrToValuePtr<void>(To), Copy.From->ContainerPtrToValuePtr<void>(From));
 }
 
-/** True for the tree links: the slot stays with the parent, and the edit moves the children itself. */
+/** True for the tree links: the slot stays with the parent, and the edit moves the children and the named slot content itself. */
 bool IsStructural(const FProperty* Property)
 {
 	// Identity, not name: a user class can declare its own property named Slots or Content.
@@ -201,6 +236,9 @@ bool IsStructural(const FProperty* Property)
 		UPanelWidget::StaticClass()->FindPropertyByName(TEXT("Slots")),
 		UPanelSlot::StaticClass()->FindPropertyByName(TEXT("Parent")),
 		UPanelSlot::StaticClass()->FindPropertyByName(TEXT("Content")),
+		UUserWidget::StaticClass()->FindPropertyByName(TEXT("NamedSlotBindings")),
+		UExpandableArea::StaticClass()->FindPropertyByName(TEXT("HeaderContent")),
+		UExpandableArea::StaticClass()->FindPropertyByName(TEXT("BodyContent")),
 	};
 	for (const FProperty* Item : Structural)
 		if (Item == Property) return true;
@@ -229,19 +267,25 @@ bool IsCopied(const FCopy& Copy, const UObject* From, const UObject* To)
 
 /**
  * Plans the move of every authored value of From, that is every value that differs from its archetype.
- * Each authored value gets a copied line or a blocked line, never neither.
+ * Each saved authored value gets one line: copied or blocked. A transient or deprecated value gets no line, because a save drops it.
  */
 void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* ToClass, bool bSlot, TArray<FCopy>& OutCopies)
 {
 	const UObject* Archetype = From->GetArchetype();
+	const UUserWidget* UserWidget = Cast<UUserWidget>(From);
+	const UWidgetTree* InnerTree = UserWidget ? UserWidget->WidgetTree.Get() : nullptr;
 	for (TFieldIterator<FProperty> It(From->GetClass()); It; ++It)
 	{
 		const FProperty* Property = *It;
 		if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated) || IsStructural(Property)) continue;
 		if (Archetype != nullptr && SameValue(Property, From, Property, Archetype)) continue;
+		const FObjectPropertyBase* Reference = CastField<FObjectPropertyBase>(Property);
+		const UObject* Referenced = Reference ? Reference->GetObjectPropertyValue_InContainer(From) : nullptr;
+		// An initialized user widget points to the widgets of its own tree. The class makes that tree, so nobody authored the pointer.
+		if (Referenced != nullptr && InnerTree != nullptr && Referenced->IsIn(InnerTree)) continue;
 		const FString Label = FString::Printf(TEXT("%s %s [%s]"), Owner, *Property->GetName(), *Property->GetCPPType());
 		const FString Value = ExportValue(Property, From);
-		// The token covers the full value; the listed line shows a short form only.
+		// The token covers the full value. The listed line shows a short form only.
 		Plan.State += Label + TEXT("=") + Value + TEXT("\n");
 		// The block code depends on the owner: a slot value belongs to the structure, a widget value to its class.
 		const TCHAR* Code = bSlot ? UnsafeCode : IncompatibleCode;
@@ -267,21 +311,17 @@ void PlanValues(FPlan& Plan, const TCHAR* Owner, const UObject* From, UClass* To
 			continue;
 		}
 		FCopy Copy{Property, Target, false};
-		if (const FObjectPropertyBase* Reference = CastField<FObjectPropertyBase>(Property))
+		if (Referenced != nullptr && Referenced->IsIn(From))
 		{
-			const UObject* Referenced = Reference->GetObjectPropertyValue_InContainer(From);
-			if (Referenced != nullptr && Referenced->IsIn(From))
+			// An owned subobject must move with a new owner. A plain copy would point into the trashed widget.
+			if (!Property->HasAnyPropertyFlags(CPF_InstancedReference) || !CastField<FObjectProperty>(Property) || !CastField<FObjectProperty>(Target))
 			{
-				// An owned subobject must move with a new owner. A plain copy would point into the trashed widget.
-				if (!Property->HasAnyPropertyFlags(CPF_InstancedReference) || !CastField<FObjectProperty>(Property) || !CastField<FObjectProperty>(Target))
-				{
-					Plan.Block(Code, FString::Printf(TEXT("%s: the value is an object that the old %s owns without an instanced property"), *Label, bSlot ? TEXT("slot") : TEXT("widget")));
-					continue;
-				}
-				Copy.bDuplicate = true;
-				// The exported value is a path only, so the token needs the values of the subobject too.
-				Plan.State += SavedState(Referenced) + TEXT("\n");
+				Plan.Block(Code, FString::Printf(TEXT("%s: the value is an object that the old %s owns without an instanced property"), *Label, bSlot ? TEXT("slot") : TEXT("widget")));
+				continue;
 			}
+			Copy.bDuplicate = true;
+			// The exported value is a path only, so the token needs the values of the subobject too.
+			Plan.State += SavedState(Referenced) + TEXT("\n");
 		}
 		OutCopies.Add(Copy);
 		Plan.Add(FString::Printf(TEXT("%s = %s: %s"), *Label, *Shorten(Value), Copy.bDuplicate ? TEXT("duplicated into the new owner") : TEXT("copied")));
@@ -308,13 +348,22 @@ FString WhyFunctionDiffers(const UFunction* Old, UClass* NewClass)
 	return FString();
 }
 
-/** Empty when the new class has a property that a node can read or write instead of Old. */
-FString WhyPropertyDiffers(const FProperty* Old, UClass* NewClass)
+/** Empty when the new class has a property with the name and the type of Old. */
+FString WhyTypeDiffers(const FProperty* Old, const UClass* NewClass)
 {
 	if (Old == nullptr) return TEXT("the member does not resolve");
 	const FProperty* New = NewClass->FindPropertyByName(Old->GetFName());
 	if (New == nullptr) return FString::Printf(TEXT("%s has no member %s"), *NewClass->GetName(), *Old->GetName());
-	if (!New->SameType(Old)) return FString::Printf(TEXT("%s declares %s as %s"), *NewClass->GetName(), *Old->GetName(), *New->GetCPPType());
+	if (!New->SameType(Old) || New->ArrayDim != Old->ArrayDim) return FString::Printf(TEXT("%s declares %s as %s"), *NewClass->GetName(), *Old->GetName(), *New->GetCPPType());
+	return FString();
+}
+
+/** Empty when the new class has a property that a node can read or write instead of Old. */
+FString WhyPropertyDiffers(const FProperty* Old, UClass* NewClass)
+{
+	const FString Why = WhyTypeDiffers(Old, NewClass);
+	if (!Why.IsEmpty()) return Why;
+	const FProperty* New = NewClass->FindPropertyByName(Old->GetFName());
 	constexpr EPropertyFlags Access = CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_BlueprintAssignable | CPF_BlueprintCallable;
 	if ((New->PropertyFlags & Access) != (Old->PropertyFlags & Access))
 		return FString::Printf(TEXT("%s.%s has other Blueprint access"), *NewClass->GetName(), *Old->GetName());
@@ -385,6 +434,15 @@ bool PinAccepts(const UEdGraphPin* Pin, const UClass* NewClass)
 	return false;
 }
 
+/** True when a target of a call is the replaced widget, or already has the new class. */
+bool IsTargetOfNewClass(const FPlan& Plan, const UEdGraphPin* Source)
+{
+	const UK2Node_VariableGet* Getter = Cast<UK2Node_VariableGet>(Source->GetOwningNode());
+	if (Getter != nullptr && Getter->VariableReference.IsSelfContext() && Getter->GetVarName() == Plan.Old->GetFName()) return true;
+	const UClass* Class = Cast<UClass>(Source->PinType.PinSubCategoryObject.Get());
+	return Class != nullptr && Class->IsChildOf(Plan.NewClass);
+}
+
 /** Plans one node that reads the widget value through Pin. */
 void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 {
@@ -402,6 +460,28 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 			return;
 		}
 	}
+	if (const UK2Node_CreateDelegate* Create = Cast<UK2Node_CreateDelegate>(Node); Create != nullptr && Pin == Create->GetObjectInPin())
+	{
+		// The pin accepts any object. The node finds the function by name on the class of the linked widget.
+		const FName FunctionName = Create->GetFunctionName();
+		const UFunction* Function = Plan.OldClass->FindFunctionByName(FunctionName);
+		if (Function != nullptr && IsDeclaredByAncestorOf(Function->GetOwnerClass(), Plan.NewClass))
+			Plan.Add(FString::Printf(TEXT("%s: kept, the new class has the same function %s"), *Label, *FunctionName.ToString()));
+		else
+			Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: the node binds %s of the widget, and %s does not inherit this function"), *Label, *FunctionName.ToString(), *Plan.NewClass->GetName()));
+		return;
+	}
+	if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node); Call != nullptr && Pin->PinName == UEdGraphSchema_K2::PN_Self)
+	{
+		// An interface message accepts any object and does nothing when the object lacks the interface.
+		const UFunction* Function = Call->GetTargetFunction();
+		const UClass* Interface = Function ? Function->GetOwnerClass() : nullptr;
+		if (Interface != nullptr && Interface->HasAnyClassFlags(CLASS_Interface) && Plan.OldClass->ImplementsInterface(Interface) != Plan.NewClass->ImplementsInterface(Interface))
+		{
+			Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: the message needs the interface %s, and only one of the two classes has it"), *Label, *Interface->GetName()));
+			return;
+		}
+	}
 	if (PinAccepts(Pin, Plan.NewClass))
 	{
 		Plan.Add(FString::Printf(TEXT("%s pin %s: kept, the pin accepts %s"), *Label, *Pin->PinName.ToString(), *Plan.NewClass->GetName()));
@@ -410,6 +490,12 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 	// The pin needs the old class: only a member access on the widget can move to the same member of the new class.
 	if (Pin->PinName == UEdGraphSchema_K2::PN_Self)
 	{
+		// The node has one member reference for all its targets, so a conversion would break a target of another class.
+		if (Pin->LinkedTo.Num() > 1 && Pin->LinkedTo.ContainsByPredicate([&Plan](const UEdGraphPin* Source) { return !IsTargetOfNewClass(Plan, Source); }))
+		{
+			Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: the node has %d targets, and a conversion for this widget would break another target. Give this widget its own node first"), *Label, Pin->LinkedTo.Num()));
+			return;
+		}
 		if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
 		{
 			const UFunction* Function = Call->GetTargetFunction();
@@ -538,6 +624,180 @@ void PlanGraphs(FPlan& Plan)
 	for (const UEdGraphNode* Node : Plan.Nodes) Plan.State += LinkState(Node) + TEXT("\n");
 }
 
+/** Empty when the new class has a setter that an animation can call instead of the setter of the old class. */
+FString WhySetterDiffers(const FProperty* Old, const UClass* OldClass, const UClass* NewClass, FName PropertyName)
+{
+	const FProperty* New = NewClass->FindPropertyByName(Old->GetFName());
+	// The sequencer calls the setter of the property, or a function named Set<Property> without the b of a bool.
+	if (New->HasSetter()) return FString();
+	FString Name = PropertyName.ToString();
+	if (Old->IsA<FBoolProperty>()) Name.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);
+	const FName Setter(*(TEXT("Set") + Name));
+	const UFunction* OldSetter = OldClass->FindFunctionByName(Setter);
+	const UFunction* NewSetter = NewClass->FindFunctionByName(Setter);
+	if (NewSetter == nullptr && (OldSetter != nullptr || Old->HasSetter()))
+		return FString::Printf(TEXT("%s has no setter for %s, so the animation would not update the widget"), *NewClass->GetName(), *PropertyName.ToString());
+	if (NewSetter != nullptr && OldSetter != nullptr && !NewSetter->IsSignatureCompatibleWith(OldSetter))
+		return FString::Printf(TEXT("%s.%s has another signature"), *NewClass->GetName(), *Setter.ToString());
+	return FString();
+}
+
+/** The class that the animation records for an animated object. Does not load it. */
+const UClass* RecordedClass(UMovieScene* MovieScene, const FGuid& Binding)
+{
+	const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Binding);
+	return Possessable ? Possessable->GetLoadedPossessedObjectClass() : nullptr;
+}
+
+/**
+ * Plans one animation binding of an object whose class changes: the replaced widget, or the slot of one of its children.
+ * The binding finds the object by the widget name, so only the tracks depend on the class.
+ */
+void PlanAnimation(FPlan& Plan, const UWidgetAnimation& Animation, const FWidgetAnimationBinding& Binding, const FString& Owner,
+	const UObject* Old, UClass* NewClass, const TArray<FCopy>& Copies, const TCHAR* Code)
+{
+	const FString Prefix = FString::Printf(TEXT("animation %s of %s"), *Animation.GetName(), *Owner);
+	if (Binding.DynamicBinding.Function != nullptr)
+	{
+		Plan.Block(Code, FString::Printf(TEXT("%s: the function %s resolves the animated object at run time, and this tool cannot check it"), *Prefix, *Binding.DynamicBinding.Function->GetName()));
+		return;
+	}
+	UMovieScene* MovieScene = Animation.GetMovieScene();
+	const FMovieSceneBinding* SceneBinding = MovieScene ? MovieScene->FindBinding(Binding.AnimationGuid) : nullptr;
+	Plan.Add(FString::Printf(TEXT("%s: binding %s kept by name, %d tracks"), *Prefix, *Binding.AnimationGuid.ToString(EGuidFormats::Digits), SceneBinding ? SceneBinding->GetTracks().Num() : 0));
+	if (SceneBinding == nullptr) return;
+	const UClass* OldClass = Old->GetClass();
+	for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
+	{
+		if (Track == nullptr) continue;
+		FString Path;
+		FName PropertyName;
+		const UMovieSceneWidgetMaterialTrack* MaterialTrack = Cast<UMovieSceneWidgetMaterialTrack>(Track);
+		if (const UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(Track))
+		{
+			Path = PropertyTrack->GetPropertyPath().ToString();
+			PropertyName = PropertyTrack->GetPropertyName();
+		}
+		else if (MaterialTrack != nullptr)
+			Path = FString::JoinBy(MaterialTrack->GetBrushPropertyNamePath(), TEXT("."), [](FName Name) { return Name.ToString(); });
+		else
+		{
+			Plan.Block(Code, FString::Printf(TEXT("%s, track %s (%s): this tool cannot check what the track uses"), *Prefix, *Track->GetTrackName().ToString(), *Track->GetClass()->GetName()));
+			continue;
+		}
+		const FString Label = FString::Printf(TEXT("%s, track %s (%s)"), *Prefix, *Path, *Track->GetClass()->GetName());
+		// The same type of the first member gives the same type to each nested member of the path.
+		int32 HeadLength = 0;
+		while (HeadLength < Path.Len() && Path[HeadLength] != TEXT('.') && Path[HeadLength] != TEXT('[')) ++HeadLength;
+		const FProperty* Property = OldClass->FindPropertyByName(FName(*Path.Left(HeadLength)));
+		FString Why = WhyTypeDiffers(Property, NewClass);
+		if (Why.IsEmpty() && MaterialTrack == nullptr) Why = WhySetterDiffers(Property, OldClass, NewClass, PropertyName);
+		// A material track changes the material that the value holds, so the new widget must get the same value.
+		if (Why.IsEmpty() && MaterialTrack != nullptr && !Copies.ContainsByPredicate([Property](const FCopy& Copy) { return Copy.From == Property; })
+			&& !SameValue(Property, Old, NewClass->FindPropertyByName(Property->GetFName()), NewClass->GetDefaultObject()))
+			Why = FString::Printf(TEXT("the default material value of %s differs"), *NewClass->GetName());
+		if (Why.IsEmpty()) Plan.Add(Label + TEXT(": kept, the new class has the same animated property"));
+		else Plan.Block(Code, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+	}
+	if (MovieScene->FindPossessable(Binding.AnimationGuid) != nullptr)
+		Plan.AnimatedObjects.Add({MovieScene, Binding.AnimationGuid, RecordedClass(MovieScene, Binding.AnimationGuid), NewClass});
+}
+
+void PlanAnimations(FPlan& Plan)
+{
+	const FName Name = Plan.Old->GetFName();
+	for (const UWidgetAnimation* Animation : Plan.Blueprint->Animations)
+	{
+		if (Animation == nullptr) continue;
+		for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
+		{
+			if (Binding.bIsRootWidget) continue;
+			// WidgetName names the widget. SlotWidgetName is set when the animated object is the slot that holds this widget.
+			const bool bSlot = !Binding.SlotWidgetName.IsNone();
+			if (Binding.WidgetName == Name)
+			{
+				if (bSlot) Plan.Add(FString::Printf(TEXT("animation %s of the parent slot: kept, the slot object stays"), *Animation->GetName()));
+				else PlanAnimation(Plan, *Animation, Binding, TEXT("the widget"), Plan.Old, Plan.NewClass, Plan.Copies, IncompatibleCode);
+				continue;
+			}
+			if (!bSlot) continue;
+			const FChild* Child = Plan.Children.FindByPredicate([&Binding](const FChild& Item) { return Item.Widget->GetFName() == Binding.WidgetName; });
+			if (Child == nullptr) continue;
+			const FString Owner = FString::Printf(TEXT("the slot of child %s"), *Child->Widget->GetName());
+			if (Child->bSameSlotClass)
+				Plan.Add(FString::Printf(TEXT("animation %s of %s: kept, the slot class stays"), *Animation->GetName(), *Owner));
+			else
+				PlanAnimation(Plan, *Animation, Binding, Owner, Child->OldSlot, CastChecked<UPanelWidget>(Plan.NewClass->GetDefaultObject())->GetSlotClass(), Child->SlotCopies, UnsafeCode);
+		}
+	}
+}
+
+/** Plans a designer binding whose source path goes through the variable of the widget, for example Title.Text. */
+void PlanBindingSource(FPlan& Plan, const FDelegateEditorBinding& Binding, FName Name)
+{
+	// The first segment is a member of the user widget itself.
+	const TArray<FEditorPropertyPathSegment>& Segments = Binding.SourcePath.Segments;
+	if (Segments.IsEmpty() || Segments[0].GetMemberName() != Name) return;
+	const FString Label = FString::Printf(TEXT("designer binding of %s.%s reads the widget (%s)"), *Binding.ObjectName, *Binding.PropertyName.ToString(), *Binding.SourcePath.GetDisplayText().ToString());
+	if (Segments.Num() == 1)
+		Plan.Block(IncompatibleCode, Label + TEXT(": the binding gives the widget itself, and this tool cannot check its use"));
+	else if (IsDeclaredByAncestorOf(Cast<UClass>(Segments[1].GetStruct()), Plan.NewClass))
+		Plan.Add(Label + TEXT(": kept, the new class has the same member"));
+	else
+		Plan.Block(IncompatibleCode, Label + FString::Printf(TEXT(": %s does not inherit the member %s"), *Plan.NewClass->GetName(), *Segments[1].GetMemberName().ToString()));
+}
+
+/** Plans the bindings of one Blueprint extension, for example the view bindings of a viewmodel. */
+void PlanExtension(FPlan& Plan, const UBlueprintExtension& Extension, FName Name)
+{
+	const FString Owner = Extension.GetClass()->GetName();
+	// Read by reflection: the module of an extension is optional, and an extension can name a widget and not report it.
+	int32 Named = 0;
+	int32 Whole = 0;
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(&Extension, Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+	Objects.Add(const_cast<UBlueprintExtension*>(&Extension));
+	for (const UObject* Object : Objects)
+	{
+		for (TPropertyValueIterator<FNameProperty> It(Object->GetClass(), Object); It; ++It)
+		{
+			const FNameProperty* Property = It.Key();
+			// Only these two names hold a widget name. A viewmodel field can have the name of the widget too.
+			if (Property->GetFName() != TEXT("WidgetName") && Property->GetFName() != TEXT("TargetName")) continue;
+			if (Property->GetPropertyValue(It.Value()) != Name) continue;
+			++Named;
+			// A property path of a view binding has a list of members. An empty list means the widget itself.
+			const FArrayProperty* Members = FindFProperty<FArrayProperty>(Property->GetOwnerStruct(), TEXT("Paths"));
+			if (Members == nullptr) continue;
+			const uint8* Container = static_cast<const uint8*>(It.Value()) - Property->GetOffset_ForInternal();
+			Whole += FScriptArrayHelper_InContainer(Members, Container).Num() == 0 ? 1 : 0;
+		}
+	}
+	TSet<FName> Properties;
+	TSet<FName> Functions;
+	if (const UWidgetBlueprintExtension* WidgetExtension = Cast<UWidgetBlueprintExtension>(&Extension))
+		WidgetExtension->GatherWidgetMemberReferences(Name, Plan.OldClass, Properties, Functions);
+	if (Whole > 0 || (Named > 0 && Properties.IsEmpty() && Functions.IsEmpty()))
+		Plan.Block(IncompatibleCode, FString::Printf(TEXT("extension %s names the widget %d times without a member that this tool can check"), *Owner, Whole > 0 ? Whole : Named));
+	// The extension stores the class that declares the member, so a member with the same name on another class is no match.
+	auto PlanMember = [&Plan, &Owner](FName Member, const UClass* Declaring)
+	{
+		const FString Label = FString::Printf(TEXT("extension %s uses %s"), *Owner, *Member.ToString());
+		if (IsDeclaredByAncestorOf(Declaring, Plan.NewClass)) Plan.Add(Label + TEXT(": kept, the new class inherits it"));
+		else Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s does not inherit this member of %s"), *Label, *Plan.NewClass->GetName(), *GetNameSafe(Declaring)));
+	};
+	for (const FName Member : Properties)
+	{
+		const FProperty* Property = Plan.OldClass->FindPropertyByName(Member);
+		PlanMember(Member, Property ? Property->GetOwnerClass() : nullptr);
+	}
+	for (const FName Member : Functions)
+	{
+		const UFunction* Function = Plan.OldClass->FindFunctionByName(Member);
+		PlanMember(Member, Function ? Function->GetOwnerClass() : nullptr);
+	}
+}
+
 /** Plans designer bindings, animations, navigation, desired focus and extension references. */
 void PlanDesignerReferences(FPlan& Plan)
 {
@@ -545,6 +805,7 @@ void PlanDesignerReferences(FPlan& Plan)
 	const FString NameText = Name.ToString();
 	for (const FDelegateEditorBinding& Binding : Plan.Blueprint->Bindings)
 	{
+		PlanBindingSource(Plan, Binding, Name);
 		if (Binding.ObjectName != NameText) continue;
 		// A property binding sets the delegate <Property>Delegate; an event binding sets the delegate <Property>.
 		const FName Bindable(*(Binding.PropertyName.ToString() + TEXT("Delegate")));
@@ -553,71 +814,91 @@ void PlanDesignerReferences(FPlan& Plan)
 		const FDelegateProperty* NewDelegate = OldDelegate ? FindFProperty<FDelegateProperty>(Plan.NewClass, OldDelegate->GetFName()) : nullptr;
 		const FString Label = FString::Printf(TEXT("designer binding %s -> %s"), *Binding.PropertyName.ToString(),
 			Binding.FunctionName.IsNone() ? *Binding.SourcePath.GetDisplayText().ToString() : *Binding.FunctionName.ToString());
+		// The line shows the display text only. The token needs the kind, the guid and the full source path.
+		FDelegateEditorBinding::StaticStruct()->ExportText(Plan.State, &Binding, nullptr, nullptr, PPF_None, nullptr);
+		Plan.State += TEXT("\n");
 		if (NewDelegate != nullptr && NewDelegate->SameType(OldDelegate))
 			Plan.Add(Label + TEXT(": kept, the new class has the same bindable delegate"));
 		else
 			Plan.Block(IncompatibleCode, Label + FString::Printf(TEXT(": %s has no bindable delegate for %s with the same signature"), *Plan.NewClass->GetName(), *Binding.PropertyName.ToString()));
 	}
-	for (const UWidgetAnimation* Animation : Plan.Blueprint->Animations)
-	{
-		if (Animation == nullptr) continue;
-		for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
-		{
-			if (Binding.WidgetName == Name && Binding.SlotWidgetName.IsNone())
-			{
-				// Property tracks name members of the bound class. This tool does not check or move them.
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("animation %s binds the widget, and this tool does not convert animation tracks"), *Animation->GetName()));
-				continue;
-			}
-			if (Binding.SlotWidgetName == Name)
-			{
-				Plan.Add(FString::Printf(TEXT("animation %s binds the parent slot: kept, the slot object stays"), *Animation->GetName()));
-				continue;
-			}
-			for (const FChild& Child : Plan.Children)
-			{
-				if (Binding.SlotWidgetName != Child.Widget->GetFName()) continue;
-				if (Child.bSameSlotClass)
-					Plan.Add(FString::Printf(TEXT("animation %s binds the slot of child %s: kept, the slot class stays"), *Animation->GetName(), *Child.Widget->GetName()));
-				else
-					Plan.Block(UnsafeCode, FString::Printf(TEXT("animation %s binds the slot of child %s, and the slot class changes"), *Animation->GetName(), *Child.Widget->GetName()));
-			}
-		}
-	}
+	PlanAnimations(Plan);
 	int32 Navigation = 0;
-	Plan.Blueprint->WidgetTree->ForEachWidget([&Navigation, Name](UWidget* Item)
+	Plan.Blueprint->WidgetTree->ForEachWidget([&Plan, &Navigation, Name](UWidget* Item)
 	{
 		if (Item->Navigation == nullptr) return;
 		for (const FWidgetNavigationData* Rule : {&Item->Navigation->Up, &Item->Navigation->Down, &Item->Navigation->Left,
 			&Item->Navigation->Right, &Item->Navigation->Next, &Item->Navigation->Previous})
 		{
-			if (Rule->Rule == EUINavigationRule::Explicit && Rule->WidgetToFocus == Name) ++Navigation;
+			if (Rule->Rule != EUINavigationRule::Explicit || Rule->WidgetToFocus != Name) continue;
+			++Navigation;
+			Plan.State += TEXT("navigation ") + Item->GetName() + TEXT("\n");
 		}
 	});
 	if (Navigation > 0) Plan.Add(FString::Printf(TEXT("explicit navigation rules that name the widget: %d, kept by name"), Navigation));
 	const UUserWidget* Defaults = Plan.Blueprint->GeneratedClass ? Cast<UUserWidget>(Plan.Blueprint->GeneratedClass->GetDefaultObject(false)) : nullptr;
 	if (Defaults != nullptr && Defaults->GetDesiredFocusWidgetName() == Name) Plan.Add(TEXT("desired focus widget: kept by name"));
 	for (const TObjectPtr<UBlueprintExtension>& Extension : Plan.Blueprint->GetExtensions())
+		if (Extension != nullptr) PlanExtension(Plan, *Extension, Name);
+}
+
+/** Blocks a view that game code fills at run time when the new class has no such view. The tool never invents a migration of its data. */
+void PlanDataView(FPlan& Plan)
+{
+	const FString NewName = Plan.NewClass->GetName();
+	const FString OldName = Plan.Old->GetName();
+	FString Fill;
+	if (Plan.Old->IsA<UListViewBase>() && !Plan.NewClass->IsChildOf<UListViewBase>())
 	{
-		const UWidgetBlueprintExtension* WidgetExtension = Cast<UWidgetBlueprintExtension>(Extension);
-		if (WidgetExtension == nullptr) continue;
-		TSet<FName> Properties;
-		TSet<FName> Functions;
-		WidgetExtension->GatherWidgetMemberReferences(Name, Plan.OldClass, Properties, Functions);
-		const FString Owner = WidgetExtension->GetClass()->GetName();
-		for (const FName Member : Properties)
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("list items: game code gives them to the list at run time (SetListItems, AddItem), and %s has no item list"), *NewName));
+		const FProperty* Mode = Plan.OldClass->FindPropertyByName(TEXT("SelectionMode"));
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("selection and scroll position (selection mode %s): the list keeps them for each item, and %s has neither"), Mode ? *ExportValue(Mode, Plan.Old) : TEXT("unknown"), *NewName));
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("entry widgets (%s): the list makes one for each visible item and gives it the item (OnListItemObjectSet), and %s does not"),
+			*GetNameSafe(CastChecked<UListViewBase>(Plan.Old)->GetEntryWidgetClass()), *NewName));
+		Fill = TEXT("make one entry for each item (BP_CreateEntry of a DynamicEntryBox), give the item to the entry, and keep the selection in the entries or in your own code");
+	}
+	else if (Plan.Old->IsA<UDynamicEntryBoxBase>() && !Plan.NewClass->IsChildOf<UDynamicEntryBoxBase>())
+	{
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("entry widgets: game code makes them at run time (CreateEntry, BP_CreateEntry), and %s has no such entries"), *NewName));
+		Fill = TEXT("give the new widget the content that the entries showed");
+	}
+	else
+		return;
+	Plan.SafeSteps = FString::Printf(TEXT("Safe steps: 1. Keep %s, and add a %s with another name next to it (EditTurboMCPWidgetAdd). 2. In the graph or in C++, %s. ")
+		TEXT("3. Move each reference of a blocked line to the new widget, then compile and test. 4. Remove %s (EditTurboMCPWidgetRemove)."), *OldName, *NewName, *Fill, *OldName);
+}
+
+/** Plans the content of the named slots of a replaced host. */
+void PlanNamedSlots(FPlan& Plan)
+{
+	if (Plan.Old->IsA<UNamedSlot>() && !Plan.NewClass->IsChildOf<UNamedSlot>())
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("the widget is the named slot %s of this Widget Blueprint: placed instances and child Blueprints can hold content in it, and they would lose it"), *Plan.Old->GetName()));
+	const INamedSlotInterface* Host = Cast<INamedSlotInterface>(Plan.Old);
+	if (Host == nullptr) return;
+	TArray<FName> SlotNames;
+	Host->GetSlotNames(SlotNames);
+	if (Plan.Old->IsA<UUserWidget>())
+	{
+		// The list can hold content of a slot that the class no longer has. The designer hides it, but the asset saves it.
+		static const FProperty* const Bindings = UUserWidget::StaticClass()->FindPropertyByName(TEXT("NamedSlotBindings"));
+		for (const FNamedSlotBinding& Binding : *Bindings->ContainerPtrToValuePtr<TArray<FNamedSlotBinding>>(Plan.Old)) SlotNames.AddUnique(Binding.Name);
+	}
+	TArray<FName> NewNames;
+	if (const INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(Plan.NewClass->GetDefaultObject())) NewHost->GetSlotNames(NewNames);
+	for (const FName SlotName : SlotNames)
+	{
+		UWidget* Content = Host->GetContentForSlot(SlotName);
+		if (Content == nullptr) continue;
+		const FString Label = FString::Printf(TEXT("named slot %s holds %s"), *SlotName.ToString(), *Content->GetName());
+		if (!NewNames.Contains(SlotName))
+			Plan.Block(UnsafeCode, Label + FString::Printf(TEXT(", and %s has no named slot %s"), *Plan.NewClass->GetName(), *SlotName.ToString()));
+		else if (Content->Slot != nullptr)
+			// An initialized host puts the content in its own inner tree. The move would leave the content in that tree.
+			Plan.Block(UnsafeCode, Label + TEXT(", and the old widget has a live inner tree. Save this Blueprint and load it again, then preview again"));
+		else
 		{
-			const FProperty* Property = Plan.OldClass->FindPropertyByName(Member);
-			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
-			if (Why.IsEmpty()) Plan.Add(FString::Printf(TEXT("extension %s uses %s: kept by name, check it with a compile"), *Owner, *Member.ToString()));
-			else Plan.Block(IncompatibleCode, FString::Printf(TEXT("extension %s uses %s: %s"), *Owner, *Member.ToString(), *Why));
-		}
-		for (const FName Member : Functions)
-		{
-			const UFunction* Function = Plan.OldClass->FindFunctionByName(Member);
-			const FString Why = WhyFunctionDiffers(Function, Plan.NewClass);
-			if (Why.IsEmpty()) Plan.Add(FString::Printf(TEXT("extension %s calls %s: kept by name, check it with a compile"), *Owner, *Member.ToString()));
-			else Plan.Block(IncompatibleCode, FString::Printf(TEXT("extension %s calls %s: %s"), *Owner, *Member.ToString(), *Why));
+			Plan.SlotContents.Add({SlotName, Content});
+			Plan.Add(Label + TEXT(": kept, the new class has the same named slot"));
 		}
 	}
 }
@@ -630,14 +911,14 @@ void PlanChildren(FPlan& Plan)
 	Plan.Add(FString::Printf(TEXT("children: %d"), Count));
 	if (Count == 0) return;
 	const UPanelWidget* NewPanel = Cast<UPanelWidget>(Plan.NewClass->GetDefaultObject());
-	if (NewPanel == nullptr)
+	if (NewPanel == nullptr || (Count > 1 && !NewPanel->CanHaveMultipleChildren()))
 	{
-		Plan.Block(UnsafeCode, FString::Printf(TEXT("the old widget is a panel with %d children, and %s is not a panel"), Count, *Plan.NewClass->GetName()));
-		return;
-	}
-	if (Count > 1 && !NewPanel->CanHaveMultipleChildren())
-	{
-		Plan.Block(UnsafeCode, FString::Printf(TEXT("the old panel has %d children, and %s holds one child only"), Count, *Plan.NewClass->GetName()));
+		TArray<FString> Names;
+		Names.Reserve(Count);
+		for (const UWidget* Child : OldPanel->GetAllChildren()) Names.Add(GetNameSafe(Child));
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("the old widget is a panel with %d children, and %s %s. The replacement would lose: %s"), Count, *Plan.NewClass->GetName(),
+			NewPanel ? TEXT("holds one child only") : TEXT("is not a panel"), *FString::Join(Names, TEXT(", "))));
+		Plan.SafeSteps = FString::Printf(TEXT("Safe steps: use a panel class that holds %d children, or move the named children to another panel first. Then preview again."), Count);
 		return;
 	}
 	UClass* NewSlotClass = NewPanel->GetSlotClass();
@@ -829,7 +1110,12 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 	else if (Tree->RootWidget == Plan.Old)
 		Plan.Add(TEXT("parent: none, the widget is the root of the designer tree"));
 	else
-		Plan.Block(UnsafeCode, TEXT("the widget is the content of a named slot. This tool replaces a panel child or the root only."));
+	{
+		const UWidget* SlotHost = FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(Plan.Old, Tree);
+		const FName SlotName = SlotHost ? CastChecked<INamedSlotInterface>(SlotHost)->FindSlotForContent(Plan.Old) : Tree->FindSlotForContent(Plan.Old);
+		Plan.Block(UnsafeCode, FString::Printf(TEXT("the widget is the content of a named slot. This tool replaces a panel child or the root only. The slot is %s of %s."),
+			*SlotName.ToString(), SlotHost ? *SlotHost->GetName() : TEXT("the parent class")));
+	}
 
 	const FGuid* Guid = Plan.Blueprint->WidgetVariableNameToGuidMap.Find(Name);
 	Plan.Add(FString::Printf(TEXT("variable: %s, guid %s, kept by name"), Plan.Old->bIsVariable ? TEXT("yes") : TEXT("no"),
@@ -846,15 +1132,8 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 					*Bind->GetName(), *ParentClass->GetName(), *Bind->PropertyClass->GetName(), *Plan.NewClass->GetName()));
 		}
 	}
-	if (const INamedSlotInterface* Host = Cast<INamedSlotInterface>(Plan.Old))
-	{
-		TArray<FName> SlotNames;
-		Host->GetSlotNames(SlotNames);
-		for (const FName SlotName : SlotNames)
-			if (const UWidget* Content = Host->GetContentForSlot(SlotName))
-				Plan.Block(UnsafeCode, FString::Printf(TEXT("named slot %s holds %s, and this tool does not move named slot content"), *SlotName.ToString(), *Content->GetName()));
-	}
-
+	PlanDataView(Plan);
+	PlanNamedSlots(Plan);
 	PlanValues(Plan, TEXT("property"), Plan.Old, Plan.NewClass, /*bSlot=*/false, Plan.Copies);
 	PlanChildren(Plan);
 	PlanGraphs(Plan);
@@ -870,10 +1149,10 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 		return Run.Respond(TEXT("unchanged: The widget already has this class.\n") + Body(Plan));
 	}
 	if (Plan.BlockCode != nullptr)
-		return Run.Refuse(Plan.BlockCode, TEXT("The class replacement has items that this tool cannot keep. Each blocked line names the item and the reason.\n") + Body(Plan));
+		return Run.Refuse(Plan.BlockCode, TEXT("The class replacement has items that this tool cannot keep. Each blocked line names the item and the reason.\n") + Body(Plan)
+			+ (Plan.SafeSteps.IsEmpty() ? FString() : TEXT("\n") + Plan.SafeSteps));
 	return FString();
 }
-
 
 const TCHAR* Limits = TEXT("Checks cover this Blueprint only. External assets, child Blueprints and string lookups are not checked. "
 	"Values that equal the class default of the old class are not copied: the new widget keeps its own class defaults.");
@@ -960,6 +1239,11 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 		for (const FCopy& Copy : Child.SlotCopies)
 			if (!IsCopied(Copy, Child.OldSlot, Slot)) Failed.Add(FString::Printf(TEXT("child %s slot value %s differs"), *Child.Widget->GetName(), *Copy.To->GetName()));
 	}
+	const INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(New);
+	for (const FSlotContent& Item : Plan.SlotContents)
+		if (NewHost == nullptr || NewHost->GetContentForSlot(Item.SlotName) != Item.Content) Failed.Add(FString::Printf(TEXT("named slot %s does not hold %s"), *Item.SlotName.ToString(), *Item.Content->GetName()));
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+		if (RecordedClass(Item.MovieScene, Item.Binding) != Item.NewClass) Failed.Add(FString::Printf(TEXT("%s does not record the new class"), *Item.MovieScene->GetPathName()));
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 	{
 		const UEdGraphNode* Node = Plan.Nodes[Index];
@@ -986,6 +1270,11 @@ bool VerifyRestored(const FPlan& Plan, const FSnapshot& Before, const UWidget* N
 		const FChild& Child = Plan.Children[Index];
 		if (OldPanel == nullptr || OldPanel->GetChildAt(Index) != Child.Widget || Child.Widget->Slot != Child.OldSlot || Child.OldSlot->Parent != OldPanel) return false;
 	}
+	const INamedSlotInterface* OldHost = Cast<INamedSlotInterface>(Plan.Old);
+	for (const FSlotContent& Item : Plan.SlotContents)
+		if (OldHost->GetContentForSlot(Item.SlotName) != Item.Content) return false;
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+		if (RecordedClass(Item.MovieScene, Item.Binding) != Item.OldRecord) return false;
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 		if (LinkState(Plan.Nodes[Index]) != Before.Links[Index]) return false;
 	for (const FRetarget& Retarget : Plan.Retargets)
@@ -1009,6 +1298,13 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 	}
 	else
 		Tree->RootWidget = New;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest)
+	{
+		TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = false;
+		return {TEXT("test failpoint in the middle of the edit")};
+	}
+#endif
 
 	UPanelWidget* OldPanel = Cast<UPanelWidget>(Plan.Old);
 	UPanelWidget* NewPanel = Cast<UPanelWidget>(New);
@@ -1020,6 +1316,15 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 		if (NewSlot == nullptr) return {FString::Printf(TEXT("the new panel refused child %s"), *Child.Widget->GetName())};
 		for (const FCopy& Copy : Child.SlotCopies) CopyValue(Copy, Child.OldSlot, NewSlot);
 	}
+	if (INamedSlotInterface* NewHost = Cast<INamedSlotInterface>(New))
+	{
+		// The old host keeps its references. It is out of the tree, and an undo needs them.
+		for (const FSlotContent& Item : Plan.SlotContents) NewHost->SetContentForSlot(Item.SlotName, Item.Content);
+		// The slot guid lets the engine follow a later rename of the slot.
+		if (UUserWidget* NewUserWidget = Cast<UUserWidget>(New)) NewUserWidget->AssignGUIDToBindings();
+	}
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+		Item.MovieScene->FindPossessable(Item.Binding)->SetPossessedObjectClass(Item.NewClass);
 
 	for (const FRetarget& Retarget : Plan.Retargets)
 	{
@@ -1073,6 +1378,8 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 	New->SetFlags(RF_Transactional);
 	Run.Result.Effects.Add(TEXT("widget_constructor_executed"));
 	for (const FCopy& Copy : Plan.Copies) CopyValue(Copy, Plan.Old, New);
+	// The flag is an authored choice even when it equals the default of the old class, and the two defaults can differ.
+	New->bIsVariable = Plan.Old->bIsVariable;
 	TArray<FString> Staged;
 	for (const FCopy& Copy : Plan.Copies)
 		if (!IsCopied(Copy, Plan.Old, New)) Staged.Add(Copy.To->GetName());
@@ -1109,6 +1416,11 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 		Child.Widget->Modify();
 		Child.OldSlot->SetFlags(RF_Transactional);
 		Child.OldSlot->Modify();
+	}
+	for (const FAnimatedObject& Item : Plan.AnimatedObjects)
+	{
+		Item.MovieScene->SetFlags(RF_Transactional);
+		Item.MovieScene->Modify();
 	}
 	for (const FRetarget& Retarget : Plan.Retargets)
 	{
@@ -1165,8 +1477,8 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 	Run.Result.SetChanged(true);
 	Run.Result.Effects.Add(TEXT("structural_refresh"));
 	return Run.Respond(TEXT("edited: Replaced the class of one placed widget in memory and checked the result.\n") + Report
-		+ FString::Printf(TEXT("\nchecked: the name, the parent slot object, the index, the variable flag and guid, %d copied values, %d moved children, %d graph nodes with their pins and links, %d converted references."),
-			Plan.Copies.Num(), Plan.Children.Num(), Plan.Nodes.Num(), Plan.Retargets.Num())
+		+ FString::Printf(TEXT("\nchecked: the name, the parent slot object, the index, the variable flag and guid, %d copied values, %d moved children, %d named slot contents, %d graph nodes with their pins and links, %d converted references."),
+			Plan.Copies.Num(), Plan.Children.Num(), Plan.SlotContents.Num(), Plan.Nodes.Num(), Plan.Retargets.Num())
 		+ FString::Printf(TEXT("\npackage: %s is dirty%s."), *Package->GetName(), Before.bDirty ? TEXT(", as before") : TEXT(" now, it was clean before"))
 		+ TEXT("\nOne undo restores the old widget. The structural refresh is not a full compile. Compile with EditTurboMCPCompile, read the tree, then save with EditTurboMCPSave. ")
 		+ Limits);

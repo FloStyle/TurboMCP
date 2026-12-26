@@ -21,6 +21,8 @@
 #include "WidgetBlueprint.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPTransactionGuard.h"
 
 // Validate designer-binding compatibility before replacing any existing metadata.
@@ -39,7 +41,7 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
 	if (!IsInGameThread() || GEditor == nullptr || GEditor->IsPlaySessionInProgress()
 		|| TurboMCPTransactionGuard::IsForeignTransactionActive())
 	{
-		return TEXT("unchanged: binding edits require an idle editor outside PIE and active transactions. No binding changed.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: binding edits require an idle editor outside PIE and active transactions. No binding changed."));
 	}
 
 	FTurboMCPAssetResolver::FResolved Resolved;
@@ -93,18 +95,18 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
         }
     }
     if(!Delegate || !Delegate->SignatureFunction)
-        return FString::Printf(TEXT("unchanged: '%s' is not a supported single-cast designer binding on %s. No binding changed. Multicast events such as OnClicked need a graph Bind Event node; PreviewTurboMCPBindNewEvent can preview its handler."),*PropertyName,*WidgetClass->GetPathName());
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, FString::Printf(TEXT("unchanged: '%s' is not a supported single-cast designer binding on %s. No binding changed. Multicast events such as OnClicked need a graph Bind Event node; PreviewTurboMCPBindNewEvent can preview its handler."),*PropertyName,*WidgetClass->GetPathName()));
     // Use reflected casing so alias/case variants identify the same binding.
     CanonicalProperty=NeedsPure?Delegate->GetName().LeftChop(8):Delegate->GetName();
     const FName WantedFunction(*(FunctionName.IsEmpty()?TargetWidget->GetName()+TEXT("_On")+CanonicalProperty:FunctionName));
     UClass* SignatureClass=WidgetBlueprint->SkeletonGeneratedClass;
     UFunction* TargetFunction=SignatureClass?SignatureClass->FindFunctionByName(WantedFunction):nullptr;
     if(!TargetFunction)
-        return FString::Printf(TEXT("unchanged: function '%s' was not found in the Widget Blueprint's reflected skeleton. No binding changed. Create the function first; compile if reflection is stale, then retry."),*WantedFunction.ToString());
+        return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(TEXT("unchanged: function '%s' was not found in the Widget Blueprint's reflected skeleton. No binding changed. Create the function first; compile if reflection is stale, then retry."),*WantedFunction.ToString()));
     if(!TargetFunction->IsSignatureCompatibleWith(Delegate->SignatureFunction,UFunction::GetDefaultIgnoredSignatureCompatibilityFlags()|CPF_ReturnParm))
-        return FString::Printf(TEXT("unchanged: function '%s' has an incompatible signature for %s.%s. No binding changed. Match the delegate's parameter and return types; a text property getter returns text with no input parameters."),*TargetFunction->GetName(),*TargetWidget->GetName(),*CanonicalProperty);
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, FString::Printf(TEXT("unchanged: function '%s' has an incompatible signature for %s.%s. No binding changed. Match the delegate's parameter and return types; a text property getter returns text with no input parameters."),*TargetFunction->GetName(),*TargetWidget->GetName(),*CanonicalProperty));
     if(NeedsPure && !TargetFunction->HasAnyFunctionFlags(FUNC_Const|FUNC_BlueprintPure))
-        return FString::Printf(TEXT("unchanged: property binding '%s' requires a pure or const function; '%s' is neither. No binding changed."),*CanonicalProperty,*TargetFunction->GetName());
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, FString::Printf(TEXT("unchanged: property binding '%s' requires a pure or const function; '%s' is neither. No binding changed."),*CanonicalProperty,*TargetFunction->GetName()));
     auto Matches=[&](const FDelegateEditorBinding& B) {
         FString Name=B.PropertyName.ToString();
         if(NeedsPure && Name.Equals(Delegate->GetName(),ESearchCase::IgnoreCase))Name=CanonicalProperty;
@@ -119,6 +121,9 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
     }
     if(MatchCount==1 && Same)
         return FString::Printf(TEXT("unchanged: %s.%s already calls %s. No binding metadata changed; no compile or save was requested."),*TargetWidget->GetName(),*CanonicalProperty,*TargetFunction->GetName());
+    // The compiler makes a variable for each widget that has a binding.
+    if(!TargetWidget->bIsVariable)
+        if(const FString Refusal=FTurboMCPChildNames::ChangeRefusal(*WidgetBlueprint,{TargetWidget->GetFName()},FTurboMCPChildNames::ECause::Widget);!Refusal.IsEmpty())return Refusal;
     FDelegateEditorBinding Binding;
     Binding.ObjectName=TargetWidget->GetName();Binding.PropertyName=FName(*CanonicalProperty);
     Binding.FunctionName=TargetFunction->GetFName();Binding.Kind=EBindingKind::Function;

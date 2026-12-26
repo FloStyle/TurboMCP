@@ -18,6 +18,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
@@ -97,11 +98,17 @@ ATurboMCPCommonPlayFixture::ATurboMCPCommonPlayFixture()
 {
     PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.bTickEvenWhenPaused=true;
 }
+APlayerController* ATurboMCPCommonPlayFixture::GetMenuPlayer() const
+{
+    const UGameInstance* Instance=GetGameInstance();
+    const ULocalPlayer* Player=Instance?Instance->GetLocalPlayerByIndex(PlayerIndex):nullptr;
+    return Player?Player->GetPlayerController(GetWorld()):nullptr;
+}
 void ATurboMCPCommonPlayFixture::BeginPlay()
 {
     Super::BeginPlay();
-    auto* PC=GetWorld()->GetFirstPlayerController();
-    Root=CreateWidget<UTurboMCPCommonPlayRoot>(PC);Root->AddToViewport(100);Root->ActivateWidget();
+    auto* PC=GetMenuPlayer();
+    Root=CreateWidget<UTurboMCPCommonPlayRoot>(PC);if (PC->GetGameInstance()->GetNumLocalPlayers()>1) Root->AddToPlayerScreen(100); else Root->AddToViewport(100);Root->ActivateWidget();
     Mapping=NewObject<UInputMappingContext>(this);
     auto* Pause=NewObject<UInputAction>(this);Pause->bTriggerWhenPaused=true;
     auto* Look=NewObject<UInputAction>(this);Look->ValueType=EInputActionValueType::Axis1D;
@@ -118,12 +125,12 @@ void ATurboMCPCommonPlayFixture::BeginPlay()
         ++PauseCount;
         auto* Menu=Root->Stack->AddWidget<UTurboMCPCommonPlayScreen>(UTurboMCPCommonPlayScreen::StaticClass());
         Menu->OpenSettings.BindLambda([this]{Root->Stack->AddWidget<UTurboMCPCommonSettingsScreen>(UTurboMCPCommonSettingsScreen::StaticClass());});
-        GetWorld()->GetFirstPlayerController()->SetPause(true);
+        OwnsPause=GetMenuPlayer()->SetPause(true);
     });
     Input->BindActionValueLambda(Look,ETriggerEvent::Triggered,[this](const FInputActionValue& Value)
     {
         ++LookCount;LookYaw+=Value.Get<float>();
-        auto* Controller=GetWorld()->GetFirstPlayerController();auto Rotation=Controller->GetControlRotation();Rotation.Yaw+=Value.Get<float>();Controller->SetControlRotation(Rotation);
+        auto* Controller=GetMenuPlayer();auto Rotation=Controller->GetControlRotation();Rotation.Yaw+=Value.Get<float>();Controller->SetControlRotation(Rotation);
     });
     PC->PushInputComponent(Input);
     ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer())->AddMappingContext(Mapping,2000);
@@ -131,12 +138,12 @@ void ATurboMCPCommonPlayFixture::BeginPlay()
 void ATurboMCPCommonPlayFixture::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (Root && !Root->Stack->GetActiveWidget() && GetWorld()->IsPaused()) GetWorld()->GetFirstPlayerController()->SetPause(false);
+    if (Root && !Root->Stack->GetActiveWidget() && OwnsPause) {OwnsPause=false;GetMenuPlayer()->SetPause(false);}
 }
 FString UTurboMCPCommonPlayButton::GetLabel() const {return Label?Label->GetText().ToString():TEXT("none");}
 FString ATurboMCPCommonPlayFixture::Describe() const
 {
-    auto* PC=GetWorld()->GetFirstPlayerController();
+    auto* PC=GetMenuPlayer();
     auto* Active=Root?Root->Stack->GetActiveWidget():nullptr;
     auto* Settings=Cast<UTurboMCPCommonSettingsScreen>(Active);
     auto* Common=ULocalPlayer::GetSubsystem<UCommonInputSubsystem>(PC->GetLocalPlayer());
@@ -152,7 +159,7 @@ FString ATurboMCPCommonPlayFixture::Describe() const
 }
 void ATurboMCPCommonPlayFixture::EndPlay(const EEndPlayReason::Type Reason)
 {
-    if (auto* PC=GetWorld()->GetFirstPlayerController())
+    if (auto* PC=GetMenuPlayer())
     {
         if (auto* Subsystem=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer())) Subsystem->RemoveMappingContext(Mapping);
         PC->PopInputComponent(Input);

@@ -42,15 +42,18 @@ class UEdGraph;
  *  - `type-mismatch` a literal whose type cannot be the pin's type, naming BOTH SIDES;
  *  - `refused`       a construct this tool will not let a writer attempt, and WHY.
  *
- * WHY THE CLOSEST MATCHES COME FROM `P-NODE-TYPE` AND NOT FROM A NEW MATCHER
- * -------------------------------------------------------------------------
- * `03_TOOLS.md` names the `P-NODE-TYPE` matcher for this job. Writing a second matcher here would make
- * `P-GRAPH-CHECK` and `P-NODE-TYPE` disagree about what "closest" means, which is the same
- * two-tools-one-format bug this project has recorded for the graph text and the node ID.
+ * The closest type IDs come from the types of the nodes in the graph, not from the node type matcher. A type that no
+ * node of the graph has is not suggested.
  */
 class FTurboMCPGraphCheck
 {
 public:
+	/**
+	 * The longest graph text that the writers accept. The graph reader prints no longer page, and each form can cost a
+	 * search of the complete node action list.
+	 */
+	static constexpr int32 MaxTextChars = 24000;
+
 	/** What one finding is about. Reported as a word so a caller can parse it rather than read prose. */
 	enum class EFindingKind : uint8
 	{

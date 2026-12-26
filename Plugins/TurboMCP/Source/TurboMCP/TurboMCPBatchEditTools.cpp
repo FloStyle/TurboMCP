@@ -3,13 +3,15 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPGraphRepoint.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeType.h"
 #include "TurboMCPNodeId.h"
 #include "EdGraph/EdGraphPin.h"
-#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPToolPolicy.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
@@ -18,9 +20,7 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Editor/TransBuffer.h"
-#include "Serialization/ObjectWriter.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UObject/UObjectHash.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -105,13 +105,18 @@ namespace
    {
        FString Why; UEdGraphNode* Probe=FTurboMCPNodeType::BuildProbeNode(Copy->Owner.Get(),Copy->Graph,TargetType,Why);
        To=Probe?DuplicateObject<UEdGraphNode>(Probe,Copy->Graph):nullptr;
+       FTurboMCPNodeType::RetireProbe(Probe);
        if(To) { To->CreateNewGuid(); Copy->Graph->AddNode(To,false,false); }
    }
    UEdGraphPin* A=From?From->FindPin(FName(*SourcePin),EGPD_Output):nullptr;
    UEdGraphPin* B=To?To->FindPin(FName(*TargetPin),EGPD_Output):nullptr;
    if(!A || !B) { Error=TEXT("batch staging pin unavailable"); return false; }
-   const TArray<UEdGraphPin*> Readers=A->LinkedTo;
-   for(UEdGraphPin* ReaderPin:Readers) { A->BreakLinkTo(ReaderPin); B->MakeLinkTo(ReaderPin); }
+   // Same call as the edit: a wildcard node changes its pins when it gets or loses a link, and the next operation sees that.
+   TArray<TurboMCPGraphLinks::FLink> OldLinks, NewLinks;
+   OldLinks.Reserve(A->LinkedTo.Num()); NewLinks.Reserve(A->LinkedTo.Num());
+   for(const UEdGraphPin* ReaderPin:A->LinkedTo) { OldLinks.Emplace(A,ReaderPin); NewLinks.Emplace(B,ReaderPin); }
+   FString LinkError;
+   if(!TurboMCPGraphLinks::Relink(*Copy->Graph->GetSchema(),OldLinks,NewLinks,LinkError)) { Error=FString::Printf(TEXT("operation '%s' connection refused: %s"),*Op.Id,*LinkError); return false; }
    if(!Op.Repoint.bKeepSource) { From->BreakAllNodeLinks(); Copy->Graph->RemoveNode(From); }
    Out.Add(MoveTemp(Op));
   }
@@ -133,70 +138,6 @@ FString UTurboMCPPreviewToolset::PreviewTurboMCPBatchEdit(const FString& Operati
 }
 namespace
 {
-// Capture source objects only. Batch operations do not compile or save, so this
-// verification does not claim to restore generated instances or persisted data.
-// Strong references keep deleted source nodes available for the owned undo.
-// Unreal invalidates the transient Blueprint compile-status cache during undo.
-// Keep that invalidation: verifying source restoration must not certify compiled code.
-class FBatchSourceWriter : public FObjectWriter
-{
- bool bBlueprint = false;
-public:
- FBatchSourceWriter(UObject* Object, TArray<uint8>& Bytes) : FObjectWriter(Bytes)
- {
-  bBlueprint = Object->IsA<UBlueprint>();
-  ArNoDelta = true;
-  ArPortFlags |= PPF_DuplicateVerbatim;
-  Object->Serialize(*this);
- }
- virtual bool ShouldSkipProperty(const FProperty* Property) const override
- {
-  if (bBlueprint && Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBlueprint, Status)
-      && Property->GetOwnerClass() == UBlueprint::StaticClass()) return true;
-  return FObjectWriter::ShouldSkipProperty(Property);
- }
-};
-
-struct FBatchSnapshot
-{
- struct FEntry
- {
-  TStrongObjectPtr<UObject> Object;
-  TArray<uint8> Bytes;
-  explicit FEntry(UObject* Value) : Object(Value)
-  {
-   // Verbatim duplication avoids creating a localization namespace while reading.
-   FBatchSourceWriter Writer(Value, Bytes);
-  }
- };
- TArray<TUniquePtr<FEntry>> Entries;
- bool bDirtyBefore = false;
- explicit FBatchSnapshot(UBlueprint* Blueprint)
- {
-  bDirtyBefore = Blueprint->GetOutermost()->IsDirty();
-  TArray<UObject*> Objects;
-  GetObjectsWithOuter(Blueprint, Objects, EGetObjectsFlags::IncludeNestedObjects);
-  Objects.Add(Blueprint);
-  for (UObject* Object : Objects)
-   if (IsValid(Object)) Entries.Add(MakeUnique<FEntry>(Object));
- }
- bool Matches(FString& Difference) const
- {
-  for (const TUniquePtr<FEntry>& Entry : Entries)
-  {
-   if (!IsValid(Entry->Object.Get())) { Difference = TEXT("A captured source object is no longer valid."); return false; }
-   TArray<uint8> Current;
-   FBatchSourceWriter Writer(Entry->Object.Get(), Current);
-   if (Current != Entry->Bytes)
-   {
-    Difference = TEXT("Serialized source state differs: ") + Entry->Object->GetPathName();
-    return false;
-   }
-  }
-  return true;
- }
-};
-
 // The public entry point validates all operations before entering this shared executor.
 static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
 {
@@ -209,7 +150,7 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
  if (!Error.IsEmpty()) return Refusal(Error);
  UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
  if (!Blueprint) return Refusal(TEXT("The batch Blueprint could not be loaded."));
- const FBatchSnapshot Snapshot(Blueprint);
+ const FTurboMCPSourceSnapshot Snapshot(Blueprint);
  UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
  if (!Buffer) return Refusal(TEXT("requires an editor transaction buffer"));
  TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "BatchEdit", "TurboMCP batch edit"), nullptr);
@@ -226,29 +167,25 @@ static FString ExecuteBatch(TArray<FBatchOperation>& Ops)
    // Destroy the scope before undo: a manual EndTransaction leaves its destructor
    // outstanding and would end the transaction a second time on return.
    Transaction.Reset();
-   const int32 CurrentIndex = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-   const FTransaction* Current = CurrentIndex >= 0 ? Buffer->GetTransaction(CurrentIndex) : nullptr;
-   const bool bRolledBack = OwnedId.IsValid() && Buffer->ActiveCount == 0
-    && Current && Current->GetId() == OwnedId && GEditor->UndoTransaction(false);
-   // Inside a host undo capture the owned undo cannot run, and the host undo reverts the full call.
-   // The changes then stay in one known capture step, so the session latch is not needed.
-   const bool bHostUndo = !bRolledBack && TurboMCPTransactionGuard::IsCallInHostCapture();
-   if (!bRolledBack) TurboMCPTransactionGuard::NoteHostUndo();
-   // Undo success is not proof. Compare all captured source objects before
+   const ETurboMCPUndo Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
+   // The changes of a call in a host undo capture stay in one known capture step, so the session latch is not needed.
+   const bool bHostUndo = Undo == ETurboMCPUndo::LeftToHost;
+   // Undo success is not proof, and an object without a record can have changed. Compare all captured source objects before
    // restoring the dirty flag; never hide a mismatch by clearing that flag.
    FString RestorationDifference;
-   const bool bSourceRestored = bRolledBack && Snapshot.Matches(RestorationDifference);
-   if (bSourceRestored) Blueprint->GetOutermost()->SetDirtyFlag(Snapshot.bDirtyBefore);
-   const bool bVerified = bSourceRestored && Blueprint->GetOutermost()->IsDirty() == Snapshot.bDirtyBefore;
+   const bool bSourceRestored = (Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo) && Snapshot.Matches(RestorationDifference);
+   if (bSourceRestored) Blueprint->GetOutermost()->SetDirtyFlag(Snapshot.IsDirtyBefore());
+   const bool bVerified = bSourceRestored && Blueprint->GetOutermost()->IsDirty() == Snapshot.IsDirtyBefore();
    const bool bRecoveryRequired = !bVerified && !bHostUndo;
    if (bRecoveryRequired) TurboMCPToolPolicy::RequireRecovery(Resolved.ObjectPath);
    TArray<FString> Attempted = Applied;
    Attempted.Add(Op.Id);
-   return FString::Printf(TEXT("%s\nfailed id=%s kind=%s\nappliedBeforeFailure=%s\nrollbackScope=%s\nrollback=%s\nrestoration=%s\nrestorationDetail=%s\ncompile=not_run\nsave=not_requested\ncompileStatus=not_certified_by_undo\nrecoveryRequired=%s\nretry=inspect_graph_before_retry\noperationErrorBeforeRollback=%s"),
+   return TurboMCPFail(TurboMCPRefusal::FromToolAnswer(TEXT("error: ") + Error, false), FString::Printf(TEXT("%s\nfailed id=%s kind=%s\nappliedBeforeFailure=%s\nrollbackScope=%s\nrollback=%s\nrestoration=%s\nrestorationDetail=%s\ncompile=not_run\nsave=not_requested\ncompileStatus=not_certified_by_undo\nrecoveryRequired=%s\nretry=inspect_graph_before_retry\noperationErrorBeforeRollback=%s"),
     bVerified ? TEXT("unchanged") : TEXT("partial"), *Op.Id, *Op.Kind,
     *FString::Join(Applied, TEXT(",")), *FString::Join(Attempted, TEXT(",")),
-    bRolledBack ? TEXT("undo_applied") : bHostUndo ? TEXT("host_undo_required") : TEXT("not_confirmed"),
-    bVerified ? TEXT("source_state_and_dirty_flag_verified") : TEXT("not_verified"), *RestorationDifference, bRecoveryRequired ? TEXT("true") : TEXT("false"), *Error);
+    Undo == ETurboMCPUndo::Undone ? TEXT("undo_applied") : Undo == ETurboMCPUndo::NothingToUndo ? TEXT("nothing_recorded") : bHostUndo ? TEXT("host_undo_required") : TEXT("not_confirmed"),
+    bVerified ? TEXT("source_state_and_dirty_flag_verified") : TEXT("not_verified"), *RestorationDifference, bRecoveryRequired ? TEXT("true") : TEXT("false"), *Error),
+    bVerified ? ETurboMCPResultRollback::Complete : bHostUndo ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed);
   }
   Applied.Add(Op.Id);
  }
@@ -271,8 +208,9 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
-#include "TurboMCPEngineCompat.h"
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -282,11 +220,14 @@ FString UTurboMCPEditToolset::EditTurboMCPBatchEdit(const FString& Operations)
 #include "TurboMCPNodeId.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_MacroInstance.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -298,6 +239,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchRollbackTest,
 
 bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     ON_SCOPE_EXIT { TurboMCPToolPolicy::ResetRecoveryForTest(); };
     const FString PackageName = TEXT("/Game/Tests/BatchRollback_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
@@ -305,14 +247,6 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("FailureGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -343,13 +277,14 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
 
     const FString Payload = TEXT("[") + Operation(TEXT("first"), Source, Target, TEXT("then")) + TEXT(",")
         + Operation(TEXT("second"), Target, FinalTarget, TEXT("then")) + TEXT("]");
-    const FBatchSnapshot ControlSnapshot(Blueprint);
+    TOptional<FTurboMCPSourceSnapshot> ControlSnapshot;
+    ControlSnapshot.Emplace(Blueprint);
     FString Difference;
-    TestTrue(TEXT("Snapshot matches unchanged source objects"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("Snapshot matches unchanged source objects"), ControlSnapshot->Matches(Difference));
     Consumer->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("detect-this-change");
-    TestFalse(TEXT("Snapshot rejects an unrelated default change"), ControlSnapshot.Matches(Difference));
+    TestFalse(TEXT("Snapshot rejects an unrelated default change"), ControlSnapshot->Matches(Difference));
     Consumer->FindPinChecked(TEXT("InString"))->DefaultValue = TEXT("preserve-me");
-    TestTrue(TEXT("Snapshot matches restored default"), ControlSnapshot.Matches(Difference));
+    TestTrue(TEXT("Snapshot matches restored default"), ControlSnapshot->Matches(Difference));
     TArray<FBatchOperation> Ops;
     FString Error;
     if (!TestTrue(TEXT("Production batch planning succeeds"), ParseBatch(Payload, Ops, Error))) { AddError(Error); return false; }
@@ -364,6 +299,7 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
         && Result.Contains(TEXT("rollback=undo_applied")));
     TestTrue(TEXT("Restoration verified independently"), Result.StartsWith(TEXT("unchanged")) && Result.Contains(TEXT("restoration=source_state_and_dirty_flag_verified")));
     TestFalse(TEXT("Original clean flag restored"), Package->IsDirty());
+    TestFalse(TEXT("The failed batch saved no package"), FPackageName::DoesPackageExist(PackageName));
     TestFalse(TEXT("No active transaction remains"), TurboMCPTransactionGuard::IsForeignTransactionActive());
     TestEqual(TEXT("Original nodes retained"), Graph->Nodes.Num(), 4);
     UEdGraphPin* Input = Consumer->FindPinChecked(TEXT("execute"));
@@ -374,6 +310,103 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
         && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
     TestEqual(TEXT("Unrelated default preserved"), Consumer->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve-me")));
     TestEqual(TEXT("Unrelated position preserved"), Consumer->NodePosX, 300);
+
+    // B02: the third operation fails after two operations changed the graph.
+    const FString ThreePayload = Payload.LeftChop(1) + TEXT(",") + Operation(TEXT("third"), FinalTarget, Target, TEXT("then")) + TEXT("]");
+    Ops.Reset();
+    if (!TestTrue(TEXT("B02: three operations plan"), ParseBatch(ThreePayload, Ops, Error) && Ops.Num() == 3)) { AddError(Error); return false; }
+    ++Ops[2].Repoint.NodeCountBefore;
+    const FString ThirdResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("B02: ") + ThirdResult);
+    TestTrue(TEXT("B02: the third operation fails after two applied"), ThirdResult.StartsWith(TEXT("unchanged"))
+        && ThirdResult.Contains(TEXT("failed id=third")) && ThirdResult.Contains(TEXT("appliedBeforeFailure=first,second")));
+    TestTrue(TEXT("B02: the source snapshot matches"), ControlSnapshot->Matches(Difference));
+    TestTrue(TEXT("B02: only the original link remains"), Input->LinkedTo.Num() == 1 && Input->LinkedTo.Contains(OriginalOutput)
+        && Target->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty() && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
+    TestFalse(TEXT("B02: the clean flag is restored"), Package->IsDirty());
+
+    // A failure before the first change: the engine drops the empty record, and nothing needs a recovery.
+    Ops.Reset();
+    if (!TestTrue(TEXT("Early failure control plans"), ParseBatch(Payload, Ops, Error))) return false;
+    if (!TestFalse(TEXT("The first operation has a reader"), Ops[0].Repoint.Readers.IsEmpty())) return false;
+    Ops[0].Repoint.Readers[0].ConsumerPin = TEXT("MissingPinForFailureTest");
+    const FString EarlyResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure before the first change: ") + EarlyResult);
+    TestTrue(TEXT("A failure before the first change leaves the asset unchanged"), EarlyResult.StartsWith(TEXT("unchanged"))
+        && EarlyResult.Contains(TEXT("rollback=nothing_recorded")) && EarlyResult.Contains(TEXT("recoveryRequired=false")));
+    TestTrue(TEXT("The source snapshot matches after the early failure"), ControlSnapshot->Matches(Difference));
+    TestFalse(TEXT("The early failure keeps the clean flag"), Package->IsDirty());
+    TestFalse(TEXT("The early failure does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestTrue(TEXT("A second batch edit is accepted"), UTurboMCPEditToolset::EditTurboMCPBatchEdit(Payload).StartsWith(TEXT("changed")));
+    TestTrue(TEXT("The undo of the second batch edit runs"), GEditor->UndoTransaction(false) && ControlSnapshot->Matches(Difference));
+
+    // The undo invalidates the dependency cache of a compiled asset. That is no source difference and needs no recovery.
+    ControlSnapshot.Reset(); // The compile replaces objects that a snapshot holds.
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    Ops.Reset();
+    if (!TestTrue(TEXT("Compiled baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString CompiledResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure on a compiled asset: ") + CompiledResult);
+    TestTrue(TEXT("Compiled baseline restoration verified"), CompiledResult.StartsWith(TEXT("unchanged"))
+        && CompiledResult.Contains(TEXT("recoveryRequired=false")));
+
+    // The undo compiles the skeleton, which gives a new custom event its delegate signature. That is no source
+    // difference, so the failed batch must not lock the edit tools.
+    UK2Node_CustomEvent* const NewEvent = NewObject<UK2Node_CustomEvent>(Graph, NAME_None, RF_Transactional);
+    NewEvent->CustomFunctionName = TEXT("NeverCompiledEvent");
+    Graph->AddNode(NewEvent, false, false);
+    NewEvent->CreateNewGuid();
+    NewEvent->PostPlacedNewNode();
+    NewEvent->AllocateDefaultPins();
+    // The undo can replace the pins, so find the pin again for each read.
+    auto HasSignature = [NewEvent]()
+    { return !NewEvent->FindPinChecked(UK2Node_Event::DelegateOutputName)->PinType.PinSubCategoryMemberReference.MemberName.IsNone(); };
+    TestFalse(TEXT("The new event has no signature"), HasSignature());
+    Package->SetDirtyFlag(false);
+    Ops.Reset();
+    if (!TestTrue(TEXT("New event baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString NewEventResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure beside a new custom event: ") + NewEventResult);
+    TestTrue(TEXT("The undo gives the new event its signature"), HasSignature());
+    TestTrue(TEXT("The restoration beside a new event is verified"), NewEventResult.StartsWith(TEXT("unchanged"))
+        && NewEventResult.Contains(TEXT("recoveryRequired=false")));
+    TestFalse(TEXT("The failed batch beside a new event does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestFalse(TEXT("The failed batch beside a new event restores the clean flag"), Package->IsDirty());
+    Graph->RemoveNode(NewEvent);
+
+    // The paint of a macro instance stores a cache in the entry node of the macro, and the undo clears that cache.
+    // That is no source difference, so the failed batch must not lock the edit tools.
+    UEdGraph* const Macro = NewObject<UEdGraph>(Blueprint, TEXT("PaintedMacro"), RF_Transactional);
+    Macro->Schema = UEdGraphSchema_K2::StaticClass();
+    Blueprint->MacroGraphs.Add(Macro);
+    GetDefault<UEdGraphSchema_K2>()->CreateMacroGraphTerminators(*Macro, nullptr);
+    UK2Node_MacroInstance* const Instance = NewObject<UK2Node_MacroInstance>(Graph, NAME_None, RF_Transactional);
+    Instance->SetMacroGraph(Macro);
+    Graph->AddNode(Instance, false, false);
+    Instance->CreateNewGuid();
+    Instance->PostPlacedNewNode();
+    Instance->AllocateDefaultPins();
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+    Instance->GetCornerIcon(); // The graph editor calls this for each paint.
+    const FKismetUserDeclaredFunctionMetadata* const Metadata = UK2Node_MacroInstance::GetAssociatedGraphMetadata(Macro);
+    if (!TestNotNull(TEXT("The macro has entry metadata"), Metadata)) return false;
+    TestEqual(TEXT("The paint fills the cache of the macro"), int32(Metadata->HasLatentFunctions), 0);
+    Package->SetDirtyFlag(false);
+    Ops.Reset();
+    if (!TestTrue(TEXT("Painted macro baseline plans"), ParseBatch(Payload, Ops, Error))) return false;
+    ++Ops[1].Repoint.NodeCountBefore;
+    const FString MacroResult = ExecuteBatch(Ops);
+    AddInfo(TEXT("Failure beside a painted macro instance: ") + MacroResult);
+    TestEqual(TEXT("The undo clears the cache of the macro"), int32(Metadata->HasLatentFunctions), int32(INDEX_NONE));
+    TestTrue(TEXT("The restoration beside a painted macro is verified"), MacroResult.StartsWith(TEXT("unchanged"))
+        && MacroResult.Contains(TEXT("recoveryRequired=false")));
+    TestFalse(TEXT("The failed batch beside a painted macro does not block the session"), TurboMCPToolPolicy::IsRecoveryRequired(Error));
+    TestFalse(TEXT("The failed batch beside a painted macro restores the clean flag"), Package->IsDirty());
+    Graph->RemoveNode(Instance);
+    Blueprint->MacroGraphs.Remove(Macro);
+
     // Repeat against an already dirty asset: restoration must not erase prior work.
     Package->SetDirtyFlag(true);
     Ops.Reset();
@@ -426,7 +459,6 @@ bool FTurboMCPBatchRollbackTest::RunTest(const FString& Parameters)
     if (DeniedResult.HasError()) TestTrue(TEXT("Public denial explains recovery"), DeniedResult.GetError().Contains(TEXT("batch restoration")));
     return !HasAnyErrors();
 }
-#if TURBOMCP_UE59_OR_LATER
 #include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchHostCaptureTest,
@@ -437,6 +469,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchHostCaptureTest,
 // so the host undo restores the graph. The failure MUST NOT block TurboMCP edits for the editor session.
 bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     ON_SCOPE_EXIT { TurboMCPToolPolicy::ResetRecoveryForTest(); };
     FString Error;
     if (!TestFalse(TEXT("No recovery latch before the test"), TurboMCPToolPolicy::IsRecoveryRequired(Error))) return false;
@@ -449,14 +482,6 @@ bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("CaptureFailureGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -536,6 +561,5 @@ bool FTurboMCPBatchHostCaptureTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The editor undo restores the original links"), IsOriginal());
     return !HasAnyErrors();
 }
-#endif
 
 #endif

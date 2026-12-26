@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "Tools" / "run-suites.ps1"
@@ -110,7 +111,7 @@ def main():
         return 1
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="tmcp-runner-verdicts-"))
-    fake = work / "fake-suites"
+    fake = work / "fake suites"  # The space is a case: the runner must quote the path of a suite.
     logs = work / "logs"
     fake.mkdir()
     logs.mkdir()
@@ -138,6 +139,29 @@ print("  ok a check that passed")
 print("RESULT: PASS")
 sys.exit(0)
 ''')
+    # The third line is tool output (a wire that the knot preview leaves), not a skipped check.
+    write_fake(fake, "test-fake-skip", '''\
+print("  ok a check that passed")
+print("  SKIP a check that needs a missing fixture")
+print("  SKIP  ABC123.then -> DEF456.execute")
+print("RESULT: PASS (1 check(s) run, 1 SKIPPED)")
+''')
+    # Three exit 0 children whose output contains a pass, but whose verdict is not a pass.
+    write_fake(fake, "test-fake-fail-then-pass", '''\
+print("RESULT: FAIL (1 check)")
+print("RESULT: PASS")
+''')
+    write_fake(fake, "test-fake-fail-quotes-pass", '''\
+print("RESULT: FAIL (the child printed RESULT: PASS)")
+''')
+    write_fake(fake, "test-fake-tool-text", '''\
+print("passed: 3 rows")
+print("result: PASS")
+''')
+    write_fake(fake, "test-fake-pass-quotes-blocked", '''\
+print("result: image written")
+print("RESULT: PASS (a blocked edit was refused; TIMED OUT (0))")
+''')
     write_fake(fake, "test-fake-hang", '''\
 import sys, time
 print("started and will never finish")
@@ -147,8 +171,9 @@ sys.exit(0)
 ''')
     # A child that starts a grandchild and then hangs: the timeout must not leave the grandchild running.
     write_fake(fake, "test-fake-hang-tree", '''\
-import subprocess, sys, time
-subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+import pathlib, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+pathlib.Path(__file__).with_name("grandchild.pid").write_text(str(child.pid))
 print("started a grandchild and will never finish")
 sys.stdout.flush()
 time.sleep(600)
@@ -174,6 +199,15 @@ sys.exit(0)
         record("H07 exactly one case executed", manifest is not None and manifest.get("total") == 1,
                "total: %s" % (manifest or {}).get("total"))
 
+        code, out, manifest = run_runner(fake, "test-fake-skip,test-fake-pass", log_root=logs)
+        entry = suite_entry(manifest, "test-fake-skip")
+        record("H07 a skipped check is counted in the manifest and the summary",
+               code == 0 and entry is not None and entry.get("skippedChecks") == 1
+               and manifest.get("skippedChecks") == 1
+               and suite_entry(manifest, "test-fake-pass").get("skippedChecks") == 0
+               and "[1 check(s) skipped, not passed]" in out and "skipped checks 1" in out,
+               str(entry))
+
         # --- H02: a blocked-only run -------------------------------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-blocked", log_root=logs)
         entry = suite_entry(manifest, "test-fake-blocked")
@@ -193,6 +227,9 @@ sys.exit(0)
                "manifest total: %s" % ((manifest or {}).get("total")))
 
         code, out, manifest = run_runner(fake, "test-fake-pass,test-fake-nosuchsuite", log_root=logs)
+        for request in ("all", None):
+            refused, _, _ = run_runner(fake, request, log_root=logs)
+            record("H03 a request for all suites is refused: %s" % request, refused == 2, "exit %d" % refused)
         record("H03 valid plus unknown refused", code == 2, "exit %d" % code)
         record("H03 valid plus unknown refused before execution",
                manifest is None or manifest.get("total") in (0, None),
@@ -215,6 +252,17 @@ sys.exit(0)
                str((entry or {}).get("reasons")))
         record("H06 runner exits nonzero", code != 0, "exit %d" % code)
 
+        for name in ("test-fake-fail-then-pass", "test-fake-fail-quotes-pass", "test-fake-tool-text"):
+            code, out, manifest = run_runner(fake, name, log_root=logs)
+            entry = suite_entry(manifest, name)
+            record("H06 %s is refused with exit 0" % name,
+                   code != 0 and entry is not None and entry.get("accepted") is False and entry.get("exitCode") == 0,
+                   str((entry or {}).get("verdict")))
+        code, out, manifest = run_runner(fake, "test-fake-pass-quotes-blocked", log_root=logs)
+        entry = suite_entry(manifest, "test-fake-pass-quotes-blocked")
+        record("H07 a pass line that quotes other verdicts is accepted",
+               code == 0 and entry is not None and entry.get("accepted") is True, str((entry or {}).get("reasons")))
+
         # --- H05: the timeout path ---------------------------------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-hang", timeout_s=8, log_root=logs)
         entry = suite_entry(manifest, "test-fake-hang")
@@ -228,12 +276,30 @@ sys.exit(0)
             text = pathlib.Path(entry["logPath"]).read_text(encoding="utf-8", errors="replace")
             record("H05 partial output is in the log", "will never finish" in text)
 
+        # --- H05: the catalog gives the deadline of a suite, and the override can only shorten it ---
+        rows = [{"id": "test-fake-hang", "timeout_seconds": 2}, {"id": "test-fake-pass", "timeout_seconds": 90}]
+        (fake / "catalog.json").write_text(json.dumps({"suites": rows}), encoding="utf-8")
+        started = time.monotonic()
+        code, out, manifest = run_runner(fake, "test-fake-hang", log_root=logs, timeout_s=500)
+        elapsed = time.monotonic() - started
+        entry = suite_entry(manifest, "test-fake-hang")
+        record("H05 the catalog deadline stops a suite, and a longer override does not extend it",
+               code != 0 and entry is not None and entry.get("timedOut") is True and elapsed < 120,
+               "%.0f s" % elapsed)
+        (fake / "catalog.json").unlink()
+
         # --- the child tree, not the machine ------------------------------------------------------
-        before = count_sleepers()
-        code, out, manifest = run_runner(fake, "test-fake-hang-tree", timeout_s=8, log_root=logs)
-        after = count_sleepers()
-        record("H05 only the child tree is stopped", after <= before,
-               "python sleepers before=%d after=%d" % (before, after))
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+        try:
+            code, out, manifest = run_runner(fake, "test-fake-hang-tree", timeout_s=8, log_root=logs)
+            pid_file = fake / "grandchild.pid"
+            grandchild = int(pid_file.read_text()) if pid_file.is_file() else 0
+            record("H05 the grandchild of the timed-out suite is stopped",
+                   grandchild > 0 and not process_alive(grandchild), "pid %d" % grandchild)
+            record("H05 an unrelated process keeps running", unrelated.poll() is None)
+        finally:
+            unrelated.kill()
+            unrelated.wait()
 
         # --- the log is preserved for a passing suite too ----------------------------------------
         code, out, manifest = run_runner(fake, "test-fake-pass", log_root=logs)
@@ -254,17 +320,16 @@ sys.exit(0)
     return 0
 
 
-def count_sleepers():
-    """Python processes currently sleeping. Used to prove a timeout did not leak a grandchild."""
-    try:
-        done = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-             "Where-Object { $_.CommandLine -match 'time.sleep' }).Count"],
-            capture_output=True, text=True, timeout=60)
-        return int((done.stdout or "0").strip() or "0")
-    except Exception:
-        return 0
+def process_alive(pid):
+    """Whether a process with this id runs. A failed query is an error, not an absent process."""
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-Command",
+         "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { 'alive' } else { 'gone' }" % pid],
+        capture_output=True, text=True, timeout=60)
+    answer = done.stdout.strip()
+    if answer not in ("alive", "gone"):
+        raise RuntimeError("process query failed: %s" % done.stderr.strip()[:200])
+    return answer == "alive"
 
 
 if __name__ == "__main__":

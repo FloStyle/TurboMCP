@@ -100,8 +100,10 @@ namespace
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("undo unavailable") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("undo is unavailable") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("transaction unavailable") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("acquire an owned") },
 		{ ETurboMCPRefusal::ForeignTransaction, TEXT("editor transaction is active") },
 		{ ETurboMCPRefusal::PlaySession, TEXT("during a play session") },
+		{ ETurboMCPRefusal::PlaySession, TEXT("session is running or queued") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("idle editor") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("blocked for this editor session") },
 		{ ETurboMCPRefusal::UnsafeScope, TEXT("undo capture of the host") },
@@ -461,6 +463,77 @@ namespace
 		{ ETurboMCPRefusal::UnsupportedKind, TEXT("cannot be compiled") },
 		{ ETurboMCPRefusal::EngineError, TEXT("mounted filename") },
 		{ ETurboMCPRefusal::VerifyFailed, TEXT("no confirmed") },
+		// Reasons of plans. A plan keeps its refusals as text, so its answer reads the code here.
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("names no node, and patch") },
+		{ ETurboMCPRefusal::AmbiguousId, TEXT("will not guess") },
+		{ ETurboMCPRefusal::AmbiguousId, TEXT("differ only in letter case") },
+		{ ETurboMCPRefusal::StaleState, TEXT("any more") },
+		{ ETurboMCPRefusal::StaleState, TEXT("at apply time") },
+		{ ETurboMCPRefusal::StaleState, TEXT("between the plan and the apply") },
+		{ ETurboMCPRefusal::NotFound, TEXT("names no node") },
+		{ ETurboMCPRefusal::NotFound, TEXT("does not exist") },
+		{ ETurboMCPRefusal::NotFound, TEXT("has no unique") },
+		{ ETurboMCPRefusal::NotFound, TEXT("own keys look like") },
+		{ ETurboMCPRefusal::NotFound, TEXT("is absent at") },
+		{ ETurboMCPRefusal::NotFound, TEXT("matched nothing") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("refused rather than mutated") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("cannot accept a literal") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("no complete edit export") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("cannot be copied") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("latent") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("no compatible") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("not a uk2node") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("is not usable here") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("not a call node") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("cannot create ") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("reader-only") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("no preceding node form") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("remove the comment to create") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("writes no pin value") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("describes no existing node") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("before the first form") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("both a literal and a link") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("replaces the link") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("schema refuses") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("does not match the selected graph") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("without an explicit deletion") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("omitted input") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("to the same graph") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("use a function identifier") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("an unselected node") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("no external input or output") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("merges two source pins") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("refuses default") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("not writable") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("escape") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("not a wire") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("empty node or pin") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("no words to match") },
+		{ ETurboMCPRefusal::EngineError, TEXT("did not make the link") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("protected from deletion") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("blocked by") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("does not fit") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("coordinate range") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("in 64 bits") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("placement refused") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("owned child objects after") },
+		{ ETurboMCPRefusal::InvalidArgument, TEXT("use numeric property text") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("select an existing data asset") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("out of scope for this tool") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("need manual inspection") },
+		{ ETurboMCPRefusal::UnsupportedKind, TEXT("structural blueprint changes") },
+		{ ETurboMCPRefusal::NotFound, TEXT("has no owned child") },
+		{ ETurboMCPRefusal::NotFound, TEXT("has no comment box") },
+		{ ETurboMCPRefusal::NotFound, TEXT("owner is unresolved") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("cannot be inspected yet") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("no representable position") },
+		{ ETurboMCPRefusal::EngineError, TEXT("default cannot be read") },
+		{ ETurboMCPRefusal::EngineError, TEXT("did not produce an execution") },
+		{ ETurboMCPRefusal::EngineError, TEXT("cannot parse") },
+		{ ETurboMCPRefusal::StaleState, TEXT("changed before") },
+		{ ETurboMCPRefusal::UnsafeScope, TEXT("offset is too large") },
+		{ ETurboMCPRefusal::VerifyFailed, TEXT("no path from") },
+		{ ETurboMCPRefusal::VerifyFailed, TEXT("preflight refused") },
 	};
 
 	/** The length of the first line that the text rules read. A phrase after it does not count. */
@@ -505,11 +578,11 @@ namespace
 		return FStringView();
 	}
 
-	/** A lowercase word of at most 16 letters at `Cursor`. `Cursor` moves past the word. */
+	/** A word of at most 16 letters at `Cursor`. `Cursor` moves past the word. */
 	FStringView ReadWord(FStringView Text, int32& Cursor)
 	{
 		const int32 Start = Cursor;
-		while (Cursor < Text.Len() && Cursor - Start < 16 && Text[Cursor] >= TEXT('a') && Text[Cursor] <= TEXT('z'))
+		while (Cursor < Text.Len() && Cursor - Start < 16 && FChar::IsAlpha(Text[Cursor]))
 		{
 			++Cursor;
 		}
@@ -532,14 +605,56 @@ namespace
 	}
 
 	/**
-	 * Finds the refusal token at the start of an answer that has no result line, and the text after it.
-	 * The token is `error:`, `refused:` or `failed:`. `unchanged` counts only when `refused` follows
-	 * it, as in "unchanged: refused; ..." or "unchanged" with "refused: ..." on the next line. A bare
-	 * `unchanged:` also marks a successful no-op, so it never counts.
+	 * Removes each quoted value and each content path from lowercase `Text`, so a name cannot match a
+	 * phrase. An apostrophe inside a word does not start or end a quote.
 	 */
-	bool FindLegacyRefusal(const FString& Answer, FStringView& OutBody)
+	void SkipNames(TCHAR* Text)
 	{
-		const FStringView Text(Answer);
+		auto IsWord = [](TCHAR Character)
+		{
+			return (Character >= TEXT('a') && Character <= TEXT('z'))
+				|| (Character >= TEXT('0') && Character <= TEXT('9')) || Character == TEXT('_');
+		};
+		TCHAR* Write = Text;
+		TCHAR Previous = TEXT(' ');
+		for (const TCHAR* Read = Text; *Read != TEXT('\0'); ++Read)
+		{
+			const TCHAR Character = *Read;
+			const TCHAR* End = nullptr;
+			if (Character == TEXT('/') && Previous == TEXT(' '))
+			{
+				for (End = Read; End[1] != TEXT('\0') && End[1] != TEXT(' '); ++End) {}
+			}
+			else if (Character == TEXT('"') || (Character == TEXT('\'') && !IsWord(Previous)))
+			{
+				do
+				{
+					End = FCString::Strchr((End != nullptr ? End : Read) + 1, Character);
+				}
+				while (End != nullptr && Character == TEXT('\'') && IsWord(End[1]));
+			}
+			Previous = Character;
+			if (End != nullptr)
+			{
+				// The marker keeps a phrase from matching across the removed name.
+				*Write++ = TEXT('\'');
+				Read = End;
+			}
+			else
+			{
+				*Write++ = Character;
+			}
+		}
+		*Write = TEXT('\0');
+	}
+
+	/**
+	 * The position of the first character of the tool text in an answer, raw or in the engine envelope.
+	 * INDEX_NONE for JSON text that is not the envelope. `bOutEnveloped` tells that the text is JSON-escaped.
+	 */
+	int32 FindToolText(FStringView Text, bool& bOutEnveloped)
+	{
+		bOutEnveloped = false;
 		int32 Cursor = 0;
 		auto SkipSpace = [&Text, &Cursor]()
 		{
@@ -554,30 +669,101 @@ namespace
 		};
 
 		SkipSpace();
-		if (At(TEXT('{')))
+		if (!At(TEXT('{')))
 		{
-			// The engine envelope puts the tool text in "returnValue". The search window is short
-			// because the key is the first member, condensed or printed with indentation.
-			const FStringView EnvelopeKey = TEXTVIEW("\"returnValue\"");
-			const int32 KeyAt = Text.Mid(Cursor, 64).Find(EnvelopeKey);
-			if (KeyAt == INDEX_NONE)
-			{
-				return false;
-			}
-			Cursor += KeyAt + EnvelopeKey.Len();
-			SkipSpace();
-			if (!At(TEXT(':')))
-			{
-				return false;
-			}
-			++Cursor;
-			SkipSpace();
-			if (!At(TEXT('"')))
-			{
-				return false;
-			}
-			++Cursor;
+			return Cursor;
 		}
+		// The engine envelope puts the tool text in "returnValue". The search window is short
+		// because the key is the first member, condensed or printed with indentation.
+		const FStringView EnvelopeKey = TEXTVIEW("\"returnValue\"");
+		const int32 KeyAt = Text.Mid(Cursor, 64).Find(EnvelopeKey);
+		if (KeyAt == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+		Cursor += KeyAt + EnvelopeKey.Len();
+		SkipSpace();
+		if (!At(TEXT(':')))
+		{
+			return INDEX_NONE;
+		}
+		++Cursor;
+		SkipSpace();
+		if (!At(TEXT('"')))
+		{
+			return INDEX_NONE;
+		}
+		bOutEnveloped = true;
+		return Cursor + 1;
+	}
+
+	/** True when a line of the tool text starts at `Position`. */
+	bool IsLineStart(FStringView Text, int32 ToolTextStart, int32 Position, bool bEnveloped)
+	{
+		if (Position <= ToolTextStart)
+		{
+			return Position == ToolTextStart;
+		}
+		if (!bEnveloped)
+		{
+			return Text[Position - 1] == TEXT('\n');
+		}
+		if (Text[Position - 1] != TEXT('n'))
+		{
+			return false;
+		}
+		// An even number of backslashes is escaped content, for example a line that a log excerpt quotes.
+		int32 Backslashes = 0;
+		for (int32 Index = Position - 2; Index >= ToolTextStart && Text[Index] == TEXT('\\'); --Index)
+		{
+			++Backslashes;
+		}
+		return Backslashes % 2 == 1;
+	}
+
+	/** True when only blank lines follow the line at `Position` in the tool text. */
+	bool IsLastLine(FStringView Text, int32 Position, bool bEnveloped)
+	{
+		bool bLineEnded = false;
+		for (int32 Index = Position; Index < Text.Len(); ++Index)
+		{
+			TCHAR Character = Text[Index];
+			if (bEnveloped && Character == TEXT('"'))
+			{
+				return true;
+			}
+			if (bEnveloped && Character == TEXT('\\') && ++Index < Text.Len())
+			{
+				Character = Text[Index] == TEXT('n') || Text[Index] == TEXT('r') ? TEXT('\n')
+					: Text[Index] == TEXT('t') ? TEXT('\t') : Text[Index];
+			}
+			if (Character == TEXT('\n') || Character == TEXT('\r'))
+			{
+				bLineEnded = true;
+			}
+			else if (bLineEnded && !FChar::IsWhitespace(Character))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Finds the refusal token at the start of an answer without a result line, and the text after it.
+	 * Counts `unchanged` only before `refused`, because a bare `unchanged:` also marks a no-op.
+	 */
+	bool FindLegacyRefusal(FStringView Text, int32 ToolTextStart, FStringView& OutBody)
+	{
+		if (ToolTextStart == INDEX_NONE)
+		{
+			return false;
+		}
+		int32 Cursor = ToolTextStart;
+		auto At = [&Text, &Cursor](TCHAR Character)
+		{
+			return Cursor < Text.Len() && Text[Cursor] == Character;
+		};
 
 		const FStringView Token = ReadWord(Text, Cursor);
 		if (Token.Equals(TEXT("unchanged"), ESearchCase::CaseSensitive))
@@ -602,9 +788,9 @@ namespace
 				return false;
 			}
 		}
-		else if (!Token.Equals(TEXT("error"), ESearchCase::CaseSensitive)
-			&& !Token.Equals(TEXT("refused"), ESearchCase::CaseSensitive)
-			&& !Token.Equals(TEXT("failed"), ESearchCase::CaseSensitive))
+		else if (!Token.Equals(TEXT("error"), ESearchCase::IgnoreCase)
+			&& !Token.Equals(TEXT("refused"), ESearchCase::IgnoreCase)
+			&& !Token.Equals(TEXT("failed"), ESearchCase::IgnoreCase))
 		{
 			return false;
 		}
@@ -707,6 +893,7 @@ namespace TurboMCPRefusal
 			Lower[Length] = FChar::ToLower(Character);
 		}
 		Lower[Length] = TEXT('\0');
+		SkipNames(Lower);
 		for (const FTextRule& Rule : TextRules)
 		{
 			if (FCString::Strstr(Lower, Rule.Phrase) != nullptr)
@@ -735,12 +922,16 @@ namespace TurboMCPRefusal
 
 	ETurboMCPRefusal FromToolAnswer(const FString& Answer, bool bErrorCarrier)
 	{
-		// Search from the end: the authoritative line is the last one (ARC02), and a body may quote
-		// an older line.
+		const FStringView Text(Answer);
+		bool bEnveloped = false;
+		const int32 ToolTextStart = FindToolText(Text, bEnveloped);
+
+		// Only the last line is authoritative (ARC02). A body can quote the result line of another call.
 		const int32 Marker = Answer.Find(TEXT("; tmcp-result-v1:"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-		if (Marker != INDEX_NONE)
+		if (Marker != INDEX_NONE && ToolTextStart != INDEX_NONE
+			&& IsLineStart(Text, ToolTextStart, Marker, bEnveloped) && IsLastLine(Text, Marker, bEnveloped))
 		{
-			const FStringView Line = FStringView(Answer).Mid(Marker);
+			const FStringView Line = Text.Mid(Marker);
 			const FStringView Outcome = ReadKey(Line, TEXTVIEW("outcome"));
 			if (Outcome.Equals(TEXT("refused"), ESearchCase::CaseSensitive)
 				|| Outcome.Equals(TEXT("failed"), ESearchCase::CaseSensitive))
@@ -764,6 +955,6 @@ namespace TurboMCPRefusal
 		}
 
 		FStringView Body;
-		return FindLegacyRefusal(Answer, Body) ? FromRefusalText(Body) : ETurboMCPRefusal::None;
+		return FindLegacyRefusal(Text, ToolTextStart, Body) ? FromRefusalText(Body) : ETurboMCPRefusal::None;
 	}
 }

@@ -9,22 +9,24 @@
 #include "Components/TextBlock.h"
 #include "Components/CanvasPanel.h"
 #include "WidgetBlueprint.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/Package.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBlueprintReparentTest,"TurboMCP.GraphAppend.BlueprintReparent",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBlueprintReparentTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* Parent=LoadClass<UUserWidget>(nullptr,TEXT("/Script/CommonUI.CommonActivatableWidget"));
     if (!TestNotNull(TEXT("CommonUI activatable parent"),Parent)) return false;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/Reparent_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    auto* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Reparent"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("ReparentTest"),false);
+    auto* BP=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Reparent"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("ReparentTest"),false);
     if (!TestNotNull(TEXT("Widget fixture"),BP)) return false;
     auto* Label=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("PurchaseLabel"));
     Label->bIsVariable=true;Label->SetText(FText::FromString(TEXT("Purchase")));

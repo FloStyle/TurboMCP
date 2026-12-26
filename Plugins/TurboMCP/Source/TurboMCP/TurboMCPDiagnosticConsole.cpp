@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPDiagnosticConsole.h"
+#include "TurboMCPResult.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "Logging.h"
 #include "Editor.h"
@@ -48,7 +49,7 @@ struct FChange
 {
     EChangeKind Kind = EChangeKind::CVar;
     FString Name, Original, Applied;
-    // The CVar priority before the change. Set cannot lower a priority, so the report names it.
+    // The CVar priority before the change. A restore gives it back.
     EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor;
 };
 static TArray<FChange> Changes;
@@ -107,7 +108,8 @@ void OnPlayEnded(bool)
     if (!Report.IsEmpty())
         UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP diagnostic console restore at play end:\n%s"), *Report);
 }
-// Original is the value before the first TurboMCP change; later changes keep it and update Applied.
+// Original is the value before the first TurboMCP change. A later change keeps it, unless someone else
+// changed the value in between. That foreign value is then the one to restore, so it becomes Original.
 void Record(EChangeKind Kind, const FString& Name, const FString& Before, const FString& After,
     EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor)
 {
@@ -117,10 +119,19 @@ void Record(EChangeKind Kind, const FString& Name, const FString& Before, const 
         if (Before.Equals(After, ESearchCase::CaseSensitive)) return;
         Changes.Add({Kind, Name, Before, After, OriginalSetBy});
     }
-    else if (Changes[Index].Original.Equals(After, ESearchCase::CaseSensitive)) Changes.RemoveAt(Index);
-    else Changes[Index].Applied = After;
+    else
+    {
+        FChange& Change = Changes[Index];
+        if (!Before.Equals(Change.Applied, ESearchCase::CaseSensitive))
+        {
+            Change.Original = Before;
+            Change.OriginalSetBy = OriginalSetBy;
+        }
+        if (Change.Original.Equals(After, ESearchCase::CaseSensitive)) Changes.RemoveAt(Index);
+        else Change.Applied = After;
+    }
     if (!Changes.IsEmpty() && !PlayEndHandle.IsValid())
-        // ShutdownPIE fires only after a real session; EndPIE also fires for a failed play start.
+        // ShutdownPIE fires only after a real session. EndPIE also fires for a failed play start.
         PlayEndHandle = FEditorDelegates::ShutdownPIE.AddStatic(&OnPlayEnded);
 }
 // "Log list" prints NoLogging, which the Log command does not parse. A bare "Log <category>" turns
@@ -144,11 +155,20 @@ FString RestoreOne(const FChange& Change, UWorld* World)
         if (!Variable || Variable->TestFlags(ECVF_Unregistered)) return TEXT("not restored: ") + Label + TEXT(" is no longer registered.");
         const FString Current = Variable->GetString();
         if (!Current.Equals(Change.Applied, ESearchCase::CaseSensitive)) return Skipped(Current);
-        // Console priority matches the change, so the engine accepts the value back.
-        Variable->Set(*Change.Original, ECVF_SetByConsole);
+        // Set cannot lower a priority. A value left at Console priority blocks each later write of the project.
+        // Unset runs no change callback for a scalability group, so its dependent variables would keep their values.
+        if (Change.OriginalSetBy != ECVF_SetByConsole && !Variable->TestFlags(ECVF_ScalabilityGroup))
+            Variable->Unset(ECVF_SetByConsole);
+        // A change callback can unregister the variable.
         IConsoleVariable* After = IConsoleManager::Get().FindConsoleVariable(*Change.Name);
+        // The history does not hold a value that code wrote without Set.
+        if (After && ((After->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole || !After->GetString().Equals(Change.Original, ESearchCase::CaseSensitive)))
+        {
+            After->Set(*Change.Original, ECVF_SetByConsole);
+            After = IConsoleManager::Get().FindConsoleVariable(*Change.Name);
+        }
         const FString Actual = After ? After->GetString() : FString(TEXT("unregistered"));
-        const bool bPriorityKept = Change.OriginalSetBy != ECVF_SetByConsole;
+        const bool bPriorityKept = After && Change.OriginalSetBy != ECVF_SetByConsole && (After->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
         return FString::Printf(TEXT("%s: %s %s -> %s; actual %s%s%s"), Actual.Equals(Change.Original, ESearchCase::CaseSensitive) ? TEXT("restored") : TEXT("restore not verified"),
             *Label, *Change.Applied, *Change.Original, *Actual,
             bPriorityKept ? TEXT("; the priority stays Console (it was ") : TEXT(""),
@@ -253,11 +273,11 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
 {
     FRequest Request;
     const FString Error = Prepare(Target, Command, Request);
-    if (!Error.IsEmpty()) return TEXT("REFUSED: ") + Error;
+    if (!Error.IsEmpty()) return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(Error), TEXT("REFUSED: ") + Error);
     const FString Scope = ScopeText(Target, Request.World);
     if (Request.Restore && !Request.Mutates)
     {
-        if (!Confirmation.IsEmpty()) return TEXT("REFUSED: Nothing to restore, so Confirmation must be empty.");
+        if (!Confirmation.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("REFUSED: Nothing to restore, so Confirmation must be empty."));
         return Scope + TEXT("Nothing to restore: no TurboMCP diagnostic change is recorded.");
     }
     if (Preview)
@@ -280,10 +300,10 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
     {
         if (Confirmation.IsEmpty() || Confirmation != Pending.Token || Target != Pending.Target || Request.Command != Pending.Command
             || Request.Before != Pending.Before || Pending.World.Get() != Request.World || FPlatformTime::Seconds() > Pending.Expires)
-            return TEXT("REFUSED: Run a fresh preview and copy its confirmation token. Target, command or current state changed, or the token expired.");
+            return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("REFUSED: Run a fresh preview and copy its confirmation token. Target, command or current state changed, or the token expired."));
         Pending = FPending(); // Consume before callbacks; failures must not be blindly retried.
     }
-    else if (!Confirmation.IsEmpty()) return TEXT("REFUSED: Queries require empty Confirmation.");
+    else if (!Confirmation.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("REFUSED: Queries require empty Confirmation."));
     if (Request.Restore) return Scope + TEXT("Restore of TurboMCP diagnostic changes:\n") + RestoreRecorded();
     FCapture Output;
     bool Handled = false;
@@ -314,7 +334,7 @@ FString Run(const FString& Target, const FString& Command, const FString& Confir
     if (Request.Debugger && Handled)
     {
         // Unreal has no read of the debugger state. Before the first TurboMCP change, assume the
-        // engine default, stopped; a Stop with no record then records nothing.
+        // engine default, stopped. A Stop with no record then records nothing.
         Record(EChangeKind::Debugger, DebuggerName, TEXT("stopped"), Request.Command.EndsWith(TEXT("Start")) ? TEXT("started") : TEXT("stopped"));
         Result += FString(RestoreNote) + TEXT(" Unreal gives no read of the debugger state: TurboMCP assumes that it was stopped before the first TurboMCP start.\n");
     }

@@ -12,16 +12,19 @@
 #include "K2Node_MakeArray.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_CommutativeAssociativeBinaryOperator.h"
+#include "K2Node_PromotableOperator.h"
 #include "K2Node_VariableGet.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodePinGrowthTest,"TurboMCP.GraphAppend.NodePinGrowth",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPNodePinGrowthTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/PinGrowth_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("PinGrowth"),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"),BP)) return false;
@@ -81,6 +84,22 @@ bool FTurboMCPNodePinGrowthTest::RunTest(const FString&)
     Operator->SetFromFunction(UKismetMathLibrary::StaticClass()->FindFunctionByName(TEXT("BooleanAND")));Add(Operator);
     TestTrue(TEXT("Operator third operand"),Edit(TurboMCPNodeId::MakeForNode(Operator,true),TEXT("3")).StartsWith(TEXT("changed\n")));
     TestEqual(TEXT("Operator count"),Operator->GetNumberOfAdditionalInputs(),1);
+    // The Add node of the node menu has another class than the older operators.
+    auto AddPromotable=[&](const TCHAR* Function)
+    {
+        auto* Node=NewObject<UK2Node_PromotableOperator>(Graph,NAME_None,RF_Transactional);
+        Node->SetFromFunction(UKismetMathLibrary::StaticClass()->FindFunctionByName(Function));Add(Node);
+        return Node;
+    };
+    auto InputCount=[](const UEdGraphNode* Node){int32 Count=0;for (const UEdGraphPin* Pin:Node->Pins) if (Pin && Pin->Direction==EGPD_Input && Pin->PinName!=UEdGraphSchema_K2::PN_Self) ++Count;return Count;};
+    auto* Sum=AddPromotable(TEXT("Add_DoubleDouble"));
+    const FString SumId=TurboMCPNodeId::MakeForNode(Sum,true);
+    const int32 SumInputs=InputCount(Sum);
+    TestTrue(TEXT("Promotable Add preview"),UTurboMCPPreviewToolset::PreviewTurboMCPNodePinGrowth(Asset,GraphName,SumId,TEXT("3")).Contains(TEXT("pin count: 2 -> 3")));
+    TestEqual(TEXT("Preview keeps the operand count"),InputCount(Sum),SumInputs);
+    TestTrue(TEXT("Promotable Add third operand"),Edit(SumId,TEXT("3")).StartsWith(TEXT("changed\n")));
+    TestEqual(TEXT("Promotable Add has one more operand"),InputCount(Sum),SumInputs+1);
+    TestTrue(TEXT("A comparison takes no more operands"),Edit(TurboMCPNodeId::MakeForNode(AddPromotable(TEXT("Greater_DoubleDouble")),true),TEXT("3")).Contains(TEXT("only Make Array")));
     TestTrue(TEXT("Unsupported getter refuses"),Edit(TurboMCPNodeId::MakeForNode(Sources[0]->GetOwningNode(),true),TEXT("3")).Contains(TEXT("only Make Array")));
     for (const TCHAR* Name:{TEXT("PreviewTurboMCPNodePinGrowth"),TEXT("EditTurboMCPNodePinGrowth")})
     {

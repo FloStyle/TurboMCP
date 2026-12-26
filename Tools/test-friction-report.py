@@ -197,21 +197,276 @@ class ParityTests(unittest.TestCase):
             self.assertEqual(len([rule for rule in rules if rule[0] == phrase]), 1, phrase)
 
 
-#: Refusal texts in the plugin source that keep the code `other` on purpose. Each one wraps the
-#: refusals of an inner step, or its reason is only known at run time. Text after the prefix, with
-#: format specifiers as they are written.
+#: Refusal texts in the plugin source that keep the code `other` on purpose, with the reason. Text after
+#: the prefix, with format specifiers as they are written.
 UNCLASSIFIED_REFUSAL_TEXTS = {
-    " no asset could be linted.",
-    " query refused",
-    " the plan has refusals, so nothing was written.",
-    " Row edit refused; nothing was written.",
-    " %d thing(s) this pass will not do",
-    " Play check was refused. %s",
-    " destination box: ",
+    " no asset could be linted.": "the refusal of each asset follows",
+    " query refused": "the reason is a run-time value",
+    " the plan has refusals, so nothing was written.": "the tool returns the refusals of the plan first",
+    " Row edit refused; nothing was written.": "the result line has the code of the first refusal",
+    " %d thing(s) this pass will not do": "the result line has the code of the first refusal",
+    " Play check was refused. %s": "the reason is a run-time value",
+    " destination box: ": "the reason is a run-time value",
+    " %s was not saved: %s The save was not attempted, so no file changed.": "the result line has the code of the first refusal",
+    " the target asset does not have %d member(s) these nodes need, so NOTHING is copied:":
+        "a later line of a preview that has a result line",
 }
 TEXT_LITERALS = re.compile(r'TEXT\("(?:[^"\\]|\\.)*"\)(?:\s*TEXT\("(?:[^"\\]|\\.)*"\))*')
 TEXT_PART = re.compile(r'TEXT\("((?:[^"\\]|\\.)*)"\)')
 FORMAT = re.compile(r"%[-+ 0-9.]*[sdcfiu]")
+
+
+#: Successful answers that start with `unchanged:`: the asset already has the requested state, or the plan has
+#: nothing to do. They have no refusal code. Each entry is the start of the text after `unchanged: `.
+NO_OP_TEXTS = (
+    "%s already follows the block rules",
+    "%s already stores all %d requested texture override(s)",
+    "%s has %d binding(s); none has a missing widget or delegate",
+    "%s has %d unreachable group(s) and none meets the removal heuristic",
+    "%s has %d wire(s) crossing a node and no knot can be placed",
+    "%s has no value read in %d or more places",
+    "%s in %s is already tidy",
+    "%s is already laid out the way this pass would lay it out",
+    "%s would be no better",
+    "%s.%s already calls %s.",
+    "Every property already has the requested value.",
+    "No missing selected variables",
+    "Property already has the requested value.",
+    "Recording was already %s.",
+    "Style already has this value.",
+    "The function already declares this local",
+    "The function already has that name.",
+    "The local variable already has that name.",
+    "The member variable already has that name.",
+    "The parent class already implements the interface.",
+    "The requested flags already match.",
+    "The requested value is already present.",
+    "The widget already has this class.",
+    "This Blueprint already implements the interface.",
+    "Widget is already named %s",
+    "all expressions and required comment boxes already match",
+    "all requested defaults already match",
+    "box %s already has those values.",
+    "each moved field already has the requested place",
+    "edit export already matches",
+    "no comment box in %s needed fitting.",
+    "no shorter collision-free placement found",
+    "no supported safe movement planned",
+    "no value was promoted",
+    "pin already has the requested default",
+    "requested=%d; moved=0; already_matching=%d",
+    "selected group has no links to outside nodes",
+    "the table already holds the requested result",
+    "the text describes no node to create",
+    "zero offset",
+)
+#: Refusals whose code the scan cannot see at the site: (file, start of the text) and the reason.
+UNCODED_SITES = {
+    ("TurboMCPCallRecorder.cpp", "unchanged: "): "the recorder passes the code to Finish",
+    ("TurboMCPGraphRepoint.cpp", "unchanged: %d refusal(s)."): "the tool writes the result line",
+    ("TurboMCPStruct.cpp", "unchanged: the complete edit was rolled back"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPGraphStructure.cpp", "unchanged: "): "a run-time reason of CopyNodeRefusal in an `error:` answer",
+    ("TurboMCPSourceSnapshot.cpp", "unchanged: rollback=complete"): "a part of an `error:` answer",
+}
+ANY_LITERAL = re.compile(r'TEXT\(\s*(?:"(?:[^"\\]|\\.)*"\s*)+\)(?:\s*TEXT\(\s*(?:"(?:[^"\\]|\\.)*"\s*)+\))*')
+CODE_NOISE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)\'', re.S)
+CODED = re.compile(r"\bTurboMCP(?:Refuse|Fail)\(")
+
+
+def unchanged_sites(name, source):
+    """Each `unchanged:` answer in one C++ source: (line, text, class). The class is `coded`, `no-op`,
+    `other`, or the code that the text rules give to an error text of a tool."""
+    code = CODE_NOISE.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), source)
+    sites = []
+    for match in ANY_LITERAL.finditer(source):
+        if not code.startswith("TEXT", match.start()):
+            continue  # A comment.
+        text = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(0))).replace('\\"', '"').replace("\\n", "\n")
+        start = max(code.rfind(mark, 0, match.start()) for mark in ";{}") + 1
+        end = code.find(";", match.end())
+        found = re.search(r"(?:^|\n)(unchanged: ?.*)", text, re.S)
+        if found:
+            text = found.group(1)
+        elif text != "unchanged" or 'TEXT("partial")' not in source[start:end]:
+            continue
+        if re.search(r"\b(?:StartsWith|Contains|Test\w+)\(", code[start:match.start()]):
+            continue  # An assertion of a native test in the same file.
+        # The body can be complete only some statements later, so the next return decides too.
+        answer = code.find("return", start)
+        line = source.count("\n", 0, match.start()) + 1
+        if CODED.search(code[start:end]) or CODED.search(code[answer:code.find(";", answer)]):
+            kind = "coded"
+        elif text[len("unchanged: "):].startswith(NO_OP_TEXTS):
+            kind = "no-op"
+        elif re.search(r"\b(?:Out)?Error\s*=", code[start:match.start()]):
+            # A tool returns this text after `error: `, so the text rules classify the answer.
+            kind = report.from_refusal_text(FORMAT.sub("X", text))
+        else:
+            kind = "other"
+        sites.append((line, text, kind))
+    return sites
+
+
+def all_unchanged_sites():
+    return [(path.name,) + site for path in sorted(SOURCE.glob("*.cpp")) if not path.name.endswith("Test.cpp")
+            for site in unchanged_sites(path.name, path.read_text(encoding="utf-8"))]
+
+
+class UnchangedSiteTests(unittest.TestCase):
+    maxDiff = None
+    """An `unchanged:` text also marks a success, so each refusal site must state its code."""
+
+    def test_each_refusal_site_has_a_code(self):
+        missing, used, no_ops = [], set(), set()
+        sites = all_unchanged_sites()
+        for name, line, text, kind in sites:
+            if kind == "no-op":
+                no_ops.update(start for start in NO_OP_TEXTS if text[len("unchanged: "):].startswith(start))
+            if kind != "other":
+                continue
+            allowed = [key for key in UNCODED_SITES if key[0] == name and
+                       (text == key[1] if key[1] in ("unchanged", "unchanged: ") else text.startswith(key[1]))]
+            used.update(allowed)
+            if not allowed:
+                missing.append("%s:%d %s" % (name, line, text[:80]))
+        self.assertEqual(missing, [], "use TurboMCPRefuse or TurboMCPFail, or add a successful answer to NO_OP_TEXTS")
+        self.assertGreater(len(sites), 150)
+        self.assertEqual(sorted(set(UNCODED_SITES) - used), [], "stale entries in UNCODED_SITES")
+        self.assertEqual(sorted(set(NO_OP_TEXTS) - no_ops), [], "stale entries in NO_OP_TEXTS")
+
+    def test_each_plan_reason_has_a_code(self):
+        # A refused plan reads its code from its first reason. The check skips a code argument and a reason
+        # that is mostly run-time text.
+        reason = re.compile(r"\b(?:Refusals\.Add|return Refuse)\(\s*(?:FString::Printf\(\s*)?(?:%s)" % ANY_LITERAL.pattern)
+        unclassified, seen = [], 0
+        for path in sorted(SOURCE.glob("*.cpp")):
+            if path.name.endswith("Test.cpp"):
+                continue
+            # The tool adds "preflight refused" or "partial" before the reasons of a staged replacement.
+            source = path.read_text(encoding="utf-8").split("bool FTurboMCPGraphReplace::Execute(")[0]
+            for match in reason.finditer(source):
+                text = FORMAT.sub("X", "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(0))))
+                if " " not in text or len(re.findall(r"[a-z]{3,}", re.sub(r"^line X(?:, column X)?: ", "", text))) < 3:
+                    continue
+                seen += 1
+                if report.from_refusal_text(text) == "other":
+                    unclassified.append("%s: %s" % (path.name, text[:120]))
+        self.assertEqual(unclassified, [], "add a phrase to TextRules")
+        self.assertGreater(seen, 100)
+
+    def test_reported_first_lines(self):
+        # Finding 8 of the 2.1.0 review: the call log had no code for these refused answers.
+        kinds = {(name, text): kind for name, _, text, kind in all_unchanged_sites()}
+        for name, text in (
+                ("TurboMCPGraphAppend.cpp", "unchanged: %d refusal(s), so nothing would be added to %s"),
+                ("TurboMCPGraphReplace.cpp", "unchanged: replacement refused; nothing would be written or removed\n  "),
+                ("TurboMCPGraphPatch.cpp", "unchanged: %d refusal(s). Nothing would be written."),
+                ("TurboMCPDataTableRows.cpp",
+                 "unchanged: the table changed after planning. Preview again; nothing was written.")):
+            self.assertEqual(kinds.get((name, text)), "coded", name)
+        console = (SOURCE / "TurboMCPDiagnosticConsole.cpp").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r'TEXT\("REFUSED: ', console)), 4)
+        self.assertEqual(len(re.findall(r'return TurboMCPRefuse\([^;"]*TEXT\("REFUSED: ', console)), 4)
+        repoint = (SOURCE / "TurboMCPGraphRepointTools.cpp").read_text(encoding="utf-8")
+        self.assertNotRegex(repoint, r"return (?!WithResult\(|Result|FTurboMCP)")
+
+    def test_the_scan_finds_a_new_site(self):
+        cases = (
+            ('return TEXT("unchanged: nothing fits here.");', ["other"]),
+            ('return TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: x"));', ["coded"]),
+            ('Out = FString::Printf(TEXT("unchanged: %d")); for (;;) { Out += X; } return TurboMCPRefuse(C, Out);',
+             ["coded"]),
+            ('OutError = TEXT("unchanged: undo is unavailable"); return false;', ["unsafe_scope"]),
+            ('OutError = TEXT("unchanged: ") + Why; return false;', ["other"]),
+            ('return FString::Printf(TEXT("%s: %s"), bBack ? TEXT("unchanged") : TEXT("partial"), *Why);', ["other"]),
+            ('return TEXT("unchanged: zero offset");', ["no-op"]),
+            ('// return TEXT("unchanged: a comment");', []),
+            ('TestTrue(TEXT("a"), Out.StartsWith(TEXT("unchanged: b")));', []),
+        )
+        for source, expected in cases:
+            self.assertEqual([kind for _, _, kind in unchanged_sites("X.cpp", source)], expected, source)
+
+
+#: `partial:` answers whose code the scan cannot see at the site: (file, start of the text) and the reason.
+UNCODED_PARTIALS = {
+    ("TurboMCPSourceSnapshot.cpp", "partial: rollback=not_confirmed"): "FailureStatus or the repoint tool adds the result line",
+    ("TurboMCPStruct.cpp", "partial: the rollback failed"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the undo ran"): "the tool adds the checkout report, then the result line",
+    ("TurboMCPStruct.cpp", "partial: the struct is the same"): "the tool adds the checkout report, then the result line",
+}
+PARTIAL_CODED = re.compile(r"\bTurboMCP(?:Refuse|Fail|Partial)\(")
+
+
+def partial_sites(source):
+    """Each `partial:` or `unconfirmed:` answer in one C++ source: (line, text, class). The class is `coded`,
+    `other`, or the code that the text rules give to an error text of a tool."""
+    code = CODE_NOISE.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), source)
+    sites = []
+    for match in ANY_LITERAL.finditer(source):
+        if not code.startswith("TEXT", match.start()):
+            continue  # A comment.
+        text = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(0))).replace('\\"', '"').replace("\\n", "\n")
+        found = re.search(r"(?:^|\n)((?:partial|unconfirmed)[:\n].*)", text, re.S)
+        if found:
+            text = found.group(1)
+        elif text != "partial" or not re.search(r'\? TEXT\("\w+"\)\s*: $', source[:match.start()]):
+            continue
+        start = max(code.rfind(mark, 0, match.start()) for mark in ";{}") + 1
+        end = code.find(";", match.end())
+        if re.search(r"\b(?:StartsWith|Contains|Test\w+)\(", code[start:match.start()]):
+            continue  # An assertion of a native test in the same file.
+        # The body can be complete only some statements later, so the next return of its variable decides too.
+        variable = re.search(r"\b(\w+)(?:\s*=[^=]|\.Insert\()", code[start:match.start()])
+        answer = variable and re.compile(r"\breturn\b[^;]*\b%s\b[^;]*;" % variable.group(1)).search(code, end)
+        if PARTIAL_CODED.search(code[start:end]) or answer and PARTIAL_CODED.search(answer.group(0)):
+            kind = "coded"
+        elif re.search(r"\b(?:Out)?Error\s*=", code[start:match.start()]):
+            # A tool returns this text after `error: `, so the text rules classify the answer.
+            kind = report.from_refusal_text(FORMAT.sub("X", text))
+        else:
+            kind = "other"
+        sites.append((source.count("\n", 0, match.start()) + 1, text, kind))
+    return sites
+
+
+class PartialSiteTests(unittest.TestCase):
+    maxDiff = None
+    """The text rule reads no `partial:` or `unconfirmed:` answer, so each site must state its code."""
+
+    def test_each_partial_site_has_a_code(self):
+        missing, used, count = [], set(), 0
+        for path in sorted(SOURCE.glob("*.cpp")):
+            if path.name.endswith("Test.cpp"):
+                continue
+            for line, text, kind in partial_sites(path.read_text(encoding="utf-8")):
+                count += 1
+                if kind != "other":
+                    continue
+                allowed = [key for key in UNCODED_PARTIALS if key[0] == path.name and
+                           (text == key[1] if key[1] == "partial" else text.startswith(key[1]))]
+                used.update(allowed)
+                if not allowed:
+                    missing.append("%s:%d %s" % (path.name, line, text[:80]))
+        self.assertEqual(missing, [], "use TurboMCPPartial, TurboMCPFail or TurboMCPRefuse")
+        # A floor against a scan that finds nothing. Tools that share one failure answer lower the count.
+        self.assertGreater(count, 30, "the scan must still find the sites")
+        self.assertEqual(sorted(set(UNCODED_PARTIALS) - used), [], "stale entries in UNCODED_PARTIALS")
+
+    def test_the_scan_finds_a_new_site(self):
+        cases = (
+            ('return TEXT("partial: half of it");', ["other"]),
+            ('return TEXT("partial\\nhalf of it");', ["other"]),
+            ('return Body + TEXT("\\nadd: no\\npartial: saved only");', ["other"]),
+            ('Result = TEXT("unconfirmed: no save"); return Result;', ["other"]),
+            ('return FString::Printf(TEXT("%s: %s"), bAll ? TEXT("changed") : TEXT("partial"), *Why);', ["other"]),
+            ('return TurboMCPPartial(C, TEXT("partial: x"), false);', ["coded"]),
+            ('Out = TEXT("partial: x"); Out += Y; return bAll ? Out : TurboMCPFail(C, Out, R);', ["coded"]),
+            ('OutError = TEXT("partial: rollback failed"); return false;', ["verify_failed"]),
+            ('Json->SetBoolField(TEXT("partial"), true);', []),
+            ('Out = TEXT("; partial: graph page");', []),
+        )
+        for source, expected in cases:
+            self.assertEqual([kind for _, _, kind in partial_sites(source)], expected, source)
 
 
 class RefusalTextTests(unittest.TestCase):
@@ -241,7 +496,20 @@ class RefusalTextTests(unittest.TestCase):
                     unclassified.append("%s:%s" % (path.name, line))
         self.assertEqual(unclassified, [])
         self.assertGreater(len(seen), 500)
-        self.assertEqual(sorted(UNCLASSIFIED_REFUSAL_TEXTS - seen), [], "stale entries in UNCLASSIFIED_REFUSAL_TEXTS")
+        self.assertEqual(sorted(set(UNCLASSIFIED_REFUSAL_TEXTS) - seen), [], "stale entries in UNCLASSIFIED_REFUSAL_TEXTS")
+
+    def test_user_text_names_registered_tools(self):
+        # An identifier of the internal specification, for example R-TOOL-SCHEMA, is not a tool that a client can call.
+        identifier = re.compile(r"\b[RLPE]-[A-Z]{3,}")
+        found = set()
+        for path in sorted(SOURCE.glob("*.cpp")):
+            if path.name.endswith(("Test.cpp", "Commandlet.cpp")):
+                continue
+            code = "\n".join(line.split("//", 1)[0] for line in path.read_text(encoding="utf-8").splitlines())
+            for match in TEXT_LITERALS.finditer(code):
+                if identifier.search("".join(TEXT_PART.findall(match.group(0)))):
+                    found.add(path.name)
+        self.assertEqual(sorted(found), [])
 
     def test_representative_answers(self):
         cases = (
@@ -268,11 +536,54 @@ class RefusalTextTests(unittest.TestCase):
         for answer, expected in cases:
             self.assertEqual(self.classify(answer), expected, answer)
 
+    def test_quoted_result_line_is_not_the_result(self):
+        refused = '; tmcp-result-v1: {"schema": 1, "outcome": "refused", "code": "pie_active"}'
+        success = '; tmcp-result-v1: {"schema": 1, "outcome": "read", "code": "ok"}'
+        cases = (
+            ("read: the log\n" + refused, "play_session"),
+            ("read: the log\n" + refused + "\n\n", "play_session"),
+            ("read: the log\n" + refused + "\n3 records", None),
+            ("read: the log\n  result: " + refused, None),
+            ("read: the log\n" + refused + "\n" + success, None),
+            ("error: no asset named 'X'.\n" + success + "\nmore", "not_found"),
+        )
+        for answer, expected in cases:
+            self.assertEqual(self.classify(answer), expected, answer)
+            self.assertEqual(self.classify(json.dumps({"returnValue": answer})), expected, answer)
+        cut = json.dumps({"returnValue": "read: the log\n" + refused + "\n" + "x" * 50})[:-20]
+        self.assertIsNone(self.classify(cut))
+
+    def test_dispatcher_record_is_not_a_call(self):
+        engine = record(source="engine", toolset="(top-level)", tool="call_tool", result_chars=None)
+        self.assertIsNone(report.to_call(engine))
+        engine.update(toolset="UMGToolSet.UMGToolSet", tool="UMGToolSet.UMGToolSet.AddWidget")
+        self.assertIsNotNone(report.to_call(engine))
+
     def test_unchanged_alone_is_not_a_refusal(self):
         self.assertIsNone(self.classify("unchanged: Property already has the requested value."))
         self.assertIsNone(self.classify("unchanged\nread: 3 nodes"))
         self.assertIsNone(self.classify("unchanged: refusedx"))
         self.assertIsNone(self.classify("ok\nerror: later line"))
+
+    def test_status_word_in_any_case(self):
+        self.assertEqual(self.classify("REFUSED: Queries require empty Confirmation."), "invalid_argument")
+        self.assertEqual(self.classify("FAILED: the reader X this plan would retarget no longer exists"), "stale_state")
+        self.assertIsNone(self.classify("Unchanged: x"))
+        self.assertIsNone(self.classify("Unchanged\nRefused: x"))
+
+    def test_a_name_does_not_decide_the_code(self):
+        cases = (
+            ("error: no asset named 'BP_Stale'.", "not_found"),
+            ('error: no asset named "Undo Is Unavailable".', "not_found"),
+            ("error: no asset named 'Bob's idle editor'.", "not_found"),
+            ("error: /Game/Stale/BP_Timeout.BP_Timeout is not a Blueprint.", "unsupported_kind"),
+            ("error: the node's pin 'compiling' was not found", "not_found"),
+            ("error: the node marks this pin's default read-only; use the node's own operation", "unsupported_kind"),
+            ('{"returnValue":"error: no asset named \\"BP_Stale\\"."}', "not_found"),
+            ("error: an unclosed 'quote is stale", "stale_state"),
+        )
+        for answer, expected in cases:
+            self.assertEqual(self.classify(answer), expected, answer)
 
     def test_first_line_and_length_bound(self):
         self.assertEqual(report.from_refusal_text(" no idea\nthe asset is ambiguous"), "other")

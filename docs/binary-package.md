@@ -64,7 +64,7 @@ The archive contains:
 | `Intermediate/Build/Win64/UnrealEditor/Inc/TurboMCP/UHT/*` | Generated headers for a C++ project that uses the module. |
 | `Intermediate/Build/Win64/x64/UnrealEditor/Development/TurboMCP/UnrealEditor-TurboMCP.lib` | Import library for the same use. |
 
-`python Tools/binary_package.py` refuses any other file. It also refuses a source file that differs from the source commit, a missing tracked file, a forbidden path (`Saved`, `.local`, `.git` and others), a descriptor change beyond the BuildPlugin rewrite, and a receipt BuildId that differs from the given engine. The `build_products` section of `NOTICES.json` covers the build products. `python Tools/plugin_notices.py --package <dir> --release` refuses that section while its status is `unverified`.
+`python Tools/binary_package.py` refuses any other file. It also refuses a source file that differs from the source commit, a missing tracked file, a forbidden path (`Saved`, `.local`, `.git` and others), a descriptor change beyond the BuildPlugin rewrite, and a receipt BuildId that differs from the given engine. The `build_products` section of `NOTICES.json` covers the build products. `python Tools/plugin_notices.py --package <dir> --release` refuses that section while its status is `unverified`. `--archive` refuses it too for a Launcher-engine package, and it never replaces an existing file.
 
 ## Build and check the archive
 

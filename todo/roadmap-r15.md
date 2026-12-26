@@ -56,7 +56,7 @@ Implement/read-test dry-run refusal controls first; activate CI only with suitab
 
 Reviewed at private main `6aee9dfd92a4c06a73e89c091973f982d715b7a2`. These source findings do not certify runtime behavior. Source links open the current file; line numbers refer to the reviewed revision.
 
-- [Tools/ci/validate.yml](../Tools/ci/validate.yml)
+- [.github/workflows/validate.yml](../.github/workflows/validate.yml)
 - [Tools/export-public.py](../Tools/export-public.py)
 - [Tools/release-check.py](../Tools/release-check.py)
 - [release/status.json](../release/status.json)

@@ -21,6 +21,7 @@
 #include "UObject/PackageResourceManager.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 namespace
 {
@@ -800,6 +801,11 @@ namespace
 		if (!Options.bLegacy)
 		{
 			Metadata->SetStringField(TEXT("scope"), TEXT("Registry edges only. Unsaved, dynamic and config references may be missing."));
+			if (Seeds.IsEmpty())
+			{
+				Metadata->SetStringField(TEXT("seedNote"), TEXT("The folder and the class filter select no asset, so no reference was examined. ")
+					TEXT("Check recursive and classFilter, which must be an exact class name or class path. This is not evidence that assets are unused."));
+			}
 			if (Options.bRoots)
 			{
 				Metadata->SetStringField(TEXT("rootScope"), TEXT("A root is a saved package with no incoming edges of the selected kinds in the registry. One shortest chain is shown per reached root and seed."));
@@ -832,7 +838,12 @@ namespace
 		}
 		Result += FString::Printf(TEXT("\ncounts: out=%s, in=%s"), *Counts[0], *Counts[1]);
 		Result += TEXT("\nScope: direct registry edges. Engine, script, temporary and unresolved virtual packages are filtered. Unsaved or dynamic references may be missing; zero is not permission to delete an asset.");
-		return Result + TEXT("\n; refs-page: ") + Serialize(Metadata);
+		Result += TEXT("\n; refs-page: ") + Serialize(Metadata);
+		if (!Traversal.IsComplete())
+		{
+			return TurboMCPPartial(Traversal.bCapped ? ETurboMCPRefusal::Budget : ETurboMCPRefusal::EngineError, Result, /*bChanged=*/false);
+		}
+		return Result;
 	}
 
 	FString ReadReferences(const FRegistryReads& Registry, const TArray<FSeed>& Seeds, const FOptions& Options,
@@ -863,6 +874,10 @@ namespace
 		if (!Registry.GetAssetsByPath(FName(*Path), Assets, bRecursive, false))
 		{
 			return TEXT("error: the asset registry could not enumerate the folder.");
+		}
+		if (Assets.IsEmpty() && !Registry.PathExists(FName(*Path)))
+		{
+			return FString::Printf(TEXT("error: the folder %s does not exist in the asset registry. Check the path."), *Path);
 		}
 		Assets.Sort([](const FAssetData& A, const FAssetData& B)
 		{

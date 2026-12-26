@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphKnots.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -26,6 +27,8 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPLayoutReport.h"
+#include "TurboMCPGraphLinks.h"
+#include "TurboMCPGraphScratch.h"
 #include "TurboMCPGraphTidy.h"
 #include "EdGraphSchema_K2.h"
 #include "TurboMCPNodeId.h"
@@ -41,15 +44,6 @@ namespace
 
 	
 	constexpr double MinimumNodeExtent = 48.0;
-
-	/**
-	 * `FallbackKnotExtent`: the knot footprint used when no knot has ever been measured.
-	 *
-	 * Same reasoning as `MinimumNodeExtent`. A knot made by `NewObject` has size zero because Slate
-	 * has never drawn it, and REFUSING THE WHOLE CAPABILITY FOR THAT REASON WOULD MAKE THE TOOL USELESS
-	 * ON EVERY GRAPH IT EXISTS FOR.
-	 */
-	constexpr double FallbackKnotExtent = 32.0;
 
 	/** How many crossing wires the preview lists before it caps (`P6`). */
 	constexpr int32 MaxListedWires = 40;
@@ -277,21 +271,15 @@ namespace
         FVector2D InputOffset = FVector2D::ZeroVector;
         FVector2D OutputOffset = FVector2D::ZeroVector;
 
-		/** True when no size could be measured and the named fallback was used instead. */
-		bool bWasFallback = false;
-
 		bool IsUsable() const { return Width > 0.0 && Height > 0.0; }
 	};
 
-	/** Reuse stored knot dimensions when available; otherwise disclose a fixed estimate. */
+	/** Measures a knot in a transient graph. The result is not usable, and `Error` has the reason, when the measure fails. */
     FFootprint MeasureKnotFootprint(UBlueprint* Blueprint, FString& Error)
     {
         FFootprint Out;
         TGuardValue<ITransaction*> SuppressUndo(GUndo, nullptr);
-        TStrongObjectPtr<UBlueprint> Scratch(NewObject<UBlueprint>(GetTransientPackage(), NAME_None, RF_Transient));
-        Scratch->ParentClass = Blueprint->ParentClass;
-        Scratch->GeneratedClass = Blueprint->GeneratedClass;
-        Scratch->SkeletonGeneratedClass = Blueprint->SkeletonGeneratedClass;
+        const TStrongObjectPtr<UBlueprint> Scratch(TurboMCPGraphScratch::NewOwner(*Blueprint));
         UEdGraph* ProbeGraph = NewObject<UEdGraph>(Scratch.Get(), NAME_None, RF_Transient);
         ProbeGraph->Schema = UEdGraphSchema_K2::StaticClass();
         Scratch->UbergraphPages.Add(ProbeGraph);
@@ -612,9 +600,9 @@ namespace
 		return true;
 	}
 
-	/** Finds a live pin on a live graph, by owning node key and pin name. */
+	/** Finds a live pin on a live graph, by owning node key, pin name and direction. */
 	UEdGraphPin* FindPinByKey(UEdGraph* InGraph, const FString& InNodeKey,
-		const FString& InPinName)
+		const FString& InPinName, EEdGraphPinDirection InDirection)
 	{
 		for (UEdGraphNode* Node : InGraph->Nodes)
 		{
@@ -624,8 +612,8 @@ namespace
 			}
 			for (UEdGraphPin* Pin : Node->Pins)
 			{
-				if (Pin != nullptr && Pin->PinName.ToString().Equals(InPinName,
-						ESearchCase::IgnoreCase))
+				if (Pin != nullptr && Pin->Direction == InDirection
+					&& Pin->PinName.ToString().Equals(InPinName, ESearchCase::IgnoreCase))
 				{
 					return Pin;
 				}
@@ -676,23 +664,13 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
         NodeKeys.Add(Key);
     }
 
-	if (OutPlan.GraphName.IsEmpty())
-	{
-		// The answer says WHICH graph was used, so a caller who omitted the name is not guessing.
-		OutPlan.GraphName = Graph->GetName();
-	}
-
 	OutPlan.NodeCountBefore = Graph->Nodes.Num();
     OutPlan.GraphState = GraphState(Graph);
 
-	// THE FOOTPRINT IS MEASURED BEFORE ANYTHING IS PLANNED, because `C5` cannot be decided without
-	// it. When nothing in the graph has ever been rendered the measurement falls back to a NAMED
-	// constant and the report SAYS SO, rather than refusing: see `MinimumNodeExtent`, which explains
-	// why the spec's advice to refuse was departed from, with the measurement that justifies it.
+	// The free-space test needs the size of a knot.
 	const FFootprint Footprint = MeasureKnotFootprint(Resolved.Blueprint, OutError);
     if (!Footprint.IsUsable()) return false;
     if (!FTurboMCPGraphTidy::PrepareAlignment(Resolved.Blueprint, Graph, OutError)) return false;
-	OutPlan.bFootprintUnknown = Footprint.bWasFallback;
 
 	TArray<FObstacle> Obstacles;
 	GatherObstacles(Graph, Obstacles);
@@ -841,7 +819,6 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 				FWire Described = DescribeWire(Wire);
 				Described.KnotX = WithTarget.X;
 				Described.KnotY = WithTarget.Y;
-				Described.bLevelWithTarget = true;
 				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
 				OutPlan.Wires.Add(MoveTemp(Described));
 			}
@@ -850,7 +827,6 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 				FWire Described = DescribeWire(Wire);
 				Described.KnotX = WithSource.X;
 				Described.KnotY = WithSource.Y;
-				Described.bLevelWithTarget = false;
 				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
 				OutPlan.Wires.Add(MoveTemp(Described));
 			}
@@ -901,12 +877,6 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 		InPlan.CrossingsBefore);
 
 	Out += TEXT("Geometry: native node outlines and pin positions are measured; crossings count straight physical segments through node rectangles, not rendered wire curves. Inspect the visible graph before accepting the layout.\n");
-	if (InPlan.bFootprintUnknown)
-	{
-		// This flag describes the reroute footprint, not whether every node was drawn.
-		Out += FString::Printf(TEXT("Reroute size: no usable measured knot footprint was found; planning uses %.0f by %.0f graph units.\n"),
-			FallbackKnotExtent, FallbackKnotExtent);
-	}
 
 	if (InPlan.Wires.Num() == 0)
 	{
@@ -947,8 +917,6 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 
 		if (bAccepted)
 		{
-			// WHICH PIN THE KNOT IS LEVEL WITH IS RECORDED IN THE PLAN, not worked out again here.
-			// `C3` allows exactly two positions and the recogniser picked one, so it knows which.
             Out += FString::Printf(TEXT("      reroute at (%.0f, %.0f)%s; forward endpoint clearance retained\n"),
                 Wire.KnotX, Wire.KnotY, Wire.bShared ? TEXT("; shared by this source pin") : TEXT(""));
 		}
@@ -961,7 +929,7 @@ FString FTurboMCPGraphKnots::RenderPreview(const FPlan& InPlan)
 	Out += FString::Printf(
 		TEXT("\nthe edit would place %d knot(s), then re-measure the crossings and ROLL THE WHOLE ")
 		TEXT("PASS BACK if the count is not lower than %d. Full restoration and runtime behavior are not verified.\n"),
-		InPlan.AcceptedIndices.Num(), InPlan.CrossingsBefore);
+		ProposedKnots.Num(), InPlan.CrossingsBefore);
 	return Out;
 }
 
@@ -1002,14 +970,9 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	// forbids.
 	struct FPending
 	{
-		UEdGraphPin* SourcePin = nullptr;
-		UEdGraphPin* TargetPin = nullptr;
-		FString SourceId;
-		FString TargetId;
-		FString SourcePinName;
-		FString TargetPinName;
-		double KnotX = 0.0;
-		double KnotY = 0.0;
+		// A macro node rebuilds its pins when a link changes, so a pin pointer does not survive the wire before it.
+		TurboMCPGraphLinks::FLink Link;
+		const FWire* Wire = nullptr;
 	};
 
 	TArray<FPending> Pending;
@@ -1022,8 +985,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		}
 		const FWire& Wire = InPlan.Wires[Index];
 
-		UEdGraphPin* SourcePin = FindPinByKey(Graph, Wire.SourceId, Wire.SourcePin);
-		UEdGraphPin* TargetPin = FindPinByKey(Graph, Wire.TargetId, Wire.TargetPin);
+		UEdGraphPin* SourcePin = FindPinByKey(Graph, Wire.SourceId, Wire.SourcePin, EGPD_Output);
+		UEdGraphPin* TargetPin = FindPinByKey(Graph, Wire.TargetId, Wire.TargetPin, EGPD_Input);
 		if (SourcePin == nullptr || TargetPin == nullptr)
 		{
 			Skipped.Add(FString::Printf(TEXT("%s.%s -> %s.%s (a pin is gone)"),
@@ -1039,26 +1002,17 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 			continue;
 		}
 
-		FPending Item;
-		Item.SourcePin = SourcePin;
-		Item.TargetPin = TargetPin;
-		Item.SourceId = Wire.SourceId;
-		Item.TargetId = Wire.TargetId;
-		Item.SourcePinName = Wire.SourcePin;
-		Item.TargetPinName = Wire.TargetPin;
-		Item.KnotX = Wire.KnotX;
-		Item.KnotY = Wire.KnotY;
-		Pending.Add(MoveTemp(Item));
+		Pending.Add({TurboMCPGraphLinks::FLink(SourcePin, TargetPin), &Wire});
 	}
 
 	if (Pending.Num() == 0)
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::StaleState, FString::Printf(
 			TEXT("unchanged: the graph changed since the preview, and none of the %d planned wire(s) ")
 			TEXT("still connects. Nothing was added. %s"),
 			InPlan.AcceptedIndices.Num(),
 			Skipped.Num() > 0 ? *FString::Printf(TEXT("Skipped: %s"),
-				*FString::Join(Skipped, TEXT("; "))) : TEXT(""));
+				*FString::Join(Skipped, TEXT("; "))) : TEXT("")));
 	}
 
 	// THE PASS IS MADE IN ONE TRANSACTION, because `P4` says every Edit is one undo.
@@ -1071,8 +1025,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
     Graph->Modify();
     for (const FPending& Item : Pending)
     {
-        Item.SourcePin->GetOwningNode()->Modify();
-        Item.TargetPin->GetOwningNode()->Modify();
+        Item.Link.A.Node->Modify();
+        Item.Link.B.Node->Modify();
     }
     TMap<FString, UK2Node_Knot*> SharedKnots;
     TArray<UK2Node_Knot*> CompletedKnots;
@@ -1092,21 +1046,21 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		// `UEdGraph::AddNode` does not either: the editor allocates them when the node is
 		// RECONSTRUCTED FOR DISPLAY, which never happens in a commandlet. READING THOSE PINS WITHOUT
 		// ALLOCATING THEM FIRST IS `Array index out of bounds: 1 into an array of size 0`.
-		const FString SharedKey = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Item.SourceId, *Item.SourcePinName, Item.KnotX, Item.KnotY);
+		const FString SharedKey = FString::Printf(TEXT("%s.%s@%.0f,%.0f"), *Item.Wire->SourceId, *Item.Wire->SourcePin, Item.Wire->KnotX, Item.Wire->KnotY);
         UK2Node_Knot* Knot = SharedKnots.FindRef(SharedKey);
         const bool bNewKnot = Knot == nullptr;
         if (bNewKnot) Knot = NewObject<UK2Node_Knot>(Graph, NAME_None, RF_Transactional);
 		if (Knot == nullptr)
 		{
 			Failed.Add(FString::Printf(TEXT("%s.%s (the knot could not be made)"),
-				*Item.SourceId, *Item.SourcePinName));
+				*Item.Wire->SourceId, *Item.Wire->SourcePin));
 			continue;
 		}
 		if (bNewKnot)
         {
         Knot->CreateNewGuid();
-		Knot->NodePosX = static_cast<int32>(Item.KnotX);
-		Knot->NodePosY = static_cast<int32>(Item.KnotY);
+		Knot->NodePosX = static_cast<int32>(Item.Wire->KnotX);
+		Knot->NodePosY = static_cast<int32>(Item.Wire->KnotY);
 		Graph->AddNode(Knot, /*bUserAction=*/false, /*bSelectNewNode=*/false);
 		Knot->AllocateDefaultPins();
         }
@@ -1118,36 +1072,18 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 			// Allocated but still empty: the plan is abandoned for this wire rather than used.
 			Knot->DestroyNode();
 			Failed.Add(FString::Printf(TEXT("%s.%s (the knot produced no pins)"),
-				*Item.SourceId, *Item.SourcePinName));
+				*Item.Wire->SourceId, *Item.Wire->SourcePin));
 			continue;
 		}
 
-		// 2. THE ORIGINAL LINK IS BROKEN THROUGH THE SCHEMA, which is what the editor itself uses.
-		// `BreakLinkTo` is lower level and skips the schema's notification work.
-		Schema->BreakSinglePinLink(Item.SourcePin, Item.TargetPin);
-
-		// 3. THE TWO NEW LINKS ARE MADE, AND EACH RETURN VALUE IS CHECKED. A failed connection
-		// leaves a wire broken in two, which is WORSE than the crossing it was fixing, so a failure
-		// here abandons this wire and the pass-level rollback below decides the rest.
-		const bool bIn = !bNewKnot || Schema->TryCreateConnection(Item.SourcePin, KnotIn);
-		const bool bOut = bIn && Schema->TryCreateConnection(KnotOut, Item.TargetPin);
-
-		if (!bIn || !bOut)
+		// A shared knot has its input link already, and `Relink` keeps a link that exists.
+		const TurboMCPGraphLinks::FLink Make[] = {{Item.Link.A.Find(), KnotIn}, {KnotOut, Item.Link.B.Find()}};
+		FString LinkError;
+		if (!TurboMCPGraphLinks::Relink(*Schema, MakeArrayView(&Item.Link, 1), Make, LinkError))
 		{
-			// UNDO THIS WIRE IMMEDIATELY: put the original link back and drop the knot. Leaving it
-			// half-connected is the one outcome that is worse than doing nothing.
-			if (bIn && bNewKnot)
-			{
-				Schema->BreakSinglePinLink(Item.SourcePin, KnotIn);
-			}
-			if (bOut)
-			{
-				Schema->BreakSinglePinLink(KnotOut, Item.TargetPin);
-			}
 			if (bNewKnot) Knot->DestroyNode();
-			Schema->TryCreateConnection(Item.SourcePin, Item.TargetPin);
-			Failed.Add(FString::Printf(TEXT("%s.%s (the schema refused a connection)"),
-				*Item.SourceId, *Item.SourcePinName));
+			Failed.Add(FString::Printf(TEXT("%s.%s (%s)"),
+				*Item.Wire->SourceId, *Item.Wire->SourcePin, *LinkError));
 			continue;
 		}
 
@@ -1156,23 +1092,35 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		Completed.Add(Item);
 	}
 
+	// A later wire can make a node rebuild its pins again, so each route is read back at the end.
+	for (int32 Index = 0; Index < Completed.Num(); ++Index)
+	{
+		const FPending& Item = Completed[Index];
+		if (!TurboMCPGraphLinks::FLink(Item.Link.A.Find(), CompletedKnots[Index]->GetInputPin()).Exists()
+			|| !TurboMCPGraphLinks::FLink(CompletedKnots[Index]->GetOutputPin(), Item.Link.B.Find()).Exists())
+		{
+			Failed.Add(FString::Printf(TEXT("%s.%s -> %s.%s (the route is not complete after the edit; undo before saving)"),
+				*Item.Wire->SourceId, *Item.Wire->SourcePin, *Item.Wire->TargetId, *Item.Wire->TargetPin));
+		}
+	}
+
 	if (Created.Num() == 0)
 	{
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %d wire(s) were planned and none was successfully routed. ")
 			TEXT("Restoration is not verified; inspect links and unsaved changes before saving.%s%s"),
 			Pending.Num(),
 			Failed.Num() > 0 ? *FString::Printf(TEXT(" Failed: %s"),
 				*FString::Join(Failed, TEXT("; "))) : TEXT(""),
 			Skipped.Num() > 0 ? *FString::Printf(TEXT(" Skipped: %s"),
-				*FString::Join(Skipped, TEXT("; "))) : TEXT(""));
+				*FString::Join(Skipped, TEXT("; "))) : TEXT("")), ETurboMCPResultRollback::Failed);
 	}
 
     FString MeasurementError;
     if (!FTurboMCPGraphTidy::PrepareAlignment(Resolved.Blueprint, Graph, MeasurementError))
     {
         Graph->MarkPackageDirty();
-        return TEXT("partial: reroutes were inserted but geometry could not be remeasured; inspect or undo before saving. ") + MeasurementError;
+        return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, TEXT("partial: reroutes were inserted but geometry could not be remeasured; inspect or undo before saving. ") + MeasurementError, ETurboMCPResultRollback::NotSupported);
     }
 	// 4. RE-MEASURE, WITH THE SAME CODE THAT MEASURED BEFORE.
 	//
@@ -1225,8 +1173,8 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 
 			// The knot's links are gone, so the original wire can be put back. The pins are found
 			// again because breaking a link can leave a pin pointer stale.
-			UEdGraphPin* SourcePin = FindPinByKey(Graph, Item.SourceId, Item.SourcePinName);
-			UEdGraphPin* TargetPin = FindPinByKey(Graph, Item.TargetId, Item.TargetPinName);
+			UEdGraphPin* SourcePin = Item.Link.A.Find();
+			UEdGraphPin* TargetPin = Item.Link.B.Find();
 			if (SourcePin != nullptr && TargetPin != nullptr)
 			{
 				Schema->TryCreateConnection(SourcePin, TargetPin);
@@ -1259,7 +1207,7 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 		Graph->MarkPackageDirty();
 		Out += TEXT(" Unsaved changes are retained. Inspect the graph and its links before saving; compilation and behavior were not checked.");
 
-		return Out;
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::Failed);
 	}
 
 	FString Out = FString::Printf(
@@ -1283,6 +1231,10 @@ FString FTurboMCPGraphKnots::Apply(const FPlan& InPlan)
 	{
 		Out += FString::Printf(TEXT("Skipped, because the graph changed since the preview: %s\n"),
 			*FString::Join(Skipped, TEXT("; ")));
+	}
+	if (Failed.Num() > 0 || Skipped.Num() > 0)
+	{
+		return TurboMCPPartial(Failed.Num() > 0 ? ETurboMCPRefusal::EngineError : ETurboMCPRefusal::StaleState, Out, /*bChanged=*/true);
 	}
 	return Out;
 }

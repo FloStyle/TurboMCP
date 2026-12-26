@@ -1,9 +1,9 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPBlueprintRead.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -23,8 +23,8 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPReferenceWritesTest, "TurboMCP.Read.ReferenceWrites", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPReferenceWritesTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/ReferenceWrites_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_ReferenceWrites"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!BP) return false;
     auto CheckOperation = [&](UClass* Library, const TCHAR* FunctionName, const TCHAR* TargetName, EPinContainerType Container, bool bMutation, bool bReroute)

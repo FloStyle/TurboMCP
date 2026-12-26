@@ -13,7 +13,7 @@ outside the log mutex. This can lose evidence or exceed the advertised bound.
 
 ## Repair
 
-Keep logging opt-in and local. Serialize size inspection, rotation and append
+Keep logging local, with a user preference to turn it off. Serialize size inspection, rotation and append
 as one sink operation. Check every file operation and retain bounded diagnostic
 state for failed directory/size/rotation/write operations. Report diagnostics
 through existing log reads; do not change the underlying tool's factual result,

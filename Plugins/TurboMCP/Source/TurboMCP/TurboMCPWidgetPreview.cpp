@@ -7,6 +7,8 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPCaptureFiles.h"
+#include "TurboMCPDataAssetValues.h"
+#include "TurboMCPNameLength.h"
 
 #include "Blueprint/UserWidget.h"
 #include "BaseWidgetBlueprint.h"
@@ -30,6 +32,7 @@
 #include "Logging.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPLogCapture.h"
+#include "TurboMCPResult.h"
 
 // Renders a transient instance with explicit execution consent. Construction,
 // callbacks and rendering can run project code; garbage collection is not rollback.
@@ -112,6 +115,8 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
     {
         for (const auto& Pair : SampleValues->Values)
         {
+            if (!TurboMCPNameLength::Fits(FString(*Pair.Key)))
+                return TEXT("error: the name of a sample value is too long: ") + TurboMCPNameLength::Limit() + TEXT("; no widget was loaded or constructed.");
             FString ValueText;
             if (!Pair.Value.IsValid() || !Pair.Value->TryGetString(ValueText))
                 return FString::Printf(TEXT("error: sample value '%s' must be a JSON string, number or boolean. For structs or arrays, use an engine text-import string. Null and nested JSON values are not supported; no widget was loaded or constructed."), *Pair.Key);
@@ -144,6 +149,12 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 		return FString::Printf(
 			TEXT("error: %s has no generated class, so it cannot be instantiated. ")
 			TEXT("Compile the Widget Blueprint first."), *Resolved.ObjectPath);
+	}
+	if (WidgetClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return FString::Printf(
+			TEXT("error: %s is abstract (Generate Abstract Class), and only a concrete Widget Blueprint ")
+			TEXT("can be previewed. Preview a child Widget Blueprint."), *Resolved.ObjectPath);
 	}
 
 	// The instance is transient and named so it is recognisable in the log if it ever
@@ -199,6 +210,14 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(Instance);
 			const FString ValueText = Pair.Value.IsValid()
 				? Pair.Value->AsString() : FString();
+
+			if (const FString LongText = TurboMCPDataAssetValues::LongTextIssue(Property, ValueText, Instance); !LongText.IsEmpty())
+			{
+				ValueErrors += FString::Printf(TEXT("\n  could not set '%s' (%s): %s"),
+					*Pair.Key, *Property->GetCPPType(), *LongText);
+				++ValuesRefused;
+				continue;
+			}
 
 			// ImportText is what the details panel uses, so the accepted spellings are
 			// the engine's own and not a format invented here.
@@ -377,6 +396,8 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
     {
         Out = TEXT("partial: widget preview did not complete every requested operation.\n") + Out;
         Out += TEXT("\nnext: inspect the value, callback, script and render diagnostics before retrying. Earlier script effects were not rolled back. No explicit compile or asset save was requested.");
+        return TurboMCPPartial(ValuesRefused > 0 || bFunctionRefused ? ETurboMCPRefusal::InvalidArgument : ETurboMCPRefusal::EngineError,
+            Out, /*bChanged=*/false);
     }
     else
     {

@@ -3,10 +3,11 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/UserWidget.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -17,6 +18,7 @@
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
@@ -104,17 +106,20 @@ FString CreateBlueprintAsset(bool Apply, const FString& ParentClass, const FStri
     UPackage* Package = CreatePackage(*PackagePath);
     if (!Package)
         return Refuse(TEXT("The destination package could not be created."));
+    TurboMCPTransactionGuard::KeepOutOfHostUndo(Package);
     UBlueprint* Blueprint = nullptr;
-    if (bWidget)
-        Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, FName(*Name), BPTYPE_Normal, Parent);
-    else
     {
-        Blueprint = FKismetEditorUtilities::CreateBlueprint(Parent, Package, FName(*Name), BPTYPE_Normal, BlueprintType, GeneratedType);
-        if (Blueprint)
-        {
-            FAssetRegistryModule::AssetCreated(Blueprint);
-            Blueprint->MarkPackageDirty();
-        }
+        // The undo of a host capture would mark the Blueprint as garbage and keep its class (docs/architecture.md, ARC10).
+        TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+        if (bWidget)
+            Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, FName(*Name), BPTYPE_Normal, Parent);
+        else
+            Blueprint = FKismetEditorUtilities::CreateBlueprint(Parent, Package, FName(*Name), BPTYPE_Normal, BlueprintType, GeneratedType);
+    }
+    if (Blueprint && !bWidget)
+    {
+        FAssetRegistryModule::AssetCreated(Blueprint);
+        Blueprint->MarkPackageDirty();
     }
     if (!Blueprint)
         return TEXT("changed\nerror: Unreal did not return a Blueprint; the destination package may remain in memory. Nothing was saved. Inspect ") + PackagePath;
@@ -124,7 +129,7 @@ FString CreateBlueprintAsset(bool Apply, const FString& ParentClass, const FStri
         + TEXT("\ngenerated class: ") + Blueprint->GeneratedClass->GetPathName()
         + TEXT("\ncompile status: ") + CompileState(Blueprint)
         + TEXT("\nUnsaved changes: ") + (Package->IsDirty() ? TEXT("yes") : TEXT("no"))
-        + TEXT(". No disk save was requested; creation undo is not guaranteed. Inspect the Blueprint before saving; do not automatically retry creation.");
+        + TEXT(". No disk save was requested; the new asset has no undo step. Inspect the Blueprint before saving; do not automatically retry creation.");
 }
 
 FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FString& PackagePath)
@@ -165,7 +170,12 @@ FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FSt
     UEditorAssetSubsystem* Assets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
     if (!Assets)
         return Refuse(TEXT("The editor asset subsystem is unavailable."));
-    UObject* Copy = Assets->DuplicateLoadedAsset(Source, ObjectPath);
+    UObject* Copy = nullptr;
+    {
+        // The undo of a host capture would mark the copy or its editor data as garbage (docs/architecture.md, ARC10).
+        TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+        Copy = Assets->DuplicateLoadedAsset(Source, ObjectPath);
+    }
     if (!IsValid(Copy))
     {
         const bool bPackageLeft = FindPackage(nullptr, *PackagePath) != nullptr;
@@ -173,6 +183,7 @@ FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FSt
             + TEXT("error: Unreal did not duplicate the asset. ") + (bPackageLeft ? TEXT("A destination package remains in memory; inspect ") + PackagePath : FString(TEXT("Nothing was created.")))
             + TEXT(" The editor log has the reason.");
     }
+    TurboMCPTransactionGuard::KeepOutOfHostUndo(Copy->GetPackage());
     const UBlueprint* CopyBlueprint = Cast<UBlueprint>(Copy);
     if (Copy->GetPathName() != ObjectPath || Copy->GetClass() != Source->GetClass()
         || (SourceBlueprint && (!CopyBlueprint || CopyBlueprint->ParentClass.Get() != SourceBlueprint->ParentClass.Get() || !CopyBlueprint->GeneratedClass)))
@@ -181,7 +192,7 @@ FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FSt
     if (CopyBlueprint)
         Result += TEXT("\ngenerated class: ") + CopyBlueprint->GeneratedClass->GetPathName() + TEXT("\ncompile status: ") + CompileState(CopyBlueprint);
     return Result + TEXT("\nUnsaved changes: ") + (Copy->GetPackage()->IsDirty() ? TEXT("yes") : TEXT("no"))
-        + TEXT(". No disk save was requested; duplicate undo is not guaranteed. References inside the copy are not redirected to other copies. Inspect the copy before saving; do not automatically retry.");
+        + TEXT(". No disk save was requested; the copy has no undo step. References inside the copy are not redirected to other copies. Inspect the copy before saving; do not automatically retry.");
 }
 }
 

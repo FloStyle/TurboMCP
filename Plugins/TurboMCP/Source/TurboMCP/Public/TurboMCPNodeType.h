@@ -62,9 +62,6 @@ public:
 		/** The guess, as written. */
 		FString Guess;
 
-		/** True when the caller supplied a node type id rather than plain words. */
-		bool bLooksLikeTypeId = false;
-
 		/** The matches, best first, capped at the caller's limit. */
 		TArray<FMatch> Matches;
 
@@ -90,13 +87,8 @@ public:
 	/** Every node type id the engine will accept in this graph, sorted. */
 	static TArray<FString> AvailableTypeIds(UBlueprint* InBlueprint, UEdGraph* InGraph);
 
-	/**
-	 * The ID of a node type, in the form `TurboMCPNodeId::GetNodeTypeId` produces.
-	 *
-	 * Exposed so `P-NODE-PINS` can label the node it built with the id the caller gave, and so
-	 * a test can compare the two generators rather than trust that they agree.
-	 */
-	static FString CanonicalIdOf(const UEdGraphNode* InNode);
+	/** The filtered action list of one graph. */
+	struct FActions;
 
 	/**
 	 * Builds a node of this type in a THROWAWAY graph and returns it, or null.
@@ -106,9 +98,18 @@ public:
 	 * the result and must not assume the real graph knows about it.
 	 *
 	 * @param OutNote  Why it could not be built, when it could not. Never empty on failure.
+	 * @param InOutActions  Optional. The first call fills it and later calls reuse it, because each collection scans
+	 *                      the complete action database. Use one value for one graph, and only while no node,
+	 *                      variable or action changes.
 	 */
 	static UEdGraphNode* BuildProbeNode(UBlueprint* InBlueprint, UEdGraph* InGraph,
-		const FString& InTypeId, FString& OutNote);
+		const FString& InTypeId, FString& OutNote, TSharedPtr<FActions>* InOutActions = nullptr);
+
+	/**
+	 * Marks a probe and its throwaway graph as garbage, so no later scan of the Blueprint finds them.
+	 * Accepts null, and ignores a node of a graph that the Blueprint owns.
+	 */
+	static void RetireProbe(UEdGraphNode* InProbe);
 
 	/** What the factory did, so a caller can report WHY rather than only that it failed. */
 	enum class ESpawnResult : uint8
@@ -117,8 +118,6 @@ public:
 		Spawned,
 		/** No node type in this graph has that id. */
 		NoSuchTypeId,
-		/** The id exists but the engine's action filter rejects it HERE. */
-		FilteredOut,
 		/** The id matched and passed the filter, but the spawner declined to build. */
 		SpawnerDeclined,
 	};
@@ -219,12 +218,6 @@ public:
 		 * `UK2Node_LatentGameplayNode`, so the class ancestry is what is asked.
 		 */
 		bool bLatent = false;
-
-		/** True when this graph kind accepts the node. */
-		bool bAllowedHere = true;
-
-		/** Why it is not allowed here, when it is not. */
-		FString DisallowedReason;
 	};
 
 	/** Builds the node in a transient graph, reads its pins, and never touches the real graph. */

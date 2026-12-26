@@ -62,7 +62,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tmcp import READ_TOOLSET, Session, describe_toolset  # noqa: E402
+from tmcp import READ_TOOLSET, Session, call_structured, describe_toolset  # noqa: E402
 
 TOOLSETS = ("Read", "Look", "Preview", "Edit")
 FULL_TOOLSET = {t: "TurboMCP.TurboMCP%sToolset" % t for t in TOOLSETS}
@@ -161,15 +161,17 @@ def main():
             # from its own published schema is not testable in the panel, whatever else is true.
             args = {p: sample_for(t) for p, t in params}
             started = time.monotonic()
-            answer = session.call(FULL_TOOLSET[toolset], name, args)
+            # Session.call drops the error flag, so an "Unknown tool" text would look like an answer.
+            response = call_structured(session, FULL_TOOLSET[toolset], name, args, requires_result=False)
+            answer = response.unwrapped_text()
             # One flushed line per tool, so a run that the runner stops at its deadline still shows the
             # last tool that answered and the time of each call.
             print("    %-44s %6.1f s  %s" % (name, time.monotonic() - started,
                                              str(answer)[:90].replace("\n", " ")), flush=True)
 
             driven[0] += 1
-            if not isinstance(answer, str):
-                unreachable.append("%s answered a %s, not text" % (name, type(answer).__name__))
+            if response.is_error:
+                unreachable.append("%s was refused by the engine: %s" % (name, answer[:200]))
             elif len(answer.strip()) == 0:
                 # P1: never return nothing. An empty answer is the one response that cannot be
                 # distinguished from a tool that did not run.

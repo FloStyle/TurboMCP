@@ -28,6 +28,9 @@
 #include "UObject/UnrealType.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
+#include "TurboMCPDataTableRows.h"
+#include "TurboMCPResult.h"
 
 /**
  * R-DATATABLE: describe a data table.
@@ -231,6 +234,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 	}
 	FString Out = FString::Printf(TEXT("read: data table %s"), *Resolved.ObjectPath);
 	if (TextStyle == TEXT("display")) Out += TEXT("\ntext mode: display; localized text is inspection-only, not a lossless write-back literal.");
+	const FString ParentTables = FTurboMCPDataTableRows::DescribeParentTables(Table);
+	if (!ParentTables.IsEmpty())
+		Out += TEXT("\ncomposite table: it has no rows of its own; edit a row in the parent table that supplies it") + ParentTables;
 
 	if (Mode != 1)
 	{
@@ -354,14 +360,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 					for (int32 Element = 0; Element < Column->ArrayDim; ++Element)
 					{
 						if (Element) Value += TEXT(", ");
-						// ExportText_InContainer can suppress zero/default values and
-                            // return false without an error. Readers need the actual
-                            // value, including zero and None, so export it directly.
+						// Readers copy this text to another row, so it has each value, also zero and None.
                             const void* ValueAddress = Column->ContainerPtrToValuePtr<void>(*Row, Element);
                             const FTextProperty* TextProperty = CastField<FTextProperty>(Column);
                             if (TextStyle == TEXT("display") && TextProperty)
                                 Value += TextProperty->GetPropertyValue(ValueAddress).ToString();
-                            else Column->ExportTextItem_Direct(Value, ValueAddress, nullptr, Table, PPF_None);
+                            else Value += TurboMCPDataAssetValues::ExportValue(Column, ValueAddress, Table);
 					}
 				}
 				else Value = TEXT("<missing row storage>");
@@ -388,6 +392,20 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
 		Out += FString::Printf(TEXT("\npage: total=%d matched=%d shown=%d offset=%d next_offset=%d omitted_value_rows=%d\nrevision: %s"),
 			RowMap.Num(), RowNames.Num(), ShownRows, Offset,
 			Offset + ShownRows < RowNames.Num() ? Offset + ShownRows : -1, OmittedValues, *CurrentRevision);
+		if (!ParentTables.IsEmpty() && ShownRows > 0)
+		{
+			// One line for each table, because most rows of a page have the same source.
+			TMap<const UDataTable*, FString> RowsBySource;
+			for (int32 RowIndex = Offset; RowIndex < Offset + ShownRows; ++RowIndex)
+			{
+				FString& Names = RowsBySource.FindOrAdd(FTurboMCPDataTableRows::FindRowSource(Table, RowNames[RowIndex]));
+				if (!Names.IsEmpty()) Names += TEXT(", ");
+				Names += RowNames[RowIndex].ToString();
+			}
+			Out += TEXT("\nsource tables of the shown rows:");
+			for (const TPair<const UDataTable*, FString>& Source : RowsBySource)
+				Out += FString::Printf(TEXT("\n  %s: %s"), Source.Key != nullptr ? *Source.Key->GetPathName() : TEXT("(no parent table has the row now)"), *Source.Value);
+		}
 
 		if (SelectedColumns.IsEmpty())
 			Out += TEXT("\n; row names only; pass Columns=* or a comma-separated field list to read values.");
@@ -398,12 +416,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPDataTable(
         // Registry existence does not establish that dependency scanning has finished.
         IAssetRegistry* Registry = IAssetRegistry::Get();
         if (Registry == nullptr)
-            return TEXT("partial: DataTable reader lookup unavailable.\n") + Out
-                + TEXT("\nreaders: unknown; asset registry unavailable. Retry after editor startup. No reader counts were produced.");
+            return TurboMCPPartial(ETurboMCPRefusal::UnsafeScope, TEXT("partial: DataTable reader lookup unavailable.\n") + Out
+                + TEXT("\nreaders: unknown; asset registry unavailable. Retry after editor startup. No reader counts were produced."), /*bChanged=*/false);
         Registry->WaitForCompletion();
         if (Registry->IsGathering())
-            return TEXT("partial: DataTable reader lookup incomplete.\n") + Out
-                + TEXT("\nreaders: unknown; asset registry is still scanning mounted content. Retry after scanning finishes. No reader counts were produced.");
+            return TurboMCPPartial(ETurboMCPRefusal::UnsafeScope, TEXT("partial: DataTable reader lookup incomplete.\n") + Out
+                + TEXT("\nreaders: unknown; asset registry is still scanning mounted content. Retry after scanning finishes. No reader counts were produced."), /*bChanged=*/false);
         Out += TEXT("\nreader coverage: saved registry dependencies; graph inspection only for loaded Blueprints. Unsaved or dynamic references may be absent.");
 
 		TArray<FAssetDependency> Referencers;

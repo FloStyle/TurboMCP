@@ -140,7 +140,7 @@ private:
 	/** Reattaches the pinned selection only when exactly one full recorded call matches. */
 	void RestoreSelectedCall();
 
-	/** Rebuilds only when the log revision changed, and says whether it did. */
+	/** Rebuilds only when the log revision or the recording state changed, and says whether it did. */
 	bool RefreshTimelineIfChanged();
 
 	/** Colour of the server dot: green when the server is running, else red. */
@@ -164,10 +164,16 @@ private:
 	/**
 	 * One line about the log: whether it is on, how many entries are held, and the token estimate.
 	 *
-	 * `06_ACCEPTANCE.md` T-PANEL-6 wants a line count and a token estimate shown. Reading it from
-	 * the log rather than from a counter kept here means the number cannot drift from the log.
+	 * `06_ACCEPTANCE.md` T-PANEL-6 wants a line count and a token estimate shown. The text is made with
+	 * the timeline rows, because Slate reads a bound text each frame and the log holds up to 1000 records.
 	 */
-	FText GetCallLogSummary() const;
+	FText GetCallLogSummary() const { return CallLogSummary; }
+	static FText MakeCallLogSummary(const TArray<FTurboMCPCallLog::FEntry>& Entries,
+		const TArray<FTurboMCPCallLog::FEntry>& Calls, bool bRecording);
+	FText CallLogSummary;
+
+	/** The recording state that the summary shows. A change of this state writes no record. */
+	bool bSummaryRecording = false;
 
 	/** Colour for the summary: the accent when recording, muted when not. */
 	FSlateColor GetCallLogSummaryColor() const;

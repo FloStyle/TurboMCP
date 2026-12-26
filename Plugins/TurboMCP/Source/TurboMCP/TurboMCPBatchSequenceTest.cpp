@@ -5,6 +5,7 @@
 #include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -29,20 +30,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchSequenceTest,
 
 bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString PackageName = TEXT("/Game/Tests/BatchSequence_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BatchFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("FailureGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -84,19 +78,19 @@ bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
     UTurboMCPEditToolset* Edit = GetMutableDefault<UTurboMCPEditToolset>();
     const int32 UndoBeforePreview = GEditor->Trans->GetQueueLength();
     const bool DirtyBeforePreview = Package->IsDirty();
-    const TArray<FString> RefusedPayloads = {
-        TEXT("not JSON"), TEXT("[]"),
-        TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"kind\":\"unsupported\"")) + TEXT("]"),
-        TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"unknownField\":\"value\"")) + TEXT("]"),
-        TEXT("[") + First + TEXT(",") + First + TEXT("]"),
-        TEXT("[") + First.Replace(TEXT("\"graphName\":"), TEXT("\"graph\":\"FailureGraph\",\"graphName\":")) + TEXT("]")
+    const TPair<FString, const TCHAR*> RefusedPayloads[] = {
+        {TEXT("not JSON"), TEXT("malformed JSON")}, {TEXT("[]"), TEXT("operations array is empty")},
+        {TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"kind\":\"unsupported\"")) + TEXT("]"), TEXT("unknown or unsupported kind 'unsupported'")},
+        {TEXT("[") + First.Replace(TEXT("\"id\":\"first\""), TEXT("\"unknownField\":\"value\"")) + TEXT("]"), TEXT("unknown or case-duplicate field 'unknownField'")},
+        {TEXT("[") + First + TEXT(",") + First + TEXT("]"), TEXT("duplicate operation id 'first'")},
+        {TEXT("[") + First.Replace(TEXT("\"graphName\":"), TEXT("\"graph\":\"FailureGraph\",\"graphName\":")) + TEXT("]"), TEXT("use graph or graphName, not both")}
     };
-    for (const FString& Payload : RefusedPayloads)
+    for (const auto& [Payload, Reason] : RefusedPayloads)
     {
         const FString PreviewResult = Preview->PreviewTurboMCPBatchEdit(Payload);
         const FString EditResult = Edit->EditTurboMCPBatchEdit(Payload);
-        TestTrue(TEXT("Invalid shape refused by preview"), PreviewResult.StartsWith(TEXT("unchanged\nrefused:")));
-        TestTrue(TEXT("Invalid shape refused by edit"), EditResult.StartsWith(TEXT("unchanged\nrefused:")));
+        TestTrue(FString(TEXT("Preview refuses: ")) + Reason, PreviewResult.StartsWith(TEXT("unchanged\nrefused:")) && PreviewResult.Contains(Reason));
+        TestTrue(FString(TEXT("Edit refuses: ")) + Reason, EditResult.StartsWith(TEXT("unchanged\nrefused:")) && EditResult.Contains(Reason));
         TestTrue(TEXT("Invalid shape preserves original links"), OriginalEdge());
         TestEqual(TEXT("Invalid shape preserves dirty flag"), Package->IsDirty(), DirtyBeforePreview);
         TestEqual(TEXT("Invalid shape creates no undo"), GEditor->Trans->GetQueueLength(), UndoBeforePreview);
@@ -134,6 +128,56 @@ bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("One user undo succeeds"), GEditor->UndoTransaction(false));
     TestTrue(TEXT("One user undo restores original links"), OriginalEdge());
     TestEqual(TEXT("User undo preserves unrelated default"), Consumer->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("preserve-me")));
+
+    // B01: three operations are one edit transaction with one undo. Compile and save stay separate steps.
+    auto UndoSteps = [&]() { return GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount(); };
+    UK2Node_CallFunction* ThirdTarget = MakeCall(1200);
+    Package->SetDirtyFlag(false);
+    const int32 StepsBefore = UndoSteps();
+    Result = Edit->EditTurboMCPBatchEdit(TEXT("[") + First + TEXT(",") + Operation(TEXT("second"), Target, FinalTarget, TEXT("then"))
+        + TEXT(",") + Operation(TEXT("third"), FinalTarget, ThirdTarget, TEXT("then")) + TEXT("]"));
+    TestTrue(TEXT("B01: three operations apply"), Result.StartsWith(TEXT("changed")) && Result.Contains(TEXT("applied=first,second,third"))
+        && Result.Contains(TEXT("compile=not_run")) && Result.Contains(TEXT("save=not_requested")));
+    TestTrue(TEXT("B01: the consumer reads the last target only"), Input->LinkedTo.Num() == 1 && Input->LinkedTo.Contains(ThirdTarget->FindPinChecked(TEXT("then")))
+        && Source->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty() && Target->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty()
+        && FinalTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
+    TestEqual(TEXT("B01: one undo step"), UndoSteps(), StepsBefore + 1);
+    TestTrue(TEXT("B01: the undo runs"), GEditor->UndoTransaction(false));
+    TestTrue(TEXT("B01: one undo restores the links"), OriginalEdge() && ThirdTarget->FindPinChecked(TEXT("then"))->LinkedTo.IsEmpty());
+    TestFalse(TEXT("B01: one undo restores the clean flag"), Package->IsDirty());
+
+    // B03: the first operation deletes the node that the second one targets. B04: one batch has one asset and one graph.
+    UEdGraph* OtherGraph = NewObject<UEdGraph>(Blueprint, TEXT("OtherGraph"), RF_Transactional);
+    OtherGraph->Schema = UEdGraphSchema_K2::StaticClass();
+    Blueprint->UbergraphPages.Add(OtherGraph);
+    UPackage* OtherPackage = CreatePackage(*(PackageName + TEXT("_Other")));
+    UBlueprint* OtherBlueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), OtherPackage, TEXT("OtherFixture"),
+        BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
+    if (!TestNotNull(TEXT("Second Blueprint"), OtherBlueprint)) return false;
+    UEdGraph* ForeignGraph = NewObject<UEdGraph>(OtherBlueprint, TEXT("FailureGraph"), RF_Transactional);
+    ForeignGraph->Schema = UEdGraphSchema_K2::StaticClass();
+    OtherBlueprint->UbergraphPages.Add(ForeignGraph);
+    Package->SetDirtyFlag(false);
+    OtherPackage->SetDirtyFlag(false);
+    const int32 StepsBeforeRefusals = UndoSteps();
+    const FString Second = Operation(TEXT("second"), Target, FinalTarget, TEXT("then"));
+    struct FRefusal { const TCHAR* Case; FString Payload; const TCHAR* Reason; };
+    const TArray<FRefusal> Refusals = {
+        {TEXT("B03"), TEXT("[") + First.Replace(TEXT("\"keepSource\":true"), TEXT("\"keepSource\":false")) + TEXT(",")
+            + Operation(TEXT("second"), Target, Source, TEXT("then")) + TEXT("]"), TEXT("operation 'second' refused after earlier simulated operations")},
+        {TEXT("B04 graph"), TEXT("[") + First + TEXT(",") + Second.Replace(TEXT("\"graphName\":\"FailureGraph\""), TEXT("\"graphName\":\"OtherGraph\"")) + TEXT("]"),
+            TEXT("one asset and one graph")},
+        {TEXT("B04 asset"), TEXT("[") + First + TEXT(",") + Second.Replace(*(TEXT("\"asset\":\"") + Blueprint->GetPathName() + TEXT("\"")),
+            *(TEXT("\"asset\":\"") + OtherBlueprint->GetPathName() + TEXT("\""))) + TEXT("]"), TEXT("one asset and one graph")}};
+    for (const FRefusal& Refusal : Refusals)
+        for (const FString& Answer : {Preview->PreviewTurboMCPBatchEdit(Refusal.Payload), Edit->EditTurboMCPBatchEdit(Refusal.Payload)})
+        {
+            AddInfo(FString(Refusal.Case) + TEXT(": ") + Answer);
+            TestTrue(FString(Refusal.Case) + TEXT(": refused for its reason"), Answer.StartsWith(TEXT("unchanged")) && Answer.Contains(Refusal.Reason));
+            TestTrue(FString(Refusal.Case) + TEXT(": the links and the nodes are unchanged"), OriginalEdge() && Graph->Nodes.Num() == 5 && Graph->Nodes.Contains(Source));
+            TestFalse(FString(Refusal.Case) + TEXT(": both packages stay clean"), Package->IsDirty() || OtherPackage->IsDirty());
+            TestEqual(FString(Refusal.Case) + TEXT(": no undo step"), UndoSteps(), StepsBeforeRefusals);
+        }
 
     // Explicit compilation must not inherit Save on Compile from user settings.
     // Use only this unsaved fixture and restore the preference even on failure.

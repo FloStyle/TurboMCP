@@ -132,7 +132,8 @@ class StructuredAnswer:
         the compatibility method while the structured method decoded it correctly, which is the kind of split
         personality this contract exists to remove.
         """
-        return tmcp_result.body_of(self.unwrapped_text())
+        text = self.unwrapped_text()
+        return text if self.result is None else tmcp_result.body_of(text)
 
     def text(self):
         """Every block joined, which is what a reader sees."""
@@ -219,20 +220,37 @@ def is_mutation(tool, override=None):
     return tool not in ("initialize", "tools/list")
 
 
-def tier_of_return(value):
-    """Reserved: whether one JSON-RPC error is worth ONE reconnect attempt.
+class RpcError(RuntimeError):
+    """A JSON-RPC error that the server gave in an HTTP 200 answer."""
 
-    A JSON-RPC error whose code says the request was malformed or the method is wrong will not be fixed by
-    reconnecting; only a transport-level failure - a dead or restarted editor - is. This is not used by the
-    retry above, which reconnects on any exception and then decides what to do by MUTATION, not by error code.
-    It is kept because the distinction is the next thing to tighten if a malformed request ever starts a
-    reconnect it does not deserve, and because deleting it would lose the reasoning.
+    def __init__(self, error):
+        super().__init__(json.dumps(error))
+        self.error = error
+
+
+def rejection_text(failure):
+    """The server text when the server rejected the request before the tool ran, else None.
+
+    Read in the Unreal 5.9 server (ModelContextProtocolServer.cpp): it validates the request, the session and
+    the tool name before it starts the tool, and it gives a 4xx status or a JSON-RPC error for each of them.
+    InternalError (-32603) is the exception. The server also uses it, with status 400, when it cannot form the
+    response of a tool that ran, so that code establishes nothing. A 408 of a proxy establishes nothing either.
     """
-    if isinstance(value, dict):
-        code = value.get("code")
-        if isinstance(code, int) and -32700 <= code <= -32600:
-            return False
-    return True
+    if isinstance(failure, RpcError):
+        code = failure.error.get("code") if isinstance(failure.error, dict) else None
+        rejected = isinstance(code, int) and -32700 <= code <= -32600 and code != -32603
+        return str(failure) if rejected else None
+    if not isinstance(failure, urllib.error.HTTPError) or not 400 <= failure.code < 500 or failure.code == 408:
+        return None
+    try:
+        body = failure.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    try:
+        code = json.loads(body)["error"]["code"]
+    except (ValueError, TypeError, KeyError):
+        code = None
+    return None if code == -32603 else ("HTTP %d: %s" % (failure.code, body[:400] or failure.reason))
 
 
 class Session:
@@ -277,6 +295,7 @@ class Session:
             # The reconnect still happens, because leaving the session id pointing at an editor that no
             # longer exists would break every later call. What does NOT happen is the second `_rpc_once`.
             if mutation:
+                rejection = rejection_text(transport)
                 # Record only bounded identifiers and failure classes, never arguments,
                 # raw session IDs or exception text that might contain credentials.
                 incident = {
@@ -284,7 +303,7 @@ class Session:
                     "tool": str(tool or method)[:160],
                     "method": str(method)[:64],
                     "failure_type": type(transport).__name__[:80],
-                    "outcome": "unknown",
+                    "outcome": "unknown" if rejection is None else "not_run",
                     "replayed": False,
                     "server_cause": "unknown; correlate editor/server logs",
                     "build_identity": "not inferred; retain last ReadTurboMCPStatus",
@@ -303,6 +322,9 @@ class Session:
                     incident["reconnect_failure_type"] = type(reconnect_error).__name__[:80]
                 finally:
                     self._connecting = False
+                if rejection is not None:
+                    raise RuntimeError("the server rejected '%s' before the tool ran, so nothing changed: %s"
+                                       % (incident["tool"], rejection)) from transport
                 raise UnknownOutcomeError(incident["tool"], incident["failure_type"], incident)
 
             # Only protocol discovery or an explicitly replay-safe request reaches here.
@@ -341,7 +363,7 @@ class Session:
 
         msg = json.loads(body)
         if "error" in msg:
-            raise RuntimeError(json.dumps(msg["error"]))
+            raise RpcError(msg["error"])
         return msg.get("result")
 
     def call(self, toolset, tool, args=None, mutates=None):
@@ -358,12 +380,11 @@ class Session:
         Raises:
             UnknownOutcomeError: when a mutating tool's response was lost. The request was not repeated.
         """
-        blocks, _ = fetch_blocks(self, toolset, tool, args, mutates)
-        answer = StructuredAnswer(blocks, None, tool=tool, toolset=toolset)
-        text = answer.unwrapped_text()
-        if answer.is_error:
-            return "!! isError: " + text
-        answer.result = tmcp_result.parse_answer(text)
+        blocks, is_error = fetch_blocks(self, toolset, tool, args, mutates)
+        answer = StructuredAnswer(blocks, None, is_error, tool=tool, toolset=toolset)
+        if not is_turbomcp_toolset(toolset):
+            return answer.unwrapped_text()
+        answer.result = tmcp_result.parse_answer(answer.unwrapped_text())
         return answer.body
 
     def connect(self):
@@ -378,44 +399,25 @@ class Session:
         return r
 
 
-#: The MCP meta-tool that describes a toolset. Unreal 5.8 names it describe_toolset and takes one toolset_name.
-#: Unreal 5.9 names it describe_toolsets, takes a toolset_names list and include_schemas, and answers with one
-#: JSON text block: {"toolsets": {name: description}, "errors": {name: message}}. Each description has the same
-#: shape as the 5.8 answer, a "tools" list whose entries carry "inputSchema" when include_schemas is true.
-DESCRIBE_TOOLSET = "describe_toolset"
+#: The MCP meta-tool that describes toolsets. It takes a toolset_names list and include_schemas, and answers with
+#: one JSON text block: {"toolsets": {name: description}, "errors": {name: message}}. Each description has a
+#: "tools" list whose entries carry "inputSchema" when include_schemas is true.
 DESCRIBE_TOOLSETS = "describe_toolsets"
 
 
-def meta_tool_names(session):
-    """The names of the top-level MCP tools that the server lists with tools/list."""
-    listing = session.rpc("tools/list", {}) or {}
-    return {tool.get("name") for tool in listing.get("tools", []) if isinstance(tool, dict)}
-
-
-def describe_tool_name(session, names=None):
-    """The name of the meta-tool that describes toolsets on this server: describe_toolsets on 5.9."""
-    if names is None:
-        names = meta_tool_names(session)
-    return DESCRIBE_TOOLSETS if DESCRIBE_TOOLSETS in names else DESCRIBE_TOOLSET
-
-
-def describe_toolset(session, toolset_name, names=None):
-    """The JSON description of one toolset, with the input schema of each tool, on Unreal 5.8 or 5.9.
+def describe_toolset(session, toolset_name):
+    """The JSON description of one toolset, with the input schema of each tool.
 
     Returns the parsed object with its "tools" list. Raises RuntimeError when the server reports an error for
     the toolset. The call is read-only, so a reconnect may repeat it.
     """
-    tool = describe_tool_name(session, names)
-    if tool == DESCRIBE_TOOLSETS:
-        reply = session.rpc("tools/call", {"name": tool, "arguments": {
-            "toolset_names": [toolset_name], "include_schemas": True}}, mutates=False)
-        data = json.loads(reply["content"][0]["text"])
-        errors = data.get("errors") or {}
-        if toolset_name in errors:
-            raise RuntimeError("%s refused %s: %s" % (tool, toolset_name, errors[toolset_name]))
-        return data["toolsets"][toolset_name]
-    reply = session.rpc("tools/call", {"name": tool, "arguments": {"toolset_name": toolset_name}}, mutates=False)
-    return json.loads(reply["content"][0]["text"])
+    reply = session.rpc("tools/call", {"name": DESCRIBE_TOOLSETS, "arguments": {
+        "toolset_names": [toolset_name], "include_schemas": True}}, mutates=False)
+    data = json.loads(reply["content"][0]["text"])
+    errors = data.get("errors") or {}
+    if toolset_name in errors:
+        raise RuntimeError("%s refused %s: %s" % (DESCRIBE_TOOLSETS, toolset_name, errors[toolset_name]))
+    return data["toolsets"][toolset_name]
 
 
 def toolset_for(tool):
@@ -436,6 +438,15 @@ def fetch_blocks(session, toolset, tool, args=None, mutates=None):
     """
     blocks, is_error, _media = fetch_content(session, toolset, tool, args, mutates)
     return blocks, is_error
+
+
+def is_turbomcp_toolset(toolset):
+    """Whether TurboMCP serves this toolset.
+
+    Only a TurboMCP tool can state a TurboMCP outcome. A native tool can return asset text that ends with a
+    copied result line, so its text is never read as metadata.
+    """
+    return str(toolset).startswith("TurboMCP.")
 
 
 def split_content(result):
@@ -521,11 +532,12 @@ def call_structured(session, toolset, tool, args=None, mutates=None, requires_re
     it when it knows better.
     """
     if requires_result is None:
-        requires_result = str(toolset).startswith("TurboMCP.")
+        requires_result = is_turbomcp_toolset(toolset)
     blocks, is_error, media = fetch_content(session, toolset, tool, args, mutates)
     answer = StructuredAnswer(blocks, None, is_error, tool=tool, toolset=toolset, media=media)
     text = answer.unwrapped_text()
-    answer.result = tmcp_result.parse_answer(text)
+    if requires_result or is_turbomcp_toolset(toolset):
+        answer.result = tmcp_result.parse_answer(text)
     if requires_result and answer.result is None:
         raise tmcp_result.ResultProtocolError(
             "the TurboMCP tool '%s' answered without a %s line, so its outcome cannot be established. Its "
@@ -613,7 +625,12 @@ def main():
             if answer.result.outcome not in ("read", "planned", "unchanged", "changed"):
                 print("; outcome %s (code %s) -> exit %d"
                       % (answer.result.outcome, answer.result.code, answer.result.suggest_exit_code()))
-        elif not args.no_error_check and re.search(r"(^|\n)\s*(error|!!)", text or ""):
+        elif not args.no_error_check and (
+                answer.is_error or re.search(r"(^|\n)\s*(error|!!)", text or "")
+                or (is_turbomcp_toolset(toolset) and tmcp_result.LEGACY_REFUSAL.match(answer.body))):
+            # The server flags a call that it refused before the tool ran, for example during a play session
+            # or a modal dialog. That text has no fixed first word, so the flag decides first.
+            # Some TurboMCP edit tools refuse without a result line, so their refusal text decides.
             # A NATIVE tool carries no metadata, so its text is all the evidence there is. This is the
             # documented limitation ARC02 records rather than a gap to be closed by pretending the text is
             # metadata: engine-native tools keep their separate adapter.

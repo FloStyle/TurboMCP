@@ -124,6 +124,9 @@ namespace TurboMCPPlayCheck
 	/** True while a session this tool started is still being watched. For the panel and for tests. */
 	bool IsWatching();
 
+	/** Changes the start deadline of the next watch, in seconds. For tests: they restore 60. */
+	void SetStartupDeadlineForTests(double InSeconds);
+
 	/** True while the play check log device is registered on `GLog`. For tests. */
 	bool IsCapturing();
 

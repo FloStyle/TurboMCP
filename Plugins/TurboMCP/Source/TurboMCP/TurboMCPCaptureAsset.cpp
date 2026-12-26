@@ -12,6 +12,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/DataTable.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "GraphEditor.h"
@@ -51,43 +52,94 @@ namespace
 	constexpr int32 AssetMaxEdge = 4096;
 
 	/**
-	 * `FApp::CanEverRender()` and the `-nullrhi` flag are the two signals this plugin has
-	 * for "is there a rendered pixel to read at all".
-	 *
-	 * SAID PLAINLY BECAUSE IT IS A LIMIT: this is NOT the engine's own flag. The engine
-	 * decides at `LaunchEngineLoop.cpp:3343`, which tests `GUsingNullRHI`
-	 * (`RHIGlobals.h:894`) and installs the Slate NULL renderer at `:3345-3347`. THAT
-	 * SYMBOL DOES NOT LINK FROM THIS PLUGIN - `TurboMCP.Build.cs` does not list the `RHI`
-	 * module and `RenderCore` does not re-export it - so the decision is taken from
-	 * `App.h:405`'s own parse of the command line plus `App.h:400-408`. This is the same
-	 * pair `TurboMCPCaptureSelector::RenderScreen` uses, kept here rather than shared so
-	 * that neither file's refusal text can drift from the line that decides it.
+	 * `GUsingNullRHI` is the flag that the engine reads to install the Slate null renderer. This is the same
+	 * decision as in `TurboMCPCaptureSelector::RenderScreen`.
 	 */
 	bool bCanRenderHere(FString& OutWhyNot)
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))
+		if (GUsingNullRHI)
 		{
-			OutWhyNot = TEXT("-nullrhi is on the command line, so LaunchEngineLoop.cpp:3343 ")
-				TEXT("installed the Slate NULL renderer at :3345-3347 and there is no ")
-				TEXT("rendered pixel to read. Start the editor WITHOUT -nullrhi.");
+			OutWhyNot = TEXT("the engine uses the null RHI, so there is no rendered pixel to read. ")
+				TEXT("Start the editor WITHOUT -nullrhi.");
 			return false;
 		}
 		if (!FApp::CanEverRender())
 		{
-			OutWhyNot = TEXT("FApp::CanEverRender() is false (App.h:400-408), so this ")
-				TEXT("process has no renderer and no pixel would be read. A commandlet is ")
-				TEXT("the usual cause.");
+			OutWhyNot = TEXT("FApp::CanEverRender() is false, so this process has no renderer and no ")
+				TEXT("pixel would be read. A commandlet is the usual cause.");
 			return false;
 		}
 		if (!FSlateApplication::IsInitialized())
 		{
 			OutWhyNot = TEXT("Slate is not initialized in this process, so no editor tab ")
-				TEXT("widget exists to render. LaunchEngineLoop.cpp:3343 initializes Slate ")
-				TEXT("only when !IsRunningCommandlet().");
+				TEXT("widget exists to render. A commandlet is the usual cause.");
 			return false;
 		}
 		return true;
 	}
+
+	/**
+	 * Records the active window, the keyboard focus, the active tab and each tab that another tab hides.
+	 * The destructor puts them back. Declare it before the guard that closes an editor: a closed tab
+	 * activates a neighbor, which is not always the tab that was in front.
+	 */
+	class FLayoutRestore
+	{
+	public:
+		FLayoutRestore()
+			: Window(FSlateApplication::Get().GetActiveTopLevelWindow())
+			, Focus(FSlateApplication::Get().GetKeyboardFocusedWidget())
+			, ActiveTab(FGlobalTabmanager::Get()->GetActiveTab())
+		{
+			Handle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateLambda(
+				[this](TSharedPtr<SDockTab>, TSharedPtr<SDockTab> Hidden)
+				{
+					if (Hidden.IsValid())
+					{
+						HiddenTabs.Add(Hidden);
+					}
+				}));
+		}
+
+		~FLayoutRestore()
+		{
+			FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(Handle);
+			// Newest first, so the tab that was in front before the call is activated last in its stack.
+			for (int32 Index = HiddenTabs.Num() - 1; Index >= 0; --Index)
+			{
+				const TSharedPtr<SDockTab> Tab = HiddenTabs[Index].Pin();
+				if (Tab.IsValid() && Tab->GetParentDockTabStack().IsValid() && !Tab->IsForeground())
+				{
+					Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+				}
+			}
+			FSlateApplication& Slate = FSlateApplication::Get();
+			const TSharedPtr<SWindow> PreviousWindow = Window.Pin();
+			if (PreviousWindow.IsValid() && PreviousWindow != Slate.GetActiveTopLevelWindow())
+			{
+				PreviousWindow->BringToFront();
+			}
+			const TSharedPtr<SWidget> PreviousFocus = Focus.Pin();
+			if (PreviousFocus.IsValid() && PreviousFocus != Slate.GetKeyboardFocusedWidget())
+			{
+				Slate.SetKeyboardFocus(PreviousFocus, EFocusCause::SetDirectly);
+			}
+			const TSharedPtr<SDockTab> PreviousTab = ActiveTab.Pin();
+			if (PreviousTab.IsValid())
+			{
+				FGlobalTabmanager::Get()->SetActiveTab(PreviousTab);
+			}
+		}
+
+		UE_NONCOPYABLE(FLayoutRestore);
+
+	private:
+		TWeakPtr<SWindow> Window;
+		TWeakPtr<SWidget> Focus;
+		TWeakPtr<SDockTab> ActiveTab;
+		TArray<TWeakPtr<SDockTab>> HiddenTabs;
+		FDelegateHandle Handle;
+	};
 
 	/**
 	 * The catalogue, in one place, so the support table and the per-kind decision cannot
@@ -193,50 +245,10 @@ namespace
 		}
 	}
 
-	/**
-	 * MEASURES whether this kind's editor is reachable, by LOADING the module that
-	 * publishes it, and returns the answer as text.
-	 *
-	 * *** THIS IS THE CORRECTION THAT COST A ROUND, AND IT IS WORTH THE PARAGRAPH. ***
-	 *
-	 * ASKING `IsModuleLoaded` AND TREATING A `false` AS "this kind cannot be captured" IS
-	 * WRONG IN BOTH DIRECTIONS AGAINST A RUNNING EDITOR:
-	 *
-	 *   - it said DataTable was REFUSED while the module was loaded, because the question
-	 *     was asked before that kind's own editor had ever been opened;
-	 *   - it said Niagara was REFUSED on the reasoning that the test project's .uproject
-	 *     does not list Niagara - AND THE CAPTURE SUCCEEDED ANYWAY, 1664x849 with 13282
-	 *     distinct colours, because the engine enables Niagara by default
-	 *     (`Niagara.uplugin`, `EnabledByDefault: true`);
-	 *   - the four numbers at the end of the table therefore MOVED BETWEEN TWO CALLS OF
-	 *     THE SAME TOOL IN THE SAME PROCESS (4/3/2, then 5/3/1, then 6/3/0) as each
-	 *     editor was opened, which is the clearest possible proof that the flag was
-	 *     measuring something other than the capability it was printed as.
-	 *
-	 * An editor module is loaded on demand. `FModuleManager::QueryModule` with
-	 * `bLoadOnDemand` asks the engine to make it available, which is the same thing
-	 * `OpenEditorForAsset` does when an asset asks for an editor, and it is a much better
-	 * predictor of "can this be captured here" than "has anything loaded it yet".
-	 *
-	 * WHAT IT STILL DOES NOT PROVE, SAID PLAINLY: a module that loads is not a promise
-	 * that this particular asset's editor opens or that it draws anything. The live
-	 * attempt in `CaptureAssetEditor` is the only thing that proves that, and its result
-	 * is what the caller reads. This function answers the narrower question the table is
-	 * FOR - which editor kinds exist for this process at all - and says which module it
-	 * asked.
-	 */
+	/** Loads the editor module of the kind. A loaded module does not prove that an asset of this kind can be captured. */
 	TurboMCPCaptureAsset::EStatus ResolveReachability(
 		const TurboMCPCaptureAsset::FKind& InKind, FString& OutReachability)
 	{
-		// *** `AlternativeTool` NO LONGER DECIDES ANYTHING, AND THAT IS A CORRECTION. ***
-		//
-		// SHORT-CIRCUITING HERE REPORTS A KIND WITH A NAMED ALTERNATIVE AS OTHER-TOOL AND NEVER
-		// ASKS FOR ITS MODULE, which produces a table saying Widget Blueprint (Designer) was
-		// captured by another tool while
-		// `/Game/Tests/WBP_NodeTest` was capturing at 1664x849 with 1278 distinct colours
-		// IN THE SAME PROCESS. The alternative is INFORMATION - "this other tool also
-		// covers this kind" - and it is not evidence about this tool. So the reachability
-		// of every kind is now measured, and `AlternativeTool` is only printed.
 		if (InKind.OwnerModule.IsEmpty())
 		{
 			OutReachability = TEXT("not asked: this kind names no owner module");
@@ -286,7 +298,6 @@ namespace
 		switch (InStatus)
 		{
 		case TurboMCPCaptureAsset::EStatus::BuiltHere: return TEXT("BUILT");
-		case TurboMCPCaptureAsset::EStatus::CapturedByAnotherTool: return TEXT("OTHER-TOOL");
 		default: return TEXT("REFUSED");
 		}
 	}
@@ -294,10 +305,6 @@ namespace
 	/** The one line of the support table for one kind. */
 	FString KindLine(const TurboMCPCaptureAsset::FKind& InKind)
 	{
-		FString Reachability;
-		const TurboMCPCaptureAsset::EStatus Status =
-			ResolveReachability(InKind, Reachability);
-
 		// A TERNARY OF TWO `TEXT` LITERALS INSIDE A VARIADIC ARGUMENT IS REJECTED BY THE
 		// ENGINE'S COMPILE TIME FORMAT CHECKER (`error C7595` on this project's UE
 		// 5.8.3). It has fired twice in this project already, so every label here is
@@ -306,10 +313,10 @@ namespace
 			? TEXT("(none)") : *InKind.AlternativeTool;
 
 		FString Line = FString::Printf(TEXT("\n  %s  %s"),
-			StatusWord(Status), *InKind.Name);
+			StatusWord(InKind.Status), *InKind.Name);
 		Line += FString::Printf(TEXT("\n      asset class: %s"), *InKind.AssetClass);
 		Line += FString::Printf(TEXT("\n      editor module reachability: %s"),
-			*Reachability);
+			*InKind.Reachability);
 		Line += FString::Printf(
 			TEXT("\n      related tool or mode: %s"),
 			AlternativeLabel);
@@ -380,34 +387,23 @@ namespace
 	}
 }
 
-void TurboMCPCaptureAsset::CollectKinds(TArray<FKind>& OutKinds)
-{
-	BuildCatalogue(OutKinds);
-}
-
 void TurboMCPCaptureAsset::DescribeKinds(FString& InOutDescription)
 {
 	TArray<FKind> Kinds;
 	BuildCatalogue(Kinds);
 
 	int32 Built = 0;
-	int32 OtherTool = 0;
 	int32 Refused = 0;
 
 	FString Table = TEXT("\nAsset-editor module availability by kind. This query may load editor modules. ")
 		TEXT("It does not capture an asset or verify that an editor can render it:");
 
-	for (const FKind& Kind : Kinds)
+	for (FKind& Kind : Kinds)
 	{
-		FString Reachability;
-		const EStatus Status = ResolveReachability(Kind, Reachability);
-		if (Status == EStatus::BuiltHere)
+		Kind.Status = ResolveReachability(Kind, Kind.Reachability);
+		if (Kind.Status == EStatus::BuiltHere)
 		{
 			++Built;
-		}
-		else if (Status == EStatus::CapturedByAnotherTool)
-		{
-			++OtherTool;
 		}
 		else
 		{
@@ -417,11 +413,11 @@ void TurboMCPCaptureAsset::DescribeKinds(FString& InOutDescription)
 	}
 
 	// THE COUNTS ARE PRINTED SO THE TABLE CANNOT BE READ AS LONGER OR SHORTER THAN IT IS,
-	// and so that a suite can check the three numbers add up to the number of kinds
+	// and so that a suite can check that the numbers add up to the number of kinds
 	// rather than matching a sentence beside them.
 	Table += FString::Printf(
-		TEXT("\nkinds: %d BUILT here, %d captured by another tool, %d REFUSED, of %d named"),
-		Built, OtherTool, Refused, Kinds.Num());
+		TEXT("\nkinds: %d BUILT here, %d REFUSED, of %d named"),
+		Built, Refused, Kinds.Num());
 
 	InOutDescription += Table;
 	InOutDescription += TEXT("\n; BUILT means the editor module loaded successfully; it is not capture acceptance. ")
@@ -486,6 +482,15 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		return false;
 	}
 
+	// The open action of a map replaces the level of the editor, and a map has no asset editor to capture.
+	if (Resolved.AssetClass == UWorld::StaticClass()->GetPathName())
+	{
+		OutError = FString::Printf(
+			TEXT("%s is a map. To open a map replaces the level of the editor, and a map has no asset editor. ")
+			TEXT("Nothing was opened. Mode=screen captures the active window."), *Resolved.ObjectPath);
+		return false;
+	}
+
 	UObject* Loaded = LoadObject<UObject>(nullptr, *Resolved.ObjectPath);
 	if (Loaded == nullptr)
 	{
@@ -512,20 +517,32 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		OutError = TEXT("Target=fit currently supports Material assets only. Use an empty Target to capture this asset editor at its current view.");
 		return false;
 	}
-	// A Look call leaves the open editors as they were. An editor that this call opens is
-	// closed again on every return path, after the capture. The guard is declared before the widget, so
-	// the widget reference is released before the close.
+	// A Look call leaves the open editors and the layout as they were, on every return path. These guards
+	// are declared before the widget, so the widget reference is released before an editor closes.
+	const FLayoutRestore LayoutRestore;
 	const bool bEditorWasOpen = AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) != nullptr;
 	const TWeakObjectPtr<UObject> WeakLoaded(Loaded);
+	const TArray<IAssetEditorInstance*> EditorsBefore = AssetEditors->GetAllOpenEditors();
 	ON_SCOPE_EXIT
 	{
-		if (bEditorWasOpen || !WeakLoaded.IsValid() || GEditor == nullptr)
+		UAssetEditorSubsystem* Editors = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (Editors == nullptr)
 		{
 			return;
 		}
-		if (UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		// Only the new editors close: a close by asset would also close an editor of a subobject that was open before.
+		bool bClosed = false;
+		for (IAssetEditorInstance* Editor : Editors->GetAllOpenEditors())
 		{
-			Editors->CloseAllEditorsForAsset(WeakLoaded.Get());
+			// One close can destroy another editor of the list, so each one is checked again.
+			if (!EditorsBefore.Contains(Editor) && Editors->GetAllOpenEditors().Contains(Editor))
+			{
+				Editor->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+				bClosed = true;
+			}
+		}
+		if (bClosed)
+		{
 			InOutDescription += TEXT("\neditor: opened for this capture and closed after it.");
 		}
 	};
@@ -556,11 +573,8 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		TEXT("editor tab, uncropped");
 	TSharedPtr<SWidget> Content;
 
-	// A TOOLKIT HOST IS REQUIRED, AND ITS ABSENCE IS A REFUSAL. `FBaseToolkit` exposes
-	// `GetToolkitHost()` (BaseToolkit.h:46) and there is no asset editor without a host,
-	// so a null host means this instance is not a hosted toolkit and there is nothing to
-	// render. Saying so beats dereferencing it.
-	if (Instance != nullptr)
+	// GetToolkitHost asserts when the editor has no host.
+	if (Toolkit->IsHosted())
 	{
 		const TSharedRef<IToolkitHost> Host = Toolkit->GetToolkitHost();
 		Content = Host->GetParentWidget();
@@ -608,17 +622,23 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		}
 	}
 
-	// The ticks can run editor code that closes the editor, so the toolkit is found
-	// again rather than used through the pointer taken before them.
-	Instance = WeakLoaded.IsValid() ? AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) : nullptr;
-	if (Instance == nullptr)
+	// A tick can run editor code that closes the editor, so the toolkit is found again after each tick.
+	const auto FindEditorAgain = [&]()
 	{
-		OutError = FString::Printf(
-			TEXT("the editor for %s closed while it was laid out for the capture. No image was written."),
-			*Resolved.ObjectPath);
+		Instance = WeakLoaded.IsValid() ? AssetEditors->FindEditorForAsset(Loaded, /*bFocusIfOpen=*/false) : nullptr;
+		Toolkit = static_cast<FAssetEditorToolkit*>(Instance);
+		if (Instance == nullptr)
+		{
+			OutError = FString::Printf(
+				TEXT("the editor for %s closed while it was laid out for the capture. No image was written."),
+				*Resolved.ObjectPath);
+		}
+		return Instance != nullptr;
+	};
+	if (!FindEditorAgain())
+	{
 		return false;
 	}
-	Toolkit = static_cast<FAssetEditorToolkit*>(Instance);
 
 	// A fit capture changes the graph view of an editor that was already open. The
 	// view is restored on every return path after the capture.
@@ -707,6 +727,10 @@ bool TurboMCPCaptureAsset::CaptureAssetEditor(
 		}
 		Editor->SetViewLocation(FVector2f(Bounds.GetCenter() - ViewSize / (2.0 * ActualZoom)), ActualZoom);
 		FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
+		if (!FindEditorAgain())
+		{
+			return false;
+		}
 		Widget->SlatePrepass(1.0f);
 		InOutDescription += TEXT("\nmaterial framing: fit all measured graph nodes; node positions and selection preserved; the graph view is restored or the editor closed after the capture.");
 	}

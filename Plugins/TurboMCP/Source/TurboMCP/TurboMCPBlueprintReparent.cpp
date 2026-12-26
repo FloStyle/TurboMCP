@@ -4,12 +4,16 @@
 #include "TurboMCPTransactionGuard.h"
 #include "BlueprintEditorLibrary.h"
 #include "Blueprint/UserWidget.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPLogCapture.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 
@@ -70,6 +74,11 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
     for (const FBPVariableDescription& Variable:BP->NewVariables)
         if (FindFProperty<FProperty>(Parent,Variable.VarName))
             return Refuse(TEXT("Owned variable conflicts with a new inherited property: ")+Variable.VarName.ToString());
+    if (BP->SimpleConstructionScript)
+        for (const USCS_Node* Node:BP->SimpleConstructionScript->GetAllNodes())
+            // The engine removes the default root of the child when the parent has a root, so this name is no conflict.
+            if (Node && Node!=BP->SimpleConstructionScript->GetDefaultSceneRootNode() && FindFProperty<FProperty>(Parent,Node->GetVariableName()))
+                return Refuse(TEXT("Owned component conflicts with a new inherited property: ")+Node->GetVariableName().ToString());
     for (const FBPInterfaceDescription& Interface:BP->ImplementedInterfaces)
         if (Interface.Interface && Parent->ImplementsInterface(Interface.Interface))
             return Refuse(TEXT("NewParent already implements an owned interface: ")+Interface.Interface->GetPathName());
@@ -80,10 +89,15 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
     const FString Details=TEXT("\nold parent: ")+OldParent+TEXT("\nnew parent: ")+NewParent
         +TEXT("\nhierarchy data-loss risk: ")+(Parent->IsChildOf(BP->ParentClass)?TEXT("lower; inherited values still require review"):TEXT("yes; old inherited members may be lost"));
     if (!Edit) return TEXT("unchanged\npreview: reparent Blueprint")+Details+TEXT("\nconfirmation: ")+Consent
-        +TEXT("\nExecution refreshes graph nodes and compiles. Project code may execute and objects may be reinstanced. Undo and rollback are not guaranteed. No automatic save. Preview checks compatibility; it does not prove compilation will succeed.");
+        +TEXT("\nExecution refreshes graph nodes and compiles. Project code may execute and objects may be reinstanced. The edit leaves no undo step and has no rollback. No automatic save. Preview checks compatibility; it does not prove compilation will succeed.");
     if (Confirmation!=Consent) return Refuse(TEXT("Confirmation must exactly match the preview confirmation text, including compile consent."));
     FTurboMCPLogCapture Capture;
-    UBlueprintEditorLibrary::ReparentBlueprint(BP,Parent);
+    {
+        // The undo of a host capture would restore the old parent, but not the class that this call compiles.
+        TGuardValue<ITransaction*> SuppressCompileUndo(GUndo,nullptr);
+        UBlueprintEditorLibrary::ReparentBlueprint(BP,Parent);
+    }
+    TurboMCPTransactionGuard::KeepCompileOutOfHostUndo(*BP);
     const bool ParentMatches=BP->ParentClass==Parent;
     const bool GeneratedMatches=BP->GeneratedClass && BP->GeneratedClass->GetSuperClass()==Parent;
     const bool Compiled=(BP->Status==BS_UpToDate || BP->Status==BS_UpToDateWithWarnings) && Capture.ErrorCount()==0;

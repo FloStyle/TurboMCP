@@ -27,7 +27,7 @@ struct FExpressionInput;
  * Preview does not compile or mutate the material. A nonempty edit creates declarations
  * and usage nodes, preserves selected outputs and masks, and compiles before and after.
  * Compiler and expression-identity checks do not prove identical rendered output.
- * Failed edits request undo; restoration must be inspected before retrying or saving.
+ * A failed edit is undone and compared.
  */
 class FTurboMCPMaterialLabelsPromote
 {

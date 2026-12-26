@@ -1,11 +1,11 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Editor.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -20,9 +20,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetAddSlotTest,
     "TurboMCP.Widget.AddSlotFields", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetSlotAdd_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
-    UWidgetBlueprint* Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_SlotAdd"), BPTYPE_Normal,
+    UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_SlotAdd"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UOverlay::StaticClass());
     if (!Blueprint || !Blueprint->WidgetTree || !Blueprint->WidgetTree->RootWidget)
     {
@@ -53,6 +53,10 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         TEXT("{\"Padding\":\"(Left=1)\",\"Padding.Left\":\"2\"}")).Contains(TEXT("overlap")));
     TestTrue(TEXT("Non-object slot input refuses"), UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Asset, Root, Text, TEXT("FilledText"),
         TEXT("[\"HAlign_Fill\"]")).StartsWith(TEXT("error:")));
+    // Without a length check, a long field name or reference path stops the editor.
+    const FString Long = FString::ChrN(1100, TEXT('a'));
+    TestTrue(TEXT("Long slot field name refuses"), UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Asset, Root, Text, TEXT("FilledText"),
+        FString::Printf(TEXT("{\"%s\":\"1\"}"), *Long)).StartsWith(TEXT("error:")));
     TestNull(TEXT("Refusals add no widget"), Blueprint->WidgetTree->FindWidget(TEXT("FilledText")));
 
     const FString Added = UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Asset, Root, Text, TEXT("FilledText"), Fields);
@@ -67,6 +71,9 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Vertical alignment stored"), FilledSlot->GetVerticalAlignment() == VAlign_Fill);
         TestTrue(TEXT("Padding stored"), FilledSlot->GetPadding() == FMargin(4, 8, 12, 16));
     }
+    const FString LongPath = UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Asset, TEXT("FilledText"), TEXT("widget"),
+        TEXT("Font.FontObject"), FString::Printf(TEXT("/Game/%s.%s"), *Long, *Long));
+    TestTrue(TEXT("Long reference path refuses: ") + LongPath.Left(300), LongPath.Contains(TEXT("too long")));
     GEditor->UndoTransaction();
     TestNull(TEXT("One undo removes the widget and its slot"), Blueprint->WidgetTree->FindWidget(TEXT("FilledText")));
 
@@ -85,6 +92,12 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Z order stored"), CanvasSlot->GetZOrder(), 3);
         TestTrue(TEXT("Auto size stored"), CanvasSlot->GetAutoSize());
     }
+
+    // The engine reports each widget without a variable GUID at the next compile, for example at a play start.
+    Blueprint->WidgetTree->ForEachWidget([&](UWidget* Widget)
+    {
+        TestTrue(TEXT("The widget has a variable GUID: ") + Widget->GetName(), Blueprint->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()));
+    });
 
     const FString SlotRead = UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(Asset, TEXT("PlacedText"), TEXT("slot"), TEXT("ZOrderTypo"));
     TestTrue(TEXT("Existing slot writer names an unknown field"), SlotRead.StartsWith(TEXT("error:")) && SlotRead.Contains(TEXT("ZOrderTypo")));

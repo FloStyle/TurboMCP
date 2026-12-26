@@ -202,7 +202,7 @@ Use temporary files for log tests. Do not fill the disk.
 
 | ID | Level | Setup and action | Required assertion |
 |---|---|---|---|
-| B01 | L3 | Three graphRepoint operations in one graph | One transaction, one final compile, exact state, no save |
+| B01 | L3 | Three graphRepoint operations in one graph | One edit transaction, exact state, no compile, no save |
 | B02 | L3 | Fail operation three after two successful mutations | Entire initial state restored, all attempted IDs reported |
 | B03 | L3 | Earlier operation invalidates a later target | Deterministic refusal and full rollback, no stale pointer use |
 | B04 | L1 + L3 | Cross-asset, cross-graph, duplicate ID, unknown kind/field | Refusal before mutation |

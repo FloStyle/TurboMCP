@@ -63,7 +63,8 @@ namespace TurboMCPRefusal
 
 	/**
 	 * Maps the first line of a refusal text after its token, for example after `error:`, to a refusal code.
-	 * Reads at most 512 characters and ignores case. Returns `Other` when no phrase matches, never `None`.
+	 * Reads at most 512 characters and ignores case, quoted values and content paths. Returns `Other` when no
+	 * phrase matches, never `None`.
 	 */
 	ETurboMCPRefusal FromRefusalText(FStringView Text);
 
@@ -71,7 +72,7 @@ namespace TurboMCPRefusal
 	ETurboMCPCallOutcome OutcomeOf(ETurboMCPRefusal Code);
 
 	/**
-	 * Classifies one answer, raw or in the engine `returnValue` envelope: the last result line first, then the
+	 * Classifies one answer, raw or in the engine `returnValue` envelope: a result line that is the last line, then the
 	 * engine error carrier, then `FromRefusalText` after `error:`, `refused:`, `failed:` or `unchanged` with
 	 * `refused`. A bare `unchanged:` also marks a no-op, so it gives `None`. Nothing is allocated.
 	 */

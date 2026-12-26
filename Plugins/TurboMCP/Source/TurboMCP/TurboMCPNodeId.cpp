@@ -6,12 +6,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPNodeId.h"
+#include "BlueprintActionDatabase.h"
+#include "BlueprintNodeSpawner.h"
+#include "K2Node_DynamicCast.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_MakeStruct.h"
 #include "K2Node_BreakStruct.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphNode_Comment.h"
 #include "Engine/Blueprint.h"
 #include "K2Node.h"
 #include "K2Node_CallParentFunction.h"
@@ -125,13 +129,15 @@ namespace TurboMCPNodeId
 			}
 		}
 
-		// `3.1` says to quote the graph name if it has spaces. A colon needs the
-		// same treatment so it cannot be mistaken for an ID separator. The quotes
-		// are printed so the ID can be read back unambiguously.
-		const FString GraphPart = InGraphName.Contains(TEXT(" "))
-			|| InGraphName.Contains(TEXT(":"))
-			? FString::Printf(TEXT("\"%s\""), *InGraphName)
-			: InGraphName;
+		// `3.1` says to quote the graph name if it has spaces. The separators of an ID and
+		// of an ID list need the same treatment, so the ID can be read back unambiguously.
+		int32 Special = INDEX_NONE;
+		const bool bQuote = InGraphName.FindChar(TEXT(' '), Special) || InGraphName.FindChar(TEXT(':'), Special)
+			|| InGraphName.FindChar(TEXT(','), Special) || InGraphName.FindChar(TEXT('|'), Special)
+			|| InGraphName.FindChar(TEXT('"'), Special);
+		// A doubled quote keeps the quotes balanced, so a scan for separators needs no escape rule.
+		const FString GraphPart = bQuote
+			? TEXT("\"") + InGraphName.Replace(TEXT("\""), TEXT("\"\"")) + TEXT("\"") : InGraphName;
 
 		return FString::Printf(TEXT("%s:%s:%s"), *AssetPart, *GraphPart,
 			*MakeKey(InNodeGuid, InDigits));
@@ -235,14 +241,51 @@ namespace TurboMCPNodeId
 
 		// `3.1` allows the graph name to be quoted when it holds spaces, and this
 		// format also quotes colons. Strip the quotes so the name matches the graph.
-		if (Result.GraphName.Len() >= 2
-			&& Result.GraphName.StartsWith(TEXT("\""))
-			&& Result.GraphName.EndsWith(TEXT("\"")))
-		{
-			Result.GraphName = Result.GraphName.Mid(1, Result.GraphName.Len() - 2);
-		}
+		Result.GraphName = UnquoteName(Result.GraphName);
 
 		return Result;
+	}
+
+	FString UnquoteName(const FString& InName)
+	{
+		if (InName.Len() < 2 || !InName.StartsWith(TEXT("\"")) || !InName.EndsWith(TEXT("\"")))
+		{
+			return InName;
+		}
+		return InName.Mid(1, InName.Len() - 2).Replace(TEXT("\"\""), TEXT("\""));
+	}
+
+	TArray<FString> SplitList(const FString& InRaw)
+	{
+		int32 QuoteCount = 0;
+		for (const TCHAR Character : InRaw)
+		{
+			QuoteCount += Character == TEXT('"') ? 1 : 0;
+		}
+		// An unbalanced quote protects nothing, or it would join all the entries after it.
+		const bool bUseQuotes = QuoteCount % 2 == 0;
+
+		TArray<FString> Parts;
+		bool bInsideQuotes = false;
+		int32 Start = 0;
+		for (int32 Index = 0; Index <= InRaw.Len(); ++Index)
+		{
+			const bool bEnd = Index == InRaw.Len();
+			if (!bEnd && InRaw[Index] == TEXT('"'))
+			{
+				bInsideQuotes = bUseQuotes && !bInsideQuotes;
+			}
+			if (bEnd || (!bInsideQuotes && (InRaw[Index] == TEXT(',') || InRaw[Index] == TEXT('|'))))
+			{
+				FString Part = InRaw.Mid(Start, Index - Start).TrimStartAndEnd();
+				if (!Part.IsEmpty())
+				{
+					Parts.Add(MoveTemp(Part));
+				}
+				Start = Index + 1;
+			}
+		}
+		return Parts;
 	}
 
 	FString NormaliseKey(const FString& InKey)
@@ -317,37 +360,25 @@ namespace TurboMCPNodeId
 			return StandardKeyDigits;
 		}
 
-		const FString Mine = InGuid.ToString(EGuidFormats::DigitsLower);
-		int32 Digits = StandardKeyDigits;
-
-		// Grow one digit at a time while some other node shares the prefix. The
-		// loop is bounded by the GUID's own length, so it always ends.
-		while (Digits < Mine.Len())
+		// The key is a prefix of the hexadecimal GUID, so it needs one digit more than the longest shared
+		// prefix. This runs for each printed ID, so it compares integers and builds no string.
+		int32 Shared = 0;
+		for (const UEdGraphNode* Node : InGraph->Nodes)
 		{
-			const FString Prefix = Mine.Left(Digits);
-			bool bClash = false;
-
-			for (const UEdGraphNode* Node : InGraph->Nodes)
+			if (Node == nullptr || Node->NodeGuid == InGuid)
 			{
-				if (Node == nullptr || Node->NodeGuid == InGuid)
+				continue;
+			}
+			for (int32 Word = 0; Word < 4; ++Word)
+			{
+				if (const uint32 Difference = Node->NodeGuid[Word] ^ InGuid[Word])
 				{
-					continue;
-				}
-				if (Node->NodeGuid.ToString(EGuidFormats::DigitsLower).StartsWith(Prefix))
-				{
-					bClash = true;
+					Shared = FMath::Max(Shared, Word * 8 + static_cast<int32>(FMath::CountLeadingZeros(Difference)) / 4);
 					break;
 				}
 			}
-
-			if (!bClash)
-			{
-				return Digits;
-			}
-			++Digits;
 		}
-
-		return Mine.Len();
+		return FMath::Max(StandardKeyDigits, Shared + 1);
 	}
 
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName, int32& OutMatchCount)
@@ -523,6 +554,47 @@ namespace TurboMCPNodeId
 		return Unlocalised(InNode->GetNodeTitle(ENodeTitleType::ListView));
 	}
 
+	namespace
+	{
+		/**
+		 * `@<owner path>` when a cast to another class has the same type ID, or an empty string.
+		 *
+		 * The write tools refuse such an ID without its owner. The action database names the owner: the Blueprint
+		 * of a generated class, or the native class. The name lookup comes first, so a unique name, which is the
+		 * usual case, does not touch the database.
+		 */
+		FString CastOwnerSuffix(const UK2Node_DynamicCast& InCast)
+		{
+			const UClass* Target = InCast.TargetType;
+			if (Target == nullptr) return FString();
+			auto OwnerOf = [](const UClass* InClass) -> const UObject*
+			{
+				const UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(InClass);
+				return Blueprint != nullptr ? static_cast<const UObject*>(Blueprint) : InClass;
+			};
+			const UObject* Owner = OwnerOf(Target);
+			const FString Name = Owner->GetName();
+			TArray<UObject*> SameName;
+			for (const FName ClassName : { FName(*Name, FNAME_Find), FName(*(Name + TEXT("_C")), FNAME_Find) })
+			{
+				if (!ClassName.IsNone()) StaticFindAllObjectsFast(SameName, UClass::StaticClass(), ClassName);
+			}
+			auto HasCast = [&InCast](const UObject* InOwner)
+			{
+				const FBlueprintActionDatabase::FActionList* Actions = FBlueprintActionDatabase::Get().GetAllActions().Find(FObjectKey(InOwner));
+				return Actions != nullptr && Actions->ContainsByPredicate([&InCast](const UBlueprintNodeSpawner* Spawner)
+					{ return Spawner != nullptr && Spawner->NodeClass == InCast.GetClass(); });
+			};
+			for (const UObject* Object : SameName)
+			{
+				const UObject* Other = OwnerOf(CastChecked<UClass>(Object));
+				if (Other == Owner || !IsValid(Other) || Other->GetFName() != Owner->GetFName() || !HasCast(Other)) continue;
+				return HasCast(Owner) ? TEXT("@") + Owner->GetPathName() : FString();
+			}
+			return FString();
+		}
+	}
+
 	FString GetNodeTypeId(const UEdGraphNode* InNode)
 	{
 		if (InNode == nullptr)
@@ -635,7 +707,8 @@ namespace TurboMCPNodeId
 			return FString();
 		}
 
-		return FString::Printf(TEXT("%s|%s"), *Category, *Title);
+		const UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(InNode);
+		return FString::Printf(TEXT("%s|%s%s"), *Category, *Title, CastNode != nullptr ? *CastOwnerSuffix(*CastNode) : TEXT(""));
 	}
     namespace
     {
@@ -764,6 +837,35 @@ namespace TurboMCPNodeId
         return nullptr;
     }
 
+    UEdGraphNode* SelectCommentBox(const UEdGraph* InGraph, const FString& InId, FString& OutError)
+    {
+        int32 MatchCount = 0;
+        UEdGraphNode* Only = SelectNode(InGraph, InId, OutError, &MatchCount);
+        if (MatchCount < 2)
+        {
+            return Only;
+        }
+        const FIdMatcher Matcher(InId);
+        TArray<UEdGraphNode*, TInlineAllocator<2>> Boxes;
+        for (UEdGraphNode* Node : InGraph->Nodes)
+        {
+            if (Node != nullptr && Node->IsA<UEdGraphNode_Comment>() && Matcher.MatchesKey(Node->NodeGuid))
+            {
+                Boxes.Add(Node);
+            }
+        }
+        if (Boxes.Num() == 1)
+        {
+            OutError.Reset();
+            return Boxes[0];
+        }
+        if (Boxes.Num() > 1)
+        {
+            OutError = AmbiguousIdMessage(InId, Boxes);
+        }
+        return nullptr;
+    }
+
     FString AmbiguousIdMessage(const FString& InId, TConstArrayView<UEdGraphNode*> InMatches)
     {
         TArray<FString> Ids;
@@ -773,6 +875,19 @@ namespace TurboMCPNodeId
             Ids.Add(MakeForNode(Node, /*bLongForm=*/true));
         }
         const UEdGraph* Graph = InMatches.Num() > 0 && InMatches[0] ? InMatches[0]->GetGraph() : nullptr;
+        if (TSet<FString>(Ids).Num() < Ids.Num())
+        {
+            // Equal IDs cannot tell the nodes apart, so the text gives the position of each node.
+            for (int32 Index = 0; Index < Ids.Num(); ++Index)
+            {
+                Ids[Index] += FString::Printf(TEXT(" at (%d, %d)"), InMatches[Index]->NodePosX, InMatches[Index]->NodePosY);
+            }
+            return FString::Printf(TEXT("node ID '%s' is ambiguous: it fits %d nodes in graph '%s', and some of them share ")
+                TEXT("one GUID: %s. No ID selects only one of the nodes that share a GUID. In the Blueprint editor, duplicate ")
+                TEXT("one of these nodes and delete the original. The duplicate gets a new GUID. Then read the graph again."),
+                *InId.TrimStartAndEnd(), InMatches.Num(), Graph ? *Graph->GetName() : TEXT("(none)"),
+                *FString::Join(Ids, TEXT(", ")));
+        }
         return FString::Printf(TEXT("node ID '%s' is ambiguous: it fits %d nodes in graph '%s'. ")
             TEXT("Use one of these full IDs: %s."),
             *InId.TrimStartAndEnd(), InMatches.Num(), Graph ? *Graph->GetName() : TEXT("(none)"),

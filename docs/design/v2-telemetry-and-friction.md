@@ -30,7 +30,7 @@ Both paths use the same statistics and the same refusal codes.
 
 ```text
 FRecordingToolset (TurboMCP calls)  --\
-                                       +--> FTurboMCPCallLog::Write --> disk sink (opt-in, local)
+                                       +--> FTurboMCPCallLog::Write --> disk sink (on by default, local)
 FTurboMCPAnalyticsProvider (engine) --/            |
                                                    +--> observer --> FTurboMCPTelemetryEmitter
                                                                        |  aggregator (pure core)
@@ -57,6 +57,7 @@ FTurboMCPAnalyticsProvider (engine) --/            |
 | `phase=end`, `source=plugin` | One TurboMCP call | Full detail from the recorder |
 | `phase=end`, `source=engine`, toolset is not a TurboMCP toolset | One engine call | Engine event only |
 | `phase=end`, `source=engine`, TurboMCP toolset | Skipped | The plugin record already counts the call |
+| `phase=end`, `source=engine`, `(top-level).call_tool` | Skipped | The engine writes a second record for the tool that the dispatcher ran |
 | `phase=start`, `phase=rotate` | Skipped | Not a completed call |
 
 ### 3.2 Threads and locks
@@ -154,7 +155,7 @@ own refusals, and it reads the tool answer for the others.
 | Asset edit with an open transaction | `foreign_transaction` |
 | Asset edit off the game thread or without an editor | `unsafe_scope` |
 | Answer carries a final `tmcp-result-v1` line | Its `refusal` key, else 4.3 applied to its `code`, when the outcome is `refused` or `failed` |
-| Answer has no result line, first token `error:`, `refused:` or `failed:` | The text rule below, `other` when no phrase matches |
+| Answer has no result line, first token `error:`, `refused:` or `failed:` in any case | The text rule below, `other` when no phrase matches |
 | Answer has no result line, `unchanged: refused` or `unchanged` with `refused:` on the next line | The text rule below, `other` when no phrase matches |
 | Answer has no result line, engine error carrier | `engine_error` |
 | Answer has no result line, any other first token | No code |
@@ -162,17 +163,22 @@ own refusals, and it reads the tool answer for the others.
 
 The first-token rule is a statistics fallback for tools that do not write a result line yet. It
 never writes a result line and never changes the answer. A bare `unchanged:` gives no code, because
-that prefix marks both refusals and successful no-op answers. The recorder finds the result line
+that prefix marks both refusals and successful no-op answers. A refusal site with that prefix therefore
+writes its result line with `TurboMCPRefuse` or `TurboMCPFail` (`TurboMCPResult.h`). The recorder finds the result line
 in the raw answer and in the engine `returnValue` envelope, where its quotes are escaped.
 
 The text rule (`TurboMCPRefusal::FromRefusalText`) reads the first line after the token, up to 512
-characters. It searches the line without case for the phrases of the `TextRules` table in
+characters. It first removes quoted values and content paths, so the name of an asset cannot decide
+the code. It searches the line without case for the phrases of the `TextRules` table in
 `TurboMCPRefusal.cpp`, in table order. The first phrase found gives the code. A specific phrase
 comes before a general one, for example `idle editor` (`unsafe_scope`) before `requires`
 (`invalid_argument`). `Tools/friction-report.py` holds the same rows, and
 `Tools/test-friction-report.py` compares the two tables. The same suite reads every fixed refusal
 text of the plugin source and fails when a text gives `other` and is not in its short list of
-wrapper texts. A new refusal text therefore needs a phrase row or a result line.
+wrapper texts. A new refusal text therefore needs a phrase row or a result line. The suite also lists
+each `unchanged:` site. It fails when a site has no code and is in neither of its two lists: the
+successful no-op answers, and the few sites whose code is written elsewhere. It also checks that no
+fixed reason of a plan gives `other`.
 
 ### 4.5 The call log record
 
@@ -192,11 +198,22 @@ recomputes the same value from a record that keeps its full `arguments` field.
 This change classifies at the two central points: `FTurboMCPResult::RenderLine` and the recorder.
 It does not change the human text of a refusal. About 1200 refusal sites build free text with
 `error:`, `refused:` or `unchanged:` and have no result line. In 2.1.0 the text rule of 4.4
-classifies these sites centrally. Of the 712 fixed refusal texts with `error:`, `refused:`,
-`failed:` or `unchanged` plus `refused`, 7 wrapper texts keep `other`. Texts that consist only
-of a run-time value are classified at run time and have no fixed count. A bare `unchanged:` refusal
-(about 230 sites) still gives no code. A follow-up task can migrate those sites to
-`FTurboMCPResult`.
+classifies these sites centrally. Of the fixed refusal texts with `error:`, `refused:`,
+`failed:` or `unchanged` plus `refused`, 8 wrapper texts keep `other`. Texts that consist only
+of a run-time value are classified at run time and have no fixed count. The refusals that start with
+a bare `unchanged:` write an exact code at the site.
+
+The text rule does not read an answer that starts with `partial:` or `unconfirmed:`. Such an answer
+always has a result line, and its `code` is a code from 4.1:
+
+| Answer | Writer | Outcome in the line |
+| --- | --- | --- |
+| A write stopped, or its state is not verified | `TurboMCPFail` | `failed`, with `refusal` |
+| Nothing was read, for example during the registry scan | `TurboMCPRefuse` | `refused`, with `refusal` |
+| A part of the request is done and nothing is lost | `TurboMCPPartial` | `partial`, without `refusal` |
+
+The call log counts no refusal for the outcome `partial`. `Tools/test-friction-report.py` lists each
+site and fails when a site has no code.
 
 ## 5. Event schema
 
@@ -300,7 +317,7 @@ The emitter caches the answer per toolset and evaluates it on the game thread.
 * TurboMCP never adds a login, a machine name or an IP address.
 * An unknown tool name stays a hash (5.5).
 * The allowlist and the value check (5.1) enforce these rules at run time, before the sink.
-* The local call log keeps its ARC14 status: opt-in, local, and it can contain project text.
+* The local call log keeps its ARC14 status: on by default, local, and it can contain project text.
   `friction-report.py` prints only counts and the names of 5.5.
 
 The engine adds data that TurboMCP does not control. Verified in the 5.9 source:
@@ -413,13 +430,14 @@ draft per signature. It writes files only. It never calls GitHub. The schema is 
 | Test | Layer | Covers |
 | --- | --- | --- |
 | `TurboMCP.Refusal.Codes` (C++) | Offline automation | Token round trip, 4.3 table, suffix rules, outcome class, answer classification (raw line, escaped envelope, legacy tokens, `unchanged:`) |
+| `TurboMCP.Refusal.Answers` (C++) | Offline automation | `TurboMCPRefuse` and `TurboMCPFail` lines, the code of a refused plan of each graph tool |
 | `TurboMCP.Result.RefusalKey` (C++) | Offline automation | `refusal` key on refused and failed lines, absent on other outcomes |
 | `TurboMCP.Telemetry.Aggregation` (C++) | Offline automation | Counts, outcome classes, percentiles, maximum, overflow row, error categories |
 | `TurboMCP.Telemetry.Friction` (C++) | Offline automation | Fallback bounds and family, one fallback per refusal, retries, oversize |
 | `TurboMCP.Telemetry.Allowlist` (C++) | Offline automation | Every built event passes; unknown field, unknown event and free-text value fail |
 | `TurboMCP.Telemetry.Gates` (C++) | Offline automation | Setting off, kill switch values, sink not ready (start held, windows dropped), single end event, record conversion and skips |
 | `Tools/test-result-contract.py` | Offline | Reader accepts a valid `refusal` and rejects an unknown one |
-| `Tools/test-friction-report.py` | Offline | Synthetic log: counts, codes, fallback, retry, oversize, rotation order, table and JSON output, C++ table parity |
+| `Tools/test-friction-report.py` | Offline | Synthetic log: counts, codes, fallback, retry, oversize, rotation order, table and JSON output, C++ table parity, a code for each `unchanged:` refusal site |
 | `Tools/test-feedback-items.py` | Offline | Schema, sanitization, ID allocation, signature, merge, drafts, no overwrite |
 
 ## 13. Risks

@@ -28,18 +28,13 @@
 #include "GraphEditor.h"
 #include "SGraphPanel.h"
 #include "ImageUtils.h"
-#include "HAL/FileManager.h"
 #include "Input/HittestGrid.h"
-#include "Misc/Base64.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/SWidget.h"
 #include "Slate/WidgetRenderer.h"
-#include "SlateInspectorToolset.h"
-#include "ToolsetRegistry/ToolsetImage.h"
 
 #include "Logging.h"
 #include "TurboMCPAssetResolver.h"
@@ -82,17 +77,144 @@ namespace
 		return true;
 	}
 
-	/** The smallest zoom, so a huge graph does not become unreadable. */
-	constexpr float MinZoom = 0.05f;
+	/**
+	 * Opens the Blueprint editor when it is closed, and brings the graph to the front.
+	 *
+	 * @param bFocusWindow Also bring the window of an editor that was already open to the front.
+	 * @return The live graph panel, or null with the reason in OutError.
+	 */
+	TSharedPtr<SGraphEditor> OpenGraphPanel(
+		UBlueprint* Blueprint, UEdGraph* Graph, const FString& ObjectPath, bool bFocusWindow, FString& OutError)
+	{
+		UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if (Editors == nullptr)
+		{
+			OutError = TEXT("error: the asset editor subsystem is not available, so no editor tab can be opened.");
+			return nullptr;
+		}
+		IAssetEditorInstance* Instance = Editors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/bFocusWindow);
+		if (Instance == nullptr)
+		{
+			Editors->OpenEditorForAsset(Blueprint);
+			Instance = Editors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
+		}
+		// A Blueprint asset can have an editor that is not an FBlueprintEditor. An example is the new
+		// RigVM editor of a Control Rig Blueprint. A cast without this check calls into a wrong object.
+		FAssetEditorToolkit* Toolkit = static_cast<FAssetEditorToolkit*>(Instance);
+		if (Toolkit == nullptr || !Toolkit->IsBlueprintEditor())
+		{
+			OutError = FString::Printf(
+				TEXT("error: %s did not open a Blueprint editor, so there is no graph panel to use. ")
+				TEXT("This happens for an asset whose editor is not the Blueprint editor."), *ObjectPath);
+			return nullptr;
+		}
+		TSharedPtr<SGraphEditor> Panel = static_cast<FBlueprintEditor*>(Toolkit)->OpenGraphAndBringToFront(Graph);
+		if (!Panel.IsValid())
+		{
+			OutError = FString::Printf(
+				TEXT("error: the editor opened %s but gave no graph panel for graph %s."),
+				*ObjectPath, *Graph->GetName());
+		}
+		return Panel;
+	}
 
-	/** The largest zoom, so a single node does not fill the screen at 20x. */
-	constexpr float MaxZoom = 0.85f;
+	/** Mode debug-window: one image of the whole editor window of the graph, scaled to Width x Height. */
+	FString CaptureEditorWindow(
+		UBlueprint* Blueprint, UEdGraph* Graph, const FString& ObjectPath, int32 Width, int32 Height)
+	{
+		FString Error;
+		const TSharedPtr<SGraphEditor> Panel = OpenGraphPanel(Blueprint, Graph, ObjectPath, /*bFocusWindow=*/true, Error);
+		if (!Panel.IsValid())
+		{
+			return Error;
+		}
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSharedPtr<SWindow> Window = Slate.FindWidgetWindow(Panel.ToSharedRef());
+		if (!Window.IsValid())
+		{
+			return FString::Printf(
+				TEXT("error: the graph editor for %s is not in an on-screen window, so it ")
+				TEXT("cannot be rendered. A graph whose tab is behind an inactive window ")
+				TEXT("has no geometry to draw with."), *Graph->GetName());
+		}
+		const FVector2D WindowSize = Window->GetSizeInScreen();
+		const int32 WindowWidth = FMath::RoundToInt32(WindowSize.X);
+		const int32 WindowHeight = FMath::RoundToInt32(WindowSize.Y);
+		if (WindowWidth <= 0 || WindowHeight <= 0)
+		{
+			return FString::Printf(
+				TEXT("error: the editor window reports a size of %dx%d, so there is nothing ")
+				TEXT("to render."), WindowWidth, WindowHeight);
+		}
 
-	/** How much empty space is left around the frame, as a fraction. */
-	constexpr float FramePadding = 1.12f;
+		// A new tab needs a layout pass and an activation pass, so one tick is not enough.
+		// Time and widgets only: the platform pass dispatches queued user input inside the tool call.
+		// An idle Slate skips its draw in that tick, so the window is drawn explicitly.
+		for (int32 Attempt = 0; Attempt < 8; ++Attempt)
+		{
+			Slate.Tick(ESlateTickType::TimeAndWidgets);
+			Slate.ForceRedrawWindow(Window.ToSharedRef());
+			Window->SlatePrepass(1.0f);
+			const FVector2D PanelSize = Panel->GetTickSpaceGeometry().GetAbsoluteSize();
+			if (PanelSize.X > 0.0 && PanelSize.Y > 0.0)
+			{
+				break;
+			}
+		}
 
-	/** How many nodes a "whole graph" frame may cover before it says so. */
-	constexpr int32 ManyNodes = 150;
+		const FVector2D RenderSize(WindowWidth, WindowHeight);
+		TStrongObjectPtr<UTextureRenderTarget2D> Target(
+			FWidgetRenderer::CreateTargetFor(RenderSize, TF_Bilinear, /*bUseGammaCorrection=*/true));
+		if (!Target.IsValid())
+		{
+			return TEXT("error: could not create a render target");
+		}
+		// Slate's shader applies display gamma; PNG readback must not encode it twice.
+		Target->InitCustomFormat(WindowWidth, WindowHeight, PF_B8G8R8A8, true);
+		Target->UpdateResourceImmediate(true);
+		FWidgetRenderer Renderer(/*bUseGammaCorrection=*/true);
+		FHittestGrid HitTestGrid;
+		// The real window keeps every widget in the hierarchy that laid it out.
+		Renderer.DrawWindow(Target.Get(), HitTestGrid, Window.ToSharedRef(),
+			Window->GetWindowGeometryInScreen().Scale, RenderSize,
+			/*DeltaTime=*/0.0f, /*bDeferRenderTargetUpdate=*/false);
+
+		TArray<FColor> WindowPixels;
+		FReadSurfaceDataFlags ReadFlags(RCM_UNorm, CubeFace_MAX);
+		ReadFlags.SetLinearToGamma(false);
+		if (!Target->GameThread_GetRenderTargetResource()->ReadPixels(WindowPixels, ReadFlags)
+			|| WindowPixels.Num() != WindowWidth * WindowHeight)
+		{
+			return FString::Printf(
+				TEXT("error: window capture readback failed: %d pixel(s) for a %dx%d window"),
+				WindowPixels.Num(), WindowWidth, WindowHeight);
+		}
+
+		TArray<FColor> Pixels;
+		Pixels.Reserve(Width * Height);
+		for (int32 Y = 0; Y < Height; ++Y)
+		{
+			const FColor* Row = &WindowPixels[((Y * WindowHeight) / Height) * WindowWidth];
+			for (int32 X = 0; X < Width; ++X)
+			{
+				Pixels.Add_GetRef(Row[(X * WindowWidth) / Width]).A = 255;
+			}
+		}
+		TArray64<uint8> Png;
+		FImageUtils::PNGCompressImageArray(Width, Height, Pixels, Png);
+		FString ImagePath;
+		if (!TurboMCPCaptureFiles::Write(Png,
+			FString::Printf(TEXT("%s_%s_debug-window_%dx%d"), *Blueprint->GetName(), *Graph->GetName(), Width, Height),
+			ImagePath, Error))
+		{
+			return TEXT("error: capture PNG could not be saved: ") + Error;
+		}
+		return FString::Printf(
+			TEXT("look: capture of %s\ngraph: %s\nframed: the whole window, uncropped (debug), %d node(s) in the graph")
+			TEXT("\nsize: %dx%d\nwindow: %dx%d, scaled to the image size\nimage: %s")
+			TEXT("\n; the graph view keeps its position and zoom. The Blueprint editor stays open."),
+			*ObjectPath, *Graph->GetName(), Graph->Nodes.Num(), Width, Height, WindowWidth, WindowHeight, *ImagePath);
+	}
 }
 
 FString UTurboMCPLookToolset::LookTurboMCPCapture(
@@ -114,9 +236,9 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	const FString WantedMode = Mode.TrimStartAndEnd().ToLower();
     if (WantedMode == TEXT("viewport"))
     {
-        if (!Asset.IsEmpty() || !GraphName.IsEmpty() || !Size.IsEmpty() || !Target.Equals(TEXT("pie"), ESearchCase::IgnoreCase))
-            return TEXT("error: Mode=viewport requires Target=pie and empty Asset, GraphName and Size. Captures the single live PIE game layer at native resolution, including menu UI.");
-        return TurboMCPPlayViewport::Capture();
+        if (!Asset.IsEmpty() || !GraphName.IsEmpty() || !Size.IsEmpty() || !Target.StartsWith(TEXT("pie"), ESearchCase::IgnoreCase))
+            return TEXT("error: Mode=viewport requires Target=pie, or an exact target from ReadTurboMCPPlayInputState, and empty Asset, GraphName and Size. Captures a live PIE game layer at native resolution, including menu UI.");
+        return TurboMCPPlayViewport::Capture(Target);
     }
 
 	const bool bWholeGraph = WantedMode.IsEmpty() || WantedMode == TEXT("graph");
@@ -361,7 +483,7 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	// the caller name something the picture does not contain.
 	if (bScreen)
 	{
-		FString Out = TEXT("look: capture of the active Slate window");
+		FString Out = TEXT("look: capture of one Slate window");
 		FString ImagePath;
 		FString Error;
 		if (!TurboMCPCaptureSelector::RenderScreen(Out, ImagePath, Error))
@@ -473,59 +595,27 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 			Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
 	}
 
-	// The target set, resolved BEFORE the editor is opened, so a bad target leaves no
+	if (bDebugWindow)
+	{
+		return CaptureEditorWindow(Blueprint, Graph, Resolved.ObjectPath, Width, Height);
+	}
+
+	// The target set, resolved BEFORE any editor is opened, so a bad target leaves no
 	// tab open.
 	TArray<UEdGraphNode*> Targets;
 	FString FrameLabel;
 
-	// THE SELECTOR MODES, WHICH NEED THE LIVE GRAPH PANEL AND SO ARE RESOLVED WITH IT.
-	//
-	// `selection` reads the Slate panel, so unlike every other mode it cannot be
-	// resolved before the editor opens: there is no selection to read until a canvas
-	// exists. `neighbours` and `box-neighbours` read the graph only, but they are
-	// resolved here with it so all three selectors take ONE code path and cannot
-	// disagree about a mode name, a target or a hop count.
 	FString SelectorDefinition;
 
-	// `select-nodes` IS THE INTERNAL PROBE THAT MAKES `selection` TESTABLE, and it is the
-	// only mode on this tool that changes the editor. It exists because `P3` forbids a
-	// Look creating a selection (`02_PRINCIPLES.md:29-33`), so without a probe the
-	// positive branch of `selection` could never be measured here. It resolves the keys
-	// BEFORE selecting nodes, and restores the original selection afterwards.
-	// before returning. It is not an AICallable tool and it is not part of the contract.
+	// `select-nodes` is the diagnostic that makes `selection` testable: a Look must not create a
+	// selection. It resolves the keys before it selects a node, and restores the original selection.
 	if (bSelectProbe)
 	{
-		UAssetEditorSubsystem* ProbeEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		if (ProbeEditors == nullptr)
-		{
-			return TEXT("error: the asset editor subsystem is not available, so no editor ")
-				TEXT("tab can be opened and no selection can be probed.");
-		}
-
-		IAssetEditorInstance* ProbeInstance =
-			ProbeEditors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
-		if (ProbeInstance == nullptr)
-		{
-			ProbeEditors->OpenEditorForAsset(Blueprint);
-			ProbeInstance = ProbeEditors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
-		}
-
-		FBlueprintEditor* ProbeBlueprintEditor =
-			ProbeInstance != nullptr ? static_cast<FBlueprintEditor*>(ProbeInstance) : nullptr;
-		if (ProbeBlueprintEditor == nullptr)
-		{
-			return FString::Printf(
-				TEXT("error: %s did not open a Blueprint editor, so there is no graph panel ")
-				TEXT("to probe."), *Resolved.ObjectPath);
-		}
-
-		TSharedPtr<SGraphEditor> ProbePanel =
-			ProbeBlueprintEditor->OpenGraphAndBringToFront(Graph);
+		FString PanelError;
+		const TSharedPtr<SGraphEditor> ProbePanel = OpenGraphPanel(Blueprint, Graph, Resolved.ObjectPath, /*bFocusWindow=*/false, PanelError);
 		if (!ProbePanel.IsValid())
 		{
-			return FString::Printf(
-				TEXT("error: the editor opened %s but gave no graph panel for graph %s."),
-				*Resolved.ObjectPath, *Graph->GetName());
+			return PanelError;
 		}
 
 		FString Out = FString::Printf(TEXT("look: selection probe on %s"), *Resolved.ObjectPath);
@@ -548,41 +638,25 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 
 	if (bNewSelector)
 	{
-		UAssetEditorSubsystem* SelectorEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		if (SelectorEditors == nullptr)
+		// Only `selection` reads the canvas. The other selectors read the graph, so they open no editor.
+		TSharedPtr<SGraphEditor> SelectorPanel;
+		if (WantedMode == TEXT("selection"))
 		{
-			return TEXT("error: the asset editor subsystem is not available, so no editor ")
-				TEXT("tab can be opened and no selector can be read.");
+			FString PanelError;
+			SelectorPanel = OpenGraphPanel(Blueprint, Graph, Resolved.ObjectPath, /*bFocusWindow=*/false, PanelError);
+			if (!SelectorPanel.IsValid())
+			{
+				return PanelError;
+			}
 		}
-
-		IAssetEditorInstance* SelectorInstance =
-			SelectorEditors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
-		if (SelectorInstance == nullptr)
+		else if (WantedMode == TEXT("box-neighbours"))
 		{
-			SelectorEditors->OpenEditorForAsset(Blueprint);
-			SelectorInstance = SelectorEditors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
-		}
-
-		FBlueprintEditor* SelectorBlueprintEditor =
-			SelectorInstance != nullptr ? static_cast<FBlueprintEditor*>(SelectorInstance) : nullptr;
-		if (SelectorBlueprintEditor == nullptr)
-		{
-			return FString::Printf(
-				TEXT("error: %s did not open a Blueprint editor, so mode %s has no ")
-				TEXT("canvas to read. This happens for an asset whose editor is not the ")
-				TEXT("Blueprint editor."), *Resolved.ObjectPath, *WantedMode);
-		}
-
-		// The graph the caller NAMED is the one brought to the front, so `selection`
-		// reads the canvas it is about rather than whichever tab was last active.
-		TSharedPtr<SGraphEditor> SelectorPanel =
-			SelectorBlueprintEditor->OpenGraphAndBringToFront(Graph);
-		if (!SelectorPanel.IsValid())
-		{
-			return FString::Printf(
-				TEXT("error: the editor opened %s but gave no graph panel for graph %s, ")
-				TEXT("so mode %s has no canvas to read."),
-				*Resolved.ObjectPath, *Graph->GetName(), *WantedMode);
+			// The box of a node depends on its measured outline.
+			FString MeasureError;
+			if (!FTurboMCPGraphTidy::PrepareAlignment(Blueprint, Graph, MeasureError))
+			{
+				return TEXT("error: ") + MeasureError;
+			}
 		}
 
 		TurboMCPCaptureSelector::FSelection Selection;
@@ -597,7 +671,7 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 		FrameLabel = Selection.FrameLabel;
 		SelectorDefinition = Selection.Definition;
 	}
-	else if (bWholeGraph || bDebugWindow || bRegion)
+	else if (bWholeGraph || bRegion)
 	{
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
@@ -606,10 +680,7 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 				Targets.Add(Node);
 			}
 		}
-		FrameLabel = bDebugWindow
-			? FString::Printf(TEXT("the whole window, uncropped (debug), %d node(s) in the graph"),
-				Targets.Num())
-			: FString::Printf(TEXT("the whole graph, %d node(s)"), Targets.Num());
+		FrameLabel = FString::Printf(TEXT("the whole graph, %d node(s)"), Targets.Num());
 	}
 	else if (bOneBox)
 	{
@@ -721,526 +792,69 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
         Width = FMath::Clamp(FMath::CeilToInt((FrameWidth + 64.0) * SelectorScale), 256, MaxEdge);
         Height = FMath::Clamp(FMath::CeilToInt((FrameHeight + 64.0) * SelectorScale), 256, MaxEdge);
     }
-    if(bNewSelector || bWholeGraph || bOneBox || bOneNode || bRegion)
+    TurboMCPGraphScratch::FCopy CaptureCopy;
+    if(!CaptureCopy.Init(Blueprint,Graph)) return TEXT("error: capture scratch graph unavailable");
+    // Keep the function title faithful while all widgets still refer to the scratch copy.
+    CaptureCopy.Graph->Rename(*Graph->GetName(), CaptureCopy.Owner.Get(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+    const TSharedRef<SGraphEditor> CaptureEditor=SNew(SGraphEditor).GraphToEdit(CaptureCopy.Graph).IsEditable(false).ShowGraphStateOverlay(false);
+    const FVector2D PictureSize(Width,Height);
+    TStrongObjectPtr<UTextureRenderTarget2D> PictureTarget(FWidgetRenderer::CreateTargetFor(PictureSize,TF_Bilinear,true));
+    if(!PictureTarget.IsValid()) return TEXT("error: capture render target unavailable");
+    PictureTarget->InitCustomFormat(Width,Height,PF_B8G8R8A8,true);
+    PictureTarget->UpdateResourceImmediate(true);
+    FWidgetRenderer PictureRenderer(true);
+    CaptureEditor->GetGraphPanel()->Update();
+    CaptureEditor->SetViewLocation(FVector2f::ZeroVector,1.0f);
+    for(int32 Pass=0;Pass<2;++Pass)
     {
-        TurboMCPGraphScratch::FCopy CaptureCopy;
-        if(!CaptureCopy.Init(Blueprint,Graph)) return TEXT("error: capture scratch graph unavailable");
-        // Keep the function title faithful while all widgets still refer to the scratch copy.
-        CaptureCopy.Graph->Rename(*Graph->GetName(), CaptureCopy.Owner.Get(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
-        const TSharedRef<SGraphEditor> CaptureEditor=SNew(SGraphEditor).GraphToEdit(CaptureCopy.Graph).IsEditable(false).ShowGraphStateOverlay(false);
-        const FVector2D PictureSize(Width,Height);
-        TStrongObjectPtr<UTextureRenderTarget2D> PictureTarget(FWidgetRenderer::CreateTargetFor(PictureSize,TF_Bilinear,true));
-        if(!PictureTarget.IsValid()) return TEXT("error: capture render target unavailable");
-        PictureTarget->InitCustomFormat(Width,Height,PF_B8G8R8A8,true);
-        PictureTarget->UpdateResourceImmediate(true);
-        FWidgetRenderer PictureRenderer(true);
-        CaptureEditor->GetGraphPanel()->Update();
-        CaptureEditor->SetViewLocation(FVector2f::ZeroVector,1.0f);
-        for(int32 Pass=0;Pass<2;++Pass)
-        {
-            CaptureEditor->SlatePrepass(1.0f);
-            PictureRenderer.DrawWidget(PictureTarget.Get(),CaptureEditor,PictureSize,0.0f);
-        }
-        for(UEdGraphNode* Node:CaptureCopy.Graph->Nodes)
-            if(Node && !CaptureEditor->GetGraphPanel()->GetNodeWidgetFromGuid(Node->NodeGuid).IsValid())
-                return TEXT("error: capture node widgets unavailable; no blank image returned");
-        const FVector2D CanvasSize=CaptureEditor->GetGraphPanel()->GetTickSpaceGeometry().GetLocalSize();
-        if(CanvasSize.X<=0 || CanvasSize.Y<=0) return TEXT("error: capture canvas unavailable");
-        // Comment bubbles keep screen-space height at distant zoom levels.
-        // Whole-graph padding must therefore remain in pixels, not shrink with zoom.
-        const float OverviewInset=bWholeGraph?FMath::Min(64.f,static_cast<float>(FMath::Min(CanvasSize.X,CanvasSize.Y))*0.2f):0.f;
-        const float FitZoom=FMath::Min(1.0,FMath::Min((CanvasSize.X-2*OverviewInset)/(FrameWidth+64.0),(CanvasSize.Y-2*OverviewInset)/(FrameHeight+64.0)));
-        float RequestedZoom=FitZoom,NativeZoom=1.0f; FVector2f NativeOffset;
-        for(int32 Attempt=0;Attempt<64;++Attempt)
-        {
-            CaptureEditor->SetViewLocation(FVector2f::ZeroVector,RequestedZoom);
-            CaptureEditor->GetViewLocation(NativeOffset,NativeZoom);
-            if(NativeZoom<=FitZoom+KINDA_SMALL_NUMBER) break;
-            RequestedZoom*=0.9f;
-        }
-        if(NativeZoom<=0 || NativeZoom>FitZoom+KINDA_SMALL_NUMBER)
-            return TEXT("error: frame exceeds native zoom range; capture a smaller region");
-        const FVector2D FrameCentre((Box.MinX+Box.MaxX)/2,(Box.MinY+Box.MaxY)/2);
-        CaptureEditor->SetViewLocation(FVector2f(FrameCentre-CanvasSize/(2*NativeZoom)),NativeZoom);
+        CaptureEditor->SlatePrepass(1.0f);
         PictureRenderer.DrawWidget(PictureTarget.Get(),CaptureEditor,PictureSize,0.0f);
-        // Painting at the final zoom requests SVGs at that exact scale. WidgetRenderer
-        // batches widgets but does not update the shared vector atlas. Run the renderer's
-        // resource update with no windows, then repaint with the populated atlas/UVs.
-        FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
-        FSlateDrawBuffer& ResourceBuffer = SlateRenderer->AcquireDrawBuffer();
-        SlateRenderer->DrawWindows(ResourceBuffer);
-        SlateRenderer->ReleaseDrawBuffer(ResourceBuffer);
-        CaptureEditor->Invalidate(EInvalidateWidgetReason::Paint);
-        PictureRenderer.DrawWidget(PictureTarget.Get(),CaptureEditor,PictureSize,0.0f);
-        TArray<FColor> PicturePixels; FReadSurfaceDataFlags PictureFlags(RCM_UNorm); PictureFlags.SetLinearToGamma(false);
-        if(!PictureTarget->GameThread_GetRenderTargetResource()->ReadPixels(PicturePixels,PictureFlags) || PicturePixels.Num()!=Width*Height)
-            return TEXT("error: native capture readback failed");
-        // Slate graph render targets do not retain meaningful output alpha; export the composited RGB.
-        for(FColor& Pixel:PicturePixels) Pixel.A=255;
-        TArray64<uint8> PicturePng; FImageUtils::PNGCompressImageArray(Width,Height,PicturePixels,PicturePng);
-        FString PicturePath, PictureError;
-        if(!TurboMCPCaptureFiles::Write(PicturePng,FString::Printf(TEXT("%s_%s_native_%dx%d"),*Blueprint->GetName(),*Graph->GetName(),Width,Height),PicturePath,PictureError))
-            return TEXT("error: capture PNG could not be saved: ")+PictureError;
-        // This is a scale warning, not an OCR/readability verdict. Even a 1:1
-        // image can contain clipped or small text, so always inspect the pixels.
-        const FString Readability=NativeZoom<0.75f
-            ? TEXT("readability: reduced scale; node text may be too small to read. Use this image as an overview.")
-            : TEXT("readability: inspect the image; capture success does not verify that every label is readable.");
-        const FString NextStep=TEXT("next: use ReadTurboMCPNodeFind for an exact node ID, then Mode=node with Size=1200x800 or Mode=neighbours with Size=1. In neighbour modes Size is a hop count, not pixels.");
-        return FString::Printf(TEXT("look: capture of %s\ngraph: %s\nsize: %dx%d\nrenderer: native Slate scratch graph; zoom %.3f; independent of editor window size; no raster upscaling\nframe bounds: x %.1f to %.1f, y %.1f to %.1f\nframed: %s\n%s\n%s\n%s\nimage: %s"),*Resolved.ObjectPath,*Graph->GetName(),Width,Height,NativeZoom,Box.MinX,Box.MaxX,Box.MinY,Box.MaxY,*FrameLabel,*SelectorDefinition,*Readability,*NextStep,*PicturePath);
     }
-
-	// The graph editor, opened if it is not already.
-	UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	if (AssetEditors == nullptr)
-	{
-		return TEXT("error: the asset editor subsystem is not available, so no editor ")
-			TEXT("tab can be opened.");
-	}
-
-	AssetEditors->OpenEditorForAsset(Blueprint);
-
-	IAssetEditorInstance* EditorInstance =
-		AssetEditors->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
-	FBlueprintEditor* BlueprintEditor =
-		EditorInstance != nullptr ? static_cast<FBlueprintEditor*>(EditorInstance) : nullptr;
-
-	if (BlueprintEditor == nullptr)
-	{
-		return FString::Printf(
-			TEXT("error: %s did not open a Blueprint editor, so its graph panel ")
-			TEXT("cannot be framed. This happens for an asset whose editor is not the ")
-			TEXT("Blueprint editor."), *Resolved.ObjectPath);
-	}
-
-	TSharedPtr<SGraphEditor> GraphEditor = BlueprintEditor->OpenGraphAndBringToFront(Graph);
-	if (!GraphEditor.IsValid())
-	{
-		return FString::Printf(
-			TEXT("error: the editor opened %s but gave no graph panel for graph %s, ")
-			TEXT("so nothing could be framed."), *Resolved.ObjectPath, *Graph->GetName());
-	}
-
-	// The zoom that fits the box into the image, then the view centre.
-	const double BoxWidth = FrameWidth;
-	const double BoxHeight = FrameHeight;
-
-
-	const FVector2D Centre(
-		(Box.MinX + Box.MaxX) * 0.5,
-		(Box.MinY + Box.MaxY) * 0.5);
-
-	// THE FRAME IS SET AFTER THE PANEL HAS BEEN LAID OUT, THEN READ BACK AND CROPPED OUT
-	// OF A PICTURE OF THE REAL WINDOW.
-	//
-	// The first attempt rendered the graph editor widget on its own with
-	// `FWidgetRenderer::DrawWidget`. That produced the real editor chrome — toolbar,
-	// breadcrumb, watermark — with an EMPTY canvas, every time.
-	//
-	// The cause turned out to be two things, and both had to be fixed:
-	//
-	//  1. `OpenGraphAndBringToFront` spawns the tab, but Slate lays a new widget out on
-	//     the NEXT tick. Until then the graph panel reports a size of 0x0, so every node
-	//     is outside it and gets culled while painting. One Slate tick fixes that.
-	//  2. `DrawWidget` does `Window->SetContent(Widget)`, paints, and then restores the
-	//     widget's original parent. The panel therefore paints against geometry it did not
-	//     grow up in. `DrawWindow` on the REAL window keeps every widget in the hierarchy
-	//     it was laid out in.
-	//
-	// So: tick, then set the view, then render the real window, then cut the frame out of
-	// it using the view location and zoom that were ACTUALLY applied. The crop is exact
-	// because the panel's own transform is known, not estimated.
-	TSharedPtr<SWindow> Window =
-		FSlateApplication::IsInitialized()
-			? FSlateApplication::Get().FindWidgetWindow(GraphEditor.ToSharedRef())
-			: nullptr;
-
-	if (!Window.IsValid())
-	{
-		return FString::Printf(
-			TEXT("error: the graph editor for %s is not in an on-screen window, so it ")
-			TEXT("cannot be rendered. A graph whose tab is behind an inactive window ")
-			TEXT("has no geometry to draw with."), *Graph->GetName());
-	}
-
-	const FVector2D WindowSize = Window->GetSizeInScreen();
-	const int32 WindowWidth = FMath::RoundToInt(WindowSize.X);
-	const int32 WindowHeight = FMath::RoundToInt(WindowSize.Y);
-
-	if (WindowWidth <= 0 || WindowHeight <= 0)
-	{
-		return FString::Printf(
-			TEXT("error: the editor window reports a size of %dx%d, so there is nothing ")
-			TEXT("to render."), WindowWidth, WindowHeight);
-	}
-
-	// A new tab needs a layout pass and an activation pass, so one tick is not enough.
-	// Time and widgets only: the platform pass dispatches queued user input inside the tool call.
-	// An idle Slate skips its draw in that tick, so the window is drawn explicitly.
-	if (FSlateApplication::IsInitialized())
-	{
-		for (int32 Attempt = 0; Attempt < 8; ++Attempt)
-		{
-			FSlateApplication::Get().Tick(ESlateTickType::TimeAndWidgets);
-			FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
-			Window->SlatePrepass(1.0f);
-
-			const FVector2D GraphSize = GraphEditor->GetTickSpaceGeometry().GetAbsoluteSize();
-			if (GraphSize.X > 0.0 && GraphSize.Y > 0.0)
-			{
-				break;
-			}
-		}
-	}
-
-	// The view is moved only now, with real geometry in place, so the panel keeps the
-	// transform instead of discarding it during its first layout.
-	SGraphPanel* CapturePanel = GraphEditor->GetGraphPanel();
-	if (!CapturePanel) return TEXT("error: graph canvas is unavailable; nothing captured.");
-	const FVector2D CanvasSize = CapturePanel->GetTickSpaceGeometry().GetLocalSize();
-	if (CanvasSize.X <= 0.0 || CanvasSize.Y <= 0.0)
-		return TEXT("error: graph canvas has no usable geometry; nothing captured.");
-	// Fit the live canvas, not the requested output image. Unreal stores a top-left offset.
-	const float Zoom = FMath::Clamp(static_cast<float>(FMath::Min(
-		CanvasSize.X / (BoxWidth * FramePadding), CanvasSize.Y / (BoxHeight * FramePadding))), MinZoom, MaxZoom);
-	GraphEditor->SetViewLocation(FVector2f(Centre - CanvasSize / (2.0 * Zoom)), Zoom);
-
-	// The zoom the engine actually applied is read back, because the request and the
-	// result are not the same thing: the panel clamps the zoom to its own limits, and a
-	// panel that has not been laid out can refuse the move entirely. Reading it back means
-	// the result reports what happened rather than what was asked for.
-	FVector2f AppliedLocation = FVector2f::ZeroVector;
-	float AppliedZoom = 0.0f;
-	GraphEditor->GetViewLocation(AppliedLocation, AppliedZoom);
-	// Unreal quantizes to discrete levels. Step down until the actual level fits, never round up.
-	float ZoomRequest = Zoom;
-	for (int32 Attempt = 0; AppliedZoom > Zoom + KINDA_SMALL_NUMBER && Attempt < 64; ++Attempt)
-	{
-		ZoomRequest *= 0.9f;
-		GraphEditor->SetViewLocation(FVector2f(Centre), ZoomRequest);
-		GraphEditor->GetViewLocation(AppliedLocation, AppliedZoom);
-	}
-	if (AppliedZoom > Zoom + KINDA_SMALL_NUMBER)
-		return TEXT("error: graph exceeds the minimum canvas zoom; capture a comment box or node neighbourhood instead");
-	if (AppliedZoom > 0.0f)
-	{
-		// Zoom is quantized by Unreal; recenter using the zoom that actually survived.
-		GraphEditor->SetViewLocation(FVector2f(Centre - CanvasSize / (2.0 * AppliedZoom)), AppliedZoom);
-		GraphEditor->GetViewLocation(AppliedLocation, AppliedZoom);
-	}
-
-	// Where the graph panel sits inside the window, which is what turns a graph-space
-	// frame into a pixel rectangle.
-	FVector2D PanelOrigin = FVector2D::ZeroVector;
-	FVector2D PanelSize = WindowSize;
-	float CanvasScale = 1.0f;
-	FString GeometryNote;
-	{
-		const FGeometry PanelGeometry = CapturePanel->GetTickSpaceGeometry();
-		const FGeometry WindowGeometry = Window->GetWindowGeometryInScreen();
-
-		const FVector2D PanelScreen = PanelGeometry.GetAbsolutePosition();
-		const FVector2D WindowScreen = WindowGeometry.GetAbsolutePosition();
-		const float PanelScale = PanelGeometry.Scale;
-
-		// Render at the live window scale so cached canvas geometry matches the image.
-		CanvasScale = PanelScale > 0.0f ? PanelScale : 1.0f;
-		PanelOrigin = PanelScreen - WindowScreen;
-		PanelSize = PanelGeometry.GetAbsoluteSize();
-
-		GeometryNote = FString::Printf(
-			TEXT("\ngeometry: panel at render x %.0f y %.0f, window at x %.0f y %.0f, ")
-			TEXT("layout scale %.2f, so the panel sits at x %.0f y %.0f in the picture"),
-			PanelScreen.X, PanelScreen.Y, WindowScreen.X, WindowScreen.Y,
-			PanelScale, PanelOrigin.X, PanelOrigin.Y);
-	}
-
-	FString Out = FString::Printf(TEXT("look: capture of %s"), *Resolved.ObjectPath);
-	Out += FString::Printf(TEXT("\ngraph: %s"), *Graph->GetName());
-	Out += FString::Printf(TEXT("\nframed: %s"), *FrameLabel);
-	if (!SelectorDefinition.IsEmpty())
-	{
-		// THE SELECTOR DEFINES ITSELF IN ITS OWN OUTPUT, which is what makes the claim
-		// checkable by the caller rather than only by whoever wrote the selector.
-		Out += FString::Printf(TEXT("\n%s"), *SelectorDefinition);
-	}
-	Out += FString::Printf(TEXT("\nframe bounds: x %.0f to %.0f, y %.0f to %.0f"),
-		Box.MinX, Box.MaxX, Box.MinY, Box.MaxY);
-	Out += FString::Printf(TEXT("\nzoom: asked %.3f, applied %.3f at x %.0f y %.0f"),
-		Zoom, AppliedZoom, AppliedLocation.X, AppliedLocation.Y);
-	Out += FString::Printf(TEXT("\nsize: %dx%d"), Width, Height);
-	Out += FString::Printf(TEXT("\nwindow: %dx%d, graph panel at x %.0f y %.0f, %.0fx%.0f"),
-		WindowWidth, WindowHeight, PanelOrigin.X, PanelOrigin.Y,
-		PanelSize.X, PanelSize.Y);
-	Out += GeometryNote;
-
-	if (AppliedZoom <= 0.0f)
-	{
-		// A zoom of zero means the panel has no geometry, so nothing it draws can show
-		// the frame. Saying so beats writing a picture of an empty canvas.
-		Out += TEXT("\n; the graph panel reported no zoom, which means it had not been ");
-		Out += TEXT("laid out when the capture ran. The image may show the graph ");
-		Out += TEXT("title bar and no nodes.");
-	}
-
-	if (Targets.Num() >= ManyNodes)
-	{
-		Out += FString::Printf(
-			TEXT("\n; %d nodes were framed at once, so the image is dense. Frame one ")
-			TEXT("comment box or one node for a readable picture."), Targets.Num());
-	}
-
-	// A PANEL WITH NO GEOMETRY CANNOT BE FRAMED, SO THE ENGINE'S OWN SCREENSHOT IS USED
-	// INSTEAD AND THE RESULT SAYS SO.
-	//
-	// This is the honest branch, not a silent one. The spec is emphatic that a framing
-	// which cannot be done is an error rather than a quiet fallback to the whole graph,
-	// and it is: the caption below names the fallback, the tool reports that it framed
-	// the editor window rather than the graph, and the two are never confused.
-	//
-	// What makes it necessary: a graph tab that has just been opened reports a panel size
-	// of 0x0 until the editor's layout pass has run, and a Slate tick plus an explicit
-	// prepass did not change that. Rendering the real window and cropping to the computed
-	// frame needs that geometry, so with none there is nothing to crop.
-	const bool bCanFrame = AppliedZoom > 0.0f && PanelSize.X > 0.0 && PanelSize.Y > 0.0;
-
-	FString ImagePath;
-	FString RenderError;
-
-	if (!bCanFrame)
-	{
-		// The engine's own tool, called rather than reimplemented, exactly as its own
-		// doc comment asks for editor UI. An empty ref means the active editor window.
-		FToolsetImage Shot = USlateInspectorToolset::Screenshot(FString());
-
-		if (Shot.Data.IsEmpty())
-		{
-			RenderError = TEXT("the graph panel had no geometry to frame with, and the ")
-				TEXT("engine's screenshot returned nothing either");
-		}
-		else
-		{
-			TArray<uint8> PngBytes;
-			if (!FBase64::Decode(Shot.Data, PngBytes) || PngBytes.Num() == 0)
-			{
-				RenderError = TEXT("the engine's screenshot returned data that is not ")
-					TEXT("valid base64");
-			}
-			else
-			{
-				const FString SafeGraph = Graph->GetName().Replace(TEXT(" "), TEXT("_"));
-				if (TurboMCPCaptureFiles::Write(PngBytes,
-					FString::Printf(TEXT("%s_%s_window"), *Blueprint->GetName(), *SafeGraph), ImagePath, RenderError))
-				{
-					// What was framed, stated plainly so the caller is not misled into
-					// thinking this is a picture of the graph alone.
-					Out += FString::Printf(
-						TEXT("\nframed: the whole editor window, NOT the graph, because ")
-						TEXT("the graph panel reported %s")
-						TEXT(" geometry and the frame could not be cut out of it"),
-						PanelSize.IsZero() ? TEXT("no") : TEXT("unusable"));
-					Out += FString::Printf(TEXT("\nimage: %s"), *ImagePath);
-					Out += FString::Printf(TEXT("\nmime: %s"),
-						Shot.MimeType.IsEmpty() ? TEXT("unknown") : *Shot.MimeType);
-					Out += TEXT("\n; this is a picture of the editor window, taken with ");
-					Out += TEXT("the engine's own Slate screenshot, because the graph ");
-					Out += TEXT("panel had no geometry to frame. The image is NOT the ");
-					Out += TEXT("frame that was asked for. Open the graph's tab, let the ");
-					Out += TEXT("editor settle, and call again for a framed picture.");
-
-					if (Targets.Num() >= ManyNodes)
-					{
-						Out += FString::Printf(
-							TEXT("\n; %d nodes would have been framed at once, so even a ")
-							TEXT("framed picture would have been dense."), Targets.Num());
-					}
-
-					return Out;
-				}
-			}
-		}
-	}
-
-	// The framed path: render the real window at its own size and cut the frame out.
-	UTextureRenderTarget2D* RenderTarget = nullptr;
-
-	if (bCanFrame)
-	{
-		RenderTarget = FWidgetRenderer::CreateTargetFor(
-			FVector2D(WindowWidth, WindowHeight), TF_Bilinear, /*bUseGammaCorrection=*/true);
-	}
-
-	if (!bCanFrame)
-	{
-		// RenderError already explains the failure above.
-	}
-	else if (RenderTarget == nullptr)
-	{
-		RenderError = TEXT("could not create a render target");
-	}
-	else
-	{
-        // Slate's shader applies display gamma; PNG readback must not encode it twice.
-        RenderTarget->InitCustomFormat(WindowWidth,WindowHeight,PF_B8G8R8A8,true);
-        RenderTarget->UpdateResourceImmediate(true);
-		FWidgetRenderer* Renderer = new FWidgetRenderer(/*bUseGammaCorrection=*/true);
-
-		FHittestGrid HitTestGrid;
-		Renderer->DrawWindow(RenderTarget, HitTestGrid, Window.ToSharedRef(),
-			/*Scale=*/Window->GetWindowGeometryInScreen().Scale, FVector2D(WindowWidth, WindowHeight),
-			/*DeltaTime=*/0.0f, /*bDeferRenderTargetUpdate=*/false);
-
-		TArray<FColor> WindowPixels;
-		FReadSurfaceDataFlags ReadFlags(RCM_UNorm, CubeFace_MAX);
-		ReadFlags.SetLinearToGamma(false);
-
-		if (!RenderTarget->GameThread_GetRenderTargetResource()->ReadPixels(
-				WindowPixels, ReadFlags) || WindowPixels.Num() != WindowWidth * WindowHeight)
-		{
-			RenderError = FString::Printf(
-				TEXT("the window render read back %d pixel(s) for a %dx%d window"),
-				WindowPixels.Num(), WindowWidth, WindowHeight);
-		}
-		else if (bDebugWindow)
-		{
-			// No cropping at all: the whole window, scaled to the size asked for. Every
-			// widget keeps its true relative position, so this picture is the reference
-			// the crop is measured against.
-			TArray<FColor> Pixels;
-			Pixels.Reserve(Width * Height);
-			for (int32 Y = 0; Y < Height; ++Y)
-			{
-				const int32 SourceY = (Y * WindowHeight) / Height;
-				for (int32 X = 0; X < Width; ++X)
-				{
-					const int32 SourceX = (X * WindowWidth) / Width;
-					FColor Pixel = WindowPixels[SourceY * WindowWidth + SourceX];
-					Pixel.A = 255;
-					Pixels.Add(Pixel);
-				}
-			}
-
-			TArray64<uint8> PngData;
-			FImageUtils::PNGCompressImageArray(Width, Height, Pixels, PngData);
-
-			if (PngData.Num() == 0)
-			{
-				RenderError = TEXT("could not compress the image to PNG");
-			}
-			else
-			{
-				TurboMCPCaptureFiles::Write(PngData,
-					FString::Printf(TEXT("%s_%s_debug-window_%dx%d"), *Blueprint->GetName(), *Graph->GetName(), Width, Height),
-					ImagePath, RenderError);
-			}
-		}
-		else
-		{
-			// WHERE THE FRAME LANDS IN THE PICTURE.
-			//
-			// A graph point maps to the panel like this: screen = (graph - viewCentre) *
-			// zoom * canvasScale + panelOrigin. The panel's own origin inside the window is known, so
-			// the frame's rectangle in window pixels follows from the view location and
-			// zoom that were ACTUALLY applied, not the ones asked for.
-
-			auto ToWindowX = [&](double GraphX)
-			{
-				return PanelOrigin.X + (GraphX - AppliedLocation.X) * AppliedZoom * CanvasScale;
-			};
-			auto ToWindowY = [&](double GraphY)
-			{
-				return PanelOrigin.Y + (GraphY - AppliedLocation.Y) * AppliedZoom * CanvasScale;
-			};
-
-			const double FrameLeft = ToWindowX(Box.MinX);
-			const double FrameRight = ToWindowX(Box.MaxX);
-			const double FrameTop = ToWindowY(Box.MinY);
-			const double FrameBottom = ToWindowY(Box.MaxY);
-
-			// Clipped to the picture, because a frame that runs off the window simply is
-			// not there to cut out. The result says how much was lost rather than
-			// reframing or padding, which would be a silent lie about what was captured.
-			const int32 CropLeft = FMath::Clamp(FMath::FloorToInt(FrameLeft), 0, WindowWidth - 1);
-			const int32 CropRight = FMath::Clamp(FMath::CeilToInt(FrameRight), CropLeft + 1, WindowWidth);
-			const int32 CropTop = FMath::Clamp(FMath::FloorToInt(FrameTop), 0, WindowHeight - 1);
-			const int32 CropBottom = FMath::Clamp(FMath::CeilToInt(FrameBottom), CropTop + 1, WindowHeight);
-
-			const int32 CropWidth = CropRight - CropLeft;
-			const int32 CropHeight = CropBottom - CropTop;
-
-			const int32 LostLeft = FMath::Max(0, FMath::FloorToInt(-FrameLeft));
-			const int32 LostTop = FMath::Max(0, FMath::FloorToInt(-FrameTop));
-			const int32 LostRight = FMath::Max(0, FMath::CeilToInt(FrameRight - WindowWidth));
-			const int32 LostBottom = FMath::Max(0, FMath::CeilToInt(FrameBottom - WindowHeight));
-
-			Out += FString::Printf(
-				TEXT("\ncropped: x %d to %d, y %d to %d in the window, so %.0fx%.0f pixels"),
-				CropLeft, CropRight, CropTop, CropBottom,
-				FrameRight - FrameLeft, FrameBottom - FrameTop);
-
-			if (LostLeft + LostTop + LostRight + LostBottom > 0)
-			{
-				Out += FString::Printf(
-					TEXT("\n; the frame runs outside the window and was clipped: %d px off ")
-					TEXT("the left, %d off the top, %d off the right, %d off the bottom. ")
-					TEXT("Maximise the editor window or frame something smaller."),
-					LostLeft, LostTop, LostRight, LostBottom);
-			}
-
-			// Native crop size by default; explicit dimensions letterbox without enlargement.
-			if (Size.TrimStartAndEnd().IsEmpty()) { Width = CropWidth; Height = CropHeight; }
-			const double Scale = FMath::Min(1.0, FMath::Min(double(Width)/CropWidth, double(Height)/CropHeight));
-			const int32 DrawW = FMath::Max(1, FMath::FloorToInt(CropWidth*Scale));
-			const int32 DrawH = FMath::Max(1, FMath::FloorToInt(CropHeight*Scale));
-			const int32 PadX = (Width-DrawW)/2, PadY = (Height-DrawH)/2;
-			TArray<FColor> Pixels; Pixels.Init(FColor(32,32,32,255), Width*Height);
-			for (int32 Y=0; Y<DrawH; ++Y)
-				for (int32 X=0; X<DrawW; ++X)
-				{
-					FColor Pixel = WindowPixels[(CropTop+(Y*CropHeight)/DrawH)*WindowWidth + CropLeft+(X*CropWidth)/DrawW];
-					Pixel.A=255; Pixels[(Y+PadY)*Width+X+PadX]=Pixel;
-				}
-			Out += FString::Printf(TEXT("\noutput: %dx%d; aspect preserved, no upscaling. Use comment or node capture for readable detail."), Width, Height);
-
-			TArray64<uint8> PngData;
-			FImageUtils::PNGCompressImageArray(Width, Height, Pixels, PngData);
-
-			if (PngData.Num() == 0)
-			{
-				RenderError = TEXT("could not compress the image to PNG");
-			}
-			else
-			{
-				// The name says what was framed, so a folder of captures is readable
-				// without opening them.
-				const FString SafeGraph = Graph->GetName().Replace(TEXT(" "), TEXT("_"));
-				// The mode label is computed separately. Written inline as
-				// `*WantedMode.IsEmpty() ? a : b`, the `*` binds to the bool and the
-				// compiler reports dereferencing a bool, which is a confusing message
-				// for a precedence mistake.
-				const FString ModeLabel = WantedMode.IsEmpty()
-					? FString(TEXT("graph")) : WantedMode;
-				TurboMCPCaptureFiles::Write(PngData,
-					FString::Printf(TEXT("%s_%s_%s_%dx%d"), *Blueprint->GetName(), *SafeGraph, *ModeLabel, Width, Height),
-					ImagePath, RenderError);
-			}
-		}
-
-		delete Renderer;
-	}
-	// *** A FAILED RENDER RETURNS THE ERROR KERNEL AND NOTHING ELSE. This branch used to do
-	// `Out += Printf("\nerror: %s", ...)` and then `return Out`, so the answer BEGAN WITH THE `look:`
-	// BANNER and a caller testing for the `error:` prefix saw a success - the same failure :358 had,
-	// and the rule at :234-235 and :547 says every refusal begins `error:` and carries no banner. ***
-	if (!RenderError.IsEmpty())
-	{
-		return FString::Printf(TEXT("error: %s"), *RenderError);
-	}
-
-	Out += FString::Printf(TEXT("\nimage: %s"), *ImagePath);
-	Out += TEXT("\n; the graph widget is rendered directly rather than grabbing ");
-	Out += TEXT("the screen, so the image is exactly the size asked for and ");
-	Out += TEXT("preserves the crop aspect ratio.");
-
-	return Out;
+    for(UEdGraphNode* Node:CaptureCopy.Graph->Nodes)
+        if(Node && !CaptureEditor->GetGraphPanel()->GetNodeWidgetFromGuid(Node->NodeGuid).IsValid())
+            return TEXT("error: capture node widgets unavailable; no blank image returned");
+    const FVector2D CanvasSize=CaptureEditor->GetGraphPanel()->GetTickSpaceGeometry().GetLocalSize();
+    if(CanvasSize.X<=0 || CanvasSize.Y<=0) return TEXT("error: capture canvas unavailable");
+    // Comment bubbles keep screen-space height at distant zoom levels.
+    // Whole-graph padding must therefore remain in pixels, not shrink with zoom.
+    const float OverviewInset=bWholeGraph?FMath::Min(64.f,static_cast<float>(FMath::Min(CanvasSize.X,CanvasSize.Y))*0.2f):0.f;
+    const float FitZoom=FMath::Min(1.0,FMath::Min((CanvasSize.X-2*OverviewInset)/(FrameWidth+64.0),(CanvasSize.Y-2*OverviewInset)/(FrameHeight+64.0)));
+    float RequestedZoom=FitZoom,NativeZoom=1.0f; FVector2f NativeOffset;
+    for(int32 Attempt=0;Attempt<64;++Attempt)
+    {
+        CaptureEditor->SetViewLocation(FVector2f::ZeroVector,RequestedZoom);
+        CaptureEditor->GetViewLocation(NativeOffset,NativeZoom);
+        if(NativeZoom<=FitZoom+KINDA_SMALL_NUMBER) break;
+        RequestedZoom*=0.9f;
+    }
+    if(NativeZoom<=0 || NativeZoom>FitZoom+KINDA_SMALL_NUMBER)
+        return TEXT("error: frame exceeds native zoom range; capture a smaller region");
+    const FVector2D FrameCentre((Box.MinX+Box.MaxX)/2,(Box.MinY+Box.MaxY)/2);
+    CaptureEditor->SetViewLocation(FVector2f(FrameCentre-CanvasSize/(2*NativeZoom)),NativeZoom);
+    PictureRenderer.DrawWidget(PictureTarget.Get(),CaptureEditor,PictureSize,0.0f);
+    // Painting at the final zoom requests SVGs at that exact scale. WidgetRenderer
+    // batches widgets but does not update the shared vector atlas. Run the renderer's
+    // resource update with no windows, then repaint with the populated atlas/UVs.
+    FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
+    FSlateDrawBuffer& ResourceBuffer = SlateRenderer->AcquireDrawBuffer();
+    SlateRenderer->DrawWindows(ResourceBuffer);
+    SlateRenderer->ReleaseDrawBuffer(ResourceBuffer);
+    CaptureEditor->Invalidate(EInvalidateWidgetReason::Paint);
+    PictureRenderer.DrawWidget(PictureTarget.Get(),CaptureEditor,PictureSize,0.0f);
+    TArray<FColor> PicturePixels; FReadSurfaceDataFlags PictureFlags(RCM_UNorm); PictureFlags.SetLinearToGamma(false);
+    if(!PictureTarget->GameThread_GetRenderTargetResource()->ReadPixels(PicturePixels,PictureFlags) || PicturePixels.Num()!=Width*Height)
+        return TEXT("error: native capture readback failed");
+    // Slate graph render targets do not retain meaningful output alpha; export the composited RGB.
+    for(FColor& Pixel:PicturePixels) Pixel.A=255;
+    TArray64<uint8> PicturePng; FImageUtils::PNGCompressImageArray(Width,Height,PicturePixels,PicturePng);
+    FString PicturePath, PictureError;
+    if(!TurboMCPCaptureFiles::Write(PicturePng,FString::Printf(TEXT("%s_%s_native_%dx%d"),*Blueprint->GetName(),*Graph->GetName(),Width,Height),PicturePath,PictureError))
+        return TEXT("error: capture PNG could not be saved: ")+PictureError;
+    // This is a scale warning, not an OCR/readability verdict. Even a 1:1
+    // image can contain clipped or small text, so always inspect the pixels.
+    const FString Readability=NativeZoom<0.75f
+        ? TEXT("readability: reduced scale; node text may be too small to read. Use this image as an overview.")
+        : TEXT("readability: inspect the image; capture success does not verify that every label is readable.");
+    const FString NextStep=TEXT("next: use ReadTurboMCPNodeFind for an exact node ID, then Mode=node with Size=1200x800 or Mode=neighbours with Size=1. In neighbour modes Size is a hop count, not pixels.");
+    return FString::Printf(TEXT("look: capture of %s\ngraph: %s\nsize: %dx%d\nrenderer: native Slate scratch graph; zoom %.3f; independent of editor window size; no raster upscaling\nframe bounds: x %.1f to %.1f, y %.1f to %.1f\nframed: %s\n%s\n%s\n%s\nimage: %s"),*Resolved.ObjectPath,*Graph->GetName(),Width,Height,NativeZoom,Box.MinX,Box.MaxX,Box.MinY,Box.MaxY,*FrameLabel,*SelectorDefinition,*Readability,*NextStep,*PicturePath);
 }

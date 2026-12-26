@@ -26,12 +26,14 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPScopedTidyTest,
     "TurboMCP.Graph.ScopedTidy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/ScopedTidy_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("ScopedTidy"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -154,13 +156,12 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("MainPath uses the shared ambiguity text: ") + IdError, IdError.Contains(Ambiguous));
         TestFalse(TEXT("NodeIds refuses a key that names no node"), PlanIds({TEXT("fedcba9")}, FString(), FString(), IdError));
         TestTrue(TEXT("NodeIds uses the shared no-node text: ") + IdError, IdError.Contains(TEXT("names no node")));
-        // A unique bare key meets no identity refusal in any parameter.
+        // A unique bare key gives an accepted plan in each parameter.
         auto ExpectResolved = [&](const TCHAR* What, const TArray<FString>& NodeIds, const FString& MainPath, const FString& WrapAfter)
         {
             FString Error;
-            PlanIds(NodeIds, MainPath, WrapAfter, Error);
-            TestFalse(FString::Printf(TEXT("%s accepts a unique bare key: %s"), What, *Error), Error.Contains(TEXT("names no node"))
-                || Error.Contains(TEXT(" is ambiguous: ")) || Error.Contains(TEXT("is not a node ID")));
+            const bool bAccepted = PlanIds(NodeIds, MainPath, WrapAfter, Error);
+            TestTrue(FString::Printf(TEXT("%s accepts a unique bare key: %s"), What, *Error), bAccepted && Error.IsEmpty());
         };
         ExpectResolved(TEXT("NodeIds"), {TEXT("abcdef1")}, FString(), FString());
         ExpectResolved(TEXT("WrapAfter"), {}, FString(), TEXT("abcdef1"));
@@ -228,6 +229,7 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
     Result->FindPinChecked(UEdGraphSchema_K2::PN_Execute)->BreakAllPinLinks();
     Previous->MakeLinkTo(Result->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
     TestEqual(TEXT("Seven-node function fixture"), Function->Nodes.Num(), 7);
+    const FIntPoint ResultPosition(Result->NodePosX, Result->NodePosY);
     const FString FunctionEdit = UTurboMCPEditToolset::EditTurboMCPGraphTidy(BP->GetPathName(), Function->GetName(), false, SelectedCalls);
     AddInfo(FunctionEdit);
     TestTrue(TEXT("Five-node selected chain is placed locally"), FunctionEdit.StartsWith(TEXT("changed:")));
@@ -238,7 +240,7 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Function calls return near fixed lane"), FMath::Abs(Call->NodePosY) < 500);
         LastX = Call->NodePosX;
     }
-    TestEqual(TEXT("Function result remains fixed"), Result->NodePosX, 2500);
+    TestEqual(TEXT("Function result remains fixed"), FIntPoint(Result->NodePosX, Result->NodePosY), ResultPosition);
     AddInfo(TEXT("Function capture: ") + UTurboMCPLookToolset::LookTurboMCPCapture(BP->GetPathName(), Function->GetName(), TEXT("graph"), TEXT(""), TEXT("2048x512")));
     // Whole-graph control: the selected-boundary repair must not change the
     // existing ability to organize a small function when every node can move.
@@ -296,6 +298,9 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
     Graph->AddNode(TargetBox, false, false); TargetBox->CreateNewGuid();
     TargetBox->NodePosX = 2360; TargetBox->NodePosY = 0;
     TargetBox->NodeWidth = 400; TargetBox->NodeHeight = 350; TargetBox->NodeComment = TEXT("Existing handler");
+    const FString LanePreview = UTurboMCPPreviewToolset::PreviewTurboMCPGraphTidy(BP->GetPathName(), Graph->GetName(), false, LaneIds);
+    AddInfo(LanePreview);
+    TestTrue(TEXT("The plan states the source of its geometry"), LanePreview.Contains(TEXT("every node has a Slate-measured size; no estimate was used")));
     const FString LaneEdit = UTurboMCPEditToolset::EditTurboMCPGraphTidy(BP->GetPathName(), Graph->GetName(), false, LaneIds);
     AddInfo(LaneEdit);
     TestTrue(TEXT("Four-node lane moves beside boxed consumer"), LaneEdit.StartsWith(TEXT("changed:")));
@@ -306,9 +311,9 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Box-target lane remains local"), FMath::Abs(Node->NodePosY - BoxedCall->NodePosY) < 500);
         LastX = Node->NodePosX;
     }
-    TestEqual(TEXT("Boxed consumer stays fixed"), BoxedCall->NodePosX, 2400);
-    TestEqual(TEXT("Target comment stays fixed"), TargetBox->NodePosX, 2360);
-    TestEqual(TEXT("Target comment is not resized"), TargetBox->NodeWidth, 400);
+    TestEqual(TEXT("Boxed consumer stays fixed"), FIntPoint(BoxedCall->NodePosX, BoxedCall->NodePosY), FIntPoint(2400, 80));
+    TestEqual(TEXT("Target comment stays fixed"), FIntPoint(TargetBox->NodePosX, TargetBox->NodePosY), FIntPoint(2360, 0));
+    TestEqual(TEXT("Target comment is not resized"), FIntPoint(TargetBox->NodeWidth, TargetBox->NodeHeight), FIntPoint(400, 350));
     AddInfo(TEXT("Boxed-target capture: ") + UTurboMCPLookToolset::LookTurboMCPCapture(BP->GetPathName(), Graph->GetName(), TEXT("graph"), TEXT(""), TEXT("2048x512")));
     Graph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("DenseReports"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
     FBlueprintEditorUtils::AddUbergraphPage(BP, Graph);
@@ -376,6 +381,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGroupMovementTest,
     "TurboMCP.Graph.GroupMovement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPGroupMovementTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/GroupMove_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("GroupMove"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -482,6 +488,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBackwardReviewTest,
     "TurboMCP.Graph.BackwardReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBackwardReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/BackwardReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BackwardReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -643,6 +650,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPositionsReviewTest,
     "TurboMCP.Graph.PositionsReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPositionsReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PositionsReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("PositionsReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -700,6 +708,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPKnotsReviewTest,
     "TurboMCP.Graph.KnotsReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPKnotsReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/KnotsReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("KnotsReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -725,8 +734,10 @@ bool FTurboMCPKnotsReviewTest::RunTest(const FString& Parameters)
     const FString Asset = BP->GetPathName();
     FTurboMCPGraphKnots::FPlan Plan; FString Error;
     TestTrue(TEXT("Plan fanout routing"), FTurboMCPGraphKnots::Plan(Asset, Graph->GetName(), Plan, Error));
-    AddInfo(FTurboMCPGraphKnots::RenderPreview(Plan));
+    const FString Preview = FTurboMCPGraphKnots::RenderPreview(Plan);
+    AddInfo(Preview);
     TestEqual(TEXT("Plan both crossing wires"), Plan.AcceptedIndices.Num(), 2);
+    TestTrue(TEXT("The first and the last count are the number of knots"), Preview.Contains(TEXT("would place 1 knot(s) for 2 wire(s)")) && Preview.Contains(TEXT("the edit would place 1 knot(s)")));
     TestFalse(TEXT("Preview stays clean"), Package->IsDirty());
     TestEqual(TEXT("Preview preserves original links"), Output->LinkedTo.Num(), 2);
     const FString Edit = UTurboMCPEditToolset::EditTurboMCPGraphKnots(Asset, Graph->GetName()); AddInfo(Edit);

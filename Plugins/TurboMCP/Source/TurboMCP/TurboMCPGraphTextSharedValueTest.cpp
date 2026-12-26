@@ -11,6 +11,7 @@
 
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -54,47 +55,6 @@ namespace
 		UPackage* Package = nullptr;
 		UBlueprint* Blueprint = nullptr;
 		TArray<UEdGraph*> Graphs;
-	};
-
-	struct FScopedFixtureCleanup
-	{
-		explicit FScopedFixtureCleanup(FFixture& InFixture) : Fixture(InFixture) {}
-
-		~FScopedFixtureCleanup()
-		{
-			auto Retire = [](UObject* Object)
-			{
-				if (Object != nullptr && !Object->IsRooted())
-				{
-					Object->MarkAsGarbage();
-				}
-			};
-			for (UEdGraph* Graph : Fixture.Graphs)
-			{
-				if (Graph == nullptr)
-				{
-					continue;
-				}
-				for (UEdGraphNode* Node : Graph->Nodes)
-				{
-					Retire(Node);
-				}
-				Retire(Graph);
-			}
-			if (Fixture.Blueprint != nullptr)
-			{
-				Retire(Fixture.Blueprint->GeneratedClass.Get());
-				Retire(Fixture.Blueprint->SkeletonGeneratedClass.Get());
-				Retire(Fixture.Blueprint);
-			}
-			if (Fixture.Package != nullptr)
-			{
-				Fixture.Package->SetDirtyFlag(false);
-				Retire(Fixture.Package);
-			}
-		}
-
-		FFixture& Fixture;
 	};
 
 	bool BuildBlueprint(FFixture& OutFixture, const TCHAR* InPurpose)
@@ -237,7 +197,7 @@ namespace
 
 	UK2Node_CallFunction* AddBuildString(UEdGraph* InGraph)
 	{
-		// Pinned 5.8 has BuildString_Double (DisplayName "Build String (Float)").
+		// Unreal 5.9 has BuildString_Double (DisplayName "Build String (Float)").
 		// There is no BuildString_Float symbol in this engine source.
 		return AddCall(InGraph,
 			UKismetStringLibrary::StaticClass()->FindFunctionByName(TEXT("BuildString_Double")));
@@ -380,8 +340,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPGraphTextSharedValueTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	FFixture Fixture;
-	FScopedFixtureCleanup Cleanup(Fixture);
 	if (!BuildBlueprint(Fixture, TEXT("Main")))
 	{
 		AddError(TEXT("could not create the transient Blueprint fixture"));
