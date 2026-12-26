@@ -25,6 +25,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Internationalization/Text.h"
 
 // DEC19 X-154 and FT-178: a class default or designer widget write refuses unknown struct fields,
 // refuses the whole call on one bad value, and reads each stored value back.
@@ -134,6 +135,18 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
         NameCase.StartsWith(TEXT("unchanged:")) && NameCase.Contains(TEXT("Only the letter case differs")));
     TestEqual(TEXT("The undo history has no new step"), GEditor->Trans->GetQueueLength(), UndoSteps);
     TestTrue(TEXT("The name keeps its letter case"), Label->GetFont().TypefaceFontName.ToString().Equals(Typeface, ESearchCase::CaseSensitive));
+
+    // The engine makes a random key for a text from another package. The same request again must keep the stored key.
+    const FString CopiedText = TEXT("NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Greeting\", \"Hello\")");
+    const FString TextEdit = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Text=") + CopiedText});
+    TestTrue(TEXT("A copied text is written, and the answer tells about its key: ") + TextEdit,
+        TextEdit.StartsWith(TEXT("edited:")) && TextEdit.Contains(TEXT("matches_request: yes")) && TextEdit.Contains(TEXT("the engine replaces the key of a text")));
+    const FString StoredKey = FTextInspector::GetKey(Label->GetText()).Get(FString());
+    TestTrue(TEXT("The engine made a key"), !StoredKey.IsEmpty() && StoredKey != TEXT("Greeting"));
+    const FString TextAgain = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Text=") + CopiedText});
+    TestTrue(TEXT("The same text again is unchanged: ") + TextAgain, TextAgain.StartsWith(TEXT("unchanged:")) && TextAgain.Contains(TEXT("the engine replaces the key of a text")));
+    TestEqual(TEXT("The stored key stays"), FTextInspector::GetKey(Label->GetText()).Get(FString()), StoredKey);
+
     const FString WidgetWrongShape = UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("RenderTransform=(Sacle=(X=2,Y=2))")});
     TestTrue(TEXT("Unknown widget struct field refuses"), WidgetWrongShape.StartsWith(TEXT("refused:")) && WidgetWrongShape.Contains(TEXT("Sacle")) && WidgetWrongShape.Contains(TEXT("Scale")));
     TestTrue(TEXT("Widget tree structure refuses"), UTurboMCPEditToolset::EditTurboMCPPropertyValues(Asset, TEXT("Label"), {TEXT("Slot=None")}).StartsWith(TEXT("refused:")));
