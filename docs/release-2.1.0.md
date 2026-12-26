@@ -42,7 +42,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 | Struct creation and struct field edits with `category=` | The category text replaces the type of the field. | Yes, see [the repair steps](#repair-struct-fields-that-200-edited-with-category). |
 | Struct field edits | An undo does not restore the compiled fields when the first change sets a default. | Compile the struct and compare its fields. |
 | Struct creation, then an editor undo | The undo removes the field data and keeps the asset. The next read can stop the editor. | Delete such a struct and create it again. |
-| Blueprint creation or duplication, or a compile, then the undo of an AI host | The asset stays incomplete, and the next garbage collection can stop the editor. After a compile, the undo can remove the placed actors of the Blueprint from the level. | Delete an incomplete asset and create it again. Look for missing actors before you save the level. |
+| Creation or duplication of an asset, then a reject in the undo queue of the AI Assistant of UE 5.9 (a developer option, off by default) | The reject destroys the new objects and can leave an incomplete asset in memory. A later read or garbage collection can stop the editor. | Delete an incomplete asset and create it again. |
 | DataTable row edits | A field that the request does not name can change. A bad value can write a default. | Compare the edited rows with source control. |
 | DataTable row edits in a composite table | The answer is `written`, but the engine discards the change. | Make the edit in the parent table. |
 | Save without thumbnail | The save of a level writes a `.uasset` file beside the `.umap` file. The `.umap` file keeps the old content, and the editor closes without a save prompt. | Look for a `.uasset` file beside a `.umap` file with the same name. Make the lost level changes again. |
@@ -86,7 +86,8 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - These tools leave no undo step: StructNew, EnumAdd, BlueprintCreate, FunctionLibraryCreate, AssetDuplicate and BlueprintReparent.
 - A failed edit undoes itself and compares the result with the state before the edit. The answer starts with `unchanged` only when the two states are equal. In all other cases it starts with `partial`.
 - After an undo or a redo of FunctionAdd or FunctionRename, each call keeps the correct function. No compile is necessary first.
-- An AI host can record the edits for its own undo, for example the AI Assistant of UE 5.9. This undo does not remove an asset that BlueprintCreate, FunctionLibraryCreate, AssetDuplicate, StructNew or EnumAdd made. Delete the asset yourself.
+- An AI host can record the edits for its own undo, for example the AI Assistant of UE 5.9 with its undo queue (a developer option, off by default). This undo keeps an asset that BlueprintCreate, FunctionLibraryCreate, AssetDuplicate, StructNew or EnumAdd made. Delete the asset yourself. This was tested with a simulated host, not with the AI Assistant.
+- The undo of such a host can be incomplete for StructFields, FunctionAdd and FunctionRename. Check the defaults of the structs that contain the edited struct, and the calls of the function.
 - `EditTurboMCPCompile` and BlueprintReparent leave no record for the undo of a host.
 - The delete of a loaded Blueprint first releases the node menu entries that can block the delete.
 
