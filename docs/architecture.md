@@ -371,7 +371,7 @@ A tool MUST NOT leave such a record for one of these objects:
 
 - a Blueprint with its class, new or duplicated
 - the editor data of a struct
-- the compiled data of a class, that is, each full compile
+- the actors that a full compile replaces in a level: the undo removes them, and their originals no longer exist
 
 Refuse in a foreign transaction. In the undo capture of a host, set `GUndo` to null with a `TGuardValue` around the creation or the compile.
 `FScopedTransaction::Cancel` is not sufficient there, because the capture transaction stays open and keeps the record.
