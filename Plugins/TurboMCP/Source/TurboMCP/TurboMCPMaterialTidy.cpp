@@ -616,13 +616,7 @@ FString FTurboMCPMaterialTidy::Apply(const FPlan& InPlan)
 		FString(), /*bInIncludeInstanceOverrides=*/false, ReadAfter, ReadError);
 	if (bReadBack)
 	{
-		for (const UMaterialExpression* Expression : ReadAfter.Expressions)
-		{
-			if (Expression != nullptr)
-			{
-				KeysAfter.Add(FTurboMCPMaterial::KeyOf(Expression));
-			}
-		}
+		KeysAfter = FTurboMCPMaterial::KeysOf(ReadAfter);
 	}
 
 	// A SET COMPARISON IN BOTH DIRECTIONS, so an ADDED expression and a REMOVED one are both caught. One
