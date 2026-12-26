@@ -13,7 +13,8 @@ for toolset, prefix in ((PREVIEW_TOOLSET, "Preview"), (EDIT_TOOLSET, "Edit")):
         assert "save" in text.lower() and "required" in text.lower(), tool
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
 for name in ("TurboMCP.Struct.Quality", "TurboMCP.Struct.FieldTypes", "TurboMCP.Struct.UndoLayout",
-             "TurboMCP.Struct.RollbackDependents", "TurboMCP.Struct.StoredValues"):
+             "TurboMCP.Struct.RollbackDependents", "TurboMCP.Struct.OuterTables", "TurboMCP.Struct.StoredValues",
+             "TurboMCP.Struct.LongTextToName"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
     support["parse_run_tests_report"](raw, name)
