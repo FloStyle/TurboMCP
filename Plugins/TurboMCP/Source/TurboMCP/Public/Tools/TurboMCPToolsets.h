@@ -841,7 +841,7 @@ public:
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
-     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a loaded child Blueprint uses is refused.
+     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a member of a loaded child Blueprint has is refused.
      * @param Inputs Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
@@ -1624,7 +1624,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * @param Asset Required Blueprint path or unique name, for example /Game/BP_Menu.
      * @param GraphName Required exact source graph name from the reader.
      * @param NodeIds Required selected reader node IDs. Entry/event/result, latent calls, local captures, macros and unsupported boundary pins refuse. Include all contents of a selected comment.
-     * @param MemberName Required unused valid function name, for example FormatLabel. A name that a loaded child Blueprint uses is refused.
+     * @param MemberName Required unused valid function name, for example FormatLabel. A name that a member of a loaded child Blueprint has is refused.
      * @param MemberKind Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -1815,7 +1815,7 @@ public:
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
-     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a loaded child Blueprint uses is refused.
+     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a member of a loaded child Blueprint has is refused.
      * @param Inputs Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
@@ -2092,7 +2092,7 @@ public:
      * Refreshes graph/designer references handled by Unreal, including bindings, animation names and navigation. Arbitrary string lookups and external assets are not verified. Structural refresh may affect loaded dependent Blueprints. No full compile or save is requested; inspect and compile before saving.
      * @param Asset Required Widget Blueprint path or unique name; prefer /Game/UI/WBP_Menu.
      * @param Widget Required existing designer object name from ReadTurboMCPWidgetTree, not display text or a PIE instance path. Matching ignores case.
-     * @param NewName Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. The name of a C++ BindWidget property is accepted when the widget has the class of the property. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton. A name that a loaded child Blueprint uses is refused.
+     * @param NewName Required unused identifier: 1 to 100 letters, digits or underscores, starting with a letter or underscore. Whitespace is trimmed; other invalid characters and member/name collisions refuse. The name of a C++ BindWidget property is accepted when the widget has the class of the property. Same name is a no-op; case-only renames are not supported. Example: PurchaseButton. A name that a member of a loaded child Blueprint has is refused.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetRename(const FString& Asset, const FString& Widget, const FString& NewName);
@@ -2141,7 +2141,7 @@ public:
 	 * Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function.
 	 * Requires an idle editor outside PIE. Reports lost caller links as partial changes; does not automatically roll them back.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
-	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names, and names that a loaded child Blueprint uses, are refused; whitespace is trimmed.
+	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names, and names that a member of a loaded child Blueprint has, are refused; whitespace is trimmed.
 	 * @param Inputs Optional comma-separated Name: Type declarations, for example Score: int, Enabled: bool. Empty/default creates no inputs. Names must be unique across inputs/outputs. Types: bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable class/struct/enum paths; array<T>, set<T>, map<K,V>; object/class/softobject/softclass/interface<ClassPath>. No nested containers; set elements/map keys must be hashable.
 	 * @param Outputs Optional comma-separated Name: Type declarations, for example Result: float. Empty/default creates no outputs. Uses the same type syntax and name rules as Inputs; no parameter default-value syntax is supported here.
 	 */
@@ -2720,7 +2720,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
      * @param Asset Required Blueprint path or unique name, for example /Game/BP_Menu.
      * @param GraphName Required exact source graph name from the reader.
      * @param NodeIds Required selected reader node IDs. Entry/event/result, latent calls, local captures, macros and unsupported boundary pins refuse. Include all contents of a selected comment.
-     * @param MemberName Required unused valid function name, for example FormatLabel. A name that a loaded child Blueprint uses is refused.
+     * @param MemberName Required unused valid function name, for example FormatLabel. A name that a member of a loaded child Blueprint has is refused.
      * @param MemberKind Required function. Macro extraction is not supported. Pure selections retain consumer-driven evaluation; execution selections require one incoming execution boundary and at most one continuation.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
