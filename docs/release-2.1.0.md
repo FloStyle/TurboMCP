@@ -127,7 +127,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 
 - The struct preview refuses a list that removes the last field.
 - After a type change, the preview and the edit of struct fields name each loaded asset that loses a stored value. They also name the packages that were not read.
-- One undo of a struct field edit also restores the defaults that other structs store. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit.
+- One undo of a struct field edit also restores the defaults that other structs store. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit. An undo after a redo does not restore the rows of a DataTable, because the engine records these rows one time only.
 - A struct edit that only moves a field to its present place answers `unchanged`.
 - A String or Text field cannot become a Name while a loaded asset has more than 896 characters in it. The refusal names each asset. Look for such texts in unloaded assets and in Make Struct nodes before the edit.
 - After a struct edit, do not save a loaded DataTable that holds this struct in an instanced struct cell. Reload the table from disk. This is a limit of the engine.
