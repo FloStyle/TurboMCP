@@ -183,6 +183,18 @@ bool FTurboMCPUndoChildNameTest::RunTest(const FString& Parameters)
 	const FString Added = FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float"));
 	TestTrue(TEXT("A free name is added, and the answer gives the limit of the check: ") + Added,
 		Added.StartsWith(TEXT("changed: ")) && Added.Contains(TEXT("Child Blueprints that are not loaded were not checked")));
+
+	// A Blueprint that implements an interface is a child of it, also before its next compile.
+	UBlueprint* const Interface = Fixture.NewBlueprint(UInterface::StaticClass(), TEXT("BPI_Name"), BPTYPE_Interface);
+	if (!Interface) return false;
+	FTools::EditTurboMCPFunctionAdd(Interface->GetPathName(), TEXT("Notify"));
+	FKismetEditorUtilities::CompileBlueprint(Interface);
+	const FString Implemented = FTools::EditTurboMCPInterfaceAdd(Child->GetPathName(), Interface->GetPathName());
+	TestTrue(TEXT("The child implements the interface: ") + Implemented, Implemented.StartsWith(TEXT("edited")));
+	const FString InInterface = FTools::EditTurboMCPFunctionAdd(Interface->GetPathName(), TEXT("Health"));
+	TestTrue(TEXT("A function of the interface with the name of a member is refused: ") + InInterface,
+		InInterface.StartsWith(TEXT("unchanged: ")) && InInterface.Contains(TEXT("child conflict: Health in ") + Child->GetPathName()));
+	TestTrue(TEXT("The child keeps its variable"), FBlueprintEditorUtils::FindNewVariableIndex(Child, TEXT("Health")) != INDEX_NONE);
 	return !HasAnyErrors();
 }
 

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 class UBlueprint;
+class UClass;
 
 /**
  * Names that a new member of a Blueprint cannot have, because a child Blueprint has them.
@@ -40,6 +41,12 @@ struct FTurboMCPChildNames
 
 	/** The complete refusal for `FindChanged`, or an empty text when `Cause` changes no member. */
 	static FString ChangeRefusal(const UBlueprint& Parent, const TSet<FName>& Names, ECause Cause);
+
+	/**
+	 * True when `Blueprint` or a parent of it implements `Interface`. The skeleton class does not have the interfaces of its
+	 * Blueprint, and the generated class has them only after a compile, so this function reads the declarations.
+	 */
+	static bool Implements(const UBlueprint& Blueprint, const UClass* Interface);
 
 	/** The limit of the check, for the answer of an edit that adds a member. */
 	static const TCHAR* Limit();
