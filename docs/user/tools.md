@@ -469,7 +469,7 @@ The undo of `EditTurboMCPStructFields` also restores the values that other struc
 
 The engine does not convert a struct in an instanced struct cell of a loaded data table. After the edit, do not save such a table. Reload it from disk. The preview of a type change names it.
 
-Unreal stops the editor when a stored String or Text of 1024 or more characters becomes a Name. `PreviewTurboMCPStructFields` and `EditTurboMCPStructFields` refuse such a type change when a loaded asset has a text of more than 896 characters in the field, and name the asset. They do not read an asset that is not loaded. That asset converts its values when it loads, so look for long texts in it before the edit. They also do not read node pins. The engine keeps the literal of a Make Struct pin and converts it when the Blueprint runs.
+Unreal stops the editor when a stored String or Text of 1024 or more characters becomes a Name. `PreviewTurboMCPStructFields` and `EditTurboMCPStructFields` refuse such a type change when a loaded asset has a text of more than 896 characters in the field, or a value that they cannot read. The refusal names the asset. They do not read an asset that is not loaded. That asset converts its values when it loads, so look for long texts in it before the edit. They also do not read node pins. The engine keeps the literal of a Make Struct pin and converts it when the Blueprint runs.
 
 ### Node IDs and member names
 
