@@ -159,11 +159,15 @@ class FixtureIsolationToolset(unreal.ToolsetDefinition):
         released = [p.get_name() for p in packages]
         if packages:
             unreal.EditorLoadingAndSavingUtils.unload_packages(packages)
-        left = [path for path in released
-                if unreal.find_object(None, path + "." + path.rsplit("/", 1)[-1]) is not None]
-        if left:
-            raise RuntimeError("fixture assets stay loaded: " + ", ".join(left))
-        return {"released": ",".join(released)}
+        # The editor can keep a data asset in use, for example an enum. Only a Blueprint is compiled.
+        kept = {path: unreal.find_object(None, path + "." + path.rsplit("/", 1)[-1]) for path in released}
+        blueprints = [path for path, asset in kept.items() if isinstance(asset, unreal.Blueprint)]
+        if blueprints:
+            raise RuntimeError("fixture Blueprints stay loaded: " + ", ".join(blueprints))
+        return {
+            "released": ",".join(path for path, asset in kept.items() if asset is None),
+            "kept": ",".join(path for path, asset in kept.items() if asset is not None),
+        }
 
 
 _registration = Registration([FixtureIsolationToolset])
