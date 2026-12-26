@@ -62,6 +62,20 @@ namespace
         Failures.Add(Field.Name + TEXT(" (requested default was rejected)"));
         return false;
     }
+    /** Sets each option that the field names. @return false when the engine refused the default; the reason is in `OutFailures`. */
+    bool ApplyFieldOptions(UUserDefinedStruct* Struct, const FGuid& Guid, const FTurboMCPStruct::FField& Field, TArray<FString>& OutFailures)
+    {
+        const bool bDefaultApplied = Field.Default.IsEmpty() || ApplyFieldDefault(Struct, Guid, Field, OutFailures);
+        if (!Field.Tooltip.IsEmpty())
+        {
+            FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Field.Tooltip);
+        }
+        if (!Field.Category.IsEmpty())
+        {
+            FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Field.Category);
+        }
+        return bDefaultApplied;
+    }
     // The `Category` member of a field description is its pin type. The display category is metadata, as in C++.
     FString FieldCategory(const UUserDefinedStruct* Struct, const FGuid& Guid)
     {
@@ -279,41 +293,6 @@ namespace
 		return In.TrimStartAndEnd();
 	}
 
-	/**
-	 * Split on a separator, ignoring separators nested inside brackets.
-	 *
-	 * A `Map<String, Int>` carries a comma at depth 1, and splitting there would turn one field into two broken
-	 * ones. Depth is counted rather than pattern-matched, so any nesting works. This is the same rule
-	 * `TurboMCPVarsAdd.cpp:31-56` applies to the same class of input, restated here rather than shared, because the
-	 * original sits in an anonymous namespace and cannot be reached from this file.
-	 */
-	void SplitTopLevel(const FString& In, TCHAR InSeparator, TArray<FString>& Out)
-	{
-		Out.Reset();
-		int32 Depth = 0;
-		int32 Start = 0;
-		for (int32 Index = 0; Index < In.Len(); ++Index)
-		{
-			const TCHAR Character = In[Index];
-			if (Character == TEXT('<') || Character == TEXT('(')
-				|| Character == TEXT('[') || Character == TEXT('{'))
-			{
-				++Depth;
-			}
-			else if (Character == TEXT('>') || Character == TEXT(')')
-				|| Character == TEXT(']') || Character == TEXT('}'))
-			{
-				--Depth;
-			}
-			else if (Character == InSeparator && Depth == 0)
-			{
-				Out.Add(In.Mid(Start, Index - Start));
-				Start = Index + 1;
-			}
-		}
-		Out.Add(In.Mid(Start));
-	}
-
 	/** True when the string is usable as a display name for a struct field. */
 	bool IsValidFieldName(const FString& InName, FString& OutWhy)
 	{
@@ -487,7 +466,7 @@ namespace
 	void SplitItemsWithOptions(const FString& In, TArray<FString>& Out)
 	{
 		TArray<FString> Parts;
-		SplitTopLevel(In, TEXT(','), Parts);
+		FTurboMCPTypeParser::SplitTopLevel(In, TEXT(','), Parts);
 
 		Out.Reset();
 		for (const FString& Raw : Parts)
@@ -694,7 +673,7 @@ bool FTurboMCPStruct::ParseFields(const FString& InFields, TArray<FField>& OutFi
 		// The type is everything up to the first option. The options are named, so one can never be mistaken for
 		// part of the type, and an unknown one is refused rather than silently made part of the type text.
 		TArray<FString> Segments;
-		SplitTopLevel(Rest, TEXT(','), Segments);
+		FTurboMCPTypeParser::SplitTopLevel(Rest, TEXT(','), Segments);
 		// No type text contains '=', so a first segment with one is an option and the declaration names no type.
 		const bool bNamesType = !Segments[0].Contains(TEXT("="));
 		Field.TypeText = bNamesType ? Trim(Segments[0]) : FString();
@@ -1043,18 +1022,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 			continue;
 		}
 
-		if (!Field.Default.IsEmpty())
-		{
-			ApplyFieldDefault(Struct, Guid, Field, OptionFailures);
-		}
-		if (!Field.Tooltip.IsEmpty())
-		{
-			FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Field.Tooltip);
-		}
-		if (!Field.Category.IsEmpty())
-		{
-			FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Field.Category);
-		}
+		ApplyFieldOptions(Struct, Guid, Field, OptionFailures);
 	}
 
 	// The struct is compiled so its properties exist: every reader, `R-TYPE-FIND` included, sees the fields only
@@ -1147,6 +1115,14 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 	OutPlan.ObjectPath = Struct->GetPathName();
 	ReadFields(Struct, OutPlan.CurrentFields);
+	auto HasField = [&OutPlan](const FString& Name)
+	{
+		return OutPlan.CurrentFields.ContainsByPredicate([&Name](const FField& Existing) { return Existing.Name == Name; });
+	};
+	auto FieldNames = [&OutPlan]()
+	{
+		return FString::JoinBy(OutPlan.CurrentFields, TEXT(", "), [](const FField& Field) { return Field.Name; });
+	};
 
 	// The changes, split on top-level commas WITH EACH `key=value` OPTION ATTACHED TO THE CHANGE IT
 	// BELONGS TO. Each change is `Name: Type` for an add or a change, `remove:Name` to remove, or
@@ -1182,7 +1158,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		{
 			// The field name is the tail, up to any option.
 			TArray<FString> Segments;
-			SplitTopLevel(Tail, TEXT(','), Segments);
+			FTurboMCPTypeParser::SplitTopLevel(Tail, TEXT(','), Segments);
 			const FString FieldName = Trim(Segments.Num() > 0 ? Segments[0] : FString());
 			if (FieldName.IsEmpty())
 			{
@@ -1233,7 +1209,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		else if (HeadLower == TEXT("move"))
 		{
 			TArray<FString> Segments;
-			SplitTopLevel(Tail, TEXT(','), Segments);
+			FTurboMCPTypeParser::SplitTopLevel(Tail, TEXT(','), Segments);
 			Change.Field.Name = Trim(Segments.Num() > 0 ? Segments[0] : FString());
 			if (Change.Field.Name.IsEmpty())
 			{
@@ -1307,12 +1283,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 			// An ADD when the name is new, a CHANGE when it is not. The caller writes one syntax for both, and which
 			// one it is follows from the struct rather than from the caller's guess - which is also what makes the
 			// preview and the edit agree about it.
-			const bool bExists = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Change](const FField& Existing)
-				{
-					return Existing.Name == Change.Field.Name;
-				});
-			Change.Op = bExists ? EFieldOp::Change : EFieldOp::Add;
+			Change.Op = HasField(Change.Field.Name) ? EFieldOp::Change : EFieldOp::Add;
 		}
 
 		OutPlan.Changes.Add(MoveTemp(Change));
@@ -1371,37 +1342,22 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 		if (Change.Op != EFieldOp::Add)
 		{
-			const bool bExistsNow = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Name](const FField& Existing)
-				{
-					return Existing.Name == Name;
-				});
-			if (!bExistsNow)
+			if (!HasField(Name))
 			{
 				// A target that is not there is refused BY NAME rather than skipped, because skipping it would make
 				// the edit differ from the preview that authorised it (`D-45`).
-				TArray<FString> Real;
-				for (const FField& Existing : OutPlan.CurrentFields)
-				{
-					Real.Add(Existing.Name);
-				}
 				OutError = FString::Printf(
 					TEXT("'%s' is not a field of %s, so it cannot be %s. The fields it has are: %s."),
 					*Name, *OutPlan.ObjectPath,
 					Change.Op == EFieldOp::Remove ? TEXT("removed")
 						: (Change.Op == EFieldOp::Reorder ? TEXT("moved") : TEXT("changed")),
-					*FString::Join(Real, TEXT(", ")));
+					*FieldNames());
 				return false;
 			}
 		}
 		else
 		{
-			const bool bExistsNow = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Name](const FField& Existing)
-				{
-					return Existing.Name == Name;
-				});
-			if (bExistsNow)
+			if (HasField(Name))
 			{
 				OutError = FString::Printf(
 					TEXT("'%s' is already a field of %s, so it cannot be added. Use its name with a new ")
@@ -1418,22 +1374,12 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 					TEXT("'%s' cannot be moved relative to itself."), *Name);
 				return false;
 			}
-			const bool bAnchorExists = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Change](const FField& Existing)
-				{
-					return Existing.Name == Change.Anchor;
-				});
-			if (!bAnchorExists)
+			if (!HasField(Change.Anchor))
 			{
-				TArray<FString> Real;
-				for (const FField& Existing : OutPlan.CurrentFields)
-				{
-					Real.Add(Existing.Name);
-				}
 				OutError = FString::Printf(
 					TEXT("'%s' is not a field of %s, so it cannot be the place '%s' is moved to. The ")
 					TEXT("fields it has are: %s."),
-					*Change.Anchor, *OutPlan.ObjectPath, *Name, *FString::Join(Real, TEXT(", ")));
+					*Change.Anchor, *OutPlan.ObjectPath, *Name, *FieldNames());
 				return false;
 			}
 			if (RemovedEarlier.Contains(Change.Anchor))
@@ -1725,18 +1671,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			const FGuid Guid = GuidOfField(Struct, Name);
 			if (Guid.IsValid())
 			{
-				if (!Change.Field.Default.IsEmpty())
-				{
-					if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
-				}
-				if (!Change.Field.Tooltip.IsEmpty())
-				{
-					FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Change.Field.Tooltip);
-				}
-				if (!Change.Field.Category.IsEmpty())
-				{
-					FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Change.Field.Category);
-				}
+				if (!ApplyFieldOptions(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 			}
 			continue;
 		}
@@ -1777,18 +1712,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			}
 			++Changed;
 
-			if (!Change.Field.Default.IsEmpty())
-			{
-				if (!ApplyFieldDefault(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
-			}
-			if (!Change.Field.Tooltip.IsEmpty())
-			{
-				FStructureEditorUtils::ChangeVariableTooltip(Struct, Guid, Change.Field.Tooltip);
-			}
-			if (!Change.Field.Category.IsEmpty())
-			{
-				FStructureEditorUtils::SetMetaData(Struct, Guid, FBlueprintMetadata::MD_FunctionCategory, Change.Field.Category);
-			}
+			if (!ApplyFieldOptions(Struct, Guid, Change.Field, Vanished)) { ++RejectedDefaults; }
 			break;
 		}
 		case EFieldOp::Reorder:

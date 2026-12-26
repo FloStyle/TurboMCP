@@ -821,16 +821,10 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 
 	// Each row with new values is written once, in place when it exists. Each row that existed and ends absent is removed once.
 	TArray<FString> Failures;
-	int32 Removed = 0;
 	for (const FSequenceRow& Row : Sequence)
 	{
 		if (Row.bExists || !Row.bExistedBefore) continue;
-		if (FDataTableEditorUtils::RemoveRow(Table, Row.Name)
-            && !Table->GetRowMap().Contains(Row.Name))
-		{
-			++Removed;
-		}
-        else
+        if (!FDataTableEditorUtils::RemoveRow(Table, Row.Name) || Table->GetRowMap().Contains(Row.Name))
         {
             Failures.Add(FString::Printf(TEXT("row '%s' could not be removed"), *Row.Spelling));
             break;
@@ -839,14 +833,12 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 
 	// A composite table rebuilds its rows only when a parent table broadcasts a change. The row
 	// editor sends this pre/post pair around a value write, so a direct struct copy must send it too.
-	const bool bNotifyRowData = RowsToWrite > 0;
-	if (bNotifyRowData)
+	if (RowsToWrite > 0)
 	{
 		FDataTableEditorUtils::BroadcastPreChange(Table, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
 	}
 
 	// Stop at the first mutation failure; the common failure path undoes this batch.
-	int32 Written = 0;
 	for (const FSequenceRow& Kept : Sequence)
 	{
         if (!Kept.bWrites) continue;
@@ -879,10 +871,9 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         }
         // Use reflected assignment, never memcpy, for strings, arrays and objects.
         Struct->CopyScriptStruct(Row, Kept.Values->GetStructMemory());
-		++Written;
 	}
 
-	if (bNotifyRowData)
+	if (RowsToWrite > 0)
 	{
 		// One named row keeps the per-row callback narrow. Several rows use one table-wide call,
 		// so the composite rebuild count does not grow with the row count.
@@ -939,7 +930,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	OutReport = FString::Printf(
 		TEXT("written: %d row(s) set, %d removed; the table had %d row(s) and now has %d")
 		TEXT("\nread back from the table:%s"),
-		Written, Removed, RowsBefore, Table->GetRowMap().Num(), *ReadBack);
+		RowsToWrite, RowsToRemove, RowsBefore, Table->GetRowMap().Num(), *ReadBack);
 
 	// A failure undoes the whole request, so the report of the partial write is not in the answer.
 	Failures.Append(VerificationFailures);

@@ -31,65 +31,6 @@
 
 namespace
 {
-	/**
-	 * Splits on a separator, ignoring separators nested inside `<>` or `()`.
-	 *
-	 * This is the whole reason the splitter is not `ParseIntoArray`: a `Map<String, Int>`
-	 * carries a comma at depth 1, and splitting there would turn one variable into two
-	 * broken ones. Depth is counted rather than pattern-matched, so any nesting works.
-	 */
-	void SplitTopLevel(const FString& In, TCHAR InSeparator, TArray<FString>& Out)
-	{
-		Out.Reset();
-		int32 Depth = 0;
-		int32 Start = 0;
-		for (int32 Index = 0; Index < In.Len(); ++Index)
-		{
-			const TCHAR Character = In[Index];
-			if (Character == TEXT('<') || Character == TEXT('(')
-				|| Character == TEXT('[') || Character == TEXT('{'))
-			{
-				++Depth;
-			}
-			else if (Character == TEXT('>') || Character == TEXT(')')
-				|| Character == TEXT(']') || Character == TEXT('}'))
-			{
-				--Depth;
-			}
-			else if (Character == InSeparator && Depth == 0)
-			{
-				Out.Add(In.Mid(Start, Index - Start));
-				Start = Index + 1;
-			}
-		}
-		Out.Add(In.Mid(Start));
-	}
-
-	/** True when every bracket in the string is balanced and none closes early. */
-	bool BracketsBalance(const FString& In, FString& OutWhy)
-	{
-		int32 Depth = 0;
-		for (const TCHAR Character : In)
-		{
-			if (Character == TEXT('<')) { ++Depth; }
-			else if (Character == TEXT('>'))
-			{
-				--Depth;
-				if (Depth < 0)
-				{
-					OutWhy = TEXT("a '>' closes before any '<' opens");
-					return false;
-				}
-			}
-		}
-		if (Depth != 0)
-		{
-			OutWhy = FString::Printf(TEXT("%d '<' is never closed"), Depth);
-			return false;
-		}
-		return true;
-	}
-
 	FString Trim(const FString& In)
 	{
 		return In.TrimStartAndEnd();
@@ -356,7 +297,7 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 	// are separated by spaces at depth 0, so a type with a space in it must be inside
 	// brackets, which is what `<...>` is for.
 	TArray<FString> Items;
-	SplitTopLevel(InVariables, TEXT(','), Items);
+	FTurboMCPTypeParser::SplitTopLevel(InVariables, TEXT(','), Items);
 
 	TSet<FName> Seen;
 	for (const FString& RawItem : Items)
@@ -428,7 +369,7 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 		// The fields, split on spaces at depth 0. The first token is the type; the rest are
 		// `key=value` pairs.
 		TArray<FString> Tokens;
-		SplitTopLevel(Trim(Rest), TEXT(' '), Tokens);
+		FTurboMCPTypeParser::SplitTopLevel(Trim(Rest), TEXT(' '), Tokens);
 
 		bool bTypeSeen = false;
 		TSet<FString> SeenOptions;
@@ -532,7 +473,7 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 		// here, where the message can name the variable, rather than producing a truncated
 		// type that silently means something else.
 		FString Why;
-		if (!BracketsBalance(Variable.TypeText, Why))
+		if (!FTurboMCPTypeParser::BracketsBalance(Variable.TypeText, Why))
 		{
 			OutError = FString::Printf(
 				TEXT("'%s' has an unbalanced type '%s': %s."),
@@ -562,7 +503,7 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 			Variable.Container = FVar::EContainer::Map;
 			const FString Inner = Inside(TEXT("map<"));
 			TArray<FString> Halves;
-			SplitTopLevel(Inner, TEXT(','), Halves);
+			FTurboMCPTypeParser::SplitTopLevel(Inner, TEXT(','), Halves);
 			if (Halves.Num() != 2)
 			{
 				OutError = FString::Printf(
