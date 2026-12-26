@@ -285,7 +285,6 @@ bool TurboMCPCaptureSelector::Resolve(
 	FString& OutWhy)
 {
 	OutSelection = FSelection();
-	OutSelection.Mode = InMode;
 	OutWhy.Empty();
 
 	if (InGraph == nullptr)
@@ -554,7 +553,6 @@ bool TurboMCPCaptureSelector::Resolve(
 			return false;
 		}
 
-		OutSelection.TargetBox = Seed;
 		const int32 NodeCount = OutSelection.Targets.Num();
 		OutSelection.FrameLabel = FString::Printf(
 			TEXT("comment box %d plus the %d box(es) it links to within %d hop(s), %d box(es) and %d node(s)"),
