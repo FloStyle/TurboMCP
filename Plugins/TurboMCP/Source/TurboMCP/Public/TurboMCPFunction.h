@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "TurboMCPFunctionDependencyScan.h"
 
 class UBlueprint;
 
@@ -64,7 +65,9 @@ public:
 
 	/**
 	 * Removes a function and reports what was freed. Refuses before the change when a child Blueprint overrides the
-	 * function, and when uses exist and `bInAcceptCallers` is false.
+	 * function, and when uses exist and `bInAcceptCallers` is false. Above `InLimit` packages that refer to the Blueprint,
+	 * the search for uses is not complete, and only `bInAcceptCallers` permits the removal.
 	 */
-	static FString Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers = false);
+	static FString Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers = false,
+		int32 InLimit = FTurboMCPFunctionPackageScan::MaxCandidates);
 };
