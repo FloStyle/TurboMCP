@@ -7,7 +7,10 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Engine/DataTable.h"
+#include "Internationalization/StringTableRegistry.h"
+#include "Internationalization/Text.h"
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPDataTableRows.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPValueFixture.h"
 #include "UObject/Package.h"
@@ -138,6 +141,101 @@ bool FTurboMCPDataTableLetterCaseTest::RunTest(const FString& Parameters)
     Fixture.Edit(TEXT("New = Tag=\"DEFAULTTAG\""));
     const FTurboMCPValueRow* New = Fixture.Find(TEXT("New"));
     TestTrue(TEXT("A new row gets the requested spelling"), New && New->Tag.ToString().Equals(TEXT("DEFAULTTAG"), ESearchCase::CaseSensitive));
+    return !HasAnyErrors();
+}
+
+// G1 finding 1: the engine makes a random key for some texts, so the edit must write the values that the plan imported.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableLocalizedTextTest,
+    "TurboMCP.DataTable.LocalizedText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPDataTableLocalizedTextTest::RunTest(const FString& Parameters)
+{
+    // The engine keeps each key in a transient package, so this package has a saved path. It is never saved.
+    UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DataTableText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+    UDataTable* Table = NewObject<UDataTable>(Package, TEXT("TextRows"), RF_Public | RF_Standalone | RF_Transactional);
+    Table->RowStruct = FTurboMCPTextRow::StaticStruct();
+    const FName StringTable(TEXT("TurboMCPTextRowTest"));
+    FStringTableRegistry::Get().Internal_NewLocTable(StringTable, FTextKey(TEXT("TurboMCPTextRowTest")));
+    FStringTableRegistry::Get().Internal_SetLocTableEntry(StringTable, FTextKey(TEXT("Shield")), TEXT("Shield"));
+    ON_SCOPE_EXIT
+    {
+        FStringTableRegistry::Get().UnregisterStringTable(StringTable);
+        Table->ClearFlags(RF_Public | RF_Standalone);
+        Table->MarkAsGarbage();
+        Package->SetDirtyFlag(false);
+        Package->MarkAsGarbage();
+    };
+    const FString Asset = Table->GetPathName();
+    auto Edit = [&](const FString& Row) { return UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, {Row}); };
+    auto Find = [&](const TCHAR* Name) { return Table->FindRow<FTurboMCPTextRow>(Name, TEXT("text"), false); };
+    auto KeyOf = [](const FText& Text) { return FTextInspector::GetKey(Text).Get(FString()); };
+    const TCHAR* const NewKeyNote = TEXT("the engine replaces the key of a text");
+
+    // A text that the caller copied from another package, and a text without a key: the engine makes a new key.
+    for (const TCHAR* Request : {TEXT("Copied = Title=NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Sword\", \"Sword\")"), TEXT("NoKey = Title=NSLOCTEXT(\"Items\", \"\", \"Sword\")"),
+        TEXT("Lists = Lines=(NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Sword\", \"Sword\")), Labels=((A, NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Sword\", \"Sword\"))), Extra=(NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Sword\", \"Sword\"))")})
+    {
+        const FString Name = FString(Request).Left(FString(Request).Find(TEXT(" =")));
+        const FString Written = Edit(Request);
+        if (!TestTrue(Name + TEXT(": the edit writes: ") + Written, Written.StartsWith(TEXT("written: 1 row(s) set")))) continue;
+        TestTrue(Name + TEXT(": the answer tells about the new key"), Written.Contains(NewKeyNote));
+        const FTurboMCPTextRow* Row = Find(*Name);
+        if (!TestNotNull(Name + TEXT(": the row exists"), Row)) continue;
+        const bool bLists = Name == TEXT("Lists");
+        if (bLists && !TestTrue(TEXT("Lists: the containers have the texts"), Row->Lines.Num() == 1 && Row->Labels.Contains(TEXT("A")) && Row->Extra.IsSet())) continue;
+        const FText& Text = bLists ? Row->Lines[0] : Row->Title;
+        TestEqual(Name + TEXT(": the source is stored"), Text.ToString(), FString(TEXT("Sword")));
+        TestTrue(Name + TEXT(": the namespace is stored"), FTextInspector::GetNamespace(Text).Get(FString()).StartsWith(TEXT("Items")));
+        const FString Key = KeyOf(Text);
+        const FString LabelKey = bLists ? KeyOf(Row->Labels.FindChecked(TEXT("A"))) : FString();
+        const FString ExtraKey = bLists ? KeyOf(Row->Extra.GetValue()) : FString();
+        TestTrue(Name + TEXT(": the engine made a key"), !Key.IsEmpty() && Key != TEXT("Sword"));
+
+        // The same request again must not replace the key, because the translations belong to the key.
+        const FString Again = Edit(Request);
+        TestTrue(Name + TEXT(": the same request writes nothing: ") + Again, Again.StartsWith(TEXT("unchanged:")) && Again.Contains(NewKeyNote));
+        Row = Find(*Name);
+        TestTrue(Name + TEXT(": the key stays"), Row && KeyOf(bLists ? Row->Lines[0] : Row->Title) == Key
+            && (!bLists || (KeyOf(Row->Labels.FindChecked(TEXT("A"))) == LabelKey && Row->Extra.IsSet() && KeyOf(Row->Extra.GetValue()) == ExtraKey)));
+    }
+    // Another source string is a change, and one undo gives the old text back.
+    const FString OldKey = Find(TEXT("Copied")) ? KeyOf(Find(TEXT("Copied"))->Title) : FString();
+    const FString Changed = Edit(TEXT("Copied = Title=NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Sword\", \"Long sword\")"));
+    TestTrue(TEXT("Another source string is written: ") + Changed, Changed.StartsWith(TEXT("written: 1 row(s) set")));
+    TestTrue(TEXT("The new source string is stored"), Find(TEXT("Copied")) && Find(TEXT("Copied"))->Title.ToString() == TEXT("Long sword"));
+    TestTrue(TEXT("The undo runs"), GEditor->UndoTransaction());
+    TestTrue(TEXT("One undo restores the text and its key"), Find(TEXT("Copied")) && Find(TEXT("Copied"))->Title.ToString() == TEXT("Sword")
+        && KeyOf(Find(TEXT("Copied"))->Title) == OldKey);
+
+    // The engine keeps the namespace and the key of a text without a package ID, and the reference to a string table.
+    const FString Kept = Edit(TEXT("Kept = Title=NSLOCTEXT(\"Items\", \"Sword\", \"Sword\")"));
+    TestTrue(TEXT("A text with its own key is written: ") + Kept, Kept.StartsWith(TEXT("written: 1 row(s) set")) && !Kept.Contains(NewKeyNote));
+    TestTrue(TEXT("The namespace and the key are kept"), Find(TEXT("Kept")) && KeyOf(Find(TEXT("Kept"))->Title) == TEXT("Sword")
+        && FTextInspector::GetNamespace(Find(TEXT("Kept"))->Title).Get(FString()) == TEXT("Items"));
+    TestTrue(TEXT("Another key is a change"), Edit(TEXT("Kept = Title=NSLOCTEXT(\"Items\", \"Blade\", \"Sword\")")).StartsWith(TEXT("written: 1 row(s) set")));
+    TestTrue(TEXT("The new key is stored"), Find(TEXT("Kept")) && KeyOf(Find(TEXT("Kept"))->Title) == TEXT("Blade"));
+    const FString Reference = Edit(TEXT("Reference = Title=LOCTABLE(\"TurboMCPTextRowTest\", \"Shield\")"));
+    TestTrue(TEXT("A string table text is written: ") + Reference, Reference.StartsWith(TEXT("written: 1 row(s) set")) && !Reference.Contains(NewKeyNote));
+    TestTrue(TEXT("The string table reference is stored"), Find(TEXT("Reference")) && Find(TEXT("Reference"))->Title.IsFromStringTable());
+
+    // A row that changed after the plan is still refused: only the key of a text, an unnamed field and a named field.
+    using namespace FTurboMCPDataTableRows;
+    for (int32 Case = 0; Case < 3; ++Case)
+    {
+        TArray<FRowOp> Ops;
+        FPlan Planned;
+        if (!TestTrue(TEXT("Stale: the plan is accepted"), Parse({TEXT("Copied = Title=NSLOCTEXT(\"Items [0123456789ABCDEF]\", \"Bow\", \"Bow\")")}, Ops).IsEmpty()
+            && Plan(Table, Ops, Planned).IsEmpty() && Planned.bAcceptable())) return false;
+        FTurboMCPTextRow* Row = Find(TEXT("Copied"));
+        if (!TestNotNull(TEXT("Stale: the row exists"), Row)) return false;
+        if (Case == 0) Row->Title = FText::ChangeKey(FTextKey(TEXT("Items")), FTextKey(TEXT("OtherKey")), FText(Row->Title));
+        else if (Case == 1) ++Row->Count;
+        else Row->Title = FText::FromString(TEXT("Other"));
+        const FString Before = Table->GetTableAsString();
+        FString Report;
+        const FString Error = Apply(Table, Planned, Report);
+        TestTrue(FString::Printf(TEXT("Stale case %d is refused: "), Case) + Error, Error.StartsWith(TEXT("unchanged: the table changed after planning")));
+        TestEqual(TEXT("Stale: the table keeps its rows"), Table->GetTableAsString(), Before);
+    }
     return !HasAnyErrors();
 }
 

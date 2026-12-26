@@ -24,9 +24,32 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPRollback.h"
 
 namespace FTurboMCPDataTableRows
 {
+struct FSequenceRow
+{
+	FName Name;
+	/** The spelling of the first operation that named the row. */
+	FString Spelling;
+	bool bExistedBefore = false;
+	bool bExists = false;
+	/** True when a removal ran on the row, so its values from before the call are gone. */
+	bool bRemoved = false;
+	/** Set at apply time: true when the row is new or its final values differ from the table. */
+	bool bWrites = false;
+	/** The complete row values after the operations so far. Null until a set names the row, and after a removal. */
+	TUniquePtr<FStructOnScope> Values;
+	/** The table row that `Values` starts from, with its export text. Null for a row that starts from the struct defaults. */
+	TUniquePtr<FStructOnScope> Base;
+	FString BaseText;
+	/** The export text of `Values`. */
+	FString Text;
+	/** The fields that a set named since the row was last added. */
+	TArray<const FProperty*> Named;
+};
+
 namespace
 {
 	/** The engine's own port flags for a copy, which is what the data table editor's paste path uses. */
@@ -276,25 +299,19 @@ namespace
 		return Out;
 	}
 
-	/** One named row while the operations run in order. */
-	struct FSequenceRow
+	/** True when the table still has what the plan of this row started from. */
+	bool IsCurrent(const UDataTable* Table, const UScriptStruct* Struct, const FSequenceRow& Row)
 	{
-		FName Name;
-		/** The spelling of the first operation that named the row. */
-		FString Spelling;
-		bool bExistedBefore = false;
-		bool bExists = false;
-		/** True when a removal ran on the row, so its values from before the call are gone. */
-		bool bRemoved = false;
-		/** Set at apply time: true when the row is new or its final values differ from the table. */
-		bool bWrites = false;
-		/** The complete row values after the operations so far. Null until a set names the row, and after a removal. */
-		TUniquePtr<FStructOnScope> Values;
-		/** Set at apply time: the export text of `Values`. */
-		FString Text;
-		/** The fields that a set named since the row was last added. */
-		TArray<const FProperty*> Named;
-	};
+		const uint8* Current = Table->GetRowMap().FindRef(Row.Name);
+		if ((Current != nullptr) != Row.bExistedBefore) return false;
+		if (Row.Values && Row.Values->GetStruct() != Struct) return false;
+		if (!Row.Base) return true;
+		const uint8* Base = Row.Base->GetStructMemory();
+		// The text finds a change of letter case or of a text key. The comparison finds a change that the text rounds.
+		// A row with a NaN is not equal to itself, so only its text decides.
+		return WholeRowText(Struct, Current, const_cast<UDataTable*>(Table)).Equals(Row.BaseText, ESearchCase::CaseSensitive)
+			&& (Struct->CompareScriptStruct(Current, Base, PPF_None) || !Struct->CompareScriptStruct(Base, Base, PPF_None));
+	}
 
 	/** How the row ends. A kept row without a removal gives `Changed`, even when its text is the same. */
 	ERowFinal EndOf(const FSequenceRow& Row)
@@ -306,10 +323,10 @@ namespace
 
 	/**
 	 * Runs the operations in order on copies of the rows. Writes nothing to the table. The field names must be internal
-	 * names. `Skip` marks refused operations and can be null. `OutChanges` and `OutNotes` can be null.
+	 * names. `Skip` marks refused operations.
 	 */
-	void Simulate(UDataTable* Table, const UScriptStruct* Struct, const TArray<FRowOp>& Ops, const TBitArray<>* Skip,
-		TArray<FSequenceRow>& OutRows, TArray<FString>& OutRefusals, TArray<FFieldChange>* OutChanges, TArray<FString>* OutNotes)
+	void Simulate(UDataTable* Table, const UScriptStruct* Struct, const TArray<FRowOp>& Ops, const TBitArray<>& Skip,
+		TArray<FSequenceRow>& OutRows, TArray<FString>& OutRefusals, TArray<FFieldChange>& OutChanges, TArray<FString>& OutNotes)
 	{
 		const TMap<FName, uint8*>& Rows = Table->GetRowMap();
 		OutRows.Reset();
@@ -322,7 +339,7 @@ namespace
 		{
 			const FRowOp& Op = Ops[OpIndex];
 			const FName Name(*Op.RowName);
-			if (Skip != nullptr && (*Skip)[OpIndex])
+			if (Skip[OpIndex])
 			{
 				UnknownRows.Add(Name);
 				continue;
@@ -355,6 +372,7 @@ namespace
 				Row.bExists = false;
 				Row.bRemoved = true;
 				Row.Values.Reset();
+				Row.Base.Reset();
 				Row.Named.Reset();
 				continue;
 			}
@@ -367,7 +385,14 @@ namespace
 				// A new row starts from the struct defaults. An existing row starts from its current values, copied with
 				// the struct's own assignment, so each field that no set names keeps its exact value.
 				Row.Values = MakeUnique<FStructOnScope>(Struct);
-				if (!bAdds) Struct->CopyScriptStruct(Row.Values->GetStructMemory(), Rows.FindChecked(Name));
+				if (!bAdds)
+				{
+					const uint8* Current = Rows.FindChecked(Name);
+					Struct->CopyScriptStruct(Row.Values->GetStructMemory(), Current);
+					Row.Base = MakeUnique<FStructOnScope>(Struct);
+					Struct->CopyScriptStruct(Row.Base->GetStructMemory(), Current);
+					Row.BaseText = WholeRowText(Struct, Current, Table);
+				}
 			}
 			Row.bExists = true;
 
@@ -378,15 +403,14 @@ namespace
 				const bool bNamedBefore = Row.Named.Contains(Property);
 				const TurboMCPDataAssetValues::FValue Before(Property, Value);
 				FString Error;
-				if (!TurboMCPDataAssetValues::ImportValue(Property, Edit.Text, Value, Table, Error, CopyFlags | PPF_Delimited, OutNotes))
+				if (!TurboMCPDataAssetValues::ImportValue(Property, Edit.Text, Value, Table, Error, CopyFlags | PPF_Delimited, &OutNotes))
 				{
 					OutRefusals.Add(FString::Printf(TEXT("invalid row '%s': %s"), *Op.RowName, *Error));
 					UnknownRows.Add(Name);
 					continue;
 				}
 				Row.Named.AddUnique(Property);
-				if (OutChanges == nullptr) continue;
-				FFieldChange& Change = OutChanges->AddDefaulted_GetRef();
+				FFieldChange& Change = OutChanges.AddDefaulted_GetRef();
 				Change.RowName = Op.RowName;
 				Change.Field = Edit.Name;
 				Change.NewText = Edit.Text;
@@ -412,10 +436,72 @@ namespace
 				const FString CaseNote = TurboMCPDataAssetValues::LetterCaseNote(Property, Old, New);
 				if (CaseNote.IsEmpty()) continue;
 				Property->CopyCompleteValue(New, Old);
-				if (OutNotes != nullptr) OutNotes->Add(FString::Printf(TEXT("row '%s', field '%s' keeps its value. %s"), *Row.Spelling, *Property->GetName(), *CaseNote));
+				OutNotes.Add(FString::Printf(TEXT("row '%s', field '%s' keeps its value. %s"), *Row.Spelling, *Property->GetName(), *CaseNote));
 			}
 		}
 	}
+
+	/** The refusal of a row edit in a composite table. It names the table that supplies each requested row. */
+	FString CompositeRefusal(const UDataTable* Table, const TArray<FRowOp>& Ops)
+	{
+		FString Out = FString::Printf(TEXT("error: %s is a composite data table, which does not support row edits. The engine copies its rows from its ")
+			TEXT("parent tables again at each load, and a change here is lost. Edit the row in its parent table. Nothing was written.%s\nrequested rows:"),
+			*Table->GetPathName(), *DescribeParentTables(Table));
+		TSet<FName> Listed;
+		for (const FRowOp& Op : Ops)
+		{
+			const FName RowName(*Op.RowName);
+			if (Listed.Contains(RowName)) continue;
+			if (Listed.Num() >= MaxCompositeLines)
+			{
+				Out += TEXT("\n  (more requested rows not shown)");
+				break;
+			}
+			Listed.Add(RowName);
+			const UDataTable* Source = FindRowSource(Table, RowName);
+			Out += FString::Printf(TEXT("\n  %s: %s"), *Op.RowName, Source != nullptr ? *Source->GetPathName() : TEXT("no parent table has this row"));
+		}
+		return Out;
+	}
+}
+
+const UDataTable* FindRowSource(const UDataTable* Table, FName RowName)
+{
+	// The engine builds no rows for a composite table that depends on itself, so the limit only stops a loop.
+	for (int32 Depth = 0; Table != nullptr && Depth < 64; ++Depth)
+	{
+		const UCompositeDataTable* Composite = Cast<UCompositeDataTable>(Table);
+		if (Composite == nullptr) return Table->GetRowMap().Contains(RowName) ? Table : nullptr;
+		// The last parent with the row and the same row struct supplies it, as in UCompositeDataTable::UpdateCachedRowMap.
+		Table = nullptr;
+		const TArray<UDataTable*>& Parents = Composite->GetParentTables();
+		for (int32 Index = Parents.Num() - 1; Index >= 0 && Table == nullptr; --Index)
+		{
+			const UDataTable* Parent = Parents[Index];
+			if (Parent != nullptr && Parent->GetRowStruct() == Composite->GetRowStruct() && Parent->GetRowMap().Contains(RowName)) Table = Parent;
+		}
+	}
+	return nullptr;
+}
+
+FString DescribeParentTables(const UDataTable* Table)
+{
+	const UCompositeDataTable* Composite = Cast<UCompositeDataTable>(Table);
+	if (Composite == nullptr) return FString();
+	const TArray<UDataTable*>& Parents = Composite->GetParentTables();
+	FString Out = FString::Printf(TEXT("\nparent tables: %d; when two tables have the same row, the later table supplies it"), Parents.Num());
+	for (int32 Index = 0; Index < Parents.Num(); ++Index)
+	{
+		if (Index >= MaxCompositeLines)
+		{
+			Out += FString::Printf(TEXT("\n  (%d more parent table(s) not shown)"), Parents.Num() - MaxCompositeLines);
+			break;
+		}
+		const UDataTable* Parent = Parents[Index];
+		if (Parent == nullptr) Out += TEXT("\n  (missing table)");
+		else Out += TEXT("\n  ") + Parent->GetPathName() + (Parent->IsA<UCompositeDataTable>() ? TEXT(" (also a composite table)") : TEXT(""));
+	}
+	return Out;
 }
 
 FString Parse(const TArray<FString>& Lines, TArray<FRowOp>& Out)
@@ -540,6 +626,11 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 		Out.Refusals.Add(TEXT("No data table"));
 		return TEXT("error: no data table.");
 	}
+	if (Table->IsA<UCompositeDataTable>())
+	{
+		Out.Refusals.Add(CompositeRefusal(Table, RequestedOps));
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, Out.Refusals[0]);
+	}
 
 	const UScriptStruct* Struct = Table->GetRowStruct();
 	if (Struct == nullptr)
@@ -607,13 +698,13 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 	}
 
 	// A set after a removal adds the row again from the struct defaults.
-	TArray<FSequenceRow> Sequence;
-	Simulate(Table, Struct, Out.Ops, &Skip, Sequence, Out.Refusals, &Out.Changes, &Out.Notes);
+	Out.Sequence = MakeShared<TArray<FSequenceRow>>();
+	Simulate(Table, Struct, Out.Ops, Skip, *Out.Sequence, Out.Refusals, Out.Changes, Out.Notes);
 
 	if (Out.Refusals.IsEmpty())
 	{
-		Out.Finals.Reserve(Sequence.Num());
-		for (const FSequenceRow& Row : Sequence)
+		Out.Finals.Reserve(Out.Sequence->Num());
+		for (FSequenceRow& Row : *Out.Sequence)
 		{
 			FRowFinal Final;
 			Final.RowName = Row.Spelling;
@@ -626,7 +717,8 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
 				continue;
 			}
 			const uint8* Values = Row.Values->GetStructMemory();
-			Final.Text = WholeRowText(Struct, Values, Table);
+			Row.Text = WholeRowText(Struct, Values, Table);
+			Final.Text = Row.Text;
 			if (Final.State == ERowFinal::Added)
 			{
 				Out.Additions.Add(Row.Spelling);
@@ -648,6 +740,7 @@ FString Plan(UDataTable* Table, const TArray<FRowOp>& Ops, FPlan& Out)
         Out.Additions.Reset();
         Out.Removals.Reset();
         Out.Finals.Reset();
+        Out.Sequence.Reset();
         Out.Notes.Reset();
     }
     return FString();
@@ -663,7 +756,7 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 	{
 		return TEXT("error: no data table.");
 	}
-	if (!Plan.bAcceptable())
+	if (!Plan.bAcceptable() || !Plan.Sequence)
 	{
 		return TEXT("error: the plan has refusals, so nothing was written.");
 	}
@@ -674,31 +767,12 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		return TEXT("error: the table has no row struct.");
 	}
 
-	// Run the sequence again on the current table. A name stays valid, but its row or the order can change after planning.
-	TArray<FSequenceRow> Sequence;
-	TArray<FString> StaleReasons;
-	Simulate(Table, Struct, Plan.Ops, nullptr, Sequence, StaleReasons, nullptr, nullptr);
-	if (!StaleReasons.IsEmpty())
-	{
-		return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: the table changed after planning, so the operations no longer apply in order; nothing was written: ")
-			+ FString::Join(StaleReasons, TEXT("; ")));
-	}
-
 	const int32 RowsBefore = Table->GetRowMap().Num();
 
-    for (FSequenceRow& Row : Sequence)
-        if (Row.bExists) Row.Text = WholeRowText(Struct, Row.Values->GetStructMemory(), Table);
-    // The write must do what the plan listed. A row that appeared, disappeared or changed gives another result.
-    bool bAsPlanned = Sequence.Num() == Plan.Finals.Num();
-    for (int32 Index = 0; bAsPlanned && Index < Sequence.Num(); ++Index)
-    {
-        const FRowFinal& Final = Plan.Finals[Index];
-        const ERowFinal End = EndOf(Sequence[Index]);
-        // The plan calls a changed or replaced row unchanged when its values are equal.
-        bAsPlanned = (End == Final.State || (Final.State == ERowFinal::Unchanged && (End == ERowFinal::Changed || End == ERowFinal::Replaced)))
-            && (!Sequence[Index].bExists || Sequence[Index].Text.Equals(Final.Text, ESearchCase::CaseSensitive));
-    }
-    if (!bAsPlanned) return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: the table changed after planning. Preview again; nothing was written."));
+	// The write must do what the plan listed. The planned values are complete rows, so each row must still be as the plan found it.
+	TArray<FSequenceRow>& Sequence = *Plan.Sequence;
+	for (const FSequenceRow& Row : Sequence)
+		if (!IsCurrent(Table, Struct, Row)) return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: the table changed after planning. Preview again; nothing was written."));
     if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
         return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edit requires an idle editor outside an active transaction"));
     // Retain value evidence, never live row pointers, for failure restoration checks.
@@ -731,10 +805,9 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         OutReport = FString::Printf(TEXT("unchanged: the table already holds the requested result in its %d row(s); no transaction created; save=not_requested"), RowsBefore);
         return FString();
     }
-    auto RowStateRestored = [&]()
+    auto RowsRestored = [&]()
     {
         if (Table->GetRowStruct() != Struct
-            || Table->GetOutermost()->IsDirty() != bDirtyBefore
             || Table->GetRowMap().Num() != RowsBeforeEdit.Num()) return false;
         for (const TPair<FName, FString>& Pair : RowsBeforeEdit)
         {
@@ -750,15 +823,6 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!OwnedId.IsValid())
         return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edit could not acquire an owned undo record"));
-    auto RollbackRows = [&]()
-    {
-        // Finalize this scope exactly once. Never adopt another edit's record.
-        Transaction.Reset();
-        const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-        const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-        return Buffer->ActiveCount == 0 && Record && Record->GetId() == OwnedId
-            && GEditor->UndoTransaction(false);
-    };
 	Table->Modify();
 
 	// Each row with new values is written once, in place when it exists. Each row that existed and ends absent is removed once.
@@ -883,20 +947,26 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
 		TEXT("\nread back from the table:%s"),
 		Written, Removed, RowsBefore, Table->GetRowMap().Num(), *ReadBack);
 
-	// A failure undoes the whole request, so the report of the partial write is replaced.
+	// A failure undoes the whole request, so the report of the partial write is not in the answer.
 	Failures.Append(VerificationFailures);
 	if (Failures.Num() > 0)
 	{
-        const bool bUndone = RollbackRows();
-        if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-        const bool bRestored = bUndone && RowStateRestored();
-        OutReport = bRestored
-            ? TEXT("rollback=row_state_verified; row names, exported values, row struct and package dirty state match the baseline; external callback effects are not verified; save=not_requested")
-            : (bUndone
-                ? TEXT("rollback=undo_applied; restoration=not_verified; partial changes may remain; inspect before retrying")
-                : TEXT("rollback=failed; partial changes may remain; inspect before retrying"));
-        return FString::Printf(TEXT("%s: %s"), bRestored ? TEXT("unchanged") : TEXT("partial"),
-            *FString::Join(Failures, TEXT("; ")));
+		OutReport.Reset();
+		const FString Cause = FString::Join(Failures, TEXT("; "));
+		// The undo needs an ended transaction. The scope ends it one time.
+		Transaction.Reset();
+		const ETurboMCPUndo Undo = FTurboMCPRollback::UndoEndedTransaction(OwnedId);
+		const TCHAR* const UndoText = FTurboMCPRollback::Describe(Undo);
+		const bool bEnded = Undo == ETurboMCPUndo::Undone || Undo == ETurboMCPUndo::NothingToUndo;
+		if (bEnded && RowsRestored())
+		{
+			Table->GetOutermost()->SetDirtyFlag(bDirtyBefore);
+			return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("unchanged: %s\n\nrollback=complete; %s; the row names, the exported values and the dirty flag ")
+				TEXT("are as before the edit; effects of editor callbacks outside the table are not verified; save=not_requested"), *Cause, UndoText), ETurboMCPResultRollback::Complete);
+		}
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("partial: %s\n\nrollback=not_confirmed; %s%s; save=not_requested"), *Cause, UndoText,
+			bEnded ? TEXT(", but the rows before the edit are not back. Inspect the table before retrying") : TEXT("")),
+			Undo == ETurboMCPUndo::LeftToHost ? ETurboMCPResultRollback::NotSupported : ETurboMCPResultRollback::Failed);
 	}
 
 	TArray<FName> TouchedRows;
