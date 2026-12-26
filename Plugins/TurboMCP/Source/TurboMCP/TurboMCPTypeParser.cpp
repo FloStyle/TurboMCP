@@ -90,7 +90,7 @@ namespace
 		return true;
 	}
 
-	void SplitTopLevel(const FString& In, TArray<FString>& Out)
+	void SplitTypeArguments(const FString& In, TArray<FString>& Out)
 	{
 		Out.Reset(); int32 Depth = 0; int32 Start = 0;
 		for (int32 Index = 0; Index < In.Len(); ++Index)
@@ -196,6 +196,33 @@ namespace
 	}
 }
 
+void FTurboMCPTypeParser::SplitTopLevel(const FString& In, TCHAR InSeparator, TArray<FString>& Out)
+{
+	Out.Reset();
+	int32 Depth = 0;
+	int32 Start = 0;
+	for (int32 Index = 0; Index < In.Len(); ++Index)
+	{
+		const TCHAR Character = In[Index];
+		if (Character == TEXT('<') || Character == TEXT('(')
+			|| Character == TEXT('[') || Character == TEXT('{'))
+		{
+			++Depth;
+		}
+		else if (Character == TEXT('>') || Character == TEXT(')')
+			|| Character == TEXT(']') || Character == TEXT('}'))
+		{
+			--Depth;
+		}
+		else if (Character == InSeparator && Depth == 0)
+		{
+			Out.Add(In.Mid(Start, Index - Start));
+			Start = Index + 1;
+		}
+	}
+	Out.Add(In.Mid(Start));
+}
+
 bool FTurboMCPTypeParser::Resolve(const FString& InType, FEdGraphPinType& OutPinType, FString& OutWhy)
 {
 	OutPinType = FEdGraphPinType();
@@ -214,7 +241,7 @@ bool FTurboMCPTypeParser::Resolve(const FString& InType, FEdGraphPinType& OutPin
 		if (!Lower.StartsWith(Prefix)) { continue; }
 		if (!Text.EndsWith(TEXT(">"))) { OutWhy = FString::Printf(TEXT("the type '%s' does not end with '>'"), *Text); return false; }
 		const FString Contents = Text.Mid(Prefix.Len(), Text.Len() - Prefix.Len() - 1);
-		TArray<FString> Parts; SplitTopLevel(Contents, Parts);
+		TArray<FString> Parts; SplitTypeArguments(Contents, Parts);
 		if ((Container.Kind == EPinContainerType::Map && Parts.Num() != 2) || (Container.Kind != EPinContainerType::Map && Parts.Num() != 1))
 		{ OutWhy = FString::Printf(TEXT("'%s' has the wrong number of contained types"), *Text); return false; }
 		FEdGraphPinType Key; if (!Resolve(Trim(Parts[0]), Key, OutWhy)) { return false; }
