@@ -594,6 +594,13 @@ bool FTurboMCPCollapseLoopReadTest::RunTest(const FString&)
 		F.Link(SetA, ThenPin, F.Set(TEXT("Next"), TEXT("0")), ExecPin);
 		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
 		Accepted(TEXT("A reader after a delay in the loop body"), {GetA, SetA});
+		UK2Node_ExecutionSequence* Sequence = F.Add<UK2Node_ExecutionSequence>();
+		Event->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		SetA->GetExecPin()->BreakAllPinLinks();
+		F.Link(Event, ThenPin, Sequence, ExecPin);
+		F.Link(Sequence, TEXT("then_0"), Loop, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetA, ExecPin);
+		Accepted(TEXT("A reader after a delay on an earlier output of a Sequence"), {GetA, SetA});
 	}
 	return true;
 }
