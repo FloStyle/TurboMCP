@@ -4,12 +4,17 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "EdGraphNode_Comment.h"
 #include "GameFramework/Actor.h"
+#include "Engine/TimelineTemplate.h"
+#include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_MacroInstance.h"
 #include "K2Node_MathExpression.h"
+#include "K2Node_Timeline.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -227,6 +232,87 @@ bool FTurboMCPUndoGraphTransferTest::RunTest(const FString& Parameters)
 		FKismetEditorUtilities::CompileBlueprint(Blueprint);
 		TestTrue(Blueprint->GetName() + TEXT(" compiles after the undo steps"), Blueprint->Status != BS_Error);
 	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoGraphTransferDataTest, "TurboMCP.Undo.GraphTransferData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Nodes whose data is outside the graph, and the references of a collapsed graph.
+bool FTurboMCPUndoGraphTransferDataTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoGraphTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_DataSource"));
+	UBlueprint* const Target = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_DataTarget"));
+	if (!Source || !Target) return false;
+	const FString From = Source->GetPathName(), To = Target->GetPathName();
+
+	UEdGraph* const Fade = AddPage(Source, TEXT("FadeWork"));
+	UTimelineTemplate* const Template = FBlueprintEditorUtils::AddNewTimeline(Source, TEXT("Fade"));
+	if (!TestNotNull(TEXT("Timeline template"), Template)) return false;
+	UK2Node_Timeline* const Timeline = FTurboMCPUndoTestFixture::AddNode<UK2Node_Timeline>(Fade, 0, [Template](UK2Node_Timeline* Node)
+	{
+		Node->TimelineName = TEXT("Fade");
+		Node->TimelineGuid = Template->TimelineGuid;
+	});
+	UEdGraph* const Spawn = AddPage(Source, TEXT("SpawnWork"));
+	UK2Node_AddComponent* const AddComponent = FTurboMCPUndoTestFixture::AddNode<UK2Node_AddComponent>(Spawn, 0, [](UK2Node_AddComponent* Node)
+	{
+		Node->SetFromFunction(AActor::StaticClass()->FindFunctionByName(UK2Node_AddComponent::GetAddComponentFunctionName()));
+		Node->TemplateType = USceneComponent::StaticClass();
+	});
+
+	const FTurboMCPUndoTestFixture::FCapture Both = FTurboMCPUndoTestFixture::SourceOf({Source, Target});
+	auto Refuses = [&](const TCHAR* Case, const TCHAR* Graph, const FString& Reason)
+	{
+		const FTurboMCPUndoTestFixture::FCompare Before = Both();
+		const int32 Steps = Fixture.Steps();
+		for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPGraphTransfer(From, Graph, To, FString()),
+			UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From, Graph, To, FString())})
+		{
+			AddInfo(Answer);
+			TestTrue(FString(Case) + TEXT(" is refused by name"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(Reason));
+		}
+		TestEqual(FString(Case) + TEXT(" changes nothing"), Before(), FString());
+		TestEqual(FString(Case) + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	const FString TimelineReason = TEXT("timeline: Fade | ") + Id(Timeline);
+	Refuses(TEXT("A timeline"), TEXT("FadeWork"), TimelineReason);
+	// The copied node would use this template, which belongs to another node.
+	FBlueprintEditorUtils::AddNewTimeline(Target, TEXT("Fade"));
+	Refuses(TEXT("A timeline with the name of a timeline in the target"), TEXT("FadeWork"), TimelineReason);
+	Refuses(TEXT("A component template"), TEXT("SpawnWork"), TEXT(" | ") + Id(AddComponent));
+	const FString Copied = UTurboMCPEditToolset::EditTurboMCPGraphCopy(From, TEXT("SpawnWork"), {Id(AddComponent)}, To, Target->UbergraphPages[0]->GetName(), FString());
+	TestTrue(TEXT("GraphCopy refuses a component template: ") + Copied, Copied.StartsWith(TEXT("unchanged")) && Copied.Contains(TEXT("component template")));
+
+	const FString Merge = UTurboMCPPreviewToolset::PreviewTurboMCPMergeMembers(From, To, FString());
+	TestTrue(TEXT("MergeMembers names the timeline that it does not copy: ") + Merge, Merge.Contains(TEXT("not copied, timeline: Fade")));
+
+	// A collapsed graph has a call to a function and an instance of a macro. The two members belong to the source.
+	auto AddMacro = [](UBlueprint* Blueprint)
+	{
+		UEdGraph* const Macro = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("Twice"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddMacroGraph(Blueprint, Macro, true, nullptr);
+		return Macro;
+	};
+	UEdGraph* const SourceMacro = AddMacro(Source);
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(From, TEXT("Announce"));
+	UEdGraph* const Nest = AddPage(Source, TEXT("NestWork"));
+	UK2Node_Composite* const Collapsed = FTurboMCPUndoTestFixture::AddNode<UK2Node_Composite>(Nest, 0, [](UK2Node_Composite*) {});
+	if (!TestNotNull(TEXT("Collapsed graph"), Collapsed->BoundGraph.Get())) return false;
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_CallFunction>(Collapsed->BoundGraph, 200, [](UK2Node_CallFunction* Node) { Node->FunctionReference.SetSelfMember(TEXT("Announce")); });
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_MacroInstance>(Collapsed->BoundGraph, 400, [SourceMacro](UK2Node_MacroInstance* Node) { Node->SetMacroGraph(SourceMacro); });
+	Refuses(TEXT("A call in a collapsed graph"), TEXT("NestWork"), TEXT("function: Announce"));
+	Refuses(TEXT("A macro in a collapsed graph"), TEXT("NestWork"), TEXT("macro: Twice"));
+
+	UEdGraph* const TargetMacro = AddMacro(Target);
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(To, TEXT("Announce"));
+	Fixture.Prove(TEXT("GraphTransfer of a collapsed graph"), Both, [&] { return UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From, TEXT("NestWork"), To, FString()); }, To);
+	UTurboMCPEditToolset::EditTurboMCPGraphTransfer(From, TEXT("NestWork"), To, FString());
+	TArray<UK2Node_MacroInstance*> Instances;
+	FBlueprintEditorUtils::GetAllNodesOfClass(Target, Instances);
+	TestTrue(TEXT("The copied macro instance uses the macro of the target"), Instances.Num() == 1 && Instances[0]->GetMacroGraph() == TargetMacro);
 	return !HasAnyErrors();
 }
 #endif
