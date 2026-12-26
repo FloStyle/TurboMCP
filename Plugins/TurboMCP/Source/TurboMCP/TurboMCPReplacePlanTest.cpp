@@ -6,6 +6,7 @@
 #include "TurboMCPGraphReplace.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintNodeSpawner.h"
 #include "Tools/TurboMCPToolsets.h"
@@ -41,20 +42,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPReplacePlanTest,
 
 bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString PackageName = TEXT("/Game/Tests/ReplacePlan_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("ReplaceFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPReplaceTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;

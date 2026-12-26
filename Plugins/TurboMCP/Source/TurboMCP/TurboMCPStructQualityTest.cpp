@@ -403,13 +403,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructUndoLayoutTest,
     "TurboMCP.Struct.UndoLayout", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPStructUndoLayoutTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Name = TEXT("S_UndoLayout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Path = TEXT("/Game/Tests/") + Name;
     TestTrue(TEXT("Created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path,
         TEXT("Weight: float, default=5, Count: int, default=3, Label: string, default=Ready")).StartsWith(TEXT("changed:")));
     UUserDefinedStruct* Struct = FindObject<UUserDefinedStruct>(nullptr, *(Path + TEXT(".") + Name));
     if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
-    ON_SCOPE_EXIT { Struct->GetPackage()->SetDirtyFlag(false); };
     // The compiled side has the names and the types of the properties and the values of the default instance.
     auto Compiled = [Struct]()
     {

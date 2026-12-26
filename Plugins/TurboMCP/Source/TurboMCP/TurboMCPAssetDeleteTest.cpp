@@ -92,7 +92,8 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         || MultipleAssetsResult.Contains(TEXT("exactly one asset")));
     TestTrue(TEXT("multiple-asset refusal preserves file"), OriginalHash == FMD5Hash::HashFile(*Filename));
     UnregisteredAsset->ClearFlags(RF_Public | RF_Standalone);
-    UnregisteredAsset->MarkAsGarbage();
+    // The later checks need one asset in the package.
+    UnregisteredAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
     const FString HolderName = Name + TEXT("_References");
     const FString HolderPackageName = TEXT("/Game/Tests/") + HolderName;
     UPackage* HolderPackage = CreatePackage(*HolderPackageName);

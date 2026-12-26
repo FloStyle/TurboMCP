@@ -3,7 +3,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeExit.h"
 #include "Engine/DataTable.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNameLength.h"
@@ -24,12 +23,6 @@ struct FValueTable
         Package->SetFlags(RF_Transient);
         Table = NewObject<UDataTable>(Package, TEXT("ValueRows"), RF_Transient | RF_Transactional);
         Table->RowStruct = FTurboMCPValueRow::StaticStruct();
-    }
-    ~FValueTable()
-    {
-        Table->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
     }
     const FTurboMCPValueRow* Find(const TCHAR* Name) const { return Table->FindRow<FTurboMCPValueRow>(Name, TEXT("values"), false); }
     FString Preview(const FString& Row) const { return UTurboMCPPreviewToolset::PreviewTurboMCPDataTableRows(Table->GetPathName(), {Row}); }

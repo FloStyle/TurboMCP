@@ -1,9 +1,9 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Editor.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprint.h"
@@ -20,6 +20,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetAddSlotTest,
     "TurboMCP.Widget.AddSlotFields", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetSlotAdd_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_SlotAdd"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UOverlay::StaticClass());
@@ -28,14 +29,6 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         AddError(TEXT("Overlay widget fixture creation failed."));
         return false;
     }
-    ON_SCOPE_EXIT
-    {
-        // A dirty fixture stays loaded, and the next play session compiles it.
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     const FString Asset = Blueprint->GetPathName();
     const FString Root = Blueprint->WidgetTree->RootWidget->GetName();
     const FString Text = TEXT("/Script/UMG.TextBlock");

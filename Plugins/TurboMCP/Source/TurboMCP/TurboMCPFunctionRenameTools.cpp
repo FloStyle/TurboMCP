@@ -195,8 +195,8 @@ FString UTurboMCPEditToolset::EditTurboMCPFunctionRename(const FString& Asset,co
 {return RenameFunction(Asset,Function,NewName,true);}
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintEditorLibrary.h"
 #include "GameFramework/Actor.h"
@@ -207,12 +207,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPFunctionRenameRollbackTest, "TurboMCP.
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPFunctionRenameRollbackTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/RenameRollback_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Owner=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("BP_RenameRollback"),
         BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass(),TEXT("TurboMCPRenameTest"));
     if(!TestNotNull(TEXT("Fixture created"),Owner)) return false;
     FAssetRegistryModule::AssetCreated(Owner);
-    ON_SCOPE_EXIT { FAssetRegistryModule::AssetDeleted(Owner); Owner->ClearFlags(RF_Public|RF_Standalone); Owner->MarkAsGarbage(); Package->SetDirtyFlag(false); Package->MarkAsGarbage(); };
     UEdGraph* Function=UBlueprintEditorLibrary::AddFunctionGraph(Owner,TEXT("ReadOldState"));
     UEdGraph* EventGraph=FBlueprintEditorUtils::FindEventGraph(Owner);
     if(!TestNotNull(TEXT("Function graph created"),Function) || !TestNotNull(TEXT("Event graph exists"),EventGraph)) return false;

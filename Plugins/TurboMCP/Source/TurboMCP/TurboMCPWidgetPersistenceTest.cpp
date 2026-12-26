@@ -14,6 +14,7 @@
 #include "TurboMCPGraphTextLex.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTestAdmission.h"
+#include "TurboMCPTestAssets.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -127,7 +128,7 @@ namespace
 					bSkippedRooted = true;
 					return;
 				}
-				Object->MarkAsGarbage();
+				Object->ClearFlags(RF_Public | RF_Standalone);
 			};
 			TSet<UEdGraph*> RetiredGraphs;
 			auto RetireGraph = [&RetireObject, &RetiredGraphs](UEdGraph* Graph)
@@ -1197,6 +1198,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPWidgetPersistenceTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	// FAIL-CLOSED gateway. C++ automation has no equivalent of
 	// Tools/execution_runtime.py:require_context (canonical repo/engine, token
 	// and live-ancestor verification). This is a deliberate temporary refusal,

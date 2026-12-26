@@ -14,6 +14,7 @@
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/WeakObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTestAssetsTest, "TurboMCP.Workflow.TestAssets",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -38,6 +39,7 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 		{
 			const FScopedTransaction Transaction(NSLOCTEXT("TurboMCPTest", "TestAssets", "Test assets"));
 			Clean->Modify();
+			Clean->BlueprintDescription = TEXT("The buffer drops a transaction without a change");
 		}
 		TestTrue(TEXT("the undo buffer holds the Blueprint"), GEditor->Trans->GetQueueLength() > 0);
 		Clean->GetPackage()->SetDirtyFlag(false);
@@ -51,8 +53,21 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("each asset is reported once"), Leaks.Num(), 2);
 	}
 	TestEqual(TEXT("the undo buffer is empty"), GEditor->Trans->GetQueueLength(), 0);
-	TestFalse(TEXT("the clean Blueprint is released"), IsValid(Clean));
-	TestFalse(TEXT("the saved Blueprint is released"), IsValid(Saved));
+	TestFalse(TEXT("the clean Blueprint is released"), Clean->IsAsset());
+	TestFalse(TEXT("the saved Blueprint is released"), Saved->IsAsset());
+	TestTrue(TEXT("the play start skips the released Blueprints"), Clean->IsUpToDate() && Saved->IsUpToDate());
+	TestEqual(TEXT("only the asset of the earlier test is live"), Outer.NewPackages().Num(), 1);
+	const TWeakObjectPtr<UBlueprint> Released[] = { Clean, Saved };
+	const TWeakObjectPtr<UClass> Classes[] = { Clean->GeneratedClass.Get(), Clean->SkeletonGeneratedClass.Get(), Saved->GeneratedClass.Get() };
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	for (const TWeakObjectPtr<UBlueprint>& Blueprint : Released)
+	{
+		TestFalse(TEXT("a collection removes the released Blueprint"), Blueprint.IsValid(true));
+	}
+	for (const TWeakObjectPtr<UClass>& Class : Classes)
+	{
+		TestFalse(TEXT("a collection removes the class of the released Blueprint"), Class.IsValid(true));
+	}
 	TestFalse(TEXT("the file is deleted"), IFileManager::Get().FileExists(*File));
 	TestTrue(TEXT("the asset of the earlier test stays"), IsValid(Earlier));
 	return !HasAnyErrors();

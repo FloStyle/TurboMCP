@@ -5,6 +5,7 @@
 #include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -29,20 +30,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBatchSequenceTest,
 
 bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString PackageName = TEXT("/Game/Tests/BatchSequence_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BatchFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("FailureGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -160,13 +154,6 @@ bool FTurboMCPBatchSequenceTest::RunTest(const FString& Parameters)
     UBlueprint* OtherBlueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), OtherPackage, TEXT("OtherFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPBatchTest"));
     if (!TestNotNull(TEXT("Second Blueprint"), OtherBlueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        OtherBlueprint->ClearFlags(RF_Public | RF_Standalone);
-        OtherBlueprint->MarkAsGarbage();
-        OtherPackage->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        OtherPackage->MarkAsGarbage();
-    };
     UEdGraph* ForeignGraph = NewObject<UEdGraph>(OtherBlueprint, TEXT("FailureGraph"), RF_Transactional);
     ForeignGraph->Schema = UEdGraphSchema_K2::StaticClass();
     OtherBlueprint->UbergraphPages.Add(ForeignGraph);

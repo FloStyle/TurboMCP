@@ -11,6 +11,7 @@
 
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 
 #include "EdGraph/EdGraph.h"
@@ -87,61 +88,6 @@ namespace
 	{
 		TArray<FNodeSnapshot> Nodes;
 		TSet<FString> Links;
-	};
-
-	struct FScopedFixtureCleanup
-	{
-		explicit FScopedFixtureCleanup(FFixture& InFixture) : Fixture(InFixture) {}
-
-		~FScopedFixtureCleanup()
-		{
-			auto Retire = [](UObject* Object)
-			{
-				if (Object != nullptr && !Object->IsRooted())
-				{
-					Object->MarkAsGarbage();
-				}
-			};
-			auto RetireGraph = [&Retire](UEdGraph* Graph)
-			{
-				if (Graph == nullptr)
-				{
-					return;
-				}
-				for (UEdGraphNode* Node : Graph->Nodes)
-				{
-					Retire(Node);
-				}
-				Retire(Graph);
-			};
-
-			if (Fixture.Blueprint != nullptr)
-			{
-				Retire(Fixture.Blueprint->GeneratedClass.Get());
-				Retire(Fixture.Blueprint->SkeletonGeneratedClass.Get());
-				Retire(Fixture.Blueprint);
-			}
-			RetireGraph(Fixture.Empty);
-			RetireGraph(Fixture.Populated);
-			RetireGraph(Fixture.Negative);
-			RetireGraph(Fixture.Estimate);
-			RetireGraph(Fixture.MixedWide);
-			RetireGraph(Fixture.MixedTall);
-			RetireGraph(Fixture.Overflow);
-			RetireGraph(Fixture.OverflowRight);
-			RetireGraph(Fixture.OverflowBottom);
-			RetireGraph(Fixture.Boundary);
-			RetireGraph(Fixture.BoundaryHigh);
-			RetireGraph(Fixture.ApplyTarget);
-			RetireGraph(Fixture.Legacy);
-			if (Fixture.Package != nullptr)
-			{
-				Fixture.Package->SetDirtyFlag(false);
-				Retire(Fixture.Package);
-			}
-		}
-
-		FFixture& Fixture;
 	};
 
 	void ForceGuid(UEdGraphNode* InNode, uint32 InA, uint32 InB = 0, uint32 InC = 0, uint32 InD = 0)
@@ -789,12 +735,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     if (!CheckPerAnchorPlacement(*this)) return false;
     if (!CheckExplicitTailTranslation(*this)) return false;
     if (!CheckPlacementOverlapCount(*this)) return false;
 
 	FFixture Fixture;
-	FScopedFixtureCleanup Cleanup(Fixture);
 	FString FixtureError;
 	if (!BuildFixture(Fixture, FixtureError))
 	{

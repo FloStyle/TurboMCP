@@ -8,7 +8,6 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Modules/ModuleManager.h"
 namespace TurboMCPVariableRemoval { FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed); }
-#include "Misc/ScopeExit.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "WidgetBlueprint.h"
@@ -33,17 +32,8 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
         TurboMCPVariableRemoval::ReferenceLoadBlocker(Registry, FName(TEXT("/Game/Tests/TurboMCPTestMap"))).Contains(TEXT("map or redirector")));
 
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/VariableRemove_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    TArray<UBlueprint*> Fixtures;
-    ON_SCOPE_EXIT
-    {
-        // The child ends with a member name conflict. A live one puts its warning in the next play session.
-        for (UBlueprint* Fixture : Fixtures) { Fixture->ClearFlags(RF_Public | RF_Standalone); Fixture->MarkAsGarbage(); }
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(UUserWidget::StaticClass(), Package, TEXT("WBP_Remove"), BPTYPE_Normal, UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
     if (BP == nullptr) { AddError(TEXT("Widget fixture creation failed.")); return false; }
-    Fixtures.Add(BP);
     FEdGraphPinType Type; Type.PinCategory = UEdGraphSchema_K2::PC_Int;
     FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("UnusedValue"), Type, TEXT("7"));
     FBlueprintEditorUtils::AddMemberVariable(BP, TEXT("KeepValue"), Type, TEXT("9"));
@@ -100,7 +90,6 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Unrelated link preserved"), PreservedOutput && PreservedInput && PreservedOutput->LinkedTo.Contains(PreservedInput));
     UBlueprint* Child = FKismetEditorUtilities::CreateBlueprint(BP->GeneratedClass, Package, TEXT("WBP_Child"), BPTYPE_Normal, UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
     if (!Child) { AddError(TEXT("Inherited fixture creation failed.")); return false; }
-    Fixtures.Add(Child);
     TestTrue(TEXT("Inherited member refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPVariableRemove(Child->GetPathName(), TEXT("KeepValue")).Contains(TEXT("Inherited")));
     const FString Help = UTurboMCPReadToolset::ReadTurboMCPToolHelp(TEXT("TurboMCPEditToolset"), TEXT("EditTurboMCPVariableRemove"));
     AddInfo(Help);

@@ -5,7 +5,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 /**
- * Releases each asset that a test makes under `/Game/Tests/` or `/Temp/TurboMCP/`.
+ * Releases each asset that a test makes under `/Game/Tests/` or `/Temp/TurboMCP/`. The next collection removes it.
+ * A test MUST NOT mark an asset as garbage itself: that can stop the editor. `Tools/test-garbage-marks.py` checks this.
  *
  * Declare it as the first local of `RunTest`, so that the other locals go first. A test with latent commands
  * holds it in a shared reference that its last command captures. The destructor also resets the undo buffer and

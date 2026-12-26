@@ -149,14 +149,6 @@ bool FTurboMCPMutationSharedContractTest::RunTest(const FString& Parameters)
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPMutationTest"));
 	if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
 	FAssetRegistryModule::AssetCreated(Blueprint);
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
-	};
 	UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("ContractGraph"), RF_Transactional);
 	Graph->Schema = UEdGraphSchema_K2::StaticClass();
 	Blueprint->UbergraphPages.Add(Graph);

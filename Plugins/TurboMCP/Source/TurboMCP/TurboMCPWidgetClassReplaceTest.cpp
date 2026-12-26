@@ -130,6 +130,7 @@ namespace TurboMCPWidgetClassReplaceTest
 	/** A disposable, unsaved Widget Blueprint with a vertical box root. The destructor discards it. */
 	struct FFixture
 	{
+		FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
 		UPackage* Package = nullptr;
 		UWidgetBlueprint* BP = nullptr;
 		UVerticalBox* Root = nullptr;
@@ -152,13 +153,6 @@ namespace TurboMCPWidgetClassReplaceTest
 		{
 			TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
 			TurboMCPWidgetClassReplace::bFailNextEditMidwayForTest = false;
-			if (BP != nullptr)
-			{
-				BP->ClearFlags(RF_Public | RF_Standalone);
-				BP->MarkAsGarbage();
-			}
-			Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-			Package->MarkAsGarbage();
 		}
 
 		/** Creates a designer widget outside the tree. The widget compiler expects a guid for each one. */
@@ -250,10 +244,6 @@ bool FTurboMCPWidgetClassReplaceTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT
 	{
 		TurboMCPWidgetClassReplace::bFailNextEditForTest = false;
-		BP->ClearFlags(RF_Public | RF_Standalone);
-		BP->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
 	};
 	UWidgetTree* Tree = BP->WidgetTree;
 	UVerticalBox* Root = Cast<UVerticalBox>(Tree->RootWidget);

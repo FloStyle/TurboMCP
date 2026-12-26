@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPGraphDead.h"
 #include "TurboMCPGraphReachability.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimInstance.h"
@@ -27,7 +28,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "UObject/Package.h"
 
@@ -69,6 +69,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGraphDeadRootsTest, "TurboMCP.Graph.De
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPGraphDeadRootsTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DeadRoots_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("DeadRoots"),
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPDeadRoots"));
@@ -78,17 +79,6 @@ bool FTurboMCPGraphDeadRootsTest::RunTest(const FString& Parameters)
 	UInputAction* Action = NewObject<UInputAction>(Package, TEXT("IA_DeadRoots"), RF_Public | RF_Standalone);
 	UObject* const Assets[] = { BP, Anim, Action };
 	for (UObject* Asset : Assets) FAssetRegistryModule::AssetCreated(Asset);
-	ON_SCOPE_EXIT
-	{
-		for (UObject* Asset : Assets)
-		{
-			FAssetRegistryModule::AssetDeleted(Asset);
-			Asset->ClearFlags(RF_Public | RF_Standalone);
-			Asset->MarkAsGarbage();
-		}
-		Package->SetDirtyFlag(false);
-		Package->MarkAsGarbage();
-	};
 
 	FTurboMCPGraphDead::FPlan Plan;
 	FString Error;

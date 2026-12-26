@@ -50,6 +50,7 @@ namespace TurboMCPWidgetTreeEditTest
 	/** A disposable, unsaved Widget Blueprint with a vertical box root. The destructor discards it. */
 	struct FFixture
 	{
+		FTurboMCPTestAssets TestAssets; // Releases the assets after the other members.
 		UPackage* Package = nullptr;
 		UWidgetBlueprint* BP = nullptr;
 		UVerticalBox* Root = nullptr;
@@ -68,16 +69,6 @@ namespace TurboMCPWidgetTreeEditTest
 		}
 		FFixture(const FFixture&) = delete;
 		FFixture& operator=(const FFixture&) = delete;
-		~FFixture()
-		{
-			if (BP != nullptr)
-			{
-				BP->ClearFlags(RF_Public | RF_Standalone);
-				BP->MarkAsGarbage();
-			}
-			Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-			Package->MarkAsGarbage();
-		}
 
 		template <typename WidgetT>
 		WidgetT* Place(const TCHAR* Name, bool bVariable, UClass* Class = WidgetT::StaticClass())

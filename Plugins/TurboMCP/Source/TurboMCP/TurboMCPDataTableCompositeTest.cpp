@@ -3,9 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPKitRow.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/CompositeDataTable.h"
 #include "Engine/DataTable.h"
 #include "UObject/Package.h"
@@ -18,6 +18,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableCompositeTest,
 
 bool FTurboMCPDataTableCompositeTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Temp/TurboMCP/DTC_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     Package->SetFlags(RF_Transient);
     auto MakeTable = [Package](const TCHAR* Name)
@@ -30,14 +31,6 @@ bool FTurboMCPDataTableCompositeTest::RunTest(const FString& Parameters)
     UDataTable* SourceB = MakeTable(TEXT("SourceB"));
     UCompositeDataTable* Composite = NewObject<UCompositeDataTable>(Package, TEXT("Composite"), RF_Transient | RF_Transactional);
     Composite->RowStruct = FTurboMCPKitRow::StaticStruct();
-    ON_SCOPE_EXIT
-    {
-        Composite->MarkAsGarbage();
-        SourceA->MarkAsGarbage();
-        SourceB->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
 
     FTurboMCPKitRow Seed;
     Seed.Count = 1; SourceA->AddRow(TEXT("Shared"), Seed);

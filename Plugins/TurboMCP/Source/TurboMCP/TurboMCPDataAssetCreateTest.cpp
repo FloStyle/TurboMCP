@@ -64,11 +64,6 @@ bool FTurboMCPDataAssetCreateTest::RunTest(const FString& Parameters)
     if (IsValid(Asset))
     {
         TestFalse(TEXT("redo restores initialized value"), Asset->bConsumeInput);
-        // Only this disposable memory fixture is removed; no saved asset is touched.
-        FAssetRegistryModule::AssetDeleted(Asset);
-        Asset->GetPackage()->SetDirtyFlag(false);
-        Asset->ClearFlags(RF_Public | RF_Standalone);
-        Asset->MarkAsGarbage();
     }
     // A Blueprint-derived type must also be usable without loading or compiling during the tool call.
     UPackage* BlueprintPackage = CreatePackage(*(PackagePath + TEXT("_Type")));
@@ -87,14 +82,7 @@ bool FTurboMCPDataAssetCreateTest::RunTest(const FString& Parameters)
         if (TestNotNull(TEXT("derived asset exists"), Derived))
         {
             TestEqual(TEXT("exact generated class retained"), Derived->GetClass(), Blueprint->GeneratedClass.Get());
-            FAssetRegistryModule::AssetDeleted(Derived);
-            Derived->GetPackage()->SetDirtyFlag(false);
-            Derived->ClearFlags(RF_Public | RF_Standalone);
-            Derived->MarkAsGarbage();
         }
-        BlueprintPackage->SetDirtyFlag(false);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
     }
     const FString SavedPackage = PackagePath + TEXT("_Saved");
     const FString SavedObject = SavedPackage + TEXT(".") + FPackageName::GetLongPackageAssetName(SavedPackage);
@@ -132,7 +120,6 @@ bool FTurboMCPDataAssetCreateTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("owned saved fixture removed before registry notification"), IFileManager::Get().Delete(*SavedFilename, false, true));
             FAssetRegistryModule::AssetDeleted(Reloaded);
             Reloaded->ClearFlags(RF_Public | RF_Standalone);
-            Reloaded->MarkAsGarbage();
         }
     }
     TestTrue(TEXT("owned saved fixture removed"), IFileManager::Get().Delete(*SavedFilename, false, true));
