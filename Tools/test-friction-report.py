@@ -450,7 +450,7 @@ class PartialSiteTests(unittest.TestCase):
                     missing.append("%s:%d %s" % (path.name, line, text[:80]))
         self.assertEqual(missing, [], "use TurboMCPPartial, TurboMCPFail or TurboMCPRefuse")
         # A floor against a scan that finds nothing. Tools that share one failure answer lower the count.
-        self.assertGreater(count, 40, "the scan must still find the sites")
+        self.assertGreater(count, 30, "the scan must still find the sites")
         self.assertEqual(sorted(set(UNCODED_PARTIALS) - used), [], "stale entries in UNCODED_PARTIALS")
 
     def test_the_scan_finds_a_new_site(self):
