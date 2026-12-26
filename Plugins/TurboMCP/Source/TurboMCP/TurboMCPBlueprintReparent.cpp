@@ -87,7 +87,7 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
     const FString Details=TEXT("\nold parent: ")+OldParent+TEXT("\nnew parent: ")+NewParent
         +TEXT("\nhierarchy data-loss risk: ")+(Parent->IsChildOf(BP->ParentClass)?TEXT("lower; inherited values still require review"):TEXT("yes; old inherited members may be lost"));
     if (!Edit) return TEXT("unchanged\npreview: reparent Blueprint")+Details+TEXT("\nconfirmation: ")+Consent
-        +TEXT("\nExecution refreshes graph nodes and compiles. Project code may execute and objects may be reinstanced. Undo and rollback are not guaranteed. No automatic save. Preview checks compatibility; it does not prove compilation will succeed.");
+        +TEXT("\nExecution refreshes graph nodes and compiles. Project code may execute and objects may be reinstanced. The edit leaves no undo step and has no rollback. No automatic save. Preview checks compatibility; it does not prove compilation will succeed.");
     if (Confirmation!=Consent) return Refuse(TEXT("Confirmation must exactly match the preview confirmation text, including compile consent."));
     FTurboMCPLogCapture Capture;
     UBlueprintEditorLibrary::ReparentBlueprint(BP,Parent);

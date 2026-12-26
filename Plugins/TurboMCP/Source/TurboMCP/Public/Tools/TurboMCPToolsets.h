@@ -732,7 +732,7 @@ public:
 
 
 public:
-    /** Validate a new Blueprint function library at an unused destination; no disk save or overwrite. Never copies another asset. Preview creates nothing; edit uses the stock factory, which initializes the Blueprint class. No disk save or reliable creation-undo guarantee. Refuses PIE and active transactions.
+    /** Validate a new Blueprint function library at an unused destination; no disk save or overwrite. Never copies another asset. Preview creates nothing; edit uses the stock factory, which initializes the Blueprint class. No disk save and no undo step. Refuses PIE and active transactions.
      * @param PackagePath Exact new /Game package path, for example /Game/Utilities/BFL_Purchase. Do not pass an object suffix, filename, short name or existing package. Created assets remain unsaved; save separately after inspection.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
@@ -748,14 +748,14 @@ public:
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPDataAssetCreate(const FString& ClassPath, const FString& PackagePath, const FString& InitialFieldsJSON = TEXT(""), bool Save = false, bool AddToSourceControl = false);
 
-    /** Validate a new Blueprint or Widget Blueprint derived from a native parent class; creates nothing. Reports the parent and the asset type. Edit creates and compiles the Blueprint in memory; no disk save or reliable creation-undo guarantee. Refuses PIE and active transactions.
+    /** Validate a new Blueprint or Widget Blueprint derived from a native parent class; creates nothing. Reports the parent and the asset type. Edit creates and compiles the Blueprint in memory; no disk save and no undo step. Refuses PIE and active transactions.
      * @param ParentClass Exact loaded native class path, for example /Script/Engine.Actor or /Script/UMG.UserWidget. A UUserWidget subclass gives a Widget Blueprint with an empty widget tree. Blueprint-generated parents, interfaces, function libraries, classes that are not Blueprintable and classes that need a specialized asset type (for example an Animation Blueprint) refuse.
      * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_Menu. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPBlueprintCreate(const FString& ParentClass, const FString& PackagePath);
 
-    /** Validate a copy of one existing asset at a new destination; creates nothing. Loading the source may run load callbacks. Reports the source class, the Blueprint parent and unsaved source changes. Edit uses the editor duplicate operation; no disk save or reliable undo guarantee.
+    /** Validate a copy of one existing asset at a new destination; creates nothing. Loading the source may run load callbacks. Reports the source class, the Blueprint parent and unsaved source changes. Edit uses the editor duplicate operation; no disk save and no undo step.
      * @param SourceAsset Existing asset path or unique name; prefer the full object path. Maps and redirectors refuse. A dirty source is copied in its in-memory state.
      * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_MenuCopy. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
      */
@@ -1472,7 +1472,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
     UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
     static FString PreviewTurboMCPWidgetEvent(const FString& Asset,const FString& GraphName,const FString& WidgetName,const FString& EventName);
 
-    /** Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing.
+    /** Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step.
      * @param Asset Exact Blueprint asset path. Normal actor/object/widget Blueprints only; loading may execute project callbacks.
      * @param NewParent Exact class object path, including _C for Blueprint-generated classes. Incompatible families, cycles and declaration conflicts refuse.
      */
@@ -1661,9 +1661,11 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 };
 
 /**
- * Edit tools: make the change. Every Edit is one undo (`P4`).
+ * Edit tools: make the change. Every Edit that changes an existing asset is one undo step (`P4`).
  *
- * Phase 4 fills this class with the Edit half of every P/E pair.
+ * Exceptions, which leave no undo step: Compile, Save, SaveWithoutThumbnail, VcsCheckout, AssetDelete, AssetRevert,
+ * BlueprintReparent, and each tool that creates an asset. Only DataAssetCreate can undo its new object in memory.
+ * AssetUndo runs an undo. PlayInvoke, PlayInput, MenuActivate, DiagnosticConsole, Trace and CallLog edit no asset.
  */
 UCLASS()
 class UTurboMCPEditToolset : public UToolsetDefinition
@@ -1679,7 +1681,7 @@ public:
 
 
 public:
-    /** Create a new Blueprint function library at an unused destination; no disk save or overwrite. Never copies another asset. Preview creates nothing; edit uses the stock factory, which initializes the Blueprint class. No disk save or reliable creation-undo guarantee. Refuses PIE and active transactions.
+    /** Create a new Blueprint function library at an unused destination; no disk save or overwrite. Never copies another asset. Preview creates nothing; edit uses the stock factory, which initializes the Blueprint class. No disk save and no undo step. Refuses PIE and active transactions.
      * @param PackagePath Exact new /Game package path, for example /Game/Utilities/BFL_Purchase. Do not pass an object suffix, filename, short name or existing package. Created assets remain unsaved; save separately after inspection.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
@@ -1695,14 +1697,14 @@ public:
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPDataAssetCreate(const FString& ClassPath, const FString& PackagePath, const FString& InitialFieldsJSON = TEXT(""), bool Save = false, bool AddToSourceControl = false);
 
-    /** Create a new Blueprint or Widget Blueprint derived from a native parent class, in memory and compiled; no disk save or overwrite. Use PreviewTurboMCPBlueprintCreate first. Native constructors and editor creation callbacks may run. Reads back the parent, asset type, generated class and compile status. No reliable creation-undo guarantee. Refuses PIE and active transactions.
+    /** Create a new Blueprint or Widget Blueprint derived from a native parent class, in memory and compiled; no disk save or overwrite. Use PreviewTurboMCPBlueprintCreate first. Native constructors and editor creation callbacks may run. Reads back the parent, asset type, generated class and compile status. No undo step. Refuses PIE and active transactions.
      * @param ParentClass Exact loaded native class path, for example /Script/Engine.Actor or /Script/UMG.UserWidget. A UUserWidget subclass gives a Widget Blueprint with an empty widget tree. Blueprint-generated parents, interfaces, function libraries, classes that are not Blueprintable and classes that need a specialized asset type (for example an Animation Blueprint) refuse.
      * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_Menu. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
      */
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPBlueprintCreate(const FString& ParentClass, const FString& PackagePath);
 
-    /** Duplicate one existing asset to a new package with the editor duplicate operation; no disk save or overwrite. Use PreviewTurboMCPAssetDuplicate first. A Blueprint copy is compiled. Reads back the class, Blueprint parent and compile status. References inside the copy still point to the original assets. The source is not changed. No reliable undo guarantee. Refuses PIE and active transactions.
+    /** Duplicate one existing asset to a new package with the editor duplicate operation; no disk save or overwrite. Use PreviewTurboMCPAssetDuplicate first. A Blueprint copy is compiled. Reads back the class, Blueprint parent and compile status. References inside the copy still point to the original assets. The source is not changed. No undo step. Refuses PIE and active transactions.
      * @param SourceAsset Existing asset path or unique name; prefer the full object path. Maps and redirectors refuse. A dirty source is copied in its in-memory state.
      * @param PackagePath New package path in the project content mount, for example /Game/UI/WBP_MenuCopy. No object suffix, extension or existing package. Paths outside /Game refuse. The asset name is the last path part.
      */
@@ -1767,7 +1769,7 @@ public:
      * Remove a directly implemented interface while keeping its function bodies as ordinary functions.
      *
      * Calls that require this interface may stop working. First preview, inspect affected callers, and pass the returned confirmation unchanged to the edit tool. Confirmation identifies the asset/interface; it is not a snapshot or stale-state lock.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: Preview the same Asset and Interface first; copy the complete confirmation value from its response into Confirm.
@@ -1807,7 +1809,7 @@ public:
      * Declare an event dispatcher with named, typed input parameters.
      *
      * Any existing member with this name refuses, including an identical dispatcher. This creates the signature only; it does not bind listeners, create call nodes or invoke the dispatcher.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
@@ -1845,7 +1847,7 @@ public:
      * Prepare missing member declarations before copying graph bodies between Blueprints.
      *
      * Creates declared variables with defaults, function signatures, dispatcher signatures and custom-event declarations on a new named event graph. Exact-name exclusions skip creation without deleting existing target members. GraphTransfer can replace matching empty event declarations with their bodies; connected or commented target events refuse. Compatible existing members are retained; differing variable types or callable signatures refuse. Compile both assets first. Does not copy widget trees, interfaces, function bodies, animations or bindings. Add required interfaces and copy widget subtrees separately, then use GraphTransfer. A failed edit can leave earlier declarations created; inspect the target before retrying.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: SourceAsset=/Game/UI/WBP_Source.WBP_Source; TargetAsset=/Game/UI/WBP_Target.WBP_Target.
@@ -1862,7 +1864,7 @@ public:
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
      * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members and conflicting custom events refuse. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: SourceGraph=CalculatePurchase; TargetGraph=""; use exact source/target asset paths.
@@ -1880,7 +1882,7 @@ public:
      * Copy one widget and its descendants into another Widget Blueprint.
      *
      * Widget names must be unused unless AutoRename is enabled. Copies widget properties, internal slots and the root slot layout; preserves direct/struct/array text identities. Designer bindings refuse. Graph logic and animations are not copied. Detected references outside the selected subtree refuse; prefer copying a common ancestor. Complex custom widget references and text map/set properties are not fully validated. Read the target tree and compile before saving.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: SourceWidget=PurchasePanel; Parent=RootCanvas; use exact source/target Widget Blueprint paths.
@@ -1900,7 +1902,7 @@ public:
      * Add a Blueprint interface contract and its required function declarations.
      *
      * An already implemented or inherited interface is unchanged. Existing graph-name conflicts and animation-layer interfaces refuse. This does not copy source event bodies or function logic.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: Asset=/Game/UI/WBP_Target.WBP_Target; Interface=/Game/Interfaces/BPI_Menu.BPI_Menu.
@@ -1917,7 +1919,7 @@ public:
      * Declare a typed local variable in one function; do not create getter/setter nodes.
      *
      * An existing local with the same type and default is unchanged; a conflicting declaration refuses. This declares storage only, not function behavior.
-     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. Undo is not guaranteed across structural compilation.
+     * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
      * Example: Function=CalculatePurchase; Name=ItemCount; Type=int; Default=7.
@@ -1981,7 +1983,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static FString EditTurboMCPSaveWithoutThumbnail(const FString& Assets);
 
-	/** Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no tool-owned undo transaction, explicit Blueprint compile or save.
+	/** Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no undo step, explicit Blueprint compile or save. EditTurboMCPAssetDelete can remove the new asset only after a save.
      * Existing assets are not overwritten. Preview does not guarantee creation or that the engine will accept every display name; edit reads names, numeric values and requested display names back. Failed creation may leave an unsaved asset for inspection.
      * @param Path Required new package path including the asset name, for example /Game/Enums/E_Colour; do not supply an object suffix or filesystem extension. Surrounding whitespace is trimmed; empty and relative paths are refused. Use a writable content mount.
      * @param Values Required comma- or pipe-separated entries in Name or Name=Display Name format, for example Red,Green=Dark Green,Blue. Names start with a letter or underscore and contain only letters, digits or underscores; duplicates ignoring case and _MAX are refused. Values receive consecutive integers starting at zero. Empty input is refused; empty separators are skipped. Empty display text uses the engine-generated display name. Commas and pipes cannot be escaped inside display text.
@@ -1990,7 +1992,7 @@ public:
 	static FString EditTurboMCPEnumAdd(const FString& Path, const FString& Values);
 
 	/**
-	 * Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, can leave partial changes without rollback, and does not perform a full compile or save or create a dedicated undo transaction.
+	 * Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, and does not perform a full compile or save. One undo removes all variables of the call; an editor failure undoes the whole list.
 	 * Preview does not resolve the target Blueprint or check existing names. Edit performs those checks; preview acceptance does not guarantee edit success. Defaults are validated as Unreal property text before adding any variables; compile separately before saving.
 	 * @param Asset Required Blueprint name or package/object path, e.g. /Game/Tests/BP_NodeTest; empty is refused. Preview only retains this identifier and does not check existing names; edit resolves it and checks conflicts.
 	 * @param Variables Required comma-separated Name: Type declarations, e.g. Health: float default=100 category=Stats. Optional space-separated key=value fields: default (alias value), category, tooltip, private, readonly, instanceEditable, exposeOnSpawn. Flags default false and accept true/false, 1/0, yes/no, on/off. Other fields default empty; empty list is refused. Values cannot contain ungrouped spaces or commas. Types include basic scalars, named engine structs, enum/struct assets, object/class/softobject/softclass<ClassPath>, Array<T>, Set<T>, Map<K,V>; map values must be basic scalar types. Duplicate names/options are refused. Defaults are validated as Unreal property text before adding any variables; compile separately before saving.
@@ -2005,7 +2007,7 @@ public:
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPVariableRemove(const FString& Asset, const FString& Name, const FString& Confirm);
 
-    /** Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout and no guaranteed undo across compilation. Unsupported cases, including event dispatchers, refuse before mutation; see PreviewTurboMCPVariableRename.
+    /** Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving. Preserves links, pin defaults, positions and OnRep association. Rechecks dependencies and defaults before editing. No save or checkout. One undo restores the declaration and its references. Unsupported cases, including event dispatchers, refuse before mutation; see PreviewTurboMCPVariableRename.
      * @param Asset Same Blueprint asset used for preview.
      * @param Name Same member name used for preview; letter case is ignored.
      * @param NewName Same new identifier used for preview.
@@ -2112,7 +2114,7 @@ public:
 		bool bIsVariable);
 
 	/**
-	 * Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save.
+	 * Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save. An event override and a function override are one undo step each.
 	 * Existing implementations return unchanged without creating a duplicate. Preview is not a reservation; edit checks again.
 	 * Creates only the override entry, not its behavior. Event results include the exact node ID and graph. Connect the body, inspect parent-call requirements and tidy affected nodes before compiling.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty is refused.
@@ -2136,7 +2138,7 @@ public:
 		const FString& FunctionOrEvent);
 
 	/**
-	 * Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save or provide a dedicated undo transaction.
+	 * Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function.
 	 * Requires an idle editor outside PIE. Reports lost caller links as partial changes; does not automatically roll them back.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
 	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names are refused; whitespace is trimmed.
@@ -2541,7 +2543,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
     UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
     static FString EditTurboMCPWidgetEvent(const FString& Asset,const FString& GraphName,const FString& WidgetName,const FString& EventName);
 
-    /** Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing.
+    /** Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step.
      * @param Asset Exact Blueprint asset path. Normal actor/object/widget Blueprints only; loading may execute project callbacks.
      * @param NewParent Exact class object path, including _C for Blueprint-generated classes. Incompatible families, cycles and declaration conflicts refuse.
      * @param ExpectedParent Exact current parent class path returned by preview. A changed parent refuses before mutation.
@@ -2729,7 +2731,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 		const FString& MemberName,
 		const FString& MemberKind);
 
-	/** Create and compile a user-defined struct in memory within an undo transaction in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save.
+	/** Create and compile a user-defined struct in memory in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save. The new asset has no undo step; EditTurboMCPAssetDelete can remove it only after a save.
      * Existing assets are refused. Preview validates field syntax, types and defaults, but does not guarantee creation. Edit lists observed fields; defaults and metadata are not fully verified. Failures may leave a partial unsaved asset; inspect before saving or retrying.
      * @param Path Required new package path including the asset name, such as /Game/Structs/S_Item; no object suffix or file extension. Whitespace is trimmed; empty, invalid and relative paths are refused. No automatic path is chosen.
      * @param Fields Required comma-separated Name: Type declarations, such as Count: int, default=1, Label: text, tooltip=Item label. Options default=, tooltip= and category= attach to the preceding field and may appear once each. Empty input is refused; empty option values are skipped during creation. Names must be unique ignoring case. Types include bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable struct/enum paths; array<T>, set<T>, map<K,V>; a full class path denotes an object reference, for example Array</Script/Engine.SoundBase>. Nested containers are refused and set elements/map keys must be hashable. Use Unreal literal syntax for defaults; plain top-level commas delimit fields or options.
