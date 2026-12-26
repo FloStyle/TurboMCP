@@ -36,10 +36,9 @@ public:
 	/**
 	 * One link that leaves the selection.
 	 *
-	 * `bHasTarget` is the CRITICAL FIELD. A crossing link whose far end is a pin of a node that exists in
-	 * the destination can be re-linked; one whose far end is a node that was NOT copied and is NOT in the
-	 * destination cannot, and `Reason` says which of those happened. Keeping the two apart is what stops
-	 * "reported" from becoming a synonym for "quietly lost".
+	 * The list of the plan that holds the link says whether the link can be made. A link whose far end is a
+	 * node of the destination is in `ReLinkable`. A link whose far node was not copied and is not in the
+	 * destination is in `Unlinkable`, and `Reason` says why.
 	 */
 	struct FCrossingLink
 	{
@@ -57,10 +56,7 @@ public:
 		FString OutsidePin;
 		bool bOutsideInput = false;
 
-		/** True when the outside end exists in the destination and the link can be made. */
-		bool bHasTarget = false;
-
-		/** Why it cannot be re-linked, or empty when it can. Always set when `bHasTarget` is false. */
+		/** Why it cannot be re-linked, or empty when it can. Always set in `Unlinkable`. */
 		FString Reason;
 	};
 
@@ -72,9 +68,6 @@ public:
 
 		/** The class the copy will have, read off the source. */
 		FString ClassName;
-
-		/** Zero-based index in the source selection. */
-		int32 Index = 0;
 	};
 
 	/**
