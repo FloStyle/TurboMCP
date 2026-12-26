@@ -8,6 +8,8 @@
 #include "TurboMCPEnumAdd.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPTransactionGuard.h"
+#include "ScopedTransaction.h"
+#include "Misc/ScopeExit.h"
 #include "TurboMCPResult.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -233,6 +235,11 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 			TEXT("error: could not create the package %s."), *InPlan.PackagePath);
 	}
 
+	// An undo cannot remove a new asset. The enum utilities open one transaction for each display name,
+	// so one outer transaction collects them and leaves no undo step.
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "EnumAdd", "TurboMCP create enum"), nullptr);
+	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
+
 	// The engine's own creator, not a hand-built UUserDefinedEnum: it maintains the
 	// display-name map and the `_MAX` entry the editor relies on.
 	UEnum* Enum = FEnumEditorUtils::CreateUserDefinedEnum(
@@ -332,7 +339,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		Out += FString::Printf(TEXT("\ndisplay names set: %d"), ShownAs);
 	}
 	Out += TEXT("\nThe asset is loaded but not saved; inspect the result before calling EditTurboMCPSave. ");
-	Out += TEXT("Unsaved changes will be lost when the editor closes.");
+	Out += TEXT("Unsaved changes will be lost when the editor closes. A new asset has no undo step. EditTurboMCPAssetDelete can remove it only after a save.");
 
 	return bVerified ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }

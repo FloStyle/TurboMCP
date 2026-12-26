@@ -63,6 +63,36 @@ struct FTurboMCPValueRow : public FTableRowBase
     int32 Old_DEPRECATED = 6;
 };
 
+/** A row with localized text at the top level, in an array and in a map. */
+USTRUCT()
+struct FTurboMCPTextRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    FText Title;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<FText> Lines;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FName, FText> Labels;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TOptional<FText> Extra;
+    UPROPERTY(EditAnywhere, Category="Test")
+    int32 Count = 0;
+};
+
+/** The table change callback corrects a large value, so the read-back of an edit fails. */
+USTRUCT()
+struct FTurboMCPCorrectedRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    int32 Count = 0;
+
+    virtual void OnDataTableChanged(const UDataTable*, const FName) override { Count = FMath::Min(Count, 100); }
+};
+
 /** Each kind of text whose importer makes a name. */
 USTRUCT()
 struct FTurboMCPNameValues

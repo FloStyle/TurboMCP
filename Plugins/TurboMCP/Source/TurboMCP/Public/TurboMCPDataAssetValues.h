@@ -48,6 +48,9 @@ bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary,
  * Also refuses an unknown enum value, an empty element, a duplicate key and an unresolved object or
  * class path. The text None, () or an empty text clears a reference.
  * A soft path to a missing asset is legal. Notes then receives one line that names the asset.
+ * The engine makes a random key for a text with the package ID of another package, or without a key. Notes
+ * then receives one line, and a text that Temporary already has keeps its key. Two imports give two keys, so
+ * import one time and write this value.
  * Error names each refused part. Refusal may alter Temporary, but never touches live property memory.
  * PortFlags needs PPF_Delimited when the text comes from a field list: a string then needs quotes.
  */
