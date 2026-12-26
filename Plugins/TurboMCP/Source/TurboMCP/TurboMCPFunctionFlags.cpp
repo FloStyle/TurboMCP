@@ -90,12 +90,7 @@ FString PrepareDefinition(const FString& Asset, const FString& Function,
 
 // Class identity must be checked as well as the name: unrelated Blueprints may
 // legitimately declare functions with identical names.
-bool DerivesFrom(UClass* Class, const UBlueprint* Owner)
-{
-    for (UClass* Current = Class; Current; Current = Current->GetSuperClass())
-        if (Current->ClassGeneratedBy == Owner) return true;
-    return false;
-}
+using TurboMCPBlueprintClass::DerivesFrom;
 
 FString InspectCallers(FPlan& Plan)
 {
