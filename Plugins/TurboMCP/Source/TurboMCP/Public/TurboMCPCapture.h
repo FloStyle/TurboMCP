@@ -9,8 +9,11 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Math/Color.h"
+#include "Templates/SharedPointer.h"
 
 class SGraphEditor;
+class SWidget;
 class UEdGraph;
 class UEdGraphNode;
 
@@ -134,6 +137,15 @@ namespace TurboMCPCaptureSelector
 		SGraphEditor* InEditor,
 		FSelection& OutSelection,
 		FString& OutWhy);
+
+	/**
+	 * Reads the pixels of a live widget and scales them down when an edge is longer than 4096.
+	 *
+	 * OutWidth and OutHeight are the size of OutPixels. OutCapNote is a result line, or empty when the size did not
+	 * change. Returns FALSE with OutError when Slate gives no complete image.
+	 */
+	bool Screenshot(const TSharedRef<SWidget>& Widget, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight,
+		FString& OutCapNote, FString& OutError);
 
 	/**
 	 * Renders one whole Slate window and writes it as a PNG, for `mode screen`.
