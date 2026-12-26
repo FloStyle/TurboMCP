@@ -1115,6 +1115,14 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 	OutPlan.ObjectPath = Struct->GetPathName();
 	ReadFields(Struct, OutPlan.CurrentFields);
+	auto HasField = [&OutPlan](const FString& Name)
+	{
+		return OutPlan.CurrentFields.ContainsByPredicate([&Name](const FField& Existing) { return Existing.Name == Name; });
+	};
+	auto FieldNames = [&OutPlan]()
+	{
+		return FString::JoinBy(OutPlan.CurrentFields, TEXT(", "), [](const FField& Field) { return Field.Name; });
+	};
 
 	// The changes, split on top-level commas WITH EACH `key=value` OPTION ATTACHED TO THE CHANGE IT
 	// BELONGS TO. Each change is `Name: Type` for an add or a change, `remove:Name` to remove, or
@@ -1275,12 +1283,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 			// An ADD when the name is new, a CHANGE when it is not. The caller writes one syntax for both, and which
 			// one it is follows from the struct rather than from the caller's guess - which is also what makes the
 			// preview and the edit agree about it.
-			const bool bExists = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Change](const FField& Existing)
-				{
-					return Existing.Name == Change.Field.Name;
-				});
-			Change.Op = bExists ? EFieldOp::Change : EFieldOp::Add;
+			Change.Op = HasField(Change.Field.Name) ? EFieldOp::Change : EFieldOp::Add;
 		}
 
 		OutPlan.Changes.Add(MoveTemp(Change));
@@ -1339,37 +1342,22 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 
 		if (Change.Op != EFieldOp::Add)
 		{
-			const bool bExistsNow = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Name](const FField& Existing)
-				{
-					return Existing.Name == Name;
-				});
-			if (!bExistsNow)
+			if (!HasField(Name))
 			{
 				// A target that is not there is refused BY NAME rather than skipped, because skipping it would make
 				// the edit differ from the preview that authorised it (`D-45`).
-				TArray<FString> Real;
-				for (const FField& Existing : OutPlan.CurrentFields)
-				{
-					Real.Add(Existing.Name);
-				}
 				OutError = FString::Printf(
 					TEXT("'%s' is not a field of %s, so it cannot be %s. The fields it has are: %s."),
 					*Name, *OutPlan.ObjectPath,
 					Change.Op == EFieldOp::Remove ? TEXT("removed")
 						: (Change.Op == EFieldOp::Reorder ? TEXT("moved") : TEXT("changed")),
-					*FString::Join(Real, TEXT(", ")));
+					*FieldNames());
 				return false;
 			}
 		}
 		else
 		{
-			const bool bExistsNow = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Name](const FField& Existing)
-				{
-					return Existing.Name == Name;
-				});
-			if (bExistsNow)
+			if (HasField(Name))
 			{
 				OutError = FString::Printf(
 					TEXT("'%s' is already a field of %s, so it cannot be added. Use its name with a new ")
@@ -1386,22 +1374,12 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 					TEXT("'%s' cannot be moved relative to itself."), *Name);
 				return false;
 			}
-			const bool bAnchorExists = OutPlan.CurrentFields.ContainsByPredicate(
-				[&Change](const FField& Existing)
-				{
-					return Existing.Name == Change.Anchor;
-				});
-			if (!bAnchorExists)
+			if (!HasField(Change.Anchor))
 			{
-				TArray<FString> Real;
-				for (const FField& Existing : OutPlan.CurrentFields)
-				{
-					Real.Add(Existing.Name);
-				}
 				OutError = FString::Printf(
 					TEXT("'%s' is not a field of %s, so it cannot be the place '%s' is moved to. The ")
 					TEXT("fields it has are: %s."),
-					*Change.Anchor, *OutPlan.ObjectPath, *Name, *FString::Join(Real, TEXT(", ")));
+					*Change.Anchor, *OutPlan.ObjectPath, *Name, *FieldNames());
 				return false;
 			}
 			if (RemovedEarlier.Contains(Change.Anchor))
