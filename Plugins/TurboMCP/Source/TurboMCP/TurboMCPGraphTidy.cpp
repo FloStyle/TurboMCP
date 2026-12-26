@@ -3901,9 +3901,20 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                 auto Include=[&](double X,double Y,double W,double H){L=FMath::Min(L,X);T=FMath::Min(T,Y);R=FMath::Max(R,X+W);B=FMath::Max(B,Y+H);};
                 for (int32 I:Group.Members)
                 { const FNode& N=OutPlan.Nodes[I]; Box.MemberKeys.Add(N.Key); Include(N.PlannedX,N.PlannedY,N.Width,N.Height); }
+                auto ReadsForMember=[&](const FGetterCopy& Copy)
+                {
+                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) return true;
+                    return false;
+                };
+                auto IsChild=[&](const FBox& Other)
+                {
+                    if (Other.MemberKeys.IsEmpty()) return false;
+                    for (const FString& Key:Other.MemberKeys)
+                    { const int32* Index=NodeIndexByKey.Find(Key); if (!Index || !Group.Members.Contains(*Index)) return false; }
+                    return true;
+                };
                 for (const FGetterCopy& Copy:OutPlan.GetterCopies)
-                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node)
-                    { Include(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height); break; }
+                    if (ReadsForMember(Copy)) Include(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
                 bool bAlreadyCovered=false;
                 for (const FBox& Existing:OutPlan.Boxes)
                 {
@@ -3914,26 +3925,13 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         bContains &= Existing.MemberKeys.Contains(Key) || (N.Node && Existing.MemberKeys.Contains(N.Node->GetName()));
                     }
                     if (!Existing.bGenerated && bContains) { bAlreadyCovered=true; break; }
-                    bool bChild=true;
-                    for (const FString& Key:Existing.MemberKeys)
-                    {
-                        const int32* I=NodeIndexByKey.Find(Key);
-                        bChild &= I && Group.Members.Contains(*I);
-                    }
-                    if (bChild && !Existing.MemberKeys.IsEmpty()) Include(Existing.PlannedX,Existing.PlannedY,Existing.PlannedWidth,Existing.PlannedHeight);
+                    if (IsChild(Existing)) Include(Existing.PlannedX,Existing.PlannedY,Existing.PlannedWidth,Existing.PlannedHeight);
                 }
                 if (bAlreadyCovered) continue;
                 Box.PlannedX=FMath::FloorToDouble(L-FitPadding); Box.PlannedY=FMath::FloorToDouble(T-TitleBarHeight-FitPadding);
                 Box.PlannedWidth=FMath::CeilToDouble(R+FitPadding-Box.PlannedX); Box.PlannedHeight=FMath::CeilToDouble(B+FitPadding-Box.PlannedY);
                 if (Box.PlannedX<MIN_int32 || Box.PlannedY<MIN_int32 || Box.PlannedX+Box.PlannedWidth>MAX_int32 || Box.PlannedY+Box.PlannedHeight>MAX_int32)
                 { OutError=TEXT("Generated comment exceeds graph coordinate limits; unchanged."); return false; }
-                auto IsChild=[&](const FBox& Other)
-                {
-                    if (Other.MemberKeys.IsEmpty()) return false;
-                    for (const FString& Key:Other.MemberKeys)
-                    { const int32* Index=NodeIndexByKey.Find(Key); if (!Index || !Group.Members.Contains(*Index)) return false; }
-                    return true;
-                };
                 // A nested title may extend above the controller row into an earlier
                 // sibling's box. Pack the entire body to the right, retaining row
                 // alignment and all child offsets, rather than stretching every row.
@@ -4012,11 +4010,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
                         { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
                         for (const FGetterCopy& Copy:OutPlan.GetterCopies)
-                        {
-                            bool Inside=false;
-                            for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Inside=true; break; }
-                            if (!Inside) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
-                        }
+                            if (!ReadsForMember(Copy)) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
                         if (Required<=OffsetX) return true;
                         OffsetX=FMath::CeilToDouble(Required);
                     }
@@ -4044,7 +4038,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                             { OutError=TEXT("Nested block packing would split an existing titled comment; increase VerticalGap or reuse the existing boxes; unchanged."); return false; }
                     for (int32 I:Group.Members) OutPlan.Nodes[I].PlannedX+=OffsetX;
                     for (FGetterCopy& Copy:OutPlan.GetterCopies)
-                        for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Copy.PlannedX+=OffsetX; break; }
+                        if (ReadsForMember(Copy)) Copy.PlannedX+=OffsetX;
                     for (FBox& Child:OutPlan.Boxes) if (IsChild(Child)) Child.PlannedX+=OffsetX;
                     Box.PlannedX+=OffsetX;
                 }
