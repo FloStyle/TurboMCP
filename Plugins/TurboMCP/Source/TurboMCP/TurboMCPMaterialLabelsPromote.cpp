@@ -25,20 +25,6 @@
 
 namespace
 {
-	/** True when an expression is a label declaration, so this pass never promotes a label itself. */
-	bool IsDeclaration(const UMaterialExpression* InExpression)
-	{
-		FString Ignored;
-		return FTurboMCPMaterial::IsLabelDeclaration(InExpression, Ignored);
-	}
-
-	/** True when an expression is a label usage, which forwards a value this pass should leave alone. */
-	bool IsUsage(const UMaterialExpression* InExpression)
-	{
-		FString Ignored;
-		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
-	}
-
 	/**
 	 * The input's own name where the engine exposes one.
 	 *
@@ -155,7 +141,7 @@ bool FTurboMCPMaterialLabelsPromote::Plan(const FString& InAsset, FPlan& OutPlan
 			// A LABEL IS NOT PROMOTED AND NOT COUNTED AS A READER OF ITSELF. A declaration already
 			// names the value it forwards, and a usage forwards a name - so counting either would let a
 			// material that is already labelled propose a SECOND label for the same value.
-			if (IsDeclaration(Expression) || IsUsage(Expression) || IsDeclaration(Input->Expression) || IsUsage(Input->Expression))
+			if (FTurboMCPMaterial::IsLabelNode(Expression) || FTurboMCPMaterial::IsLabelNode(Input->Expression))
 			{
 				continue;
 			}
@@ -540,13 +526,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		FString(), /*bInIncludeInstanceOverrides=*/false, ReadAfter, ReadError);
 	if (bReadBack)
 	{
-		for (const UMaterialExpression* Expression : ReadAfter.Expressions)
-		{
-			if (Expression != nullptr)
-			{
-				KeysAfter.Add(FTurboMCPMaterial::KeyOf(Expression));
-			}
-		}
+		KeysAfter = FTurboMCPMaterial::KeysOf(ReadAfter);
 	}
 
 	if (!bReadBack)
@@ -590,18 +570,7 @@ FString FTurboMCPMaterialLabelsPromote::Apply(const FPlan& InPlan)
 		}
 	}
 
-	// A NEW ERROR IS THE FAILURE SIGNAL, not any error. A material that ALREADY had a compiler error
-	// before this pass must not make this pass fail - that would be blaming the edit for something it
-	// found.
-	TSet<FString> ErrorsBefore(CompileErrorsBefore);
-	TArray<FString> NewErrors;
-	for (const FString& Error : CompileErrorsAfter)
-	{
-		if (!ErrorsBefore.Contains(Error))
-		{
-			NewErrors.Add(Error);
-		}
-	}
+	const TArray<FString> NewErrors = FTurboMCPMaterial::NewCompileErrors(CompileErrorsBefore, CompileErrorsAfter);
 
 	if (NewErrors.Num() > 0)
 	{
