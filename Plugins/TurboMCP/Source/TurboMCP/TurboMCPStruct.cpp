@@ -250,8 +250,9 @@ namespace
 
 	/**
 	 * Gives the outer structs their defaults back when the edit is undone. The engine calls `Revert` while it loads the
-	 * records. The compile comes later, in `PostUndo` of the edited struct. This one compile builds each inner struct
-	 * before its outer struct and then loads the rows of the data tables, so all of them get the old defaults.
+	 * records. The compile comes later, in `PostUndo` of the edited struct. This one compile builds an inner struct before
+	 * its outer struct and then loads the rows of the data tables, so all of them get the old defaults. But the engine
+	 * does not see a struct that is only the value type of a map, so the order of two such structs is not fixed.
 	 *
 	 * A second compile after the undo is not safe: it saves the rows against the wrong default and loses values.
 	 * An undo record of an outer struct is not sufficient: `PostUndo` then compiles each recorded struct in no fixed
