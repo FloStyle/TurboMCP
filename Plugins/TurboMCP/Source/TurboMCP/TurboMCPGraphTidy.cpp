@@ -305,6 +305,18 @@ namespace
         return Text;
     }
 
+    /** The quality lines of the preview and of the edit. Both must print the same measures in the same order. */
+    void AddQualityLines(TArray<FString>& Lines, bool bCompactBlocks, const FStructuralQuality& Before, const FStructuralQuality& After)
+    {
+        if (bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), Before.BodyRowDrift, After.BodyRowDrift, Before.CompletedAboveBody, After.CompletedAboveBody));
+        Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),Before.Overlaps,After.Overlaps,Before.LinearExecDrift,After.LinearExecDrift,Before.FanOutRowConflicts,After.FanOutRowConflicts,Before.BackwardExec,After.BackwardExec,Before.BackwardData,After.BackwardData,Before.PureInputRowConflicts,After.PureInputRowConflicts,Before.InputPinDrift,After.InputPinDrift));
+        if (bCompactBlocks)
+        {
+            Lines.Last().ReplaceInline(TEXT("quality priority:"), TEXT("additional diagnostics (not compact ranking):"));
+            Lines.Last().ReplaceInline(TEXT(" Wire length breaks structural ties."), TEXT(""));
+        }
+    }
+
     // Export the measured geometry so the harness can independently recompute
     // Appendix H without copying this translation unit's scoring arithmetic.
     FString CompactGeometryEvidence(const FTurboMCPGraphTidy::FPlan& Plan,int32 Mode,
@@ -1067,20 +1079,6 @@ namespace
 		OutHeight = static_cast<double>(InComment->NodeHeight);
 	}
 
-	/** True when `InOuter` wholly contains `InInner`, on all four sides. */
-	bool Contains(const FTurboMCPLayoutReport::FRect& InOuter,
-		const FTurboMCPLayoutReport::FRect& InInner)
-	{
-		return InOuter.MinX <= InInner.MinX && InOuter.MinY <= InInner.MinY
-			&& InOuter.MaxX >= InInner.MaxX && InOuter.MaxY >= InInner.MaxY;
-	}
-
-	double AreaOf(const FTurboMCPLayoutReport::FRect& InRect)
-	{
-		return (InRect.MaxX - InRect.MinX) * (InRect.MaxY - InRect.MinY);
-	}
-
-
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1365,7 +1363,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 				{
 					continue;
 				}
-				if (!Contains(BoxRects[Other], BoxRects[Index]))
+				if (!BoxRects[Other].Encloses(BoxRects[Index]))
 				{
 					continue;
 				}
@@ -1379,7 +1377,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
 					continue;
 				}
 
-				const double Area = AreaOf(BoxRects[Other]);
+				const double Area = BoxRects[Other].Width() * BoxRects[Other].Height();
 				if (Area < BestArea
 					|| (Area == BestArea && BestParent != INDEX_NONE
 						&& OutPlan.Boxes[Other].Key > OutPlan.Boxes[BestParent].Key))
@@ -3915,9 +3913,20 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                 auto Include=[&](double X,double Y,double W,double H){L=FMath::Min(L,X);T=FMath::Min(T,Y);R=FMath::Max(R,X+W);B=FMath::Max(B,Y+H);};
                 for (int32 I:Group.Members)
                 { const FNode& N=OutPlan.Nodes[I]; Box.MemberKeys.Add(N.Key); Include(N.PlannedX,N.PlannedY,N.Width,N.Height); }
+                auto ReadsForMember=[&](const FGetterCopy& Copy)
+                {
+                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) return true;
+                    return false;
+                };
+                auto IsChild=[&](const FBox& Other)
+                {
+                    if (Other.MemberKeys.IsEmpty()) return false;
+                    for (const FString& Key:Other.MemberKeys)
+                    { const int32* Index=NodeIndexByKey.Find(Key); if (!Index || !Group.Members.Contains(*Index)) return false; }
+                    return true;
+                };
                 for (const FGetterCopy& Copy:OutPlan.GetterCopies)
-                    for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node)
-                    { Include(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height); break; }
+                    if (ReadsForMember(Copy)) Include(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
                 bool bAlreadyCovered=false;
                 for (const FBox& Existing:OutPlan.Boxes)
                 {
@@ -3928,26 +3937,13 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         bContains &= Existing.MemberKeys.Contains(Key) || (N.Node && Existing.MemberKeys.Contains(N.Node->GetName()));
                     }
                     if (!Existing.bGenerated && bContains) { bAlreadyCovered=true; break; }
-                    bool bChild=true;
-                    for (const FString& Key:Existing.MemberKeys)
-                    {
-                        const int32* I=NodeIndexByKey.Find(Key);
-                        bChild &= I && Group.Members.Contains(*I);
-                    }
-                    if (bChild && !Existing.MemberKeys.IsEmpty()) Include(Existing.PlannedX,Existing.PlannedY,Existing.PlannedWidth,Existing.PlannedHeight);
+                    if (IsChild(Existing)) Include(Existing.PlannedX,Existing.PlannedY,Existing.PlannedWidth,Existing.PlannedHeight);
                 }
                 if (bAlreadyCovered) continue;
                 Box.PlannedX=FMath::FloorToDouble(L-FitPadding); Box.PlannedY=FMath::FloorToDouble(T-TitleBarHeight-FitPadding);
                 Box.PlannedWidth=FMath::CeilToDouble(R+FitPadding-Box.PlannedX); Box.PlannedHeight=FMath::CeilToDouble(B+FitPadding-Box.PlannedY);
                 if (Box.PlannedX<MIN_int32 || Box.PlannedY<MIN_int32 || Box.PlannedX+Box.PlannedWidth>MAX_int32 || Box.PlannedY+Box.PlannedHeight>MAX_int32)
                 { OutError=TEXT("Generated comment exceeds graph coordinate limits; unchanged."); return false; }
-                auto IsChild=[&](const FBox& Other)
-                {
-                    if (Other.MemberKeys.IsEmpty()) return false;
-                    for (const FString& Key:Other.MemberKeys)
-                    { const int32* Index=NodeIndexByKey.Find(Key); if (!Index || !Group.Members.Contains(*Index)) return false; }
-                    return true;
-                };
                 // A nested title may extend above the controller row into an earlier
                 // sibling's box. Pack the entire body to the right, retaining row
                 // alignment and all child offsets, rather than stretching every row.
@@ -4026,11 +4022,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
                         { const FNode& N=OutPlan.Nodes[I]; if (!N.bIsComment && !Group.Members.Contains(I)) Avoid(N.PlannedX,N.PlannedY,N.Width,N.Height); }
                         for (const FGetterCopy& Copy:OutPlan.GetterCopies)
-                        {
-                            bool Inside=false;
-                            for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Inside=true; break; }
-                            if (!Inside) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
-                        }
+                            if (!ReadsForMember(Copy)) Avoid(Copy.PlannedX,Copy.PlannedY,Copy.Width,Copy.Height);
                         if (Required<=OffsetX) return true;
                         OffsetX=FMath::CeilToDouble(Required);
                     }
@@ -4058,7 +4050,7 @@ bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGra
                             { OutError=TEXT("Nested block packing would split an existing titled comment; increase VerticalGap or reuse the existing boxes; unchanged."); return false; }
                     for (int32 I:Group.Members) OutPlan.Nodes[I].PlannedX+=OffsetX;
                     for (FGetterCopy& Copy:OutPlan.GetterCopies)
-                        for (int32 I:Group.Members) if (Copy.ConsumerPin && Copy.ConsumerPin->GetOwningNode()==OutPlan.Nodes[I].Node) { Copy.PlannedX+=OffsetX; break; }
+                        if (ReadsForMember(Copy)) Copy.PlannedX+=OffsetX;
                     for (FBox& Child:OutPlan.Boxes) if (IsChild(Child)) Child.PlannedX+=OffsetX;
                     Box.PlannedX+=OffsetX;
                 }
@@ -4786,13 +4778,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
         Lines.Add(CompactMeasureSummary(QualityBefore, QualityAfter));
         Lines.Add(GeometryEvidencePage(InPlan, GeometryOffset, GeometryLimit));
     }
-    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), QualityBefore.BodyRowDrift, QualityAfter.BodyRowDrift, QualityBefore.CompletedAboveBody, QualityAfter.CompletedAboveBody));
-    Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),QualityBefore.Overlaps,QualityAfter.Overlaps,QualityBefore.LinearExecDrift,QualityAfter.LinearExecDrift,QualityBefore.FanOutRowConflicts,QualityAfter.FanOutRowConflicts,QualityBefore.BackwardExec,QualityAfter.BackwardExec,QualityBefore.BackwardData,QualityAfter.BackwardData,QualityBefore.PureInputRowConflicts,QualityAfter.PureInputRowConflicts,QualityBefore.InputPinDrift,QualityAfter.InputPinDrift));
-    if (InPlan.bCompactBlocks)
-    {
-        Lines.Last().ReplaceInline(TEXT("quality priority:"), TEXT("additional diagnostics (not compact ranking):"));
-        Lines.Last().ReplaceInline(TEXT(" Wire length breaks structural ties."), TEXT(""));
-    }
+    AddQualityLines(Lines, InPlan.bCompactBlocks, QualityBefore, QualityAfter);
 	// The ordinary preview retains its existing format. A coordinate page contains
 	// only the verdict, scores and numbered plan rows, so a large graph cannot
 	// silently lose the tail of its route-knot plan to the response limit.
@@ -5327,13 +5313,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
 	Lines.Add(FString::Printf(TEXT("wire length: current plan predicted %.1f; post-edit measured %.1f (%s)."), InPlan.WireLengthAfter, MeasuredAfter, bScoreMatchesPlan ? TEXT("matches the current plan") : TEXT("differs from the current plan")));
     if (InPlan.bCompactBlocks) Lines.Add(CompactMeasureSummary(OriginalQuality, ActualQuality));
-    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), OriginalQuality.BodyRowDrift, ActualQuality.BodyRowDrift, OriginalQuality.CompletedAboveBody, ActualQuality.CompletedAboveBody));
-    Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),OriginalQuality.Overlaps,ActualQuality.Overlaps,OriginalQuality.LinearExecDrift,ActualQuality.LinearExecDrift,OriginalQuality.FanOutRowConflicts,ActualQuality.FanOutRowConflicts,OriginalQuality.BackwardExec,ActualQuality.BackwardExec,OriginalQuality.BackwardData,ActualQuality.BackwardData,OriginalQuality.PureInputRowConflicts,ActualQuality.PureInputRowConflicts,OriginalQuality.InputPinDrift,ActualQuality.InputPinDrift));
-    if (InPlan.bCompactBlocks)
-    {
-        Lines.Last().ReplaceInline(TEXT("quality priority:"), TEXT("additional diagnostics (not compact ranking):"));
-        Lines.Last().ReplaceInline(TEXT(" Wire length breaks structural ties."), TEXT(""));
-    }
+    AddQualityLines(Lines, InPlan.bCompactBlocks, OriginalQuality, ActualQuality);
     const auto CrossBoxAfter = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
     Lines.Add(FString::Printf(TEXT("cross-box: estimated straight-line length %.1f -> %.1f (delta %+.1f); connections %d -> %d. Ownership uses the smallest enclosing comment at each state; copies or box growth can change the count."), CrossBoxBefore.Length, CrossBoxAfter.Length, CrossBoxAfter.Length-CrossBoxBefore.Length, CrossBoxBefore.Count, CrossBoxAfter.Count));
 	Lines.Add(FString::Printf(TEXT("moved %d node(s). Fitted %d of %d box(es), using the planned comment rectangles."), OriginalPositions.Num(), BoxesResized, InPlan.Boxes.Num()));
@@ -5591,7 +5571,7 @@ namespace
 			const FRect After = Rect(Box.PlannedX, Box.PlannedY, Box.PlannedWidth, Box.PlannedHeight);
 			const auto Acquires = [&](const FRect& InBefore, const FRect& InAfter, const TCHAR* What, const FString& Key)
 			{
-				if (!Contains(After, InAfter) || Contains(Before, InBefore)) return false;
+				if (!After.Encloses(InAfter) || Before.Encloses(InBefore)) return false;
 				OutError = FString::Printf(TEXT("Comment %s would grow around unrelated %s %s. Nothing changed. Make room to the right of the comment, or use LayoutMode=blocks, which moves complete sections."), *Box.Key, What, *Key);
 				return true;
 			};

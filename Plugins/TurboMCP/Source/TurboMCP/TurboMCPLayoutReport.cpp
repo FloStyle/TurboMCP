@@ -27,14 +27,6 @@
 
 namespace
 {
-	/**
-	 * How far apart two pin centres are placed when their positions are computed.
-	 *
-	 * The editor's own row spacing is not exposed, so a constant is used. Any
-	 * constant gives a consistent comparison, which is what a layout measure needs.
-	 */
-	constexpr double PinRowSpacing = 24.0;
-
 	/** How many nodes overlap findings are printed for before the list caps. */
 	constexpr int32 MaxOverlapFindings = 20;
 
@@ -43,22 +35,6 @@ namespace
 
 	/** How many strays are printed before the list caps. */
 	constexpr int32 MaxStrayFindings = 12;
-
-	/** How far from the origin a node counts as "at the origin". */
-	constexpr double OriginBand = 64.0;
-
-	/** How far a link has to reach for a node at the origin not to count as stray. */
-	constexpr double StrayLinkDistance = 1200.0;
-
-	/** True when the two rectangles share more than a single point. */
-	bool RectsOverlap(const FTurboMCPLayoutReport::FRect& A,
-		const FTurboMCPLayoutReport::FRect& B)
-	{
-		// Touching edges are not an overlap: two nodes side by side share a border
-		// and look fine.
-		return A.MinX < B.MaxX && B.MinX < A.MaxX
-			&& A.MinY < B.MaxY && B.MinY < A.MaxY;
-	}
 
 	// Approximate a wire segment against a comment rectangle. The report uses
 	// computed pin positions, so this is a review aid rather than a pixel test.
@@ -311,11 +287,6 @@ double FTurboMCPLayoutReport::WireLength(const UEdGraphPin* InPin)
 
 namespace
 {
-	bool Encloses(const FTurboMCPLayoutReport::FRect& InOuter, const FTurboMCPLayoutReport::FRect& InInner)
-	{
-		return InInner.MinX >= InOuter.MinX && InInner.MinY >= InOuter.MinY && InInner.MaxX <= InOuter.MaxX && InInner.MaxY <= InOuter.MaxY;
-	}
-
 	/** The smallest box around the rectangle, the first name for boxes of the same area, or null. Both arrays have the same order. */
 	const UEdGraphNode_Comment* FindOwnerBox(const FTurboMCPLayoutReport::FRect& InRect,
 		const TArray<const UEdGraphNode_Comment*>& InBoxes, const TArray<FTurboMCPLayoutReport::FRect>& InBoxRects)
@@ -326,7 +297,7 @@ namespace
 		{
 			const FTurboMCPLayoutReport::FRect& Box = InBoxRects[Index];
 			const double Area = Box.Width() * Box.Height();
-			if (Encloses(Box, InRect)
+			if (Box.Encloses(InRect)
 				&& (Area < OwnerArea || (Area == OwnerArea && Owner && InBoxes[Index]->GetName() < Owner->GetName())))
 			{
 				Owner = InBoxes[Index];
@@ -414,7 +385,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		for (const FRect& OtherRect : BoxRects)
 		{
 			// Two equal rectangles enclose each other. Neither one is nested.
-			if (Encloses(OtherRect, BoxRect) && !Encloses(BoxRect, OtherRect))
+			if (OtherRect.Encloses(BoxRect) && !BoxRect.Encloses(OtherRect))
 			{
 				++Report.NestedBoxCount;
 				break;
@@ -504,7 +475,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	{
 		for (int32 B = A + 1; B < FlowNodes.Num(); ++B)
 		{
-			if (!RectsOverlap(FlowRects[A], FlowRects[B]) || !CountFinding(FlowNodes[A], FlowNodes[B]))
+			if (!FlowRects[A].Overlaps(FlowRects[B]) || !CountFinding(FlowNodes[A], FlowNodes[B]))
 			{
 				continue;
 			}
@@ -569,11 +540,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 
         // Validated/exec-dependent getters must follow execution flow, not pure-input placement.
-        bool bHasExecutionPin = false;
-        for (const UEdGraphPin* GetterPin : Getter->Pins)
-            if (GetterPin && GetterPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-                bHasExecutionPin = true;
-        if (bHasExecutionPin) continue;
+        if (TurboMCPGraphReachability::HasExecPin(Getter)) continue;
 
 		const FRect GetterRect = RectOf(Getter);
 
@@ -732,7 +699,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
             Finding.Detail=TEXT("Event has no execution body; review candidate, not automatically safe to delete (an empty override can suppress parent behavior).");
             const FRect EventRect=RectOf(Node);
             for(int32 Index=0;Index<Boxes.Num();++Index)
-                if(Encloses(BoxRects[Index],EventRect))
+                if(BoxRects[Index].Encloses(EventRect))
                     Finding.Detail+=TEXT(" Containing box: ")+TurboMCPNodeId::MakeForNode(Boxes[Index])+TEXT(" (")+Boxes[Index]->NodeComment+TEXT(").");
             Report.Findings.Add(MoveTemp(Finding));
         }
@@ -745,17 +712,17 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
         const FRect Bounds=BoxRects[BoxIndex]; double OccupiedArea=0; int32 Members=0;
         InnerBoxes.Reset();
         for (int32 Index = 0; Index < BoxRects.Num(); ++Index)
-            if (Index != BoxIndex && Encloses(Bounds, BoxRects[Index])) InnerBoxes.Add(BoxRects[Index]);
+            if (Index != BoxIndex && Bounds.Encloses(BoxRects[Index])) InnerBoxes.Add(BoxRects[Index]);
         ChildBoxes.Reset();
         for (const FRect& R : InnerBoxes)
-            if (!Encloses(R, Bounds) && !InnerBoxes.ContainsByPredicate([&R](const FRect& Other) { return Encloses(Other, R) && !Encloses(R, Other); }))
+            if (!R.Encloses(Bounds) && !InnerBoxes.ContainsByPredicate([&R](const FRect& Other) { return Other.Encloses(R) && !R.Encloses(Other); }))
                 ChildBoxes.Add(R);
         for (const FRect& Child : ChildBoxes) OccupiedArea += Child.Width() * Child.Height();
         for(const FRect& R:FlowRects)
         {
-            if(!Encloses(Bounds,R)) continue;
+            if(!Bounds.Encloses(R)) continue;
             ++Members;
-            if(!ChildBoxes.ContainsByPredicate([&R](const FRect& Child) { return Encloses(Child,R); })) OccupiedArea += R.Width() * R.Height();
+            if(!ChildBoxes.ContainsByPredicate([&R](const FRect& Child) { return Child.Encloses(R); })) OccupiedArea += R.Width() * R.Height();
         }
         const double BoxArea=(Bounds.MaxX-Bounds.MinX)*(Bounds.MaxY-Bounds.MinY);
         if((Members>0 || !ChildBoxes.IsEmpty()) && BoxArea>0 && OccupiedArea/BoxArea<0.20 && CountFinding(BoxNode))
@@ -801,7 +768,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
                     const FRect SourceRect = RectOf(Node), TargetRect = RectOf(Target);
                     for (const FRect& B : BoxRects)
                     {
-                        if (!Encloses(B, SourceRect) && !Encloses(B, TargetRect) && SegmentIntersectsRect(PinPosition(Pin), PinPosition(Other), B))
+                        if (!B.Encloses(SourceRect) && !B.Encloses(TargetRect) && SegmentIntersectsRect(PinPosition(Pin), PinPosition(Other), B))
                         { Rule.Empty(); break; }
                     }
                 }

@@ -68,28 +68,6 @@ namespace
             && (!Getter->VariableReference.IsLocalScope() || Node->GetGraph()==Destination);
     }
 
-	/**
-	 * One graph, looked up the same way the append writer looks it up.
-	 *
-	 * THIS IS A SECOND COPY OF A HELPER THAT LIVES IN AN ANONYMOUS NAMESPACE IN `TurboMCPGraphAppend.cpp`,
-	 * WHICH IS DELIBERATE AND IS THIS PROJECT'S RECORDED PATTERN FOR A HELPER IT CANNOT SHARE: the
-	 * alternative is editing another capability's file, and the risk of a drift is paid down by the SUITE
-	 * ASSERTING THE BEHAVIOUR rather than by trusting the two to stay identical. The same call was made for
-	 * `AssociationName` in the material-instance work, where the duplicate's OUTPUT is asserted so a drift
-	 * would be a check failure rather than a silent divergence.
-	 */
-	UEdGraph* FindGraph(UBlueprint* InBlueprint, const FString& InGraphName)
-	{
-		// *** ONE RESOLUTION POLICY WITH EVERY OTHER TOOL AND THE READER. ***
-		// This was one of EIGHT graph resolvers. It searched UbergraphPages, FunctionGraphs and MacroGraphs;
-		// the reader's TurboMCPNodeId::FindGraphByName searches those THREE PLUS EventGraphs, and nothing
-		// compared them. A node id is `...:GraphName:<hash>` - the graph NAME ONLY - so a name matching
-		// two graphs in different arrays would make this tool EDIT ONE AND REPORT ON ANOTHER, and no
-		// caller could tell. That is the ARC06 family: identity that cannot be verified across calls.
-		// It now delegates, so this tool and the reader resolve a name identically.
-				return TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName);
-	}
-
 	/** Finds a pin by name with the CASE THE ENGINE USES, rather than a case-insensitive guess. */
 	UEdGraphPin* FindPinByName(UEdGraphNode* InNode, const FString& InPinName, bool bInput)
 	{
@@ -182,23 +160,6 @@ namespace
 				*KeyOf(&Node));
 		}
 		return FString();
-	}
-
-	/**
-	 * Whether a node answers to a key a caller wrote, in EITHER of the two forms the project prints.
-	 *
-	 * THE PROJECT'S READERS PRINT THE SHORT FORM AND THIS WRITER MADE THE LONG ONE, which is a real
-	 * interface gap rather than a detail: an agent that reads a graph and passes a key straight back would
-	 * be refused BY A TOOL THAT WAS RIGHT AND AN ID THAT WAS REAL. Measured on the first run of this suite.
-	 * Accepting both is what makes the round trip work without asking a caller to know which it holds.
-	 */
-	bool NodeAnswersToKey(const UEdGraphNode* InNode, const FString& InKey)
-	{
-		if (InNode == nullptr)
-		{
-			return false;
-		}
-		return TurboMCPNodeId::MatchesNode(InNode, InKey);
 	}
 
 	/**
@@ -488,14 +449,14 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 		return false;
 	}
 
-	UEdGraph* SourceGraphObject = FindGraph(SourceBlueprint, InSourceGraph);
+	UEdGraph* SourceGraphObject = TurboMCPNodeId::FindGraphByName(SourceBlueprint, InSourceGraph);
 	if (SourceGraphObject == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
 			*InSourceGraph, *SourceResolved.PackagePath);
 		return false;
 	}
-	UEdGraph* TargetGraphObject = FindGraph(TargetBlueprint, InTargetGraph);
+	UEdGraph* TargetGraphObject = TurboMCPNodeId::FindGraphByName(TargetBlueprint, InTargetGraph);
 	if (TargetGraphObject == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
@@ -547,7 +508,6 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 		FCopiedNode Copied;
 		Copied.SourceKey = InNodeKeys.IsValidIndex(Index) ? InNodeKeys[Index] : KeyOf(Node);
 		Copied.ClassName = Node->GetClass()->GetName();
-		Copied.Index = Index;
 		OutPlan.Nodes.Add(Copied);
 
 		FString Kind;
@@ -653,7 +613,6 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 					Crossing.OutsideNodeKey = KeyOf(Linked->GetOwningNode());
 					Crossing.OutsidePin = Linked->PinName.ToString();
 					Crossing.bOutsideInput = Linked->Direction == EGPD_Input;
-					Crossing.bHasTarget = true;
 					OutPlan.InternalLinks.Add(Crossing);
 					continue;
 				}
@@ -669,12 +628,10 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 					&& TargetGraphObject->Nodes.Contains(OutsideNode);
 				if (bEndpointInTarget)
 				{
-					Crossing.bHasTarget = true;
 					OutPlan.ReLinkable.Add(Crossing);
 				}
 				else
 				{
-					Crossing.bHasTarget = false;
 					// THE REASON NAMES WHICH OF THE TWO FAILURES IT IS, because they need different fixes: a
 					// node left behind needs to be selected too, while a missing member needs the member
 					// declared in the target. Collapsing them into "unlinked" would hide which one to act on.
@@ -1148,7 +1105,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		return false;
 	}
 
-	UEdGraph* Graph = FindGraph(Blueprint, InGraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InGraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"), *InGraphName, *Resolved.PackagePath);
@@ -1252,7 +1209,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		FCopiedNode Copied;
 		Copied.SourceKey = InNodeKeys.IsValidIndex(Index) ? InNodeKeys[Index] : KeyOf(Selected[Index]);
 		Copied.ClassName = Selected[Index]->GetClass()->GetName();
-		Copied.Index = Index;
 		OutPlan.Nodes.Add(Copied);
 	}
 
@@ -1288,7 +1244,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 				{
 					// The output end of the wire records it.
 					if (Pin->Direction == EGPD_Input && Linked->Direction == EGPD_Output && Linked->LinkedTo.Contains(Pin)) continue;
-					Crossing.bHasTarget = true;
 					OutPlan.InternalLinks.Add(Crossing);
 				}
 				else
@@ -1296,7 +1251,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 					// A CROSSING LINK IS THE WHOLE POINT OF A COLLAPSE: it becomes an input or an output of
 					// the new member, so it is always re-linkable and never "unlinkable" here. The list is
 					// still kept separate from the internal ones because the two become different things.
-					Crossing.bHasTarget = true;
 					OutPlan.ReLinkable.Add(Crossing);
 				}
 			}
@@ -1394,7 +1348,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     if (!Error.IsEmpty()) return false;
     UBlueprint* Blueprint=LoadObject<UBlueprint>(nullptr,*Resolved.ObjectPath);
     if (!Blueprint) { Error=TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: Blueprint is unavailable.")); return false; }
-    UEdGraph* Source=FindGraph(Blueprint,Plan.SourceGraph);
+    UEdGraph* Source=TurboMCPNodeId::FindGraphByName(Blueprint,Plan.SourceGraph);
     if (!Source) { Error=TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: Source graph is unavailable.")); return false; }
     TArray<FString> Keys;
     for (const auto& Node:Plan.Nodes) Keys.Add(Node.SourceKey);
@@ -1665,8 +1619,8 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		return false;
 	}
 
-	UEdGraph* SourceGraph = FindGraph(SourceBlueprint, InPlan.SourceGraph);
-	UEdGraph* TargetGraph = FindGraph(TargetBlueprint, InPlan.TargetGraph);
+	UEdGraph* SourceGraph = TurboMCPNodeId::FindGraphByName(SourceBlueprint, InPlan.SourceGraph);
+	UEdGraph* TargetGraph = TurboMCPNodeId::FindGraphByName(TargetBlueprint, InPlan.TargetGraph);
 	if (SourceGraph == nullptr || TargetGraph == nullptr || !TargetGraph->GetSchema() || TargetGraph->Nodes.Num() != InPlan.TargetNodeCountBefore)
 	{
 		OutError = TEXT("the source or the target graph no longer exists");
@@ -1790,6 +1744,17 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 	int32 CrossingMade = 0;
 	int32 LeftUnconnected = 0;
 
+	const auto Connect = [TargetGraph](const FCrossingLink& Link, UEdGraphNode* Inside, UEdGraphNode* Outside)
+	{
+		UEdGraphPin* FromPin = FindPinByName(Inside, Link.InsidePin, Link.bInsideInput);
+		UEdGraphPin* ToPin = FindPinByName(Outside, Link.OutsidePin, Link.bOutsideInput);
+		const UEdGraphSchema* Schema = TargetGraph->GetSchema();
+		// Refuse implicit conversion nodes and breaking existing connections.
+		return FromPin && ToPin && Schema->CanCreateConnection(FromPin, ToPin).Response == CONNECT_RESPONSE_MAKE
+			&& Schema->TryCreateConnection(FromPin, ToPin)
+			&& FromPin->LinkedTo.Contains(ToPin) && ToPin->LinkedTo.Contains(FromPin);
+	};
+
 	for (const FCrossingLink& Link : InPlan.InternalLinks)
 	{
 		// BOTH ENDS ARE COPIES, so both are found by the source key through the map rather than by name.
@@ -1797,11 +1762,11 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		UEdGraphNode* ToSource = nullptr;
 		for (const TPair<UEdGraphNode*, UEdGraphNode*>& Pair : MadeFrom)
 		{
-			if (NodeAnswersToKey(Pair.Key, Link.InsideNodeKey))
+			if (TurboMCPNodeId::MatchesNode(Pair.Key, Link.InsideNodeKey))
 			{
 				FromSource = Pair.Key;
 			}
-			if (NodeAnswersToKey(Pair.Key, Link.OutsideNodeKey))
+			if (TurboMCPNodeId::MatchesNode(Pair.Key, Link.OutsideNodeKey))
 			{
 				ToSource = Pair.Key;
 			}
@@ -1812,21 +1777,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 			continue;
 		}
 
-		UEdGraphPin* FromPin = FindPinByName(MadeFrom[FromSource], Link.InsidePin, Link.bInsideInput);
-		UEdGraphPin* ToPin = FindPinByName(MadeFrom[ToSource], Link.OutsidePin, Link.bOutsideInput);
-		if (FromPin == nullptr || ToPin == nullptr)
-		{
-			++LeftUnconnected;
-			continue;
-		}
-
-        const UEdGraphSchema* Schema = TargetGraph->GetSchema();
-        // Refuse implicit conversion nodes and breaking existing connections.
-        if (Schema->CanCreateConnection(FromPin, ToPin).Response != CONNECT_RESPONSE_MAKE
-            || !Schema->TryCreateConnection(FromPin, ToPin)
-            || !FromPin->LinkedTo.Contains(ToPin) || !ToPin->LinkedTo.Contains(FromPin))
-        { ++LeftUnconnected; continue; }
-		++InternalMade;
+		++(Connect(Link, MadeFrom[FromSource], MadeFrom[ToSource]) ? InternalMade : LeftUnconnected);
 	}
 
 	// A CROSSING LINK WHOSE FAR END IS AN EXISTING NODE IN THE SAME ASSET IS RE-MADE BY KEY, so the copy is
@@ -1836,7 +1787,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		UEdGraphNode* FromSource = nullptr;
 		for (const TPair<UEdGraphNode*, UEdGraphNode*>& Pair : MadeFrom)
 		{
-			if (NodeAnswersToKey(Pair.Key, Link.InsideNodeKey))
+			if (TurboMCPNodeId::MatchesNode(Pair.Key, Link.InsideNodeKey))
 			{
 				FromSource = Pair.Key;
 				break;
@@ -1851,7 +1802,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		UEdGraphNode* Outside = nullptr;
 		for (UEdGraphNode* Node : TargetGraph->Nodes)
 		{
-			if (NodeAnswersToKey(Node, Link.OutsideNodeKey))
+			if (TurboMCPNodeId::MatchesNode(Node, Link.OutsideNodeKey))
 			{
 				Outside = Node;
 				break;
@@ -1863,21 +1814,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 			continue;
 		}
 
-		UEdGraphPin* FromPin = FindPinByName(MadeFrom[FromSource], Link.InsidePin, Link.bInsideInput);
-		UEdGraphPin* ToPin = FindPinByName(Outside, Link.OutsidePin, Link.bOutsideInput);
-		if (FromPin == nullptr || ToPin == nullptr)
-		{
-			++LeftUnconnected;
-			continue;
-		}
-
-        const UEdGraphSchema* Schema = TargetGraph->GetSchema();
-        // Refuse implicit conversion nodes and breaking existing connections.
-        if (Schema->CanCreateConnection(FromPin, ToPin).Response != CONNECT_RESPONSE_MAKE
-            || !Schema->TryCreateConnection(FromPin, ToPin)
-            || !FromPin->LinkedTo.Contains(ToPin) || !ToPin->LinkedTo.Contains(FromPin))
-        { ++LeftUnconnected; continue; }
-		++CrossingMade;
+		++(Connect(Link, MadeFrom[FromSource], Outside) ? CrossingMade : LeftUnconnected);
 	}
 
 	bool bDefaultsPreserved = true;
