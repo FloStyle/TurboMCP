@@ -22,6 +22,7 @@ Revision 3. These contracts define required behavior for the first release. They
 - [ARC14 — Local trust and logging](#arc14--local-trust-and-logging)
 - [ARC15 — Repository workflow and release authority](#arc15--repository-workflow-and-release-authority)
 - [ARC16 — Decisions taken after the first run](#arc16--decisions-taken-after-the-first-run)
+- [ARC17 — Length of client text that becomes a name](#arc17--length-of-client-text-that-becomes-a-name)
 
 ## Authority and scope
 
@@ -120,27 +121,30 @@ Complete migration and consistency tests for every exposed TurboMCP tool before 
 
 ## ARC03 — Mutation coordination
 
-Use one plugin-local coordinator for asset edits.
-The coordinator runs engine mutations on the game thread.
-It owns readiness checks, transaction lifetime, compile verification, rollback, and result construction.
+No coordinator class exists. Each edit path uses the same three parts:
+
+- `TurboMCPTransactionGuard` tells if other work holds a transaction, gives the transaction context, and handles a host undo capture.
+- `FScopedTransaction` opens the one owned transaction of the edit.
+- `FTurboMCPRollback` ends and undoes the owned transaction after a failure.
+
+Tool calls run on the game thread, one after the other. An open transaction is the only mutation guard: an edit that finds one refuses.
+Each edit path checks readiness, verifies its change and builds its result.
 Family-specific cores own validation and the actual object changes.
 
 Use this sequence:
 
-1. Acquire the plugin mutation guard without blocking another request indefinitely.
-2. Resolve every target unambiguously.
-3. Reject PIE, simulation, shutdown, conflicting compilation, or an unrelated active transaction.
-4. Validate the complete request without changing the live asset.
-5. Capture the current fingerprint and initial dirty state.
-6. Require an appropriate compile baseline for compilable assets.
-7. Start one owned editor transaction.
-8. Call Modify on every participating object before its first mutation.
-9. Apply the family core.
-10. Compile once per affected compilable asset.
-11. Compare requested and actual state.
-12. Commit success or restore the owned transaction.
-13. Verify restoration before reporting rollback complete.
-14. Release the guard.
+1. Resolve every target unambiguously.
+2. Reject PIE, simulation, shutdown, conflicting compilation, or an active transaction that is not the host capture.
+3. Validate the complete request without changing the live asset.
+4. Capture the current state and the initial dirty flag.
+5. Start one owned editor transaction.
+6. Call Modify on every participating object before its first mutation.
+7. Apply the family core.
+8. Compare requested and actual state.
+9. Commit success or restore the owned transaction.
+10. Verify restoration before reporting rollback complete.
+
+Compilation is a separate explicit operation (ARC04).
 
 Do not acquire several independent transactions inside one public edit.
 Do not call a public writer from another writer.
@@ -151,6 +155,9 @@ Do not use global Undo to recover an unrelated transaction.
 Track transaction ownership explicitly through the available engine API.
 End a transaction exactly once. A scoped destructor must not end it a second time.
 Canceling a transaction record is not restoration.
+The engine drops a finished transaction that has no effective change. A record that is not in the undo buffer means that no change was recorded, so there is nothing to undo.
+That case is not a failed rollback, and it must not block later edits. Compare the captured state when an object can change without a record.
+`FTurboMCPRollback` applies this rule and returns one of four results: undone, nothing to undo, left to the host, failed.
 Open every TurboMCP transaction with the context `TurboMCPTransactionGuard::TransactionContext`.
 `EditTurboMCPAssetUndo` accepts only a transaction with this context. A title is display text, not a marker.
 
@@ -163,6 +170,14 @@ A failed batch edit inside a capture does not set the session recovery latch. It
 ## ARC04 — Compile baseline and diagnostics
 
 Current restricted batch workflow (2026-10-30): ARC09 uses explicit compilation after the edit transaction, following the owner-requested single robust current workflow. The compile-coupled requirements below do not make BatchEdit compile implicitly. A later compile failure does not roll back a prior batch.
+
+Current baseline (2.1.0): the baseline of an asset is the diagnostics of its last `EditTurboMCPCompile` in the editor session.
+
+- `EditTurboMCPCompile` counts the new and the existing compiler diagnostics, and marks each new one. The identity is the severity, the text and the GUID of each node that the message names, with multiplicity.
+- Each compile replaces the baseline. A compile with errors keeps the earlier diagnostics that it did not report, because an error can stop the compiler early.
+- The store holds hashes and the Blueprint GUID, not objects. It holds 256 assets, and at most 500 diagnostics per asset.
+- No edit requires a baseline, and a new diagnostic does not undo an edit. Without a baseline, the compile answer says that it cannot separate the diagnostics.
+- The fingerprint, the `compile_baseline_required` refusal and the rollback on a new diagnostic below are a strict form that is not implemented. Edits do not compile, so the strict form would refuse the second edit of each sequence until a compile runs between the two.
 
 Do not compile the real asset in Read or non-executing Preview.
 Use an explicit Compile operation to establish a baseline when no valid baseline exists.
@@ -230,7 +245,7 @@ Include class, graph/node GUIDs, pin identity/direction/types, links, defaults, 
 Do not include transient pointers, timestamps, UI selection, or log contents.
 Include layout fields when the requested operation depends on layout.
 
-Calls are serialized within the coordinator.
+Tool calls are serialized on the game thread.
 Serialization does not replace stale-state validation against human editor changes.
 
 ## ARC07 — Graph text and destructive replacement
@@ -343,6 +358,52 @@ It must not spawn into live graphs or recompile live materials.
 Destroy transient probe ownership deterministically after use.
 Do not use forced global garbage collection as the ordinary cleanup mechanism.
 
+### Garbage marks, creation and undo
+
+A Blueprint that owns a class MUST NOT be marked as garbage while its generated class or skeleton class can stay alive.
+The undo buffer can keep both classes alive. `ClassGeneratedBy` of the live class then refers to a garbage Blueprint.
+The parallel collector visits this reference two times: as a property, and in `UClass::AddReferencedObjects`.
+One thread clears the reference while another thread reads it again, and the editor stops in `FlushQueuedReferences`.
+The crash is a race, so a run without a crash does not prove that the code is correct.
+
+**Creation in a transaction.** The engine records an object with `RF_Transactional` that is made while a transaction is open.
+An undo then marks the object as garbage. The engine never records the creation of a class, a struct or an enum, so these stay alive.
+A tool MUST NOT leave such a record for one of these objects:
+
+- a Blueprint with its class, new or duplicated
+- the editor data of a struct
+- the actors that a full compile replaces in a level: the undo removes them, and their originals no longer exist
+
+Refuse in a foreign transaction. In the undo capture of a host, set `GUndo` to null with a `TGuardValue` around the creation or the compile.
+`FScopedTransaction::Cancel` is not sufficient there, because the capture transaction stays open and keeps the record.
+
+The undo queue of the AI Assistant of UE 5.9 also finds new objects with an object listener, which does not read `GUndo`.
+Its undo destroys each new object with `RF_Transactional`. So a tool MUST also call one of these functions of `TurboMCPTransactionGuard`:
+
+- `KeepOutOfHostUndo` with the new package, for a new asset
+- `KeepCompileOutOfHostUndo` after a full compile that has no undo step
+
+These functions use the public `IUndoCaptureParticipant` of the engine. An entry ends when the host closes the capture of the call, so the host records each later edit.
+The classes of the AI Assistant are private. `TurboMCP.HostCapture.AgentUndoQueue` tests the public part with a simulated host.
+This host stores properties only. It does not run a custom transaction change, such as `FOuterDefaultsChange` and `FCallReferenceChange`.
+
+A new Blueprint, struct, enum or duplicate then has no undo step, in the editor and in a host.
+Do not use this guard for a graph, a node or a widget: the undo also restores the owner, which removes the reference.
+A new data asset owns no class, so its creation keeps one undo step.
+
+**Release of a temporary Blueprint.** `FTurboMCPTestAssets` does these steps for a test:
+
+1. Close the editors of the asset, and tell the asset registry that the asset is deleted.
+2. Clear `RF_Public` and `RF_Standalone`.
+3. Set the status to `BS_UpToDate`, so that the start of a play session does not compile the Blueprint.
+4. Clear the dirty flag of the package.
+
+Do not mark the Blueprint, its classes, their default objects or the package as garbage. The next collection removes them.
+`FTurboMCPTestAssets` also resets the undo buffer. Product code MUST NOT reset the undo buffer of the user.
+
+**Scratch owner.** `TurboMCPGraphScratch::NewOwner` makes a transient Blueprint that borrows the classes of a live one.
+Mark this owner as garbage after use. The mark is safe, because `ClassGeneratedBy` refers to the live Blueprint.
+
 Widget construction can execute project code even without a named callback.
 Add an explicit `Execution` string argument to the widget preview tool.
 Accepted values are empty/deny and allow. Empty means deny.
@@ -434,7 +495,7 @@ Support trusted local clients only.
 Verify the actual listener binds loopback.
 Do not add remote exposure, authentication infrastructure, or a hosted service in this release.
 
-Logging remains opt-in.
+Logging is on by default and local. The user can turn it off in the panel or in the editor preferences.
 Document that arguments and results may contain project information.
 Check append and rotation failures. Surface them without changing an edit's factual outcome.
 Serialize rotation and append together.
@@ -484,6 +545,31 @@ that would have decided the outcome.
 The first run narrowed ARC04 to diagnostics whose text named the edited graph, and reported `compile=passed` while
 six diagnostics in the same asset were excluded. The cause was a discarded baseline in the same block. Both are
 repaired; the rule is restored to package-wide identity and multiplicity.
+
+## ARC17 — Length of client text that becomes a name
+
+Unreal stops the editor when text of 1024 or more characters becomes an `FName`.
+Object lookups, soft paths and the text importers also make names.
+A client text that becomes a name MUST pass one of these four places before the engine reads it.
+The limit is 896 characters (`TurboMCPNameLength::MaxLength`). A shorter text is always safe.
+
+| Client text | Protecting place | What it checks |
+|---|---|---|
+| Tool arguments | `TurboMCPNameLength::CheckArguments`, at the tool entry and in the bulk export | One name, or each name of a list. Its table states what each argument holds. An argument that is not in the table is one name. |
+| JSON and graph text | The same function | Each key and string of a JSON argument, or only the keys when the values are free text. Each type ID, node ID, label, pin name and directive of graph text. |
+| Property text | `TurboMCPDataAssetValues::ImportValue`, and `LongTextIssue` before another engine import | Each part of the value alone, with the property type. |
+| Pin literals | `TurboMCPPinLiteral::Parse` | The complete literal of a name, an object or an enum. The property text of a struct or a container. |
+
+The engine also makes names of stored texts when a String or Text field of a struct becomes a Name.
+`FTurboMCPStructStoredValues::Describe` refuses this type change when a loaded asset has a text above the limit.
+
+A string or display text has no limit in these places, also inside a struct, a container or graph text.
+A tool that reads names from a free text argument checks each name itself with `TurboMCPNameLength::Fits`.
+The table in `TurboMCPNameLength.cpp` lists the free text arguments.
+
+Two tests keep the places complete. `TurboMCP.Members.ArgumentLength` fails for an argument without a class, and for a
+list in the help text that the check reads as one name. `Tools/test-client-imports.py` fails for an engine import
+call in a file that has no length check.
 
 ## Owner-authorized daily source publication (2026-11-16)
 

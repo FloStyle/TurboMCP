@@ -3,8 +3,13 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPTypeParser.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPResult.h"
+#include "ScopedTransaction.h"
 #include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -72,10 +77,14 @@ static FString InterfaceAdd(const FString& Asset, const FString& Interface, bool
     }
     const FString Summary = FString::Printf(TEXT("asset: %s\ninterface: %s\n"), *BP->GetPathName(), *InterfaceClass->GetPathName());
     if (!bApply) return TEXT("preview: Add interface. No changes made.\n") + Summary + TEXT("Unreal will create required function graphs; event-style signatures do not receive event bodies. Existing implementations are not copied. Structural refresh may compile dependent Blueprints. Nothing will be saved.");
+    const FTurboMCPSourceSnapshot Snapshot(BP);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "InterfaceAdd", "TurboMCP add interface"), nullptr);
     BP->Modify();
-    if (!FBlueprintEditorUtils::ImplementNewInterface(BP, InterfaceClass->GetClassPathName()))
-        return TEXT("error: Unreal could not add the interface. Inspect the target before retrying; no save was requested.");
-    return TEXT("edited: Interface added.\n") + Summary + TEXT("Required function graphs were created by Unreal; event bodies and source logic were not copied. Structural refresh requested; this is not compile-success evidence. No save requested. Undo is not guaranteed across structural compilation. Read the target and compile it before continuing the merge.");
+    FString Failure;
+    if (!FBlueprintEditorUtils::ImplementNewInterface(BP, InterfaceClass->GetClassPathName())) Failure = TEXT("Unreal could not add the interface.");
+    if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, Failure, FTurboMCPRollback::EndAndUndo());
+    return TEXT("edited: Interface added.\n") + Summary + TEXT("Required function graphs were created by Unreal; event bodies and source logic were not copied. Structural refresh requested; this is not compile-success evidence. No save requested. One editor undo removes the interface and its graphs. Read the target and compile it before continuing the merge.");
 }
 
 static FString LocalAdd(const FString& Asset, const FString& Function, const FString& Name, const FString& Type, const FString& Default, bool bApply)
@@ -103,20 +112,18 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
     if (Entries.Num() != 1) return TEXT("error: Function must have exactly one entry node. Nothing changed.");
     FEdGraphPinType PinType;
     if (!FTurboMCPTypeParser::Resolve(Type, PinType, Error)) return TEXT("error: ") + Error + TEXT(" Nothing changed.");
-    // Empty means Unreal's type default. A nonempty value is validated using
-    // a detached pin, so preview never adds temporary nodes to the asset.
+    // Empty means Unreal's type default.
+    FString StoredDefault = Default;
     if (!Default.IsEmpty())
     {
         if (PinType.IsContainer() || PinType.PinCategory == UEdGraphSchema_K2::PC_Object || PinType.PinCategory == UEdGraphSchema_K2::PC_Class || PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject || PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass)
             return TEXT("error: Explicit container and object/class defaults are not supported here. Use an empty Default for the type default, then assign the value in the function. Nothing changed.");
-        UK2Node_FunctionEntry* Probe = NewObject<UK2Node_FunctionEntry>(GetTransientPackage());
-        UEdGraphPin* Pin = Probe->CreatePin(EGPD_Input, PinType, TEXT("Value"));
-        Error = GetDefault<UEdGraphSchema_K2>()->IsPinDefaultValid(Pin, Default, nullptr, FText::GetEmpty());
+        Error = FTurboMCPTypeParser::NormalizeDefault(PinType, StoredDefault);
         if (!Error.IsEmpty()) return TEXT("error: Invalid local default: ") + Error + TEXT(" Nothing changed.");
     }
     for (const FBPVariableDescription& Local : Entries[0]->LocalVariables)
         if (Local.VarName == FName(*Name))
-            return Local.VarType == PinType && Local.DefaultValue == Default
+            return Local.VarType == PinType && Local.DefaultValue.Equals(StoredDefault, ESearchCase::CaseSensitive)
                 ? TEXT("unchanged: The function already declares this local with the same type and default. Nothing saved.")
                 : TEXT("error: A local with this name has a different type or default. Nothing changed.");
     for (UEdGraphNode* Node : Graph->Nodes)
@@ -125,11 +132,17 @@ static FString LocalAdd(const FString& Asset, const FString& Function, const FSt
                 if (Pin && Pin->PinName == FName(*Name)) return TEXT("error: Name conflicts with a function parameter. Nothing changed.");
     if (BP->SkeletonGeneratedClass && FindFProperty<FProperty>(BP->SkeletonGeneratedClass, FName(*Name)))
         return TEXT("error: Name conflicts with a member variable. Choose a distinct local name. Nothing changed.");
-    const FString Summary = FString::Printf(TEXT("asset: %s\nfunction: %s\nlocal: %s\ntype: %s\ndefault: %s\n"), *BP->GetPathName(), *Graph->GetName(), *Name, *Type, Default.IsEmpty() ? TEXT("Unreal type default") : *Default);
+    if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*BP, {FName(*Name)}, FTurboMCPChildNames::ECause::Local); !Refusal.IsEmpty()) return Refusal;
+    const FString Summary = FString::Printf(TEXT("asset: %s\nfunction: %s\nlocal: %s\ntype: %s\ndefault: %s\n"), *BP->GetPathName(), *Graph->GetName(), *Name, *Type, Default.IsEmpty() ? TEXT("Unreal type default") : *StoredDefault);
     if (!bApply) return TEXT("preview: Declare function local. No changes made.\n") + Summary + TEXT("This declares storage only; it does not add getter/setter nodes or copy source logic. Structural refresh may compile dependent Blueprints. Nothing will be saved.");
-    if (!FBlueprintEditorUtils::AddLocalVariable(BP, Graph, FName(*Name), PinType, Default))
-        return TEXT("error: Unreal refused the local declaration. No save requested.");
-    return TEXT("edited: Function local declared.\n") + Summary + TEXT("No getter/setter nodes or source logic were added. Structural refresh requested; this is not compile-success evidence. No save requested. Undo is not guaranteed across structural compilation. Read the function and compile the target before continuing the merge.");
+    const FTurboMCPSourceSnapshot Snapshot(BP);
+    // The engine opens its own transaction, which has no TurboMCP context. The outer one makes one step that AssetUndo accepts.
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalVariableAdd", "TurboMCP add local variable"), nullptr);
+    FString Failure;
+    if (!FBlueprintEditorUtils::AddLocalVariable(BP, Graph, FName(*Name), PinType, StoredDefault)) Failure = TEXT("Unreal refused the local declaration.");
+    if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, Failure, FTurboMCPRollback::EndAndUndo());
+    return TEXT("edited: Function local declared.\n") + Summary + TEXT("No getter/setter nodes or source logic were added. Structural refresh requested; this is not compile-success evidence. No save requested. One editor undo removes the local. Read the function and compile the target before continuing the merge.") + FTurboMCPChildNames::Limit();
 }
 }
 
@@ -153,11 +166,24 @@ static FString InterfaceRemove(const FString& Asset,const FString& Interface,con
     }
     if(!Found)return TEXT("error: No directly implemented interface matches. Inherited interfaces cannot be removed here. Nothing changed.");
     const FString Token=BP->GetPathName()+TEXT("|")+Found->GetPathName();
-    if(!Apply)return TEXT("preview: Remove interface contract while preserving its function implementations as ordinary functions. Calls requiring the interface may stop working. No changes made.\nconfirmation: ")+Token;
-    if(Confirm!=Token)return TEXT("error: Confirm must equal the confirmation returned by InterfaceRemove preview. Nothing changed.");
-    BP->Modify();FBlueprintEditorUtils::RemoveInterface(BP,Found->GetClassPathName(),true);
-    for(const auto& I:BP->ImplementedInterfaces)if(I.Interface==Found)return TEXT("error: Interface remains implemented. Inspect target; no save requested.");
-    return TEXT("edited: Removed the interface contract and preserved its function implementations. Structural refresh may compile dependencies. No save requested. Compile and inspect interface callers before saving; undo is not guaranteed across compilation.");
+    if(!Apply)return TEXT("preview: Remove interface contract while preserving its function implementations as ordinary functions. Calls requiring the interface may stop working. Child Blueprints that are not loaded are not updated. Load and compile them after the edit. No changes made.\nconfirmation: ")+Token;
+    if(Confirm!=Token)return TEXT("error: Confirm must equal the confirmation returned by PreviewTurboMCPInterfaceRemove. Nothing changed.");
+    const FTurboMCPSourceSnapshot Snapshot(BP);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext,NSLOCTEXT("TurboMCP","InterfaceRemove","TurboMCP remove interface"),nullptr);
+    BP->Modify();
+    // The engine promotes the graphs of the interface to ordinary functions and does not record these changes.
+    for(const auto& I:BP->ImplementedInterfaces)if(I.Interface==Found)
+        for(UEdGraph* Graph:I.Graphs)if(Graph)
+        {
+            Graph->Modify();
+            for(UEdGraphNode* Node:Graph->Nodes)if(Node)Node->Modify();
+        }
+    FBlueprintEditorUtils::RemoveInterface(BP,Found->GetClassPathName(),true);
+    FString Failure;
+    if(BP->ImplementedInterfaces.ContainsByPredicate([Found](const FBPInterfaceDescription& I){return I.Interface==Found;}))Failure=TEXT("Unreal did not remove the interface.");
+    if(!Failure.IsEmpty()||FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed,Failure,FTurboMCPRollback::EndAndUndo());
+    return TEXT("edited: Removed the interface contract and preserved its function implementations. Structural refresh may compile dependencies. No save requested. Compile and inspect interface callers before saving. Child Blueprints that are not loaded were not updated. Load and compile them. One editor undo restores the interface contract.");
 }
 }
 FString UTurboMCPPreviewToolset::PreviewTurboMCPInterfaceRemove(const FString& Asset,const FString& Interface){return TurboMCPMergeMembers::InterfaceRemove(Asset,Interface,TEXT(""),false);}

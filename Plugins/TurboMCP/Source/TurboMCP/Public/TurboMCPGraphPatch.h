@@ -19,43 +19,17 @@ class UBlueprint;
 class UEdGraph;
 
 /**
- * `P/E-GRAPH-PATCH`: change only what changed.
+ * Graph patch: matches the submitted text to the live graph by node ID and writes only the differences.
  *
- * WHAT THE SPEC REQUIRES, VERBATIM FROM `03_TOOLS.md`:
- *   "Reads the live graph, matches the submitted text by node ID, applies only the differences. Nodes the
- *    text does not mention are left alone."
+ * It uses the plan of `FTurboMCPGraphAppend` for the parse, the checks, the type IDs and the links, so that the
+ * graph writers accept one text format. It has its own `Apply`, because an append never changes an existing node.
  *
- * AND WHAT ITS ACCEPTANCE ROW REQUIRES, FROM `06_ACCEPTANCE.md`: `T-WRITE-5` - "Changing two lines changes
- * exactly two nodes". The letter of that is as important as the spirit: A PATCH THAT TOUCHES A THIRD NODE HAS
- * FAILED EVEN IF THE GRAPH STILL COMPILES, so the change is measured by COMPARING NODE IDS AND PIN VALUES
- * BEFORE AND AFTER rather than by reading the tool's own summary.
+ * An input pin written as `Pin (-> SourceNode:OutputPin)` makes a link. A line `; tmcp-unlink-v1: {...}` before the
+ * first form breaks a link. The plan runs these edits on a scratch copy, so the schema decides compatibility and the
+ * preview lists each link that the edit adds or breaks.
  *
- * *** IT SHARES EVERYTHING WITH `APPEND` RATHER THAN REIMPLEMENTING ANY OF IT. *** The parse, the one-dialect
- * lexing, the checker gate, the type-id resolution, the link planning and the refusal wording are all
- * `FTurboMCPGraphAppend::Plan`'s, and this class CALLS it. A second parser would be a second dialect, which
- * this project has recorded as a bug twice.
- *
- * THE ONE THING `APPEND` CANNOT DO, AND THEREFORE THE WHOLE OF THIS CAPABILITY. `APPEND`'s plan resolves a form
- * that names a node ALREADY IN THE GRAPH into a LINK TARGET and nothing else - `FTurboMCPGraphAppend::Apply`
- * literally `continue`s past such a form, so no pin value written under it is ever applied. That is CORRECT for
- * append, whose spec says it "Cannot remove anything" and whose job is to add. IT IS EXACTLY THE GAP PATCH
- * FILLS: the text names an existing node BY ID and gives its pins, and the difference between what the graph
- * holds and what the text says is what gets written.
- *
- * SO IT REUSES `APPEND`'s `Plan` AND DOES ITS OWN `Apply`, and that is a deliberate division rather than an
- * omission: routing the update through `APPEND`'s apply would mean teaching a tool whose contract is "add" to
- * also modify, and the cheapest way to keep append honest is to leave that code path absent from it.
- *
- * LINKS. An input pin written as `Pin (-> SourceNode:OutputPin)` makes a link. A line `; tmcp-unlink-v1: {...}`
- * before the first form breaks a link. The plan runs the link edits on a scratch copy, so the schema decides
- * compatibility and the preview lists each link that the schema displaces.
- *
- * WHAT IT DOES NOT DO, EACH BECAUSE THE SPEC GIVES IT TO ANOTHER TOOL:
- *   - IT CREATES NO NODES. A form with no id is REFUSED BY NAME and told which tool adds nodes, because
- *     "applies only the differences" is not "adds a block" - that is `P/E-GRAPH-APPEND`;
- *   - IT REMOVES NO NODES. A node the text does not mention is LEFT ALONE, and a node the text does mention
- *     keeps its place even when the text describes it differently - removing is `P/E-GRAPH-REPLACE`, and
- *     "Nodes the text does not mention are left alone" would be a strange sentence in a tool that also removes.
+ * A patch adds no node and removes no node. It refuses a form without a node ID, and it leaves each node that the
+ * text does not name.
  */
 class FTurboMCPGraphPatch
 {
@@ -81,7 +55,7 @@ public:
 		/** The pins the text wrote a value for, in order. Links are planned separately. */
 		TArray<TurboMCPGraphTextLex::FPinForm> Pins;
 
-		/** The type id the text wrote, so a mismatch against the graph can be refused rather than ignored. */
+		/** The type ID that the text wrote. `FTurboMCPGraphCheck` refuses a type that differs from the type of the named node. */
 		FString TypeId;
 
 		/** 1-based line of the form's head, so a refusal can point at it. */
@@ -134,6 +108,9 @@ public:
 		/** Every way the text cannot be applied, as a sentence naming its line. */
 		TArray<FString> Refusals;
 
+		/** Facts about an accepted value that the caller must know, for example a soft reference to a missing asset. */
+		TArray<FString> Notes;
+
 		/**
 		 * Every refusal, INCLUDING THE ONES INHERITED FROM `APPEND`'s PLAN.
 		 *
@@ -167,12 +144,12 @@ public:
 
 		/**
 		 * Every link that the edit adds or removes, measured on a scratch copy and sorted. A removed link
-		 * with `Line == 0` comes from another edit of the patch, for example a displaced link.
+		 * with `Line == 0` comes from another edit of the patch: a displaced link, or a class literal.
 		 */
 		TArray<FLinkEdit> LinksAdded;
 		TArray<FLinkEdit> LinksRemoved;
 
-		/** The links of the graph at planning time. Empty when the text has no link edit. */
+		/** The links of the graph at planning time. Empty when the plan measured no link. */
 		TSet<FLinkId> LinksBefore;
 
 		bool HasLinkEdits() const { return Makes.Num() > 0 || Breaks.Num() > 0; }

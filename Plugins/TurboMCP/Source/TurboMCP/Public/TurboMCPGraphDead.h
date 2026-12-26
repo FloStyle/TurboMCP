@@ -17,8 +17,9 @@ class UEdGraphNode;
 
 /**
  * Conservative static cleanup of disconnected Blueprint node groups.
- * Candidates contain a recognized call or variable write, contain no entry,
+ * Candidates contain a recognized call or variable write, contain no protected node,
  * and write no variable used by reachable nodes anywhere in the Blueprint.
+ * A graph that the reachability walk cannot examine, for example an animation graph, is an error.
  * Comments and wire knots are excluded. Execution and data dependencies both
  * contribute to reachability; this heuristic does not prove runtime behavior
  * or that a user wants a disconnected group removed.
@@ -49,8 +50,11 @@ public:
 		/** True when the group cannot be reached from any entry by any wire. */
 		bool bUnreachable = true;
 
-		/** True when the group holds an event, a custom event or a function entry. */
-		bool bHoldsEntry = false;
+		/** Why a node of the group must stay, for example a Return node with outputs. Empty when no node is protected. */
+		FString Protection;
+
+		/** Live data inputs that read this group. A removal cuts these links. */
+		TArray<FString> LiveInputs;
 
 		/** True when the same call or variable access also happens in live code. */
 		bool bRepeatsLiveLogic = false;
@@ -80,6 +84,9 @@ public:
 	/** Reads the graph and selects groups matching the conservative removal heuristic. */
 	static bool Plan(const FString& InAsset, const FString& InGraphName,
 		FPlan& OutPlan, FString& OutError);
+
+	/** The same selection for a loaded graph. InGraph must belong to InBlueprint. */
+	static bool Plan(const UBlueprint& InBlueprint, UEdGraph& InGraph, FPlan& OutPlan, FString& OutError);
 
 	/** Lists every group, says whether each repeats live logic, and what would be removed. */
 	static FString RenderPreview(const FPlan& InPlan);

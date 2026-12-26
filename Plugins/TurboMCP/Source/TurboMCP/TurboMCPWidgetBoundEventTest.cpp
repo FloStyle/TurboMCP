@@ -5,7 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "WidgetBlueprint.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -18,13 +18,15 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetBoundEventTest,"TurboMCP.GraphAppend.WidgetBoundEvent",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetBoundEventTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetEvent_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    auto* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Events"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
+    auto* BP=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Events"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
     if (!TestNotNull(TEXT("Widget fixture"),BP)) return false;
     auto* Button=BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(),TEXT("Purchase"));Button->bIsVariable=true;
     // Designer widgets need stable variable identities before the first compile.
@@ -71,7 +73,7 @@ bool FTurboMCPWidgetBoundEventTest::RunTest(const FString&)
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* CommonClass=LoadClass<UUserWidget>(nullptr,TEXT("/Script/CommonUI.CommonButtonBase"));
     if (!TestNotNull(TEXT("CommonUI button class"),CommonClass)) return false;
-    auto* Child=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_CommonButton"),BPTYPE_Normal,CommonClass,UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
+    auto* Child=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_CommonButton"),BPTYPE_Normal,CommonClass,UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
     if (!TestNotNull(TEXT("CommonUI child fixture"),Child)) return false;
     FKismetEditorUtilities::CompileBlueprint(Child);
     UWidget* CommonButton=BP->WidgetTree->ConstructWidget<UWidget>(Child->GeneratedClass.Get(),TEXT("CommonPurchase"));

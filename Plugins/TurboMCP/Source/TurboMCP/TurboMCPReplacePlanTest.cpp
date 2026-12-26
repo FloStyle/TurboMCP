@@ -6,6 +6,7 @@
 #include "TurboMCPGraphReplace.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintNodeSpawner.h"
 #include "Tools/TurboMCPToolsets.h"
@@ -41,20 +42,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPReplacePlanTest,
 
 bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString PackageName = TEXT("/Game/Tests/ReplacePlan_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package = CreatePackage(*PackageName);
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("ReplaceFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPReplaceTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
     FAssetRegistryModule::AssetCreated(Blueprint);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Blueprint);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
     if (!TestNotNull(TEXT("Editor transaction buffer"), Buffer)) return false;
@@ -223,6 +217,11 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Object default is rendered by exact object path"), Export.Contains(GetDefault<UKismetTextLibrary>()->GetPathName()));
     const FString TextFormTag = TEXT(" ; ") + Id(*TextSource) + TEXT("\n");
     TestEqual(TEXT("Shared pure node emitted exactly once"), Export.Replace(*TextFormTag, TEXT("")).Len(), Export.Len() - TextFormTag.Len());
+    // G02T: each consumer reads the source pin of that one definition.
+    const FString SharedEdge = TEXT("(-> ") + Id(*TextSource) + TEXT(":\"ReturnValue\")");
+    TestEqual(TEXT("G02T: the shared pure node has two source-pin edges"),
+        (Export.Len() - Export.Replace(*SharedEdge, TEXT("")).Len()) / SharedEdge.Len(), 2);
+    TestEqual(TEXT("G02T: the live source pin has the same two links"), TextSource->FindPinChecked(TEXT("ReturnValue"))->LinkedTo.Num(), 2);
     const FString TargetTag = TEXT(" ; ") + Id(*Target) + TEXT("\n");
     const int32 Tag = Export.Find(TargetTag, ESearchCase::CaseSensitive);
     if (!TestTrue(TEXT("Exact target form exists"), Tag != INDEX_NONE)) return false;
@@ -297,6 +296,18 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     Refused(TEXT("Foreign graph GUID refused"), Export.Replace(*Graph->GraphGuid.ToString(EGuidFormats::DigitsLower),
         *FGuid::NewGuid().ToString(EGuidFormats::DigitsLower)), TEXT("foreign edit header"));
     Refused(TEXT("Foreign asset refused"), Export.Replace(*Blueprint->GetPathName(), TEXT("/Game/Foreign.Foreign")), TEXT("foreign edit header"));
+
+    // The engine reads each spelling of a path that does not load as an empty reference.
+    const FString ObjectLine = TEXT("\"Object\" \"") + GetDefault<UKismetTextLibrary>()->GetPathName() + TEXT("\"");
+    AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/Typo.Typo'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+    auto RefusedObject = [&](const TCHAR* Missing, const TCHAR* Reason)
+    {
+        FString Unresolved = Export;
+        TestEqual(TEXT("Find the object default"), Unresolved.ReplaceInline(*ObjectLine, *(TEXT("\"Object\" \"") + FString(Missing) + TEXT("\"")), ESearchCase::CaseSensitive), 1);
+        Refused(TEXT("Unresolved object default refused"), Unresolved, FString(TEXT("invalid default for Object: ")) + Reason);
+    };
+    RefusedObject(TEXT("/Game/Typo.Typo"), TEXT("the exact object default did not resolve"));
+    RefusedObject(TEXT("StaticMesh'/Game/Typo.Typo'"), TEXT("the path 'StaticMesh'/Game/Typo.Typo'' does not load an object"));
 
     // Add disposable debugger attachments directly in memory so this fixture
     // never writes editor settings via the public debugger mutation commands.
@@ -498,7 +509,7 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     FTurboMCPGraphReplace::bFailNextApplyForTest = true;
     TestFalse(TEXT("Injected failure after live removal/write returns false"), FTurboMCPGraphReplace::Apply(LivePlan, Report, Error));
     AddInfo(Error);
-    TestTrue(TEXT("Failure reports owned undo without claiming restoration"), Error.Contains(TEXT("owned undo applied; restoration is unverified")));
+    TestTrue(TEXT("The verified restoration is reported"), Error.Contains(TEXT("\nunchanged: rollback=complete; ")));
     TestFalse(TEXT("Failure leaves no active transaction"), GEditor->IsTransactionActive());
     TestTrue(TEXT("Failure never reports a changed result"), Report.IsEmpty());
     TestEqual(TEXT("Owned rollback restores graph nodes, positions, exact edges and defaults"), Inspect(), Original);
@@ -535,9 +546,7 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
         }
     }
 
-    // Stock undo marks the package dirty. Start the independent successful
-    // edit with a clean package after checking the state restored above.
-    Package->SetDirtyFlag(false);
+    TestFalse(TEXT("Owned rollback restores the clean flag"), Package->IsDirty());
     if (!TestTrue(TEXT("Explicit one-node replacement applies"), FTurboMCPGraphReplace::Apply(LivePlan, Report, Error)))
     { AddError(Error); return false; }
     TestTrue(TEXT("Success reports one explicit deletion"), Report.Contains(TEXT("1 node(s) removed")) && Report.Contains(TargetGuid.ToString(EGuidFormats::DigitsLower)));
@@ -564,6 +573,7 @@ bool FTurboMCPReplacePlanTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Exactly one applied undo record"), AppliedUndoCount(), BeforeSuccess + 1);
     TestTrue(TEXT("One undo restores the original graph"), GEditor->UndoTransaction(false));
     TestEqual(TEXT("Undo restores actual graph, endpoints, and all defaults"), Inspect(), Original);
+    TestFalse(TEXT("Undo restores the clean flag"), Package->IsDirty());
     TestFalse(TEXT("Success and undo leave no active transaction"), GEditor->IsTransactionActive());
     return !HasAnyErrors();
 }

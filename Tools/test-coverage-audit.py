@@ -200,6 +200,23 @@ def main():
                "ReadTurboMCPUncalledProbe" in fixed["uncalled"],
                "uncalled now: %s" % fixed["uncalled"])
 
+        # A C++ test gives positional arguments, so its first call covers one of the three parameters.
+        native = work / "native"
+        native.mkdir()
+        call = 'UTurboMCPReadToolset::ReadTurboMCPUncalledProbe(TEXT("a), b"));'
+        (native / "Tool.cpp").write_text(call, encoding="utf-8")
+        plain = coverage.audit(headers=[str(header)], tools_dir=str(tools), source_dir=str(native))
+        (native / "Test.cpp").write_text(
+            "IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTest)\n" + call
+            + '\nTool->ReadTurboMCPFixtureDefault(TEXT("K"), Mode);', encoding="utf-8")
+        tested = coverage.audit(headers=[str(header)], tools_dir=str(tools), source_dir=str(native))
+        record("H09 a call in a C++ test is a reference, and a call in other C++ code is not",
+               "ReadTurboMCPUncalledProbe" in plain["uncalled"]
+               and "ReadTurboMCPUncalledProbe" not in tested["uncalled"], "uncalled: %s" % tested["uncalled"])
+        record("H09 a parameter that no call gives is named",
+               tested["blankParameters"].get("ReadTurboMCPFixtureDefault") == ["Hint"],
+               "blank: %s" % tested["blankParameters"])
+
         # --- H08, assertion styles: both are recognised by the quality audit ---------------------
         #
         # The two styles the suite-quality audit used to report as NO-ASSERT are (a) a list of booleans
@@ -240,6 +257,29 @@ def main():
         found = quality.audit(str(no_signal))
         record("H08 a suite with no way to fail is still reported",
                any(f[0] == "NO-ASSERT" for f in found), "findings: %s" % found)
+
+        # The inline flag has the same effect as re.MULTILINE. Without a flag the anchor is still a candidate.
+        for flag, expected in (("(?m)", False), ("", True)):
+            anchored = styles / "test-style-anchor.py"
+            anchored.write_text('import re\nbody = "\\n".join(rows)\nassert re.search(r"%s^row: 1$", body)\n' % flag,
+                                encoding="utf-8")
+            found = any(f[0] == "CANNOT-MATCH" for f in quality.audit(str(anchored)))
+            record("H08 an anchor %s is %sa candidate" % ("with (?m)" if flag else "without a flag",
+                                                         "" if expected else "not "), found is expected)
+
+        for source, kind, expected in (
+                ('support["parse_run_tests_report"](raw, name)\n', "NO-ASSERT", False),
+                ('runpy.run_path("test-other.py", run_name="__main__")\n', "NO-ASSERT", False),
+                ('runpy.run_path("test-other.py")\n', "NO-ASSERT", True),
+                ('import sys\nimport os\nfound = True\ncheck("x", found)\n', "TAUTOLOGY", True),
+                ('try:\n    found = run()\nexcept ValueError:\n    found = False\ncheck("x", found)\n', "TAUTOLOGY", False),
+                ('check("a", 1)\ncheck("b", 2)\ncheck("c", "the asset" in str(out))\n', "NUMBER-NOT-PARSED", False),
+                ('check("a", 1)\ncheck("b", 2)\ncheck("c", count in str(out))\n', "NUMBER-NOT-PARSED", True),
+                ('check("a", 1)\ncheck("b", 2)\ncheck("c", "7" in str(out))\n', "NUMBER-NOT-PARSED", True)):
+            sample = styles / "test-style-sample.py"
+            sample.write_text(source, encoding="utf-8")
+            record("H08 %s is %sreported for: %s" % (kind, "" if expected else "not ", source.splitlines()[-1]),
+                   any(f[0] == kind for f in quality.audit(str(sample))) is expected)
 
         # Static syntax is evidence of a candidate check, never proof of execution.
         for source in [

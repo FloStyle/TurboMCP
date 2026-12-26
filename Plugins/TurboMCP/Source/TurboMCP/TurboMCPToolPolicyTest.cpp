@@ -16,6 +16,10 @@
 #include "UObject/FieldIterator.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SWindow.h"
 class FToolPreferencesCapture : public IAutomationLatentCommand
 {
     double ReadyAt=FPlatformTime::Seconds()+2;
@@ -28,7 +32,27 @@ public:
         const FString Result=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""));
         FFileHelper::SaveStringToFile(Result,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow/tool-preferences-capture.txt")));
         Test->TestFalse(TEXT("Preferences capture did not return an error"),Result.StartsWith(TEXT("error")));
+        CaptureWithoutActiveWindow();
+        // An open settings window can cover the target of a later screen capture.
+        const TSharedPtr<SDockTab> SettingsTab=FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(TEXT("EditorSettings")));
+        if (Test->TestTrue(TEXT("The settings window is open"),SettingsTab.IsValid()))
+            Test->TestTrue(TEXT("The settings window closes"),SettingsTab->RequestCloseTab());
         return true;
+    }
+    // An editor in the background has no active Slate window. Slate clears it on the deactivation event.
+    void CaptureWithoutActiveWindow() const
+    {
+        FSlateApplication& Slate=FSlateApplication::Get();
+        const TSharedPtr<SWindow> Active=Slate.GetActiveTopLevelWindow();
+        if (Active) Slate.ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Deactivate,Active.ToSharedRef()));
+        ON_SCOPE_EXIT {if (Active) Slate.ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Activate,Active.ToSharedRef()));};
+        if (!Test->TestFalse(TEXT("No Slate window is active"),Slate.GetActiveTopLevelWindow().IsValid())) return;
+        const FString State=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT("EventGraph"),TEXT("rhi-state"),TEXT(""),TEXT(""));
+        Test->TestTrue(TEXT("Screen mode reports that it works without an active window"),State.Contains(TEXT("can mode screen work here: YES")));
+        const FString Shot=UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""));
+        Test->AddInfo(Shot);
+        Test->TestTrue(TEXT("Screen capture works without an active window"),Shot.Contains(TEXT("image:")) && !Shot.StartsWith(TEXT("error:")));
+        Test->TestTrue(TEXT("The answer names the selection rule"),Shot.Contains(TEXT("because no Slate window is active")));
     }
 };
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPToolPolicyTest,"TurboMCP.Workflow.ToolControls",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -47,6 +71,26 @@ bool FTurboMCPToolPolicyTest::RunTest(const FString&)
     FString Reason;
     TestFalse(TEXT("Domain blocks graph reader"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPGraphLoad"),Reason));
     TestTrue(TEXT("Recovery status remains available"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPStatus"),Reason));
+    // The names of these edits have no Blueprint word, so only the exception table puts them in the domain.
+    for (const TCHAR* Stem : {TEXT("BatchEdit"), TEXT("BindNewEvent"), TEXT("Compile"), TEXT("CustomEventAdd"),
+        TEXT("DelegateRetarget"), TEXT("DispatcherAdd"), TEXT("InterfaceAdd"), TEXT("InterfaceRemove"), TEXT("MergeMembers"),
+        TEXT("OverrideAdd"), TEXT("OverrideRemove"), TEXT("PropertyValues"), TEXT("VariableFlags"), TEXT("VariableRemove"),
+        TEXT("VariableRename"), TEXT("VarsAdd")})
+    {
+        const FString Edit = FString(TEXT("EditTurboMCP")) + Stem;
+        TestTrue(Edit + TEXT(" is registered"), Names.Contains(Edit));
+        TestFalse(TEXT("Blueprint domain blocks ") + Edit, TurboMCPToolPolicy::IsAllowed(Edit, Reason));
+    }
+    for (const FString& Name : Names)
+        if (Name.StartsWith(TEXT("EditTurboMCP")) && Name != TEXT("EditTurboMCPVcsCheckout"))
+            TestNotEqual(Name + TEXT(" has a named domain"), TurboMCPToolPolicy::Domain(Name), FString(TEXT("Other")));
+    TestSettings->DisabledToolDomains = {TEXT("Other"), TEXT("Diagnostics")};
+    TurboMCPToolPolicy::Initialize(*TestSettings, Names);
+    TestFalse(TEXT("A saved Other preference still blocks a moved edit"), TurboMCPToolPolicy::IsAllowed(TEXT("EditTurboMCPVarsAdd"), Reason));
+    TestFalse(TEXT("A saved Diagnostics preference still blocks the material trace"), TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPMaterialTrace"), Reason));
+    TestTrue(TEXT("Other does not block a graph edit"), TurboMCPToolPolicy::IsAllowed(TEXT("EditTurboMCPGraphConnect"), Reason));
+    TestSettings->DisabledToolDomains = {TEXT("Blueprint")};
+    TurboMCPToolPolicy::Initialize(*TestSettings, Names);
     TestSettings->ToolOverrides.Add(TEXT("ReadTurboMCPGraphLoad"),true);
     TestFalse(TEXT("Preference change is not live"),TurboMCPToolPolicy::IsAllowed(TEXT("ReadTurboMCPGraphLoad"),Reason));
     TestTrue(TEXT("Pending restart diagnosed"),TurboMCPToolPolicy::Describe(*TestSettings).Contains(TEXT("restart: yes")));

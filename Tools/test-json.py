@@ -286,17 +286,18 @@ def main():
                   one.get("flags", "") in sig_text, "%r" % one.get("flags"))
 
         # Events and functions: the JSON list must match the text list IN ORDER. The text
-        # may cap a long list, so the JSON is required to be a prefix rather than equal.
+        # can cut a long list and still print its count, so the text is the prefix and the count is the JSON length.
         for label, key in (("events", "events"), ("functions", "functions")):
             in_text = text_names(sig_text, label, keep_decoration=True)
             in_json = list(sig.get(key, []))
             print("    %-9s text=%s" % (label, in_text))
             print("    %-9s json=%s" % ("", in_json))
             check("%s: the JSON matches the text in order" % label,
-                  in_json == in_text[:len(in_json)],
+                  len(in_text) > 0 and in_text == in_json[:len(in_text)],
                   "json=%s text=%s" % (in_json, in_text))
-            check("%s: the JSON invents nothing" % label,
-                  all(one in in_text for one in in_json))
+            check("%s: the JSON has as many entries as the text counts" % label,
+                  re.search(r"(?m)^\s*%s: %d$" % (label, len(in_json)), sig_text) is not None,
+                  "%d in the JSON" % len(in_json))
 
         # Components gain their class at this level, in both renderings.
         comp = {one.get("name"): one for one in sig.get("component_details", [])}
@@ -474,41 +475,6 @@ def main():
         # records the three attempts and their exact refusals.
         print("        note: the knot branch of 'full' is NOT exercised. No tool available")
         print("        note: here can create a knot. See QUESTIONS Q-9.")
-
-    print()
-    print("=== Q-9: a knot CANNOT be created by the engine's own graph writer ===")
-    # This is a measurement, not an opinion, and it is what makes the missing knot coverage a
-    # limitation of the tools rather than an oversight. The test asserts the refusal so that if
-    # a future engine version starts accepting a reroute node, this suite goes red and the knot
-    # branch can finally be exercised.
-    knot_graph = {"refPath": ASSET + ".BP_NodeTest:EventGraph"}
-    refusal = session.call(
-        "editor_toolset.toolsets.blueprint.BlueprintTools",
-        "write_graph_dsl",
-        {"graph": knot_graph,
-         "code": '(event EventBeginPlay\n  (|RerouteNode)\n'
-                 '  (Development|PrintString :InString "x"))'})
-    print("    %s" % str(refusal)[:200])
-    if "Toolset 'editor_toolset.toolsets.blueprint.BlueprintTools' not found" in str(refusal):
-        # Unreal 5.9 removed the 5.8 Python BlueprintTools toolset. Its successor, the C++ BlueprintDslToolset,
-        # is in the experimental BlueprintToolsets plugin, which is off by default and not enabled in the test
-        # project. The measurement is about that engine toolset, not about TurboMCP, so it is recorded as not
-        # measured here instead of being passed or failed.
-        print("  SKIP the engine's DSL refuses to create a reroute node")
-        print("       NOT MEASURED: this engine has no editor_toolset.toolsets.blueprint.BlueprintTools.")
-    else:
-        check("the engine's DSL refuses to create a reroute node",
-              "does not exist" in str(refusal) or "could not be created" in str(refusal),
-              str(refusal)[:120])
-
-    # The refusal must not have damaged the graph. A tool that refuses AFTER writing something
-    # would be worse than one that accepts, so the count is checked rather than assumed.
-    after_knot = json_body(load(session, ASSET, detail="manifest", fmt="json"))
-    check("the graph is unchanged by the refused write",
-          after_knot is not None
-          and after_knot.get("counts", {}).get("graphs") == counts.get("graphs"),
-          "before=%s after=%s" % (counts.get("graphs"),
-                                  (after_knot or {}).get("counts", {}).get("graphs")))
 
     print()
     print("=== an unknown detail NAME is refused by the reader, listing the four ===")

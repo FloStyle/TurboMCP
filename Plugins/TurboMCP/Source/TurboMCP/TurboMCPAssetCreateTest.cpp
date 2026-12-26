@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
+#include "TurboMCPTestAssets.h"
 
 // FT-177: create a Blueprint or Widget Blueprint from a native parent, and duplicate an asset,
 // in memory only. Existing targets, unsupported parents and paths outside /Game refuse first.
@@ -17,6 +18,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAssetCreateTest,
     "TurboMCP.Asset.BlueprintCreateAndDuplicate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPAssetCreateTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Root = TEXT("/Game/Tests/TurboMCPAssetCreate_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString ActorPath = Root + TEXT("/BP_Created");
     const FString WidgetPath = Root + TEXT("/WBP_Created");

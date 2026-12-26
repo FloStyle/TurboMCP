@@ -17,6 +17,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
+#include "TurboMCPTestAssets.h"
 
 // Field report 2026-12-19 item NF-18: the documented folder and project scopes,
 // and a phrase that must match as written.
@@ -24,6 +25,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPNodeFindScopeTest, "TurboMCP.Read.Node
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPNodeFindScopeTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // The project scope search loads every Blueprint of the test project. Some shared fixtures are broken
     // on purpose, and their first load logs compile errors that do not belong to this test.
     AddExpectedErrorPlain(TEXT("[Compiler]"), EAutomationExpectedErrorFlags::Contains, -1);

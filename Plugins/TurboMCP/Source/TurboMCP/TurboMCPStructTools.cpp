@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "TurboMCPToolError.h"
 
@@ -35,7 +36,7 @@ FString UTurboMCPEditToolset::EditTurboMCPStructNew(
 {
 	// Refuse before type loading, source-control checkout or asset mutation.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested"));
 	// Rebuild the plan; an earlier preview does not reserve a path or freeze editor state.
 	FTurboMCPStruct::FPlanNew Plan;
 	FString Error;
@@ -73,7 +74,7 @@ FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 {
 	// Refuse before type loading, source-control checkout or asset mutation.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: struct editing requires an idle editor outside PIE and active transactions; checkout=not_requested; save=not_requested"));
 	FTurboMCPStruct::FPlanFields Plan;
 	FString Error;
 	if (!FTurboMCPStruct::PlanFieldEdits(Struct, Changes, Plan, Error))
@@ -81,14 +82,20 @@ FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 		return FTurboMCPToolError::AsError(Error);
 	}
 
+	if (Plan.bNoEffect)
+		return FString::Printf(TEXT("unchanged: each moved field already has the requested place in %s; no transaction created; checkout=not_requested; save=not_requested"), *Plan.ObjectPath);
+
 	// Attempt checkout before editing; report failures without implying the asset was saved.
 	TArray<FString> Targets;
 	Targets.Add(Plan.ObjectPath);
-	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
-		FTurboMCPSourceControlWrite::Plan(Targets), TEXT("EditTurboMCPStructFields"));
+	const FTurboMCPWriteCheckoutPlan CheckoutPlan = FTurboMCPSourceControlWrite::Plan(Targets);
+	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(CheckoutPlan, TEXT("EditTurboMCPStructFields"));
 
-	FString Out = FTurboMCPStruct::ApplyFields(Plan);
+	ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+	ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+	FString Out = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback);
+	Out += FTurboMCPSourceControlWrite::OutOfDateWarning(CheckoutPlan);
 	Out += TEXT("\n\n");
 	Out += CheckoutReport;
-	return Out;
+	return Failure == ETurboMCPRefusal::None ? Out : TurboMCPFail(Failure, Out, Rollback);
 }

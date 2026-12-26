@@ -3,9 +3,9 @@
 #include "TurboMCPGraphAppend.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPNodeType.h"
+#include "TurboMCPTestAssets.h"
 #include "BlueprintActionDatabase.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -24,13 +24,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLinkClassDiagnosticTest,
     "TurboMCP.GraphAppend.LinkClassDiagnostic", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPLinkClassDiagnosticTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UClass* ButtonClass = LoadObject<UClass>(nullptr, TEXT("/Script/CommonUI.CommonButtonBase"));
     UClass* GroupClass = LoadObject<UClass>(nullptr, TEXT("/Script/CommonUI.CommonButtonGroupBase"));
     if (ButtonClass == nullptr || GroupClass == nullptr) { AddError(TEXT("Required stock CommonUI classes are unavailable.")); return false; }
     FMulticastDelegateProperty* Property = FindFProperty<FMulticastDelegateProperty>(GroupClass, TEXT("OnButtonBaseClicked"));
     if (!TestNotNull(TEXT("Group dispatcher property"), Property)) return false;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/LinkClassDiagnostic_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_LinkClasses"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"), BP)) return false;
     FEdGraphPinType Type; Type.PinCategory = UEdGraphSchema_K2::PC_Object; Type.PinSubCategoryObject = ButtonClass;

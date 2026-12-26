@@ -62,28 +62,23 @@ namespace
 	}
 
 	/**
-	 * Hands the foreground back, once, to the window that had it.
+	 * Hands the foreground back to the window that had it.
 	 *
-	 * CALLED FROM SLATE'S OWN ACTIVATION NOTIFICATION RATHER THAN FROM A TIMER, so the hand-back lands as soon as
-	 * the editor knows it has been activated. A timer would leave a visible interval in which the editor holds the
-	 * foreground, which is exactly the interruption the guard exists to prevent.
+	 * Slate's activation notification calls this, not a timer, so the hand-back lands as soon as the editor knows
+	 * that it is active. With no live window in memory, the guard looks for one again at each activation: the user
+	 * can close the remembered window during the run.
 	 */
 	void GiveForegroundBack()
 	{
-		if (GPreviousForeground == nullptr)
+		if (!::IsWindow(static_cast<HWND>(GPreviousForeground)))
 		{
-			return;
-		}
-
-		HWND Target = static_cast<HWND>(GPreviousForeground);
-		if (!::IsWindow(Target))
-		{
-			// The window that had it is gone - the user closed the game. Forget it rather than retrying forever.
 			GPreviousForeground = nullptr;
-			return;
+			RememberForegroundBeforeUs();
 		}
-
-		::SetForegroundWindow(Target);
+		if (GPreviousForeground != nullptr)
+		{
+			::SetForegroundWindow(static_cast<HWND>(GPreviousForeground));
+		}
 	}
 }
 #endif
@@ -135,30 +130,13 @@ void FTurboMCPFocusGuard::Install()
 	// back to", and the guard would spend the run handing the foreground to itself. Instead the guard KEEPS TRYING
 	// until it sees a moment when the foreground belongs to ANOTHER PROCESS, and only then starts handing it back.
 	// During startup the editor is activated more than once, so such a moment arrives.
-	static bool GHandingBack = false;
-
 	GActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddLambda(
 		[](bool bIsActive)
 		{
-			if (!bIsActive)
+			if (bIsActive)
 			{
-				return;
+				GiveForegroundBack();
 			}
-
-			if (!GHandingBack)
-			{
-				// Still looking for the user's window. `RememberForegroundBeforeUs` refuses to record anything
-				// owned by this process, so this cannot latch onto the editor itself.
-				RememberForegroundBeforeUs();
-				if (GPreviousForeground != nullptr)
-				{
-					GHandingBack = true;
-					GiveForegroundBack();
-				}
-				return;
-			}
-
-			GiveForegroundBack();
 		});
 
 	GInstalled = true;
@@ -198,3 +176,11 @@ bool FTurboMCPFocusGuard::IsActive()
 {
 	return GInstalled;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Only the test of the guard declares this function: a test can set a closed window.
+void*& TurboMCPRememberedWindowForTest()
+{
+	return GPreviousForeground;
+}
+#endif

@@ -21,8 +21,16 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphGroupMove"), (PREVI
     if tool.endswith("GroupMove") and "destinationBox" not in help_text:
         raise RuntimeError(f"{tool} lacks destination guidance: {help_text}")
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-for name in ("TurboMCP.Graph.ScopedTidy", "TurboMCP.Graph.GroupMovement"):
+failures = []
+for name in ("TurboMCP.Graph.ScopedTidy", "TurboMCP.Graph.GroupMovement", "TurboMCP.Graph.TidyBoxedFeedback",
+             "TurboMCP.Graph.TidyBoxMembers", "TurboMCP.Graph.TidyChainCorner",
+             "TurboMCP.Graph.TidyStatus", "TurboMCP.Graph.QuotedIdLists"):
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
-    support["parse_run_tests_report"](raw, name)
+    try:
+        support["parse_run_tests_report"](raw, name)
+    except ValueError as error:
+        failures.append(f"{name}: {error}")
+if failures:
+    raise RuntimeError("; ".join(failures))
 print("RESULT: PASS")

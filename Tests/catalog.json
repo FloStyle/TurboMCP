@@ -198,6 +198,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-capture-asset-layout",
+      "path": "Tools/test-capture-asset-layout.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-capture-asset",
       "path": "Tools/test-capture-asset.py",
       "tier": "engine",
@@ -237,6 +244,13 @@
       "path": "Tools/test-checkout-output.py",
       "tier": "engine",
       "timeout_seconds": 120,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-client-imports",
+      "path": "Tools/test-client-imports.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
       "acceptance": "not_mapped"
     },
     {
@@ -415,6 +429,20 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-engine-network-warnings",
+      "path": "Tools/test-engine-network-warnings.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-editor-log-cost",
+      "path": "Tools/test-editor-log-cost.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-enum-add",
       "path": "Tools/test-enum-add.py",
       "tier": "engine",
@@ -482,6 +510,13 @@
       "path": "Tools/test-field-open-diagnostic.py",
       "tier": "engine",
       "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-fixture-commandlets",
+      "path": "Tools/test-fixture-commandlets.py",
+      "tier": "engine",
+      "timeout_seconds": 900,
       "acceptance": "not_mapped"
     },
     {
@@ -576,6 +611,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-graph-links",
+      "path": "Tools/test-graph-links.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-graph-patch",
       "path": "Tools/test-graph-patch.py",
       "tier": "engine",
@@ -585,6 +627,13 @@
     {
       "id": "test-graph-reader-child-fixture",
       "path": "Tools/test-graph-reader-child-fixture.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-graph-refactor-failure",
+      "path": "Tools/test-graph-refactor-failure.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
@@ -779,6 +828,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-mcp-agreement",
+      "path": "Tools/test-mcp-agreement.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "mapped_pending"
+    },
+    {
       "id": "test-mcp-media-runtime",
       "path": "Tools/test-mcp-media-runtime.py",
       "tier": "engine",
@@ -786,8 +842,22 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-member-failure",
+      "path": "Tools/test-member-failure.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-member-rename",
       "path": "Tools/test-member-rename.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-member-review",
+      "path": "Tools/test-member-review.py",
       "tier": "engine",
       "timeout_seconds": 600,
       "acceptance": "not_mapped"
@@ -944,6 +1014,13 @@
       "path": "Tools/test-plugin-identity.py",
       "tier": "offline",
       "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-play-targets",
+      "path": "Tools/test-play-targets.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
       "acceptance": "not_mapped"
     },
     {
@@ -1125,7 +1202,7 @@
       "id": "test-tidy-loop-cascade",
       "path": "Tools/test-tidy-loop-cascade.py",
       "tier": "engine",
-      "timeout_seconds": 600,
+      "timeout_seconds": 2400,
       "acceptance": "not_mapped"
     },
     {
@@ -1168,6 +1245,20 @@
       "path": "Tools/test-transaction-marker.py",
       "tier": "offline",
       "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-garbage-marks",
+      "path": "Tools/test-garbage-marks.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-undo",
+      "path": "Tools/test-undo.py",
+      "tier": "engine",
+      "timeout_seconds": 900,
       "acceptance": "not_mapped"
     },
     {
@@ -1361,6 +1452,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-widget-tree-edits",
+      "path": "Tools/test-widget-tree-edits.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-widget-tree-nested",
       "path": "Tools/test-widget-tree-nested.py",
       "tier": "offline",
@@ -1400,6 +1498,27 @@
       "path": "Tools/test-live-coding-harness.py",
       "tier": "offline",
       "timeout_seconds": 120,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-edit-acceptance",
+      "path": "Tools/test-edit-acceptance.py",
+      "tier": "engine",
+      "timeout_seconds": 900,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-garbage-collection",
+      "path": "Tools/test-garbage-collection.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-garbage-race",
+      "path": "Tools/test-garbage-race.py",
+      "tier": "engine",
+      "timeout_seconds": 3300,
       "acceptance": "not_mapped"
     }
   ]

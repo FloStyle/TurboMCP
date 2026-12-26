@@ -22,7 +22,7 @@ report -> items -> statistics -> issue drafts -> pull request
    python Tools/feedback-items.py next-id AD <all items files>
    ```
 
-3. **Statistics.** Enable the call log in the TurboMCP panel during the session. Then read it:
+3. **Statistics.** Keep the call log on in the TurboMCP panel during the session (it is on by default). Then read it:
 
    ```powershell
    python Tools/friction-report.py --project <project directory> --json > friction.json

@@ -7,11 +7,14 @@
 
 #include "TurboMCPMaterial.h"
 #include "TurboMCPMaterialInstance.h"
+#include "TurboMCPRollback.h"
 
 #include "Containers/UnrealString.h"
+#include "Editor.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComment.h"
+#include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -27,14 +30,17 @@
 #include "SceneTypes.h"
 #include "Misc/Guid.h"
 #include "StaticParameterSet.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTokenEstimate.h"
+#include "TurboMCPTestAssets.h"
 
 namespace
 {
@@ -484,23 +490,6 @@ FString FTurboMCPMaterial::ConstantForInput(const UMaterialExpression* InOwner,
 				Parts.Add(FString::Printf(TEXT("%s %s"), *InnerName,
 					BoolProperty->GetPropertyValue(InnerValue) ? TEXT("true") : TEXT("false")));
 			}
-			else if (const FStructProperty* ColourProperty = CastField<FStructProperty>(Inner))
-			{
-				// A COLOUR IS EXPORTED THROUGH THE ENGINE'S OWN TEXT FORM, which `2.3` requires for a
-				// struct value and which saves this file from knowing every struct shape.
-				//
-				// THE CALL TAKES `TNotNull<const void*>`, NOT A `const void*`
-				// (`UnrealType.h:587`, read rather than assumed), so the pointer is passed by
-				// ADDRESS. Passing `InnerValue` directly does not compile, which is the compiler
-				// catching a signature this file would otherwise have guessed wrong.
-				FString Exported;
-				ColourProperty->ExportTextItem_Direct(Exported, &InnerValue, nullptr, nullptr,
-					PPF_None);
-				if (!Exported.IsEmpty())
-				{
-					Parts.Add(FString::Printf(TEXT("%s %s"), *InnerName, *Quoted(Exported)));
-				}
-			}
 		}
 
 		return FString::Join(Parts, TEXT(" "));
@@ -604,6 +593,53 @@ TArray<FString> FTurboMCPMaterial::AllOutputProperties(FPlan& InPlan)
 
 UMaterialExpression* FTurboMCPMaterial::OutputSource(FPlan& InPlan, const FString& InProperty, bool bResolveReroutes)
 {
+	// A plain reroute feeding an output is looked through, because `2.5` says plain reroutes are invisible. The
+	// OUTPUT is what the reader asked about, so resolving here keeps the caller from having to know the rule.
+	const FExpressionInput* const Input = OutputInput(InPlan, InProperty);
+	return Input == nullptr ? nullptr
+		: bResolveReroutes ? ResolveThroughReroutes(Input->Expression) : Input->Expression;
+}
+
+FString FTurboMCPMaterial::LinkPart(const FExpressionInput& InInput)
+{
+	// Same walk and same bound as `ResolveThroughReroutes`: the last link of a reroute chain selects the value.
+	const FExpressionInput* Link = &InInput;
+	for (int32 Steps = 0; Steps < 64; ++Steps)
+	{
+		const UMaterialExpressionReroute* Reroute = Cast<UMaterialExpressionReroute>(Link->Expression);
+		if (Reroute == nullptr || Reroute->Input.Expression == nullptr)
+		{
+			break;
+		}
+		Link = &Reroute->Input;
+	}
+	if (Link->Expression == nullptr)
+	{
+		return FString();
+	}
+
+	FString Part;
+	if (Link->OutputIndex != 0)
+	{
+		const TArray<FExpressionOutput>& Outputs = Link->Expression->GetOutputs();
+		Part = Outputs.IsValidIndex(Link->OutputIndex) && !Outputs[Link->OutputIndex].OutputName.IsNone()
+			? Outputs[Link->OutputIndex].OutputName.ToString()
+			: FString::Printf(TEXT("output%d"), Link->OutputIndex);
+	}
+	if (Link->Mask)
+	{
+		const FString Channels = FString(Link->MaskR ? TEXT("R") : TEXT("")) + (Link->MaskG ? TEXT("G") : TEXT(""))
+			+ (Link->MaskB ? TEXT("B") : TEXT("")) + (Link->MaskA ? TEXT("A") : TEXT(""));
+		if (Part != Channels)
+		{
+			Part += TEXT("[") + Channels + TEXT("]");
+		}
+	}
+	return Part.IsEmpty() ? Part : TEXT(":") + Part;
+}
+
+const FExpressionInput* FTurboMCPMaterial::OutputInput(FPlan& InPlan, const FString& InProperty)
+{
 	// A MATERIAL FUNCTION IS RESOLVED FIRST, because a plan carries either a material or a function
 	// and never both. Its output is the `FunctionOutput` node whose `OutputName` was asked for, and
 	// the value is that node's `A` input - the same "one output, one source" shape the material
@@ -629,9 +665,7 @@ UMaterialExpression* FTurboMCPMaterial::OutputSource(FPlan& InPlan, const FStrin
 			{
 				continue;
 			}
-			// A plain reroute feeding the output is looked through, for the same reason the material
-			// branch does it: `2.5` says plain reroutes are invisible.
-			return bResolveReroutes ? ResolveThroughReroutes(FunctionOutput->A.Expression) : FunctionOutput->A.Expression;
+			return &FunctionOutput->A;
 		}
 		return nullptr;
 	}
@@ -659,17 +693,7 @@ UMaterialExpression* FTurboMCPMaterial::OutputSource(FPlan& InPlan, const FStrin
 
 		const EMaterialProperty Property =
 			static_cast<EMaterialProperty>(PropertyEnum->GetValueByIndex(Index));
-		if (FExpressionInput* Input = InPlan.Material->GetExpressionInputForProperty(Property))
-		{
-			// A plain reroute feeding an output is looked through, because `2.5` says plain reroutes
-			// are invisible. The OUTPUT is what the reader asked about, so resolving here keeps the
-			// caller from having to know the rule.
-			return bResolveReroutes ? ResolveThroughReroutes(Input->Expression) : Input->Expression;
-		}
-
-		// The property is real but unconnected. Answering null is the honest result, and it is what
-		// makes `R-MAT-TRACE` able to say "that output is not connected" rather than printing nothing.
-		return nullptr;
+		return InPlan.Material->GetExpressionInputForProperty(Property);
 	}
 
 	return nullptr;
@@ -685,6 +709,217 @@ TArray<FString> FTurboMCPMaterial::ConnectedOutputs(FPlan& InPlan)
 			Out.Add(Property);
 		}
 	}
+	return Out;
+}
+
+TArray<FString> FTurboMCPMaterial::BaselineCompileErrors(UMaterial* InMaterial)
+{
+	UPackage* Package = InMaterial->GetOutermost();
+	const bool bDirtyBefore = Package->IsDirty();
+	TArray<FString> Errors = UMaterialEditingLibrary::RecompileMaterial(InMaterial);
+	// The authored state is the same. Without this, the undo of the edit gives back a dirty package.
+	if (!bDirtyBefore) Package->SetDirtyFlag(false);
+	return Errors;
+}
+
+FString FTurboMCPMaterial::OpenEditorRefusal(const UObject* InAsset)
+{
+	UAssetEditorSubsystem* const Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	// The engine takes a mutable pointer and only compares it here.
+	IAssetEditorInstance* const Open = Editors && InAsset
+		? Editors->FindEditorForAsset(const_cast<UObject*>(InAsset), /*bFocusIfOpen=*/false) : nullptr;
+	return Open == nullptr ? FString() : FString::Printf(
+		TEXT("%s is open in the %s. That editor holds its own copy, and its next change, apply or save overwrites ")
+		TEXT("this edit. Apply or save the changes there, close the asset editor, then call again."),
+		*InAsset->GetPathName(), *Open->GetEditorName().ToString());
+}
+
+namespace
+{
+	/** The nodes that hold a collapsed graph. */
+	int32 CollapsedGraphCount(const FTurboMCPMaterial::FPlan& InPlan)
+	{
+		int32 Count = 0;
+		for (const UMaterialExpression* Expression : InPlan.Expressions)
+		{
+			Count += Expression && Expression->IsA<UMaterialExpressionComposite>() ? 1 : 0;
+		}
+		return Count;
+	}
+
+	/** One line for the readers, which print the nodes of all graphs as one graph. */
+	FString CollapsedGraphNote(const FTurboMCPMaterial::FPlan& InPlan)
+	{
+		const int32 Count = CollapsedGraphCount(InPlan);
+		return Count == 0 ? FString() : FString::Printf(
+			TEXT("\n; %d collapsed graph(s): their expressions are listed with the main graph, although they have ")
+			TEXT("their own positions. The material edit tools do not support collapsed graphs."), Count);
+	}
+}
+
+FString FTurboMCPMaterial::CollapsedGraphRefusal(const FPlan& InPlan)
+{
+	const int32 Count = CollapsedGraphCount(InPlan);
+	return Count == 0 ? FString() : FString::Printf(
+		TEXT("%s has %d collapsed graph(s), and this tool does not support collapsed graphs. Use Expand Node on each ")
+		TEXT("collapsed node in the material editor and apply, or edit by hand. Nothing was changed."), *InPlan.Asset, Count);
+}
+
+FString FTurboMCPMaterial::ConnectionKey(const FExpressionInput& InInput)
+{
+	return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"), *KeyOf(InInput.Expression), InInput.OutputIndex,
+		InInput.Mask, InInput.MaskR, InInput.MaskG, InInput.MaskB, InInput.MaskA);
+}
+
+FString FTurboMCPMaterial::ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout)
+{
+	TArray<FString> Entries;
+	for (UMaterialExpression* Expression : InPlan.Expressions)
+	{
+		if (Expression == nullptr)
+		{
+			continue;
+		}
+		const FString Key = KeyOf(Expression);
+		Entries.Add(Key + TEXT(":") + Expression->GetClass()->GetName());
+		if (bIncludeLayout)
+		{
+			Entries.Add(FString::Printf(TEXT("%s at %d:%d"), *Key,
+				Expression->MaterialExpressionEditorX, Expression->MaterialExpressionEditorY));
+		}
+		for (FExpressionInputIterator It{ Expression }; It; ++It)
+		{
+			if (It.Input)
+			{
+				Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
+			}
+		}
+		if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+		{
+			Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
+		}
+		if (const auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Expression))
+		{
+			Entries.Add(Key + TEXT("name=") + Declaration->GetEditableName());
+		}
+	}
+
+	if (UMaterial* const Material = InPlan.Material)
+	{
+		for (int32 Index = 0; Index < MP_MAX; ++Index)
+		{
+			if (const FExpressionInput* Input = Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
+			{
+				Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
+			}
+		}
+		if (bIncludeLayout)
+		{
+			for (const UMaterialExpressionComment* Box : Material->GetEditorComments())
+			{
+				if (Box)
+				{
+					Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"), Box->MaterialExpressionEditorX,
+						Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
+				}
+			}
+			Entries.Add(FString::Printf(TEXT("root:%d:%d"), Material->EditorX, Material->EditorY));
+		}
+	}
+	Entries.Sort();
+	return FString::Join(Entries, TEXT("\n"));
+}
+
+TArray<FString> FTurboMCPMaterial::DetachedInputs(const FPlan& InPlan)
+{
+	TArray<FString> Out;
+	const TSet<UMaterialExpression*> Known(InPlan.Expressions);
+	auto Check = [&Known, &Out](UMaterialExpression* InSource, const FString& InOwner, int32 InIndex)
+	{
+		if (InSource != nullptr && !Known.Contains(InSource))
+		{
+			Out.Add(FString::Printf(TEXT("%s#%d"), *InOwner, InIndex));
+		}
+	};
+	for (UMaterialExpression* Expression : InPlan.Expressions)
+	{
+		if (Expression == nullptr)
+		{
+			continue;
+		}
+		const FString Key = KeyOf(Expression);
+		for (FExpressionInputIterator It{ Expression }; It; ++It)
+		{
+			Check(It.Input ? It.Input->Expression : nullptr, Key, It.Index);
+		}
+		if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+		{
+			Check(Usage->Declaration, Key + TEXT("@declaration"), 0);
+		}
+	}
+	for (int32 Index = 0; InPlan.Material != nullptr && Index < MP_MAX; ++Index)
+	{
+		if (const FExpressionInput* Input = InPlan.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
+		{
+			Check(Input->Expression, TEXT("material output"), Index);
+		}
+	}
+	return Out;
+}
+
+FString FTurboMCPMaterial::UndoFailedEdit(const FString& InAsset, const FString& InSnapshotBefore)
+{
+	const FString Undo = FTurboMCPRollback::Describe(FTurboMCPRollback::EndAndUndo());
+	FPlan Reread;
+	FString Error;
+	FString State;
+	if (!Plan(InAsset, ERead::Blocks, FString(), /*bInIncludeInstanceOverrides=*/false, Reread, Error))
+	{
+		State = FString::Printf(TEXT("The material could not be read again (%s), so its state is not verified."), *Error);
+	}
+	else if (ConnectionSnapshot(Reread) == InSnapshotBefore)
+	{
+		State = TEXT("The expressions, connections, labels, positions and comment boxes are the same as before the edit. ")
+			TEXT("Parameter values were not compared.");
+	}
+	else
+	{
+		State = TEXT("The material is NOT the same as before the edit. Inspect it before you save or retry.");
+	}
+	return FString::Printf(TEXT("\nROLLBACK CHECK: %s. %s"), *Undo, *State);
+}
+
+FString FTurboMCPMaterial::LabelNameFrom(const FString& InCaption)
+{
+	FString Out;
+	Out.Reserve(InCaption.Len());
+	for (const TCHAR Character : InCaption)
+	{
+		Out.AppendChar(FChar::IsAlnum(Character) ? Character : TEXT('_'));
+	}
+	// A name that starts with a digit reads as a number.
+	return Out.IsEmpty() || FChar::IsDigit(Out[0]) ? TEXT("Value_") + Out : Out;
+}
+
+TSet<FName> FTurboMCPMaterial::LabelNamesInUse(const FPlan& InPlan)
+{
+	TSet<FName> Names;
+	Names.Reserve(InPlan.DeclarationsByLabel.Num());
+	for (const TPair<FString, UMaterialExpressionNamedRerouteDeclaration*>& Pair : InPlan.DeclarationsByLabel)
+	{
+		Names.Add(FName(*Pair.Key));
+	}
+	return Names;
+}
+
+FString FTurboMCPMaterial::UniqueLabelName(const FString& InName, TSet<FName>& InOutNamesInUse)
+{
+	FString Out = InName;
+	for (int32 Index = 2; InOutNamesInUse.Contains(FName(*Out)); ++Index)
+	{
+		Out = FString::Printf(TEXT("%s_Value%d"), *InName, Index);
+	}
+	InOutNamesInUse.Add(FName(*Out));
 	return Out;
 }
 
@@ -785,9 +1020,8 @@ bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
 			{
 				continue;
 			}
-			// A material function keeps its comment boxes in the same array as its expressions -
-			// `UMaterialExpressionComment` derives from `UMaterialExpression` - so they are sorted
-			// out here rather than being printed as if they computed a value.
+			// A comment made by CreateMaterialExpression is in this list. All other comments are in
+			// GetEditorComments().
 			if (UMaterialExpressionComment* Comment = Cast<UMaterialExpressionComment>(Expression))
 			{
 				OutPlan.Comments.Add(Comment);
@@ -795,6 +1029,16 @@ bool FTurboMCPMaterial::Plan(const FString& InAsset, ERead InKind,
 			else
 			{
 				OutPlan.Expressions.Add(Expression);
+			}
+		}
+		if (const UMaterialFunction* Base = Function->GetBaseFunction())
+		{
+			for (const TObjectPtr<UMaterialExpressionComment>& Comment : Base->GetEditorComments())
+			{
+				if (Comment != nullptr)
+				{
+					OutPlan.Comments.AddUnique(Comment);
+				}
 			}
 		}
 	}
@@ -1002,19 +1246,20 @@ FString FTurboMCPMaterial::RenderInput(const UMaterialExpression* InOwner, int32
 		// A PLAIN REROUTE IS INVISIBLE (`2.5`), so the link is followed to the value it really
 		// carries. A NAMED reroute is not followed: it prints as its label, which is the point of it.
 		UMaterialExpression* Real = ResolveThroughReroutes(InInput.Expression);
+		const FString Part = LinkPart(InInput);
 
 		FString Label;
 		if (Real != nullptr && IsLabelUsage(Real, Label))
 		{
-			return FString::Printf(TEXT("@%s"), *Label);
+			return FString::Printf(TEXT("@%s"), *Label) + Part;
 		}
         if (Real != nullptr && IsLabelDeclaration(Real, Label))
         {
             // Definitions are emitted once in RenderTree's label section.
-            return FString::Printf(TEXT("@%s"), *Label);
+            return FString::Printf(TEXT("@%s"), *Label) + Part;
         }
 
-		return RenderExpression(Real, InOutState, InDepth, InTokenBudget);
+		return RenderExpression(Real, InOutState, InDepth, InTokenBudget) + Part;
 	}
 
 	// NOT LINKED: the constant the expression keeps. `2.5` requires this to come from reflection.
@@ -1113,6 +1358,7 @@ FString FTurboMCPMaterial::RenderLabels(const FPlan& InPlan)
 		*InPlan.Asset);
 	Out += FString::Printf(TEXT("\nlabels: %d declared, %d distinct name(s) read"),
 		Declarations, Readers);
+	Out += CollapsedGraphNote(InPlan);
 
 	// THE INSTANCE CASE IS THE SAME TABLE THE OTHER READERS PRINT, so a caller who asked for
 	// overrides gets one shape rather than four.
@@ -1158,8 +1404,8 @@ FString FTurboMCPMaterial::RenderLabels(const FPlan& InPlan)
 
 		if (Declaration != nullptr && Declaration->Input.Expression != nullptr)
 		{
-			Out += FString::Printf(TEXT("\n    forwards %s"),
-				*Declaration->Input.Expression->GetClass()->GetName());
+			Out += FString::Printf(TEXT("\n    forwards %s%s"),
+				*Declaration->Input.Expression->GetClass()->GetName(), *LinkPart(Declaration->Input));
 		}
 		else
 		{
@@ -1227,6 +1473,8 @@ FString FTurboMCPMaterial::RenderTree(FPlan& InPlan, bool bTraceOnly, int32 InTo
         Out += BudgetNote(Out, InTokenBudget, TEXT("ReadTurboMCPMaterialLoad"));
         return Out;
     }
+
+	Out += CollapsedGraphNote(InPlan);
 
 	// PARAMETERS COME FIRST, which `03_TOOLS.md` requires: "parameters with defaults and groups, then
 	// every connected output property as an expression tree."
@@ -1334,7 +1582,7 @@ FString FTurboMCPMaterial::RenderTree(FPlan& InPlan, bool bTraceOnly, int32 InTo
 			Out += FString::Printf(TEXT("\n    %s"),
 				*RenderExpression(Source, State, 0, InTokenBudget));
 		}
-		Out += TEXT(")");
+		Out += LinkPart(*OutputInput(InPlan, Property)) + TEXT(")");
 	}
 
     // Every reachable label gets one definition, including labels reached only through usages.
@@ -1409,7 +1657,7 @@ FString FTurboMCPMaterial::RenderTree(FPlan& InPlan, bool bTraceOnly, int32 InTo
 	}
 
 	Out += BudgetNote(Out, InTokenBudget,
-		bTraceOnly ? TEXT("R-MAT-TRACE") : TEXT("R-MAT-LOAD"));
+		bTraceOnly ? TEXT("ReadTurboMCPMaterialTrace") : TEXT("ReadTurboMCPMaterialLoad"));
 	return Out;
 }
 
@@ -1473,6 +1721,7 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 
 	Out += FString::Printf(TEXT("\nblocks: %d comment box(es), %d expression(s)"),
 		InPlan.Comments.Num(), InPlan.Expressions.Num());
+	Out += CollapsedGraphNote(InPlan);
 
 	if (InPlan.Comments.Num() == 0)
 	{
@@ -1540,6 +1789,44 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 		{
 			Boxes[Index].Members.Add(Expression);
 		}
+	}
+
+	// Each value to the expressions that read it, one time per reader. Built one time, because a scan of all
+	// inputs for each member is quadratic on a large material.
+	TMap<UMaterialExpression*, TArray<UMaterialExpression*>> ReadersBySource;
+	for (UMaterialExpression* Reader : InPlan.Expressions)
+	{
+		if (Reader == nullptr)
+		{
+			continue;
+		}
+		auto AddReader = [&ReadersBySource, Reader](UMaterialExpression* Source)
+		{
+			TArray<UMaterialExpression*>& Readers = ReadersBySource.FindOrAdd(Source);
+			if (Readers.IsEmpty() || Readers.Last() != Reader)
+			{
+				Readers.Add(Reader);
+			}
+		};
+		if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reader))
+		{
+			if (Usage->Declaration)
+			{
+				AddReader(Usage->Declaration);
+			}
+		}
+		for (FExpressionInputIterator It(Reader); It; ++It)
+		{
+			if (UMaterialExpression* Source = It.Input ? ResolveThroughReroutes(It.Input->Expression) : nullptr)
+			{
+				AddReader(Source);
+			}
+		}
+	}
+	TArray<TPair<FString, UMaterialExpression*>> OutputSources;
+	for (const FString& Property : ConnectedOutputs(InPlan))
+	{
+		OutputSources.Emplace(Property, OutputSource(InPlan, Property));
 	}
 
 	// The findings, gathered per box. Each one carries node IDs, which `03_TOOLS.md` requires.
@@ -1613,47 +1900,39 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 		// ITS OUTPUTS: values that leave the box, however they leave.
 		for (UMaterialExpression* Member : Box.Members)
 		{
-			for (UMaterialExpression* Other : InPlan.Expressions)
+			const TArray<UMaterialExpression*>* Readers = ReadersBySource.Find(Member);
+			if (Readers == nullptr)
 			{
-				if (Other == nullptr || MemberSet.Contains(Other))
+				continue;
+			}
+			FString Label;
+			const FString Value = IsLabelDeclaration(Member, Label) ? TEXT("@") + Label
+				: FString::Printf(TEXT("(raw %s %s)"), *KeyOf(Member), *CaptionOf(Member));
+			for (UMaterialExpression* Reader : *Readers)
+			{
+				if (MemberSet.Contains(Reader))
 				{
 					continue;
 				}
-                if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Other))
-                {
-                    if (Usage->Declaration == Member)
-                        Outputs.AddUnique(FString::Printf(TEXT("@%s"), *LabelOfUsage(Usage)));
-                }
-				for (FExpressionInputIterator It(Other); It; ++It)
+				if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reader))
 				{
-					// `It.Input` IS A POINTER, so the member is reached with `->`. Read from
-					// `Engine/Public/Materials/MaterialExpression.h`: the iterator holds
-					// `FExpressionInput* Input;`. The dot form compiles nowhere, and this was the
-					// `error C2228: left of '.Expression' must have class/struct/union` the build
-					// reported - at a line number one off, which is why it read as a puzzle. The loop
-					// 40 lines above already had it right.
-					UMaterialExpression* Source = It.Input != nullptr
-						? ResolveThroughReroutes(It.Input->Expression) : nullptr;
-					if (Source == Member)
-					{
-						FString Label;
-						const bool bLabelled = IsLabelDeclaration(Member, Label);
-						Outputs.Add(bLabelled
-							? FString::Printf(TEXT("@%s"), *Label)
-							: FString::Printf(TEXT("(raw %s %s)"),
-								*KeyOf(Member), *CaptionOf(Member)));
-						break;
-					}
+					Outputs.AddUnique(TEXT("@") + LabelOfUsage(Usage));
+				}
+				else
+				{
+					Outputs.Add(Value);
 				}
 			}
 		}
 
-        // Material output properties are destinations outside the expression array.
-        for (const FString& Property : ConnectedOutputs(InPlan))
-        {
-            if (MemberSet.Contains(OutputSource(InPlan, Property)))
-                Outputs.AddUnique(FString::Printf(TEXT("(output %s)"), *Property));
-        }
+		// Material output properties are destinations outside the expression array.
+		for (const TPair<FString, UMaterialExpression*>& Connected : OutputSources)
+		{
+			if (MemberSet.Contains(Connected.Value))
+			{
+				Outputs.AddUnique(FString::Printf(TEXT("(output %s)"), *Connected.Key));
+			}
+		}
 
 		Inputs.Sort();
 		Outputs.Sort();
@@ -1796,7 +2075,7 @@ FString FTurboMCPMaterial::RenderBlocks(FPlan& InPlan, int32 InTokenBudget)
 		}
 	}
 
-	Out += BudgetNote(Out, InTokenBudget, TEXT("R-MAT-BLOCKS"));
+	Out += BudgetNote(Out, InTokenBudget, TEXT("ReadTurboMCPMaterialBlocks"));
 	return Out;
 }
 
@@ -1807,6 +2086,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialDuplicateLabelTest,
     "TurboMCP.Material.DuplicateLabel", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialDuplicateLabelTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialDuplicate_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_Duplicate"), RF_Public | RF_Standalone);
     for (int32 Index = 0; Index < 2; ++Index)

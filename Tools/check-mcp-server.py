@@ -10,8 +10,8 @@ Python carries its own TLS stack. Plain HTTP to localhost would work either way,
 but Python is what is known to work here, and it can do real JSON-RPC.
 
 Usage:
-    python scripts/check-mcp-server.py
-    python scripts/check-mcp-server.py --url http://localhost:8000/mcp
+    python Tools/check-mcp-server.py
+    python Tools/check-mcp-server.py --url http://localhost:8000/mcp
 
 The default URL uses the port in TURBOMCP_MCP_PORT, else 8000. The test runner sets that variable.
 """
@@ -34,8 +34,8 @@ CLIENT_NAME = "turbomcp-build-check"
 CLIENT_VERSION = "1.0"
 
 # list_toolsets is an MCP-level meta-tool. When bEnableToolSearch is on, which is
-# the default, the client sees only list_toolsets, describe_toolset and
-# call_tool, and every other toolset tool is reached through call_tool.
+# the default, the client sees only list_toolsets, describe_toolsets,
+# describe_tools and call_tool, and every other toolset tool is reached through call_tool.
 LIST_TOOLSETS = "list_toolsets"
 
 
@@ -105,8 +105,8 @@ def owner_check(expected_project, args_url="", expected_pid=None):
 
     *** THE DISCRIMINATOR IS THE PROCESS, NOT THE PROTOCOL. *** The MCP handshake reports a server name and a
     protocol version and nothing that identifies a project, so a session id cannot distinguish "our editor" from
-    "another editor on the same port". What CAN is the editor's own command line: `Tools/start-editor.ps1:260`
-    builds `$Args = @($Project)` with the ABSOLUTE path, so the process that owns this project has that path in
+    "another editor on the same port". What CAN is the editor's own command line: `Tools/start-editor.ps1`
+    passes the ABSOLUTE project path, so the process that owns this project has that path in
     its command line and a foreign editor does not.
 
     AND IT IS DELIBERATELY A SEPARATE REPORT RATHER THAN A SILENT GATE. A caller may have a legitimate reason to
@@ -136,30 +136,25 @@ def owner_check(expected_project, args_url="", expected_pid=None):
             return True, "the recorded editor PID %d is alive" % pid
         except Exception as exc:
             return False, "could not verify the recorded editor PID %d: %s" % (pid, exc)
-    # `wmic` and `Get-CimInstance` both format CommandLine in ways that made the earlier probe print nothing at
-    # all, so this reads the process list through PowerShell and matches on the project's BASE NAME, which is
-    # what actually appears whether the path is quoted, forward-slashed or back-slashed.
-    wanted_base = os.path.basename(wanted)
-    script = (
-        "Get-Process UnrealEditor,UnrealEditor-Cmd -ErrorAction SilentlyContinue | "
-        "ForEach-Object { $_.Id.ToString() + ' ' + [string]$_.Path }"
-    )
     try:
         # DSH's Windows sandbox does not allow child processes to open captured
         # stdio pipes. Redirect to a real file so this ownership check works in
         # the same confined session that runs the suites.
         with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as output:
             completed = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", "$p = Get-CimInstance Win32_Process -Filter \"Name='UnrealEditor.exe' or Name='UnrealEditor-Cmd.exe'\"; "
+                ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; "
+                 "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
+                 "$p = Get-CimInstance Win32_Process -Filter \"Name='UnrealEditor.exe' or Name='UnrealEditor-Cmd.exe'\"; "
                  "foreach ($x in $p) { Write-Output ($x.ProcessId.ToString() + '|' + $x.CommandLine) }"],
                 stdout=output, stderr=subprocess.DEVNULL, text=True, timeout=30,
             )
             output.seek(0)
             outp = output.read()
         if completed.returncode != 0:
-            return True, "not checked (process query exit %d)" % completed.returncode
+            return False, ("the owner is unknown, because the process query failed with exit %d; pass --editor-pid"
+                           % completed.returncode)
     except Exception as exc:
-        return True, "not checked (%s)" % exc
+        return False, "the owner is unknown, because the process query failed (%s); pass --editor-pid" % exc
 
     lines = [ln for ln in outp.splitlines() if ln.strip()]
     if not lines:
@@ -183,12 +178,13 @@ def owner_check(expected_project, args_url="", expected_pid=None):
             return False, ("NOTHING OF OURS IS RUNNING but the port ANSWERS - the server belongs to ANOTHER "
                            "PROJECT or is a stale process, and every check below measures that one")
         return False, "NOTHING IS RUNNING: no editor process and nothing listening on the port"
-    mine = [ln for ln in lines if wanted_base.lower() in ln.lower()]
+    # The full path, because each checkout has a project file with the same name.
+    mine = [ln for ln in lines if wanted in os.path.normcase(ln)]
     if mine:
-        return True, "%d editor process(es), %d of them on %s" % (len(lines), len(mine), wanted_base)
+        return True, "%d editor process(es), %d of them on %s" % (len(lines), len(mine), wanted)
     return False, ("%d editor process(es) RUNNING BUT NONE HAS %s IN ITS COMMAND LINE - the server on this port "
                     "belongs to ANOTHER PROJECT, and every check below would be measuring that one"
-                    % (len(lines), wanted_base))
+                    % (len(lines), wanted))
 
 
 def main():
@@ -356,7 +352,8 @@ def main():
         return 1
 
     print("FAIL  the server answered but lists no TurboMCP toolset, of %d served." % len(entries))
-    print("      The plugin is not registered. Check the editor Output Log for:")
+    print("      The plugin is not registered. It is off until the user enables it in")
+    print("      Editor Preferences > Plugins > TurboMCP. Check also the editor Output Log for:")
     print("        LogTurboMCP: Warning: Toolset '...' did not register.")
     return 1
 

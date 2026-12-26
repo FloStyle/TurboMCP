@@ -21,9 +21,8 @@ WHY THIS SUITE EXISTS
 
     Every assertion reads a JSON object the module's own caller prints, so nothing is inferred from prose.
 
-    E05's failure path is ALSO measured end to end against the real build script:
-    `build.ps1 -ExpectArtifact <a path that does not exist>` must exit 1. That is the strongest claim here,
-    because it is the actual gate deciding.
+    E05's failure path is ALSO measured end to end: the real `build.ps1` runs against a stub engine whose
+    Build.bat exits 0 without the artifact, and must exit 1.
 
 CASES
     E01  a foreign editor in a mocked inventory   -> NOT owned, and a name alone proves nothing
@@ -34,6 +33,7 @@ CASES
     E07  the client's identity for a lost response-> an unknown-outcome error, never a silent replay
 """
 
+import importlib.util
 import json
 import os
 import pathlib
@@ -41,10 +41,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
+
+from execution_runtime import canonical
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODULE = ROOT / "Tools" / "ownership.ps1"
-BUILD = ROOT / "Tools" / "build.ps1"
 PWSH = shutil.which("pwsh") or shutil.which("powershell")
 
 failures = []
@@ -175,6 +177,35 @@ def remove_mount(link):
         os.unlink(str(link))
 
 
+def build_with_stub(root, artifact):
+    """Run the real build.ps1 against a stub engine whose Build.bat exits 0. Returns (exit, output, provenance)."""
+    repo, engine = root / "repo", root / "engine"
+    (repo / "Tools").mkdir(parents=True)
+    (repo / "TestProject").mkdir()
+    for name in ("build.ps1", "common.ps1", "ownership.ps1", "execution_runtime.py"):
+        shutil.copyfile(str(ROOT / "Tools" / name), str(repo / "Tools" / name))
+    (repo / "TestProject" / "TurboMCPTest.uproject").write_text("{}", encoding="utf-8")
+    (repo / "engine.lock.json").write_text('{"version": "5.9.0"}', encoding="utf-8")
+    batch = engine / "Engine" / "Build" / "BatchFiles"
+    batch.mkdir(parents=True)
+    (batch.parent / "Build.version").write_text(
+        '{"MajorVersion": 5, "MinorVersion": 9, "PatchVersion": 0}', encoding="utf-8")
+    output = repo / "TestProject" / "Binaries" / "Win64" / "UnrealEditor-TurboMCP.dll"
+    if artifact:
+        output.parent.mkdir(parents=True)
+    make = 'echo MZ> "%s"\n' % output if artifact else ""
+    (batch / "Build.bat").write_text("@echo off\n%sexit /b 0\n" % make, encoding="utf-8")
+    context = root / "context.json"
+    context.write_text(json.dumps({"repo": canonical(repo), "engine": canonical(engine),
+                                   "pid": os.getpid(), "token": "stub"}), encoding="utf-8")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("TURBOMCP_")}
+    env.update(TURBOMCP_EXECUTION_CONTEXT=str(context), TURBOMCP_EXECUTION_TOKEN="stub")
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(repo / "Tools" / "build.ps1"), "-Engine", str(engine), "-NoStop"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, cwd=str(repo), env=env)
+    return done.returncode, done.stdout + done.stderr, repo / ".agent" / "build-provenance.json"
+
+
 def main():
     if not PWSH:
         print("RESULT: BLOCKED (no PowerShell host, so the ownership module cannot be driven)")
@@ -284,6 +315,11 @@ def main():
         record("E01 the -Project=<path> form is also recognised",
                field(payload, "Owned") is True, out.strip()[-120:])
 
+        spaced = work / "My Projects" / "TurboMCPTest.uproject"
+        _owns_rc, out = owns('"%s" "%s" -unattended' % (editor_exe, spaced), editor_exe, spaced, engine)
+        record("E01 the quoted project path that start-editor.ps1 passes can hold a space",
+               field(last_json(out), "Owned") is True, out.strip()[-120:])
+
         _owns_rc, out = owns(theirs, editor_exe, repo_project, engine)
         payload = last_json(out)
         record("E01 a FOREIGN editor is NOT owned", field(payload, "Owned") is False,
@@ -306,6 +342,37 @@ def main():
         payload = last_json(out)
         record("E01 an editor from a different engine path is NOT owned",
                field(payload, "Owned") is False, str(field(payload, "Reason", ""))[:140])
+
+        # --- E01: a foreign editor blocks a stop only when it holds a shared resource ---------------------
+        body_stop = (
+            "$c = Get-TurboMCPForeignEditorConflict -CommandLine $env:TMCPARG_COMMANDLINE "
+            "-ExecutablePath $env:TMCPARG_EXE -Project $env:TMCPARG_PROJECT -Engine $env:TMCPARG_ENGINE_ROOT; "
+            "$owned = @(); if ($env:TMCPARG_OWNED) { $owned = @([pscustomobject]@{Id=1}) }; "
+            "$d = Get-TurboMCPStopDecision -Owned $owned -Foreign @([pscustomobject]@{Id=42;Conflict=$c}); "
+            "@{Permitted=$d.Permitted;Reason=$d.Reason;Conflict=$c} | ConvertTo-Json -Compress")
+        elsewhere = work / "OtherEngine" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
+        for label, commandline, exe, owned, permitted in (
+                ("another project on another engine", '"%s" "%s"' % (elsewhere, foreign_project), elsewhere, "", True),
+                ("another project on this engine", theirs, editor_exe, "", False),
+                ("this project on another engine", '"%s" %s' % (elsewhere, repo_project), elsewhere, "", False),
+                ("an unreadable command line", "", elsewhere, "", False),
+                ("no project on the command line", '"%s"' % elsewhere, elsewhere, "", False),
+                ("a relative project path", '"%s" -Project=TurboMCPTest.uproject' % elsewhere, elsewhere, "", False),
+                ("another project on this engine, with an owned editor", theirs, editor_exe, "1", True)):
+            _rc, out = ps_json(body_stop, {"commandline": commandline, "exe": str(exe), "owned": owned,
+                                           "project": str(repo_project), "engine_root": str(engine)})
+            payload = last_json(out)
+            record("E01 stop decision for %s: %s" % (label, "permitted" if permitted else "refused"),
+                   field(payload, "Permitted") is permitted
+                   and (permitted or "pid 42" in str(field(payload, "Reason"))), out.strip()[-200:])
+
+        # No argument of the real launcher overrides that decision.
+        launcher = subprocess.run([PWSH, "-NoProfile", "-File", str(ROOT / "Tools" / "start-editor.ps1"),
+                                   "-Stop", "-StopForeignEditors"], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120)
+        record("E01 start-editor.ps1 has no flag that stops a foreign editor",
+               launcher.returncode != 0 and "RESULT: PASS" not in launcher.stdout
+               and "StopForeignEditors" in launcher.stderr, launcher.stderr.strip()[:120])
 
         # --- E02: the lease is exclusive ---------------------------------------------------------------
         body_lease = (
@@ -342,6 +409,18 @@ def main():
                    bool(field(payload, "Project")) and bool(field(payload, "Engine"))
                    and field(payload, "McpPort") == 8000 and bool(field(payload, "FixtureDir")),
                    json.dumps({k: field(payload, k) for k in ("Project", "Engine", "McpPort")})[:150])
+
+        # A reused process id: the live process is this test, which is no editor.
+        held = json.loads(staged.read_text(encoding="utf-8"))
+        held["EditorPid"] = os.getpid()
+        staged.write_text(json.dumps(held), encoding="utf-8")
+        code, out = take_lease("owner-B", repo_project)
+        record("E03 a live process that the lease recorded blocks a second owner",
+               '"State":"held-by-editor"' in out, out.strip()[-200:])
+        os.utime(staged, (0, 1000000000))
+        code, out = take_lease("owner-B", repo_project)
+        record("E03 a process that started after the lease does not hold it",
+               '"Ok":true' in out, out.strip()[-200:])
 
         staged.write_text("this is not json", encoding="utf-8")
         code, out = ps_json(            "Get-TurboMCPLeaseConflict -RepoRoot $env:TMCPARG_REPO -OwnerId 'owner-C' -Project $env:TMCPARG_PROJECT "
@@ -413,21 +492,14 @@ def main():
                field(payload, "Ok") is True and field(payload, "NoOpCandidate") is True,
                json.dumps({k: field(payload, k) for k in ("Ok", "NoOpCandidate")}))
 
-        # --- E05, second half: the real build script's failure path, end to end -------------------------
-        if "--with-engine-build" in sys.argv:
-            provenance = work / "provenance.json"
-            done = subprocess.run(
-                [PWSH, "-NoProfile", "-File", str(BUILD), "-Engine", "C:/UnrealEngine", "-NoStop",
-                 "-ExpectArtifact", str(work / "no-such.dll"), "-ProvenancePath", str(provenance)],
-                capture_output=True, text=True, timeout=1800, cwd=str(ROOT))
-            record("E05 build.ps1 FAILS when the expected artifact is absent", done.returncode == 1,
-                   "exit %d" % done.returncode)
-            record("E05 the failure says the build succeeded but the artifact is missing",
-                   "the build succeeded but the expected artifact does not exist" in (done.stdout or ""),
-                   (done.stdout or "").strip().splitlines()[-1][:150])
-            record("E05 provenance is written even on that failure", provenance.is_file())
-        else:
-            record("E05 build.ps1 missing-artifact failure", True, "not requested; use --with-engine-build for the separate build integration case")
+        # --- E05, second half: the real build script with a build that reports success -------------------
+        code, out, provenance = build_with_stub(work / "stub-build", artifact=False)
+        record("E05 build.ps1 fails when the build succeeds without the artifact", code == 1, "exit %d" % code)
+        record("E05 the failure names the missing artifact",
+               "the build succeeded but the expected artifact does not exist" in out, out.strip()[-150:])
+        record("E05 the provenance of that failure is written", provenance.is_file())
+        code, out, provenance = build_with_stub(work / "stub-build-good", artifact=True)
+        record("E05 build.ps1 passes when the build makes the artifact", code == 0, out.strip()[-150:])
 
         # --- E04, third half: the token-in-URL advice is gone and cannot come back ----------------------
         code, out = ps_json(            "$t = @(Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT); Write-Output ('DETECT:' + $t.Count)",
@@ -438,6 +510,27 @@ def main():
         code, out = ps_json(            "$t = Test-TurboMCPTokenInUrl -Text $env:TMCPARG_TEXT; Write-Output ('HITS:' + $t.Count)",
             {"text": setup_text})
         record("E04 setup-engine.ps1 no longer instructs a token in a URL", "HITS:0" in out, out.strip()[-140:])
+
+        # --- E07: the probe names a foreign editor of another checkout ---------------------------------
+        def probe_owner(lines, exit_code=0):
+            """owner_check of check-mcp-server.py, with the answer of its process query replaced."""
+            def query(_command, stdout, **_options):
+                stdout.write(lines)
+                return subprocess.CompletedProcess(_command, exit_code)
+            with patch.object(probe.subprocess, "run", query):
+                return probe.owner_check(str(repo_project))
+
+        spec = importlib.util.spec_from_file_location("probe", ROOT / "Tools" / "check-mcp-server.py")
+        probe = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / "Tools"))
+        spec.loader.exec_module(probe)
+        slashes = str(repo_project).replace("\\", "/").upper()
+        record("E07 the probe accepts the editor of this checkout",
+               probe_owner('12|"UnrealEditor.exe" "%s"\n' % slashes)[0] is True)
+        ok, why = probe_owner('12|"UnrealEditor.exe" "%s"\n' % foreign_project)
+        record("E07 the probe refuses the same project file name in another checkout", ok is False, why[:120])
+        ok, why = probe_owner("", exit_code=1)
+        record("E07 the probe refuses when the process query fails", ok is False, why[:120])
 
         # --- E07: the client's identity for an ambiguous mutation --------------------------------------
         client = ROOT / "Tools" / "tmcp.py"
@@ -456,7 +549,7 @@ def main():
         print("RESULT: FAIL ({0} check(s))".format(len(failures)))
         return 1
     print("RESULT: PASS (a foreign editor is never owned, the lease is exclusive, a foreign mount is refused, "
-          "and missing artifacts are rejected; real build case requires explicit opt-in)")
+          "and a build without its artifact fails)")
     return 0
 
 

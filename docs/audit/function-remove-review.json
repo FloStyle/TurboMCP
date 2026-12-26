@@ -13,9 +13,9 @@
   "remaining": [],
   "limitations": [
     "Synthetic local-function removal, not widget binding or inherited/interface override cleanup.",
-    "No dedicated undo guarantee; no save/reload, open-editor callback or runtime caller-repair claim.",
+    "The reviewed candidate gave no undo guarantee; since 2.1.0, one undo restores the function. No save/reload, open-editor callback or runtime caller-repair claim.",
     "Ambiguous names, PIE and off-game-thread guards reviewed in source; active transaction refusal exercised.",
-    "Removing a function can leave broken callers; the tool warns but does not repair them."
+    "The reviewed candidate did not search for callers; since 2.1.0, the tool names them and refuses unless AcceptCallers is true. The tool does not repair them."
   ],
   "confirmed_failures": [
     {
@@ -37,7 +37,7 @@
     "Active transaction and protected graph refuse without removal.",
     "Whitespace/case-normalized removal removes requested graph and preserves other function/nodes.",
     "Repeated removal is unchanged and clean.",
-    "Result states no caller repair or dedicated undo.",
+    "Result states no caller repair. The test of 2.1.0 also runs one undo and finds the function again.",
     "Remaining Blueprint compiles.",
     "Live help exposes parameters and key limitations."
   ],

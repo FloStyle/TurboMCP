@@ -3,12 +3,12 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
+#include "TurboMCPInheritedValues.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Misc/OutputDevice.h"
-#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "UObject/UnrealType.h"
 
@@ -26,23 +26,22 @@ bool StyleValue(const FProperty* P, int32 Depth=0)
     }
     return CastField<FNumericProperty>(P) || CastField<FBoolProperty>(P) || CastField<FEnumProperty>(P) || CastField<FStrProperty>(P) || CastField<FNameProperty>(P);
 }
-bool FiniteStyleValue(const FProperty* P,const void* V)
-{
-    if (const auto* N=CastField<FNumericProperty>(P)) if (N->IsFloatingPoint()) return FMath::IsFinite(N->GetFloatingPointPropertyValue(V));
-    if (const auto* S=CastField<FStructProperty>(P))
-        for (TFieldIterator<FProperty> It(S->Struct);It;++It)
-            if (!FiniteStyleValue(*It,It->ContainerPtrToValuePtr<void>(V))) return false;
-    return true;
-}
 bool EditableStyleField(const FProperty* P)
 {
     return P && P->ArrayDim==1 && P->HasAnyPropertyFlags(CPF_Edit) && !P->HasAnyPropertyFlags(CPF_EditConst|CPF_Transient|CPF_DisableEditOnTemplate);
 }
-struct FStyleImportErrors : FOutputDevice
+FString InheritingLine(const TArray<UObject*>& Objects)
 {
-    FString Text;
-    void Serialize(const TCHAR* Message,ELogVerbosity::Type,const FName&) override {Text+=Message;}
-};
+    constexpr int32 MaxNames=10;
+    if (Objects.IsEmpty()) return TEXT("\nloaded child styles that inherit this value: 0");
+    TArray<FString> Names;
+    for (const UObject* Object:Objects) if (IsValid(Object)) Names.Add(Object->GetClass()->GetPathName());
+    Names.Sort();
+    const int32 Omitted=Names.Num()-MaxNames;
+    if (Omitted>0) Names.SetNum(MaxNames);
+    return FString::Printf(TEXT("\nloaded child styles that inherit this value: %d, they get the same value in the same undo step: "),Objects.Num())
+        +FString::Join(Names,TEXT(", "))+(Omitted>0?FString::Printf(TEXT(" and %d more"),Omitted):FString());
+}
 FString StyleOperation(const FString& Asset,const FString& Path,const FString* Input,bool Apply)
 {
     if (!IsInGameThread() || !GEditor || (Input && (GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive() || !GEditor->CanTransact())))
@@ -59,7 +58,7 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     UObject* Defaults=BP->GeneratedClass->GetDefaultObject();
     const FString Header=TEXT("asset: ")+BP->GetPathName()+TEXT("\nsource: compiled shared style defaults; not a live widget");
     const FString Limits=TEXT("\nShared asset: all buttons using this style may be affected. No compile, save or runtime refresh is performed. Read back, compile and recreate/refresh affected widgets to inspect the result. Edit conditions such as bSingleMaterial and color-use rules still determine which values are visible.");
-    auto Export=[Defaults](const FProperty* P,const void* V){FString Text;P->ExportTextItem_Direct(Text,V,nullptr,Defaults,PPF_None);return Text;};
+    auto Export=[Defaults](const FProperty* P,const void* V){return TurboMCPDataAssetValues::ExportValue(P,V,Defaults);};
     if (Path.IsEmpty())
     {
         if (Input) return TEXT("error: Property is required for a style preview/edit. Empty never means all fields.");
@@ -74,44 +73,49 @@ FString StyleOperation(const FString& Asset,const FString& Path,const FString* I
     }
     TArray<FString> Parts;Path.ParseIntoArray(Parts,TEXT("."),false);
     if (Parts.IsEmpty() || Parts.Num()>12) return TEXT("error: Property must be an exact reflected path with at most 12 segments.");
-    UStruct* Type=Defaults->GetClass();void* Container=Defaults;FProperty* Property=nullptr;FProperty* Root=nullptr;
+    UStruct* Type=Defaults->GetClass();FProperty* Property=nullptr;TArray<FProperty*,TInlineAllocator<12>> Fields;
     for (int32 Index=0;Index<Parts.Num();++Index)
     {
         if (Parts[Index].IsEmpty()) return TEXT("error: Property path contains an empty segment. Nothing changed.");
         Property=FindFProperty<FProperty>(Type,FName(*Parts[Index]));
         if (!EditableStyleField(Property)) return TEXT("error: Property path is missing or not editable on style defaults: ")+Path+TEXT(". Nothing changed.");
-        if (!Root) Root=Property;
+        Fields.Add(Property);
         if (Index+1<Parts.Num())
         {
             auto* Struct=CastField<FStructProperty>(Property);
             if (!Struct) return TEXT("error: Property paths may descend structs only, not objects, arrays or maps. Nothing changed.");
-            Container=Struct->ContainerPtrToValuePtr<void>(Container);Type=Struct->Struct;
+            Type=Struct->Struct;
         }
     }
-    void* Live=Property->ContainerPtrToValuePtr<void>(Container);
+    void* Live=TurboMCPInheritedValues::Find(Defaults,Fields);
     const FString Before=Export(Property,Live);
     const FString Detail=Header+TEXT("\nproperty: ")+Path+TEXT("\ntype: ")+Property->GetCPPType();
     if (!Input) return TEXT("read: Common button style value.\n")+Detail+TEXT("\nwritable: ")+(StyleValue(Property)?TEXT("yes"):TEXT("no; objects, containers, delegates and localized text are read-only"))+TEXT("\nvalue: ")+Before+Limits;
     if (!StyleValue(Property)) return TEXT("error: This field contains references or unsupported values. Select a scalar/value-struct child path; nothing changed.");
     if (Input->Len()>65536) return TEXT("error: Value exceeds 65536 characters. Nothing changed.");
-    void* Temporary=FMemory::Malloc(Property->GetSize(),Property->GetMinAlignment());Property->InitializeValue(Temporary);
-    ON_SCOPE_EXIT {Property->DestroyValue(Temporary);FMemory::Free(Temporary);};
-    Property->CopyCompleteValue(Temporary,Live);
-    FStyleImportErrors Errors;
-    const TCHAR* End=Property->ImportText_Direct(**Input,Temporary,Defaults,PPF_None,&Errors);
-    if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !Errors.Text.IsEmpty() || !FiniteStyleValue(Property,Temporary))
-        return TEXT("error: Value is invalid, incomplete, has trailing text or contains a non-finite number. Nothing changed. Use the reader's Unreal property text format. ")+Errors.Text;
-    const FString After=Export(Property,Temporary);
-    if (!Apply) return TEXT("preview: Shared style value only; nothing changed.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+After+Limits;
-    if (Property->Identical(Live,Temporary)) return TEXT("unchanged: Style already has this value.\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
+    // The import goes over a copy, so a struct member that the text does not name keeps its value.
+    const TurboMCPDataAssetValues::FValue Requested(Property,Live);
+    FString ImportError;
+    if (!TurboMCPDataAssetValues::ImportValue(Property,*Input,Requested.Get(),Defaults,ImportError))
+        return TEXT("error: Value is invalid, incomplete, has trailing text or contains a non-finite number. Nothing changed. Use the reader's Unreal property text format. ")+ImportError;
+    const FString After=Export(Property,Requested.Get());
+    TArray<UObject*> Inheriting;
+    TurboMCPInheritedValues::Collect(Defaults,Fields,Inheriting);
+    if (!Apply) return TEXT("preview: Shared style value only; nothing changed.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+After+InheritingLine(Inheriting)+Limits;
+    if (TurboMCPDataAssetValues::SameValue(Property,Live,Requested.Get()))
+    {
+        const FString CaseNote=TurboMCPDataAssetValues::LetterCaseNote(Property,Live,Requested.Get());
+        return TEXT("unchanged: Style already has this value.")+(CaseNote.IsEmpty()?FString():TEXT(" ")+CaseNote)+TEXT("\n")+Detail+TEXT("\nvalue: ")+Before+Limits;
+    }
     const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP","StyleValue","Set CommonUI style value"), nullptr);
-    BP->Modify();Defaults->SetFlags(RF_Transactional);Defaults->Modify();Defaults->PreEditChange(Root);
-    Property->CopyCompleteValue(Live,Temporary);
-    FPropertyChangedEvent Changed(Root,EPropertyChangeType::ValueSet);Defaults->PostEditChangeProperty(Changed);
+    BP->Modify();
+    TurboMCPInheritedValues::Write(Defaults,Fields,Requested.Get());
+    // A child style keeps its own value and receives an inherited one, in the same undo step.
+    for (UObject* Child:Inheriting) if (IsValid(Child)) TurboMCPInheritedValues::Write(Child,Fields,Requested.Get());
     FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
     // Native hooks run synchronously. Report their actual resulting value, not
     // merely the requested input. No structural compile is requested here.
-    return TEXT("edited: Shared style value updated in memory.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+Export(Property,Live)+Limits;
+    return TEXT("edited: Shared style value updated in memory.\n")+Detail+TEXT("\nbefore: ")+Before+TEXT("\nafter: ")+Export(Property,Live)+InheritingLine(Inheriting)+Limits;
 }
 }
 FString UTurboMCPReadToolset::ReadTurboMCPCommonButtonStyle(const FString& Asset,const FString& Property) {return StyleOperation(Asset,Property,nullptr,false);}

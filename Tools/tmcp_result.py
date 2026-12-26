@@ -48,6 +48,11 @@ SCHEMA = 1
 #: Every defined outcome, from ARC02's table.
 OUTCOMES = ("read", "planned", "unchanged", "changed", "refused", "failed", "partial", "outcome_unknown")
 
+#: The start of a refusal that has no result line (C++ `FindLegacyRefusal`): `error:`, `refused:`, `failed:` in
+#: any case, and `unchanged` only before `refused`. Match it at the start of an answer only.
+LEGACY_REFUSAL = re.compile(r"\s*(?:(?i:error|refused|failed):|unchanged: *refused(?:[;:,. ]|$)"
+                            r"|unchanged(?:\r?\n|\\r\\n|\\n)refused:)")
+
 #: Every defined value for the closed enumerations, so a typo is a protocol failure rather than a surprise.
 ENUMERATIONS = {
     "compile": ("passed", "failed", "not_applicable", "not_run"),
@@ -300,7 +305,8 @@ def split_answer(text):
         lines.pop()
     if not lines:
         return "", None
-    candidate = lines[-1].strip()
+    # The writer starts the line at column 0. An indented copy is quoted content.
+    candidate = lines[-1].rstrip()
     if not candidate.startswith(PREFIX):
         return text, None
     return "\n".join(lines[:-1]), candidate

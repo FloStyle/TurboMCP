@@ -38,7 +38,8 @@
  *
  * WHAT IT BUILDS
  * --------------
- * `/Game/Tests/TurboMCPAcceptance`, an Actor Blueprint with four function graphs:
+ * `/Game/Tests/TurboMCPAcceptance`, an Actor Blueprint with twelve function graphs, and its child
+ * Blueprint `/Game/Tests/TurboMCPGraphReaderChild`. These four graphs are the base of the acceptance tests:
  *
  * 1. `KnotProbe` — two nodes far apart with three knots between them, so the knot capability has
  *    something to find.
@@ -47,6 +48,8 @@
  *    input (SAFE) and one fed by a member variable (UNSAFE), so both classifications are exercised.
  * 4. `SaneProbe` — a small ordinary chain, so the layout passes have a graph that SHOULD NOT be
  *    disturbed, which is what a rollback test needs.
+ *
+ * The other graphs are one probe for each reader or layout defect. Each one has a comment at its function.
  */
 UCLASS()
 class UTurboMCPAcceptanceAssetCommandlet : public UCommandlet

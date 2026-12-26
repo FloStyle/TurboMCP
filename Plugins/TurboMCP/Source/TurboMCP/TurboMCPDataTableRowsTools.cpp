@@ -12,6 +12,7 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
 
 namespace
 {
@@ -113,6 +114,8 @@ namespace
 			}
 		}
 
+		for (const FString& Note : Plan.Notes) Out += TEXT("\nnote: ") + Note;
+
 		// REFUSALS LAST, SO A PREVIEW WITH ANY IS UNMISTAKABLE, and spelled `error:` so both the preview and the
 		// edit surface the same wording - the spec requires that a Preview and its Edit twin REFUSE THE SAME INPUT.
 		for (const FString& Refusal : Plan.Refusals)
@@ -156,7 +159,7 @@ namespace
 		// Plan, not in Apply, so the Preview and its Edit twin refuse the SAME input."*
 		if (!Plan.bAcceptable())
 		{
-			return TEXT("error: Row edit refused; nothing was written.\n") + PreviewText(Table, Plan);
+			return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(FString::Join(Plan.Refusals, TEXT("\n"))), TEXT("error: Row edit refused; nothing was written.\n") + PreviewText(Table, Plan));
 		}
 
 		if (!bWrite)
@@ -167,9 +170,13 @@ namespace
 		Error = FTurboMCPDataTableRows::Apply(Table, Plan, OutReport);
 		if (!Error.IsEmpty())
 		{
-			// `Apply` always reads the written rows back, INCLUDING after a partial write. Do not hide that
-			// measurement behind the refusal: it names every requested field that is missing or differs.
-			return OutReport.IsEmpty() ? Error : FString::Printf(TEXT("%s\n\n%s"), *Error, *OutReport);
+			return Error;
+		}
+
+		if (OutReport.StartsWith(TEXT("unchanged:")))
+		{
+			for (const FString& Note : Plan.Notes) OutReport += TEXT("\nnote: ") + Note;
+			return OutReport;
 		}
 
 		FString Summary = PreviewText(Table, Plan);

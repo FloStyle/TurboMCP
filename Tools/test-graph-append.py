@@ -470,14 +470,15 @@ def main():
             check("focused selected append regression", entry["state"] == "Success" and not entry["errors"])
         except (ValueError, TypeError) as exc:
             check("focused selected append regression", False, str(exc))
-        print("RECORDED: focused selected native regression only; full append acceptance remains separate.")
-        return report_result()
+        if failures:
+            return report_result()
+        print("RESULT: BLOCKED (focused run; its check passed, and the suite did not run)")
+        return 3
 
     session = rebuild_fixture_and_reconnect()
     if session is None:
         print("RESULT: FAIL (the fixture could not be rebuilt, so nothing was tested)")
         return 1
-    check("the fixture was REBUILT on the way in, so this suite is re-runnable from any state", True)
 
     initial_target, initial_read = link_target_id(session)
     if initial_target is None:

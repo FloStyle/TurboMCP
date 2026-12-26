@@ -62,8 +62,20 @@ TArray<FTurboMCPCallLog::FEntry> FTurboMCPCallTimeline::RepresentativeRecords(
 	 */
 	TMap<FString, int32> LastFinished;
 
-	for (const FTurboMCPCallLog::FEntry& Record : InRecords)
+	for (int32 RecordIndex = 0; RecordIndex < InRecords.Num(); ++RecordIndex)
 	{
+		const FTurboMCPCallLog::FEntry& Record = InRecords[RecordIndex];
+		if (Record.IsDispatcher() && InRecords.IsValidIndex(RecordIndex + 1))
+		{
+			// The next record is the tool that this dispatch ran. The two records are one call.
+			const FTurboMCPCallLog::FEntry& Next = InRecords[RecordIndex + 1];
+			if (Next.Source == Record.Source && Next.SessionId == Record.SessionId
+				&& Next.DurationMs == Record.DurationMs && !Next.IsDispatcher())
+			{
+				continue;
+			}
+		}
+
 		const FString RecordKey = Key(Record.Toolset, Record.Tool);
 		const bool bPlugin = Record.Source == SourcePlugin;
 

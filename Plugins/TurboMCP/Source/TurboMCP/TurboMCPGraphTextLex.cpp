@@ -174,6 +174,19 @@ namespace TurboMCPGraphTextLex
 		return true;
 	}
 
+	int32 CommentStart(const FString& InLine)
+	{
+		bool bInQuotes = false;
+		for (int32 Index = 0; Index < InLine.Len(); ++Index)
+		{
+			// The escaped character cannot open a comment or close the string.
+			if (bInQuotes && InLine[Index] == TEXT('\\')) { ++Index; continue; }
+			if (InLine[Index] == TEXT('"')) { bInQuotes = !bInQuotes; }
+			else if (!bInQuotes && InLine[Index] == TEXT(';')) { return Index; }
+		}
+		return INDEX_NONE;
+	}
+
 	bool ParsePinLine(const FString& InLine, FString& OutName, FString& OutValue, int32& OutColumn)
 	{
 		OutName.Empty();
@@ -182,36 +195,8 @@ namespace TurboMCPGraphTextLex
 
 		// Drop the trailing editing comment (`; in 3`, `; out 0 then -> 1 link(s)`), which is never part
 		// of the value. The writer only ever emits ONE `;` per pin line and it is always last.
-		FString Body = InLine;
-		const int32 Comment = Body.Find(TEXT(";"), ESearchCase::CaseSensitive, ESearchDir::FromStart);
-		if (Comment != INDEX_NONE)
-		{
-			// A `;` inside a quoted value is content, so only a `;` OUTSIDE quotes ends the body.
-			bool bInQuotes = false;
-			int32 Cut = INDEX_NONE;
-			for (int32 Index = 0; Index < Body.Len(); ++Index)
-			{
-                if (bInQuotes && Body[Index] == TEXT('\\'))
-                {
-                    ++Index; // The escaped character cannot open a comment or close the string.
-                    continue;
-                }
-				if (Body[Index] == TEXT('"'))
-				{
-					bInQuotes = !bInQuotes;
-					continue;
-				}
-				if (!bInQuotes && Body[Index] == TEXT(';'))
-				{
-					Cut = Index;
-					break;
-				}
-			}
-			if (Cut != INDEX_NONE)
-			{
-				Body = Body.Left(Cut);
-			}
-		}
+		const int32 Comment = CommentStart(InLine);
+		const FString Body = Comment == INDEX_NONE ? InLine : InLine.Left(Comment);
 
 		int32 Index = 0;
 		while (Index < Body.Len() && FChar::IsWhitespace(Body[Index]))
@@ -292,6 +277,13 @@ namespace TurboMCPGraphTextLex
 		{
 			OutValue.LeftChopInline(1);
 			OutValue.TrimEndInline();
+		}
+		// The reader marks the default of a text pin as `(text "...")`. Give its literal, so that no caller takes the
+		// parenthesis for a link.
+		const FString TextMark = TEXT("(text \"");
+		if (OutValue.StartsWith(TextMark, ESearchCase::CaseSensitive))
+		{
+			OutValue.RightChopInline(TextMark.Len() - 1);
 		}
 
 		return true;

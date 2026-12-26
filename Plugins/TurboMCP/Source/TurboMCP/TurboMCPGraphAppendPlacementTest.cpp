@@ -11,6 +11,7 @@
 
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 
 #include "EdGraph/EdGraph.h"
@@ -29,6 +30,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Math/NumericLimits.h"
+#include "Internationalization/Regex.h"
 #include "Misc/Guid.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -86,61 +88,6 @@ namespace
 	{
 		TArray<FNodeSnapshot> Nodes;
 		TSet<FString> Links;
-	};
-
-	struct FScopedFixtureCleanup
-	{
-		explicit FScopedFixtureCleanup(FFixture& InFixture) : Fixture(InFixture) {}
-
-		~FScopedFixtureCleanup()
-		{
-			auto Retire = [](UObject* Object)
-			{
-				if (Object != nullptr && !Object->IsRooted())
-				{
-					Object->MarkAsGarbage();
-				}
-			};
-			auto RetireGraph = [&Retire](UEdGraph* Graph)
-			{
-				if (Graph == nullptr)
-				{
-					return;
-				}
-				for (UEdGraphNode* Node : Graph->Nodes)
-				{
-					Retire(Node);
-				}
-				Retire(Graph);
-			};
-
-			if (Fixture.Blueprint != nullptr)
-			{
-				Retire(Fixture.Blueprint->GeneratedClass.Get());
-				Retire(Fixture.Blueprint->SkeletonGeneratedClass.Get());
-				Retire(Fixture.Blueprint);
-			}
-			RetireGraph(Fixture.Empty);
-			RetireGraph(Fixture.Populated);
-			RetireGraph(Fixture.Negative);
-			RetireGraph(Fixture.Estimate);
-			RetireGraph(Fixture.MixedWide);
-			RetireGraph(Fixture.MixedTall);
-			RetireGraph(Fixture.Overflow);
-			RetireGraph(Fixture.OverflowRight);
-			RetireGraph(Fixture.OverflowBottom);
-			RetireGraph(Fixture.Boundary);
-			RetireGraph(Fixture.BoundaryHigh);
-			RetireGraph(Fixture.ApplyTarget);
-			RetireGraph(Fixture.Legacy);
-			if (Fixture.Package != nullptr)
-			{
-				Fixture.Package->SetDirtyFlag(false);
-				Retire(Fixture.Package);
-			}
-		}
-
-		FFixture& Fixture;
 	};
 
 	void ForceGuid(UEdGraphNode* InNode, uint32 InA, uint32 InB = 0, uint32 InC = 0, uint32 InD = 0)
@@ -788,12 +735,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     if (!CheckPerAnchorPlacement(*this)) return false;
     if (!CheckExplicitTailTranslation(*this)) return false;
     if (!CheckPlacementOverlapCount(*this)) return false;
 
 	FFixture Fixture;
-	FScopedFixtureCleanup Cleanup(Fixture);
 	FString FixtureError;
 	if (!BuildFixture(Fixture, FixtureError))
 	{
@@ -1420,7 +1367,8 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
     {
         UEdGraph* Graph = Fixture.Negative;
         UK2Node_CallFunction* Anchor = PlacePrintString(Graph, 0x91000001, 0, 0, 200, 100);
-        UEdGraphNode_Comment* Obstacle = PlaceComment(Graph, 0x91000002, -2000, -20, 10000, 4000);
+        // A comment box around the anchor is free space, so the obstruction is a node.
+        UK2Node_CallFunction* Obstacle = PlacePrintString(Graph, 0x91000002, -2000, -20, 10000, 4000);
         // Populate the obstructed region with distinct nodes. The local search
         // must remain independent of distant graph density and preserve them all.
         for (int32 Index = 0; Index < 80; ++Index)
@@ -1479,8 +1427,8 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
     // array, so scratch measurement and live link application are both exercised.
     {
         UEdGraph* Graph=Fixture.Legacy;
-        PlaceComment(Graph,0x93000001,-3000,-3000,6000,6000);
-        const FString Text=ConnectedForms(Graph,2);
+        const FString Text=ConnectedForms(Graph,2); // Before the obstruction, because it links to a Print String of the graph.
+        PlacePrintString(Graph,0x93000001,-3000,-3000,6000,6000);
         const FGraphSnapshot Before=CaptureGraph(Graph);
         TMap<UEdGraphNode*,FIntPoint> Existing;
         for (UEdGraphNode* Node:Graph->Nodes) if (Node) Existing.Add(Node,FIntPoint(Node->NodePosX,Node->NodePosY));
@@ -1494,6 +1442,20 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
         const FString Applied=UTurboMCPEditToolset::EditTurboMCPGraphAppend(Fixture.AssetPath,Graph->GetName(),Text,TEXT("auto"),TEXT("outside"));AddInfo(Applied);
         TestTrue(TEXT("Outside public edit changes graph"),Applied.StartsWith(TEXT("changed")));
         TestEqual(TEXT("Two appended nodes"),Graph->Nodes.Num(),Existing.Num()+2);
+        // The second X position depends on the measured width of the first node, so an unmeasured position differs.
+        auto PrintedPositions=[](const FString& Answer)
+        {
+            TArray<FString> Out;
+            FRegexMatcher Matcher(FRegexPattern(TEXT(" at (\\(-?\\d+,-?\\d+\\))")),Answer);
+            while (Matcher.FindNext()) Out.Add(Matcher.GetCaptureGroup(1));
+            Out.Sort();
+            return FString::Join(Out,TEXT(" "));
+        };
+        TArray<FString> Actual;
+        for (UEdGraphNode* Node:Graph->Nodes) if (Node && !Existing.Contains(Node)) Actual.Add(FString::Printf(TEXT("(%d,%d)"),Node->NodePosX,Node->NodePosY));
+        Actual.Sort();
+        TestEqual(TEXT("The preview prints only the positions of the edit"),PrintedPositions(Preview),FString::Join(Actual,TEXT(" ")));
+        TestEqual(TEXT("The edit prints the positions of its nodes"),PrintedPositions(Applied),FString::Join(Actual,TEXT(" ")));
         for (const auto& Item:Existing) TestTrue(TEXT("Existing position unchanged"),Item.Key->NodePosX==Item.Value.X && Item.Key->NodePosY==Item.Value.Y);
         for (UEdGraphNode* Node:Graph->Nodes) if (Node && !Existing.Contains(Node))
         {
@@ -1576,7 +1538,7 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
         const FString Seed = UTurboMCPEditToolset::EditTurboMCPGraphAppend(Fixture.AssetPath, Graph->GetName(), Text);
         TestTrue(TEXT("Insertion fixture creates a reachable tail"), Seed.StartsWith(TEXT("changed")));
         UEdGraphPin* Output = Source->FindPinChecked(TEXT("then"));
-        if (Output->LinkedTo.Num() == 1)
+        if (!TestEqual(TEXT("Insertion fixture links the tail"), Output->LinkedTo.Num(), 1)) return false;
         {
             UEdGraphNode* Tail = Output->LinkedTo[0]->GetOwningNode();
             Tail->NodePosX = 400; Tail->NodePosY = 0;
@@ -1643,11 +1605,11 @@ bool FTurboMCPGraphAppendPlacementTest::RunTest(const FString& Parameters)
                     // test hook reaches the failure after authorized tail movement.
                     FailurePlan.Nodes[0].TypeId = TEXT("MissingInsertionFixtureType");
                     TestFalse(TEXT("Spawner failure aborts insertion after movement"), FTurboMCPGraphAppend::ExecuteGraph(
-                        FailurePlan, Fixture.Blueprint, Graph, FailureReport, FailureError, false, false));
+                        FailurePlan, Fixture.Blueprint, Graph, FailureReport, FailureError, false));
                     AddInfo(FailureError);
                     TestTrue(TEXT("Failed insertion restores graph and comment dimensions"), SameGraph(BeforeFailure, CaptureGraph(Graph)));
                     TestEqual(TEXT("Failed insertion restores dirty state"), Fixture.Package->IsDirty(), DirtyBeforeFailure);
-                    TestTrue(TEXT("Failed insertion reports verified restoration"), FailureError.Contains(TEXT("package dirty state restored")));
+                    TestTrue(TEXT("Failed insertion reports verified restoration"), FailureError.Contains(TEXT("\nunchanged: rollback=complete; ")));
                 }
                 const FString StaleToken = TokenFrom(Preview());
                 TestFalse(TEXT("Fresh insertion preview issues another token"), StaleToken.IsEmpty());

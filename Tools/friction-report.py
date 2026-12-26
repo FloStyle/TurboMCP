@@ -92,7 +92,9 @@ TEXT_RULES = (
     ("default read-only", "unsupported_kind"), ("not literal defaults", "unsupported_kind"),
     ("is orphaned", "unsupported_kind"), ("compiling", "unsafe_scope"), ("undo unavailable", "unsafe_scope"),
     ("undo is unavailable", "unsafe_scope"), ("transaction unavailable", "unsafe_scope"),
+    ("acquire an owned", "unsafe_scope"),
     ("editor transaction is active", "foreign_transaction"), ("during a play session", "play_session"),
+    ("session is running or queued", "play_session"),
     ("idle editor", "unsafe_scope"), ("blocked for this editor session", "unsafe_scope"),
     ("undo capture of the host", "unsafe_scope"), ("discovery is still running", "unsafe_scope"),
     ("still scanning", "unsafe_scope"), ("game thread", "unsafe_scope"),
@@ -248,12 +250,45 @@ TEXT_RULES = (
     ("reported no pins", "engine_error"), ("flat colour", "engine_error"),
     ("cannot be compiled", "unsupported_kind"), ("mounted filename", "engine_error"),
     ("no confirmed", "verify_failed"),
+    # Reasons of plans.
+    ("names no node, and patch", "invalid_argument"), ("will not guess", "ambiguous_id"),
+    ("differ only in letter case", "ambiguous_id"), ("any more", "stale_state"),
+    ("at apply time", "stale_state"), ("between the plan and the apply", "stale_state"),
+    ("names no node", "not_found"), ("does not exist", "not_found"), ("has no unique", "not_found"),
+    ("own keys look like", "not_found"), ("is absent at", "not_found"), ("matched nothing", "not_found"),
+    ("refused rather than mutated", "unsupported_kind"), ("cannot accept a literal", "unsupported_kind"),
+    ("no complete edit export", "unsupported_kind"), ("cannot be copied", "unsupported_kind"),
+    ("latent", "unsupported_kind"), ("no compatible", "unsupported_kind"),
+    ("not a uk2node", "unsupported_kind"), ("is not usable here", "unsupported_kind"),
+    ("not a call node", "unsupported_kind"), ("cannot create ", "unsupported_kind"),
+    ("reader-only", "invalid_argument"), ("no preceding node form", "invalid_argument"),
+    ("remove the comment to create", "invalid_argument"), ("writes no pin value", "invalid_argument"),
+    ("describes no existing node", "invalid_argument"), ("before the first form", "invalid_argument"),
+    ("both a literal and a link", "invalid_argument"), ("replaces the link", "invalid_argument"),
+    ("schema refuses", "invalid_argument"), ("does not match the selected graph", "invalid_argument"),
+    ("without an explicit deletion", "invalid_argument"), ("omitted input", "invalid_argument"),
+    ("to the same graph", "invalid_argument"), ("use a function identifier", "invalid_argument"),
+    ("an unselected node", "invalid_argument"), ("no external input or output", "invalid_argument"),
+    ("merges two source pins", "invalid_argument"), ("refuses default", "invalid_argument"),
+    ("not writable", "invalid_argument"), ("escape", "invalid_argument"), ("not a wire", "invalid_argument"),
+    ("empty node or pin", "invalid_argument"), ("no words to match", "invalid_argument"),
+    ("did not make the link", "engine_error"), ("protected from deletion", "unsafe_scope"),
+    ("blocked by", "unsafe_scope"), ("does not fit", "unsafe_scope"), ("coordinate range", "unsafe_scope"),
+    ("in 64 bits", "unsafe_scope"), ("placement refused", "unsafe_scope"),
+    ("owned child objects after", "invalid_argument"), ("use numeric property text", "invalid_argument"),
+    ("select an existing data asset", "unsupported_kind"), ("out of scope for this tool", "unsupported_kind"),
+    ("need manual inspection", "unsupported_kind"), ("structural blueprint changes", "unsupported_kind"),
+    ("has no owned child", "not_found"),
+    ("has no comment box", "not_found"), ("owner is unresolved", "not_found"),
+    ("cannot be inspected yet", "unsafe_scope"), ("no representable position", "unsafe_scope"),
+    ("default cannot be read", "engine_error"), ("did not produce an execution", "engine_error"),
+    ("cannot parse", "engine_error"), ("changed before", "stale_state"), ("offset is too large", "unsafe_scope"),
+    ("no path from", "verify_failed"), ("preflight refused", "verify_failed"),
 )
 MAX_REFUSAL_TEXT_CHARS = 512
 
 BLOCKING_CODES = ("policy", "play_session", "foreign_transaction", "unsafe_scope")
 TURBOMCP_TOOL = re.compile(r"^(Read|Look|Preview|Edit)TurboMCP[A-Za-z0-9]+$")
-RESULT_MARKER = "; tmcp-result-v1:"
 
 
 def split_words(text):
@@ -328,23 +363,23 @@ def from_result_code(code):
     return "other"
 
 
+#: SkipNames: a quoted value or a content path. An apostrophe inside a word does not start a quote.
+QUOTED_NAME = re.compile(r"(?<![a-z0-9_])'.*?'(?![a-z0-9_])" + r'|"[^"]*"|(?<![^ ])/[^ ]*')
+
+
 def from_refusal_text(text):
-    """FromRefusalText: the first phrase of TEXT_RULES in the first line, without case."""
+    """FromRefusalText: the first phrase of TEXT_RULES in the first line, without case and names."""
     line = re.split(r"\n|\r|\\[nr]", text or "", maxsplit=1)[0][:MAX_REFUSAL_TEXT_CHARS].lower()
+    line = QUOTED_NAME.sub("'", line)
     for phrase, refusal in TEXT_RULES:
         if phrase in line:
             return refusal
     return "other"
 
 
-#: FindLegacyRefusal: `error:`, `refused:`, `failed:`, and `unchanged` only when `refused` follows it.
-LEGACY_REFUSAL = re.compile(r"\s*(?:(?:error|refused|failed):|unchanged: *refused(?:[;:,. ]|$)"
-                            r"|unchanged(?:\r?\n|\\r\\n|\\n)refused:)")
-
-
 def legacy_refusal_body(text):
     """The text after the refusal token of an answer without a result line, or None."""
-    match = LEGACY_REFUSAL.match(text or "")
+    match = tmcp_result.LEGACY_REFUSAL.match(text or "")
     return text[match.end():] if match else None
 
 
@@ -369,15 +404,12 @@ def unwrap_envelope(text):
 def classify_result(text, error):
     """Section 4.4 for a record that has no `refusal` field (a log written before 2.0.0)."""
     text, escaped = unwrap_envelope(text or "")
-    marker = text.rfind(RESULT_MARKER)
-    if marker >= 0:
-        rest = text[marker + len(RESULT_MARKER):]
-        if escaped:
-            rest = rest.split("\\n", 1)[0].replace('\\"', '"')
-        line = rest.split("\n", 1)[0].strip()
+    # Only the last line is authoritative (ARC02). A cut envelope has no last line, so a result line in
+    # its text is quoted content.
+    line = None if escaped else tmcp_result.split_answer(text)[1]
+    if line is not None:
         try:
-            # raw_decode ignores the tail of the envelope after the object.
-            fields, _ = json.JSONDecoder().raw_decode(line)
+            fields = json.loads(line[len(tmcp_result.PREFIX):])
         except ValueError:
             fields = None
         if isinstance(fields, dict) and isinstance(fields.get("outcome"), str):
@@ -460,7 +492,8 @@ def to_call(record):
         if refusal is None:
             refusal = classify_result(record.get("result"), error)
     elif source == "engine":
-        if bare_name(toolset).startswith("TurboMCP"):
+        # The record of the tool that ran already counts a dispatch.
+        if bare_name(toolset).startswith("TurboMCP") or (toolset, tool) == ("(top-level)", "call_tool"):
             return None
         origin = "Engine"
         if refusal is None and error:

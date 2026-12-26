@@ -25,6 +25,7 @@
 #include "Misc/ScopeExit.h"
 #include "HAL/FileManager.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -36,6 +37,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPurchaseWorkflowTest,
 
 bool FTurboMCPPurchaseWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Exercise refusal wording independently of the fixture's changing geometry.
     // This is output coverage, not a reproduction of the original field layout.
     FTurboMCPGraphTidy::FPlan RejectedPlan;
@@ -61,10 +63,6 @@ bool FTurboMCPPurchaseWorkflowTest::RunTest(const FString& Parameters)
         IFileManager::Get().MakeDirectory(*Directory, true);
         FFileHelper::SaveStringToFile(Transcript, *FPaths::Combine(Directory, TEXT("purchase-review.txt")),
             FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Only this never-saved disposable package.
-        Package->MarkAsGarbage();
     };
     auto Record = [&](const TCHAR* Tool, const FString& Output)
     {

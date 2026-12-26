@@ -32,12 +32,6 @@ class UBlueprint;
  * second node model for the same nodes, which is exactly the disagreement the format
  * rules exist to prevent. A graph body is therefore carried as a **string** under its
  * graph's `body` key, in the one format that already exists.
- *
- * WHAT IS NOT YET IMPLEMENTED
- * ---------------------------
- * `full` is REFUSED by name rather than answered with a partial document, because a caller
- * that asked for the editing details and got a body-shaped document would read fields that
- * are not there.
  */
 class FTurboMCPBlueprintJson
 {
@@ -69,12 +63,9 @@ public:
 	 * filter matched nothing, or when the document would not fit the budget, so a caller can
 	 * tell "refused, and here is why" from "empty document".
 	 *
-	 * THE BUDGET IS A REFUSAL AND NOT A TRUNCATION. The text writer steps a graph's detail
-	 * down when the budget is passed, because a text document that stops early is still
-	 * readable. A JSON document that stops early is NOT: it does not parse at all, so a
-	 * truncated one is worse than useless, because the caller cannot even find out what went
-	 * wrong. The document is therefore built in full, measured, and refused with a parseable
-	 * error naming what to ask for instead.
+	 * THE BUDGET IS A REFUSAL AND NOT A TRUNCATION. A JSON document that stops early does not
+	 * parse, so the caller cannot find the cause. The document is therefore built in full,
+	 * measured, and refused with a parseable error naming what to ask for instead.
 	 */
 	static FString Write(const UBlueprint* InBlueprint, const FRequest& InRequest,
 		FString& OutError);

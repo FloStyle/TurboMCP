@@ -4,8 +4,10 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPInheritedValues.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPNameLength.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Editor.h"
@@ -13,7 +15,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
-#include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 
@@ -44,9 +45,7 @@ struct FPlannedValue
 
 FString Export(const FProperty* Property, const void* Value, UObject* Owner)
 {
-	FString Text;
-	Property->ExportTextItem_Direct(Text, Value, nullptr, Owner, PPF_None);
-	return Text;
+	return TurboMCPDataAssetValues::ExportValue(Property, Value, Owner);
 }
 
 /** Empty when a value of Property can be written on this target; otherwise the reason. */
@@ -118,9 +117,10 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	{
 		int32 Equals = INDEX_NONE;
 		const FString Name = Line.FindChar(TCHAR('='), Equals) ? Line.Left(Equals).TrimStartAndEnd() : FString();
-		if (Name.IsEmpty() || Name.Len() >= NAME_SIZE)
+		if (Name.IsEmpty() || !TurboMCPNameLength::Fits(Name))
 		{
-			Problems.Add(FString::Printf(TEXT("'%s' is not of the form Property=Value."), *Line.Left(80)));
+			Problems.Add(Name.IsEmpty() ? FString::Printf(TEXT("'%s' is not of the form Property=Value."), *Line.Left(80))
+				: FString::Printf(TEXT("'%s' is not a property name: %s."), *Name.Left(80), *TurboMCPNameLength::Limit()));
 			continue;
 		}
 		if (Requests.ContainsByPredicate([&Name](const TPair<FString, FString>& Request) { return Request.Key.Equals(Name, ESearchCase::IgnoreCase); }))
@@ -156,7 +156,7 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		const UWidgetBlueprint* WidgetBlueprint = Cast<UWidgetBlueprint>(Blueprint);
 		if (WidgetBlueprint == nullptr || WidgetBlueprint->WidgetTree == nullptr)
 			return Refuse(TEXT("invalid_target"), TEXT("Widget names a designer widget, so Asset must be a Widget Blueprint. Leave Widget empty for class defaults."));
-		Target = Widget.Len() < NAME_SIZE ? WidgetBlueprint->WidgetTree->FindWidget(FName(*Widget)) : nullptr;
+		Target = TurboMCPNameLength::Fits(Widget) ? WidgetBlueprint->WidgetTree->FindWidget(FName(*Widget)) : nullptr;
 		if (Target == nullptr)
 			return Refuse(TEXT("widget_not_found"), TEXT("Widget not found. Use ReadTurboMCPWidgetTree for its exact designer object name."));
 	}
@@ -166,6 +166,7 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	TArray<FPlannedValue> Planned;
 	Planned.Reserve(Requests.Num());
 	TArray<FString> Unknown;
+	TArray<FString> Notes;
 	for (const TPair<FString, FString>& Request : Requests)
 	{
 		FProperty* Property = FindFProperty<FProperty>(Target->GetClass(), FName(*Request.Key));
@@ -187,14 +188,16 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		// Import over a copy of the current value, so a struct field that the text does not name keeps its value.
 		Item.Requested = MakeUnique<FValue>(Property, Live);
 		FString Error;
-		if (!TurboMCPDataAssetValues::ImportValue(Property, Request.Value, Item.Requested->Get(), Target, Error))
+		if (!TurboMCPDataAssetValues::ImportValue(Property, Request.Value, Item.Requested->Get(), Target, Error, PPF_None, &Notes))
 		{
 			Problems.Add(FString::Printf(TEXT("%s: %s"), *Property->GetName(), *Error));
 			continue;
 		}
 		Item.BeforeText = Export(Property, Item.Before->Get(), Target);
 		Item.RequestedText = Export(Property, Item.Requested->Get(), Target);
-		Item.bUnchanged = Property->Identical(Live, Item.Requested->Get(), PPF_None);
+		Item.bUnchanged = TurboMCPDataAssetValues::SameValue(Property, Live, Item.Requested->Get());
+		const FString CaseNote = TurboMCPDataAssetValues::LetterCaseNote(Property, Live, Item.Requested->Get());
+		if (!CaseNote.IsEmpty()) Notes.Add(Property->GetName() + TEXT(": ") + CaseNote);
 		Planned.Add(MoveTemp(Item));
 	}
 	if (!Unknown.IsEmpty())
@@ -203,16 +206,13 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	if (!Problems.IsEmpty())
 		return Refuse(TEXT("invalid_value"), Header + TEXT("\n") + FString::Join(Problems, TEXT("\n")));
 
-	// The Details panel gives a new class default to each loaded object that still has the old one.
-	// Without it, a level saved later stores the old value as an override.
 	TSet<UObject*> InstanceSet;
 	if (!bWidget)
 	{
 		for (FPlannedValue& Item : Planned)
 		{
 			if (Item.bUnchanged) continue;
-			PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue(Item.Property, Target, Item.Inheriting);
-			Item.Inheriting.RemoveAll([](const UObject* Instance) { return !IsValid(Instance); });
+			TurboMCPInheritedValues::Collect(Target, MakeArrayView(&Item.Property, 1), Item.Inheriting);
 			InstanceSet.Append(Item.Inheriting);
 		}
 	}
@@ -230,9 +230,10 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 				continue;
 			}
 			const void* Live = Item.Property->ContainerPtrToValuePtr<void>(Target);
-			const bool bMatch = Item.Property->Identical(Live, Item.Requested->Get(), PPF_None);
+			const bool bMatch = TurboMCPDataAssetValues::SameValue(Item.Property, Live, Item.Requested->Get());
 			Out += FString::Printf(TEXT("\n  stored: %s\n  matches_request: %s"), *Export(Item.Property, Live, Target), bMatch ? TEXT("yes") : TEXT("no"));
 		}
+		for (const FString& Note : Notes) Out += TEXT("\nnote: ") + Note;
 		return Out;
 	};
 
@@ -263,21 +264,13 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	for (FPlannedValue& Item : Planned)
 	{
 		if (Item.bUnchanged) continue;
-		// PreEditChange calls Modify, so each object is in the transaction before its first change.
-		Target->PreEditChange(Item.Property);
-		Item.Property->CopyCompleteValue(Item.Property->ContainerPtrToValuePtr<void>(Target), Item.Requested->Get());
-		FPropertyChangedEvent TargetEvent(Item.Property, EPropertyChangeType::ValueSet);
-		Target->PostEditChangeProperty(TargetEvent);
+		const TConstArrayView<FProperty*> Path = MakeArrayView(&Item.Property, 1);
+		TurboMCPInheritedValues::Write(Target, Path, Item.Requested->Get());
 		for (UObject* Instance : Item.Inheriting)
 		{
 			// An earlier notification can rerun a construction script and destroy this instance.
 			// The read-back below counts it as a mismatch, so skip the write and its notifications here.
-			if (!IsValid(Instance)) continue;
-			if (Instance->HasAnyFlags(RF_ClassDefaultObject)) Instance->SetFlags(RF_Transactional);
-			Instance->PreEditChange(Item.Property);
-			Item.Property->CopyCompleteValue(Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get());
-			FPropertyChangedEvent InstanceEvent(Item.Property, EPropertyChangeType::ValueSet);
-			Instance->PostEditChangeProperty(InstanceEvent);
+			if (IsValid(Instance)) TurboMCPInheritedValues::Write(Instance, Path, Item.Requested->Get());
 		}
 	}
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
@@ -289,9 +282,9 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 	for (const FPlannedValue& Item : Planned)
 	{
 		if (!bTargetValid) break;
-		if (!Item.Property->Identical(Item.Property->ContainerPtrToValuePtr<void>(Target), Item.Requested->Get(), PPF_None)) ++Mismatches;
+		if (!TurboMCPDataAssetValues::SameValue(Item.Property, Item.Property->ContainerPtrToValuePtr<void>(Target), Item.Requested->Get())) ++Mismatches;
 		for (UObject* Instance : Item.Inheriting)
-			if (!IsValid(Instance) || !Item.Property->Identical(Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get(), PPF_None)) ++Mismatches;
+			if (!IsValid(Instance) || !TurboMCPDataAssetValues::SameValue(Item.Property, Item.Property->ContainerPtrToValuePtr<void>(Instance), Item.Requested->Get())) ++Mismatches;
 	}
 	if (!bTargetValid || Mismatches > 0)
 	{

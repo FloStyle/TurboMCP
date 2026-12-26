@@ -7,6 +7,15 @@ public class TurboMCP : ModuleRules
 {
 	public TurboMCP(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// The source has no branch for an older engine. Stop here, so that the message names the cause
+		// before the first missing header does.
+		if (Target.Version.MajorVersion < 5
+			|| (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion < 9))
+		{
+			throw new BuildException("TurboMCP requires Unreal Engine 5.9 or later. This engine is {0}.{1}.{2}. For Unreal 5.8, use TurboMCP 1.0.0.",
+				Target.Version.MajorVersion, Target.Version.MinorVersion, Target.Version.PatchVersion);
+		}
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		// Keep private helpers isolated; unity grouping otherwise creates name collisions.
 		bUseUnity = false;
@@ -23,6 +32,8 @@ public class TurboMCP : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				// The tests are skipped outside the test project with the exclusion list of this module.
+				"AutomationTest",
                 "ApplicationCore",
                 "SourceControl",
 				"BlueprintEditorLibrary",
@@ -31,6 +42,7 @@ public class TurboMCP : ModuleRules
 				"DeveloperSettings",
                 "Settings",
 				"EditorFramework",
+				"EngineSettings",
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
 				"GraphEditor",
@@ -49,6 +61,9 @@ public class TurboMCP : ModuleRules
 				"ModelContextProtocol",
 				"ModelContextProtocolEngine",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
+				"ToolsetCore",
+				"AsyncFunctionResult",
 
 				"ImageWrapper",
 				"RenderCore",
@@ -56,6 +71,9 @@ public class TurboMCP : ModuleRules
 
 				"UMG",
 				"UMGEditor",
+				// The class replacement of a widget checks the animation tracks.
+				"MovieScene",
+				"MovieSceneTracks",
 
 				"MaterialEditor",
 				"Projects",
@@ -71,24 +89,6 @@ public class TurboMCP : ModuleRules
 				"AnimGraph",
 				"Niagara",
 				"NiagaraEditor",
-
-				"PythonScriptPlugin",
 			});
-
-		// Unreal 5.9 moves the registry subsystem and the toolset libraries to
-		// ToolsetRegistryEditor, adds the IToolsetProvider interface in ToolsetCore,
-		// and moves the async tool results to AsyncFunctionResult. The include paths
-		// do not change.
-		if (Target.Version.MajorVersion > 5
-			|| (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 9))
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"ToolsetRegistryEditor",
-					"ToolsetCore",
-					"AsyncFunctionResult",
-				});
-		}
 	}
 }

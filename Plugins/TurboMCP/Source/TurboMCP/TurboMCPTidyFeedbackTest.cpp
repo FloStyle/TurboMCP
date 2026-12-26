@@ -3,13 +3,13 @@
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPGraphTidy.h"
 #include "TurboMCPComment.h"
 #include "Editor.h"
 #include "GraphEditorSettings.h"
 #include "TurboMCPLayoutReport.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -31,6 +31,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTidyFeedbackTest,
     "TurboMCP.GraphAppend.TidyFeedback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Box fitting must check section bounds, even when no node rectangles overlap.
     {
         FTurboMCPGraphTidy::FPlan Growth;
@@ -154,7 +155,6 @@ bool FTurboMCPTidyFeedbackTest::RunTest(const FString& Parameters)
         return false;
     }
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/TidyFeedback_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP=FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),Package,TEXT("BP_Feedback"),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Fixture Blueprint"),BP)) return false;
     // A vertical route can have a clear chord while its native spline bends
@@ -862,6 +862,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPTidyHandoffAxisTest,
     "TurboMCP.Layout.HandoffAxis", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPTidyHandoffAxisTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UBlueprint* Macros = LoadObject<UBlueprint>(nullptr,
         TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"));
     if (Macros == nullptr)
@@ -876,7 +877,6 @@ bool FTurboMCPTidyHandoffAxisTest::RunTest(const FString& Parameters)
 
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/TidyHandoffAxis_")
         + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package,
         TEXT("BP_HandoffAxis"), BPTYPE_Normal, UBlueprint::StaticClass(),
         UBlueprintGeneratedClass::StaticClass());

@@ -11,6 +11,7 @@
 
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -97,7 +98,7 @@ namespace
 					bSkippedRooted = true;
 					return;
 				}
-				Object->MarkAsGarbage();
+				Object->ClearFlags(RF_Public | RF_Standalone);
 			};
 			auto RetireGraph = [&RetireObject](UEdGraph* Graph)
 			{
@@ -124,7 +125,7 @@ namespace
 				Fixture.Package->SetDirtyFlag(false);
 				RetireObject(Fixture.Package);
 			}
-			// MarkAsGarbage is retirement, not collection. Rooted objects are
+			// The shared fixture releases and collects the objects. Rooted objects are
 			// reported as a cleanup limit rather than claimed as retired.
 			bRetireSucceeded = bHadOwnedObject && !bSkippedRooted;
 			return bRetireSucceeded;
@@ -483,7 +484,7 @@ namespace
 		// Never set RF_Transient here: UObjectBaseUtility::MarkPackageDirty returns
 		// early for any transient outer and Apply's dirty signal would be hidden.
 		// The package is unique and is never saved.
-		OutFixture.Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(
+		OutFixture.Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 			OutFixture.Package, FName(*Leaf), BPTYPE_Normal, UUserWidget::StaticClass(),
 			UCanvasPanel::StaticClass(), TEXT("TurboMCPWidgetAppendAcceptanceTest"), false);
 		if (OutFixture.Blueprint == nullptr || OutFixture.Blueprint->WidgetTree == nullptr)
@@ -505,7 +506,7 @@ namespace
 		OutFixture.Title = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("ComparatorTitle"));
 		if (OutFixture.Title == nullptr
-			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Title,
+			|| !UWidgetBlueprintEditorSubsystem::AddWidget(OutFixture.Blueprint, OutFixture.Title,
 				OutFixture.Root, 0, WidgetError))
 		{
 			OutFixture.LastError = TEXT("comparator Title add failed: ") + WidgetError.ToString();
@@ -524,7 +525,7 @@ namespace
 		OutFixture.Status = OutFixture.Tree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("ComparatorStatus"));
 		if (OutFixture.Status == nullptr
-			|| !TurboMCPWidgetOps::AddWidget(OutFixture.Blueprint, OutFixture.Status,
+			|| !UWidgetBlueprintEditorSubsystem::AddWidget(OutFixture.Blueprint, OutFixture.Status,
 				OutFixture.Root, 1, WidgetError))
 		{
 			OutFixture.LastError = TEXT("comparator Status add failed: ") + WidgetError.ToString();
@@ -606,6 +607,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	FFixture Fixture;
 	FScopedFixtureCleanup Cleanup(Fixture);
 
@@ -620,7 +622,7 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	// Keep the package non-transient so Apply can mark it dirty. The unique
 	// /Game/Tests path is never saved and no pre-existing asset is touched.
 	Fixture.Package = Package;
-	Fixture.Blueprint = TurboMCPWidgetOps::CreateWidgetBlueprint(
+	Fixture.Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 		Package, FName(*Leaf), BPTYPE_Normal, UUserWidget::StaticClass(),
 		UCanvasPanel::StaticClass(), TEXT("TurboMCPWidgetAppendAcceptanceTest"),
 		/*bRegisterAndCompile=*/false);
@@ -646,7 +648,7 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	Fixture.Title = Fixture.Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),
 		TEXT("TitleText"));
 	if (Fixture.Title == nullptr
-		|| !TurboMCPWidgetOps::AddWidget(Fixture.Blueprint, Fixture.Title,
+		|| !UWidgetBlueprintEditorSubsystem::AddWidget(Fixture.Blueprint, Fixture.Title,
 			Fixture.Root, 0, WidgetError))
 	{
 		AddError(TEXT("widget fixture: TitleText add failed: ") + WidgetError.ToString());
@@ -671,7 +673,7 @@ bool FTurboMCPWidgetAppendAcceptanceTest::RunTest(const FString& Parameters)
 	Fixture.Status = Fixture.Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),
 		TEXT("StatusText"));
 	if (Fixture.Status == nullptr
-		|| !TurboMCPWidgetOps::AddWidget(Fixture.Blueprint, Fixture.Status,
+		|| !UWidgetBlueprintEditorSubsystem::AddWidget(Fixture.Blueprint, Fixture.Status,
 			Fixture.Root, 1, WidgetError))
 	{
 		AddError(TEXT("widget fixture: StatusText add failed: ") + WidgetError.ToString());

@@ -9,7 +9,6 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/UnrealString.h"
-#include "HAL/PlatformFileManager.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -28,9 +27,9 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "TurboMCPFixturePackage.h"
 #include "TurboMCPModule.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "Logging.h"
@@ -558,6 +557,10 @@ UTurboMCPMaterialFixtureCommandlet::UTurboMCPMaterialFixtureCommandlet()
 
 int32 UTurboMCPMaterialFixtureCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
 	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: building the material fixture"));
 
 	// THE OLD OBJECTS ARE TAKEN OUT OF THE PACKAGE, AND THE PACKAGE IS MADE AFTERWARDS.
@@ -737,39 +740,11 @@ int32 UTurboMCPMaterialFixtureCommandlet::Main(const FString& Params)
 		return 4;
 	}
 
-	Package->MarkPackageDirty();
-
-	// THE ABSOLUTE PATH IS BUILT BY HAND, BECAUSE THE ENGINE'S CONVERSION GOES RELATIVE HERE.
-	//
-	// MEASURED ON THE ACCEPTANCE COMMANDLET: `FPackageName::LongPackageNameToFilename` answered a
-	// path RELATIVE TO THE ENGINE DIRECTORY and the save failed. `/Game` is remapped to the PROJECT
-	// content directory, so the absolute path is the package path without its `/Game` prefix, under
-	// `FPaths::ProjectContentDir()`.
-	const FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-	const FString FileName = ContentDir
-		+ PackagePath.RightChop(FCString::Strlen(TEXT("/Game")))
-		+ FPackageName::GetAssetPackageExtension();
-
-	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: saving to %s"), *FileName);
-
-	// THE OLD FILE IS DELETED BEFORE THE SAVE, WHICH IS WHAT MAKES THIS RE-RUNNABLE.
+	FString FileName;
+	FString Why;
+	if (!TurboMCPFixturePackage::Save(*Package, nullptr, FileName, Why))
 	{
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		if (PlatformFile.FileExists(*FileName) && !PlatformFile.DeleteFile(*FileName))
-		{
-			UE_LOG(LogTurboMCP, Error,
-				TEXT("the existing asset at %s could not be deleted, so the save would collide"),
-				*FileName);
-			return 5;
-		}
-	}
-
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-	SaveArgs.SaveFlags = SAVE_NoError;
-	if (!UPackage::SavePackage(Package, nullptr, *FileName, SaveArgs))
-	{
-		UE_LOG(LogTurboMCP, Error, TEXT("could not save %s"), *FileName);
+		UE_LOG(LogTurboMCP, Error, TEXT("%s"), *Why);
 		return 5;
 	}
 
