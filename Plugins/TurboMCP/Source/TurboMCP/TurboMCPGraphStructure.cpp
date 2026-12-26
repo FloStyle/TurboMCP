@@ -1751,6 +1751,17 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 	int32 CrossingMade = 0;
 	int32 LeftUnconnected = 0;
 
+	const auto Connect = [TargetGraph](const FCrossingLink& Link, UEdGraphNode* Inside, UEdGraphNode* Outside)
+	{
+		UEdGraphPin* FromPin = FindPinByName(Inside, Link.InsidePin, Link.bInsideInput);
+		UEdGraphPin* ToPin = FindPinByName(Outside, Link.OutsidePin, Link.bOutsideInput);
+		const UEdGraphSchema* Schema = TargetGraph->GetSchema();
+		// Refuse implicit conversion nodes and breaking existing connections.
+		return FromPin && ToPin && Schema->CanCreateConnection(FromPin, ToPin).Response == CONNECT_RESPONSE_MAKE
+			&& Schema->TryCreateConnection(FromPin, ToPin)
+			&& FromPin->LinkedTo.Contains(ToPin) && ToPin->LinkedTo.Contains(FromPin);
+	};
+
 	for (const FCrossingLink& Link : InPlan.InternalLinks)
 	{
 		// BOTH ENDS ARE COPIES, so both are found by the source key through the map rather than by name.
@@ -1773,21 +1784,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 			continue;
 		}
 
-		UEdGraphPin* FromPin = FindPinByName(MadeFrom[FromSource], Link.InsidePin, Link.bInsideInput);
-		UEdGraphPin* ToPin = FindPinByName(MadeFrom[ToSource], Link.OutsidePin, Link.bOutsideInput);
-		if (FromPin == nullptr || ToPin == nullptr)
-		{
-			++LeftUnconnected;
-			continue;
-		}
-
-        const UEdGraphSchema* Schema = TargetGraph->GetSchema();
-        // Refuse implicit conversion nodes and breaking existing connections.
-        if (Schema->CanCreateConnection(FromPin, ToPin).Response != CONNECT_RESPONSE_MAKE
-            || !Schema->TryCreateConnection(FromPin, ToPin)
-            || !FromPin->LinkedTo.Contains(ToPin) || !ToPin->LinkedTo.Contains(FromPin))
-        { ++LeftUnconnected; continue; }
-		++InternalMade;
+		++(Connect(Link, MadeFrom[FromSource], MadeFrom[ToSource]) ? InternalMade : LeftUnconnected);
 	}
 
 	// A CROSSING LINK WHOSE FAR END IS AN EXISTING NODE IN THE SAME ASSET IS RE-MADE BY KEY, so the copy is
@@ -1824,21 +1821,7 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 			continue;
 		}
 
-		UEdGraphPin* FromPin = FindPinByName(MadeFrom[FromSource], Link.InsidePin, Link.bInsideInput);
-		UEdGraphPin* ToPin = FindPinByName(Outside, Link.OutsidePin, Link.bOutsideInput);
-		if (FromPin == nullptr || ToPin == nullptr)
-		{
-			++LeftUnconnected;
-			continue;
-		}
-
-        const UEdGraphSchema* Schema = TargetGraph->GetSchema();
-        // Refuse implicit conversion nodes and breaking existing connections.
-        if (Schema->CanCreateConnection(FromPin, ToPin).Response != CONNECT_RESPONSE_MAKE
-            || !Schema->TryCreateConnection(FromPin, ToPin)
-            || !FromPin->LinkedTo.Contains(ToPin) || !ToPin->LinkedTo.Contains(FromPin))
-        { ++LeftUnconnected; continue; }
-		++CrossingMade;
+		++(Connect(Link, MadeFrom[FromSource], Outside) ? CrossingMade : LeftUnconnected);
 	}
 
 	bool bDefaultsPreserved = true;
