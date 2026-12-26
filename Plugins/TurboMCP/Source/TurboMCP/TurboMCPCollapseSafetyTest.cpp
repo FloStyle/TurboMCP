@@ -668,17 +668,46 @@ bool FTurboMCPCollapseReadsTest::RunTest(const FString&)
 	const FString Late = F.Preview({GetA, SetB});
 	TestEqual(TEXT("The preview has a warning for a value that leaves: ") + Late, Warnings(Late), 1);
 
-	// The output of an execution node is a stored value. A reroute does not change that.
+	// The output of a Set node is read when its reader executes, also behind a reroute.
 	UK2Node_Knot* Knot = F.Add<UK2Node_Knot>();
 	F.Link(SetA, TEXT("Output_Get"), Knot, TEXT("InputPin"));
 	F.Link(Knot, TEXT("OutputPin"), F.Result, TEXT("Out"));
-	TestEqual(TEXT("A stored value has no warning"), Warnings(F.Preview({SetA, Knot, GetA, SetB})), 0);
+	const FString Stored = F.Preview({SetA, Knot, GetA, SetB});
+	TestTrue(TEXT("The output of a Set node has the warning: ") + Stored, Warnings(Stored) == 1 && Stored.Contains(TEXT("'Out' of node")));
+	SetA->FindPinChecked(TEXT("Output_Get"))->BreakAllPinLinks();
 	UK2Node_Knot* Reader = F.Add<UK2Node_Knot>();
 	F.Link(GetA, TEXT("A"), Reader, TEXT("InputPin"));
 	F.Link(Reader, TEXT("OutputPin"), SetB, TEXT("B"));
 	TestEqual(TEXT("A getter behind a reroute has the warning"), Warnings(F.Preview({SetA, SetB})), 1);
 	const FString Edit = F.Edit({SetA, SetB});
 	TestTrue(TEXT("The edit has the warning: ") + Edit, Edit.StartsWith(TEXT("changed:")) && Warnings(Edit) == 1);
+	{
+		// The output of a call is a stored value.
+		F.AddFunction(TEXT("StoredCall"));
+		UK2Node_CallFunction* Flow = F.Add<UK2Node_CallFunction>([](UK2Node_CallFunction& New) { New.FunctionReference.SetSelfMember(TEXT("Flow")); });
+		F.Link(F.Entry, ThenPin, Flow, ExecPin);
+		F.Link(Flow, ThenPin, F.Result, ExecPin);
+		F.Link(Flow, TEXT("Out"), F.Result, TEXT("Out"));
+		const FString Call = F.Preview({Flow});
+		TestTrue(TEXT("The output of a call has no warning: ") + Call, Call.StartsWith(TEXT("would change")) && Warnings(Call) == 0);
+	}
+	{
+		// The first selected node changes the variable that the output of the outside Set node reads.
+		F.AddFunction(TEXT("OutsideSet"));
+		UK2Node_VariableSet* Before = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* First = F.Set(TEXT("A"), TEXT("2"));
+		UK2Node_VariableSet* Second = F.Set(TEXT("B"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, Before, ExecPin);
+		F.Link(Before, ThenPin, First, ExecPin);
+		F.Link(First, ThenPin, Second, ExecPin);
+		F.Link(Second, ThenPin, F.Result, ExecPin);
+		F.Link(Before, TEXT("Output_Get"), Second, TEXT("B"));
+		TestEqual(TEXT("The Set output reads the variable at the time of the read"), F.Run(), FString(TEXT("2,2,0")));
+		const FString Later = FCollapseFixture::Ids({Second})[0];
+		const FString Moved = F.Edit({First, Second});
+		TestTrue(TEXT("An outside Set node has the warning: ") + Moved, Moved.StartsWith(TEXT("changed:")) && Warnings(Moved) == 1 && Moved.Contains(Later));
+		TestEqual(TEXT("The warning is correct"), F.Run(), FString(TEXT("2,1,0")));
+	}
 	return true;
 }
 
