@@ -8,6 +8,7 @@
 #include "TurboMCPModule.h"
 #include "TurboMCPSettings.h"
 #include "TurboMCPToolPolicy.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPToolsetsInternal.h"
 #include "UObject/FieldIterator.h"
 #include "TurboMCPPlayInput.h"
@@ -44,6 +45,7 @@ void FTurboMCPModule::StartupModule()
     }
 
     FTurboMCPEditorLog::Get().Start();
+    TurboMCPTransactionGuard::RegisterHostUndoParticipant();
 
 	// The registry is not ready yet, so wait for every loading phase to finish.
 	// Registering in StartupModule would leave the class unregistered with no
@@ -84,6 +86,7 @@ void FTurboMCPModule::ShutdownModule()
     TurboMCPDiagnosticConsole::Shutdown();
     // A live trace subscription would call into unloaded module code.
     TurboMCPTrace::Shutdown();
+    TurboMCPTransactionGuard::UnregisterHostUndoParticipant();
     FTurboMCPEditorLog::Get().Stop();
 	if (LoadingPhasesCompleteHandle.IsValid())
 	{

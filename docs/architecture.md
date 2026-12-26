@@ -376,6 +376,17 @@ A tool MUST NOT leave such a record for one of these objects:
 
 Refuse in a foreign transaction. In the undo capture of a host, set `GUndo` to null with a `TGuardValue` around the creation or the compile.
 `FScopedTransaction::Cancel` is not sufficient there, because the capture transaction stays open and keeps the record.
+
+The undo queue of the AI Assistant of UE 5.9 also finds new objects with an object listener, which does not read `GUndo`.
+Its undo destroys each new object with `RF_Transactional`. So a tool MUST also call one of these functions of `TurboMCPTransactionGuard`:
+
+- `KeepOutOfHostUndo` with the new package, for a new asset
+- `KeepCompileOutOfHostUndo` after a full compile that has no undo step
+
+These functions use the public `IUndoCaptureParticipant` of the engine. An entry ends when the host closes the capture of the call, so the host records each later edit.
+The classes of the AI Assistant are private. `TurboMCP.HostCapture.AgentUndoQueue` tests the public part with a simulated host.
+This host stores properties only. It does not run a custom transaction change, such as `FOuterDefaultsChange` and `FCallReferenceChange`.
+
 A new Blueprint, struct, enum or duplicate then has no undo step, in the editor and in a host.
 Do not use this guard for a graph, a node or a widget: the undo also restores the owner, which removes the reference.
 A new data asset owns no class, so its creation keeps one undo step.
