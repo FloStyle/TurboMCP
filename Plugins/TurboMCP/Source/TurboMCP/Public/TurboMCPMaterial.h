@@ -131,6 +131,12 @@ public:
 	 */
 	static TArray<FString> BaselineCompileErrors(UMaterial* InMaterial);
 
+	/** The errors after an edit that were not there before it. An edit must not fail for an error that it found. */
+	static TArray<FString> NewCompileErrors(const TArray<FString>& InBefore, const TArray<FString>& InAfter);
+
+	/** The key of each expression of a plan, in the order of the plan. */
+	static TArray<FString> KeysOf(const FPlan& InPlan);
+
 	/**
 	 * Why an edit of this material or material instance must not start while its asset editor is open.
 	 *
@@ -266,6 +272,9 @@ public:
 
 	/** True when an expression reads a label, with the label it reads. Public for the reason above. */
 	static bool IsLabelUsage(const UMaterialExpression* InExpression, FString& OutLabel);
+
+	/** True for a declaration or a usage: the node forwards a named value and must not get a second name. */
+	static bool IsLabelNode(const UMaterialExpression* InExpression);
 
 	/**
 	 * The expression's caption, which is what the material editor draws for it.

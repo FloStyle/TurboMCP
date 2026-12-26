@@ -17,6 +17,7 @@
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPWidgetOps.h"
 
 #include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
@@ -97,20 +98,11 @@ struct FChild
 	TArray<FCopy> SlotCopies;
 };
 
-enum class ERetargetField : uint8
-{
-	Function,
-	Variable,
-	Delegate,
-	BoundEvent,
-};
-
 /** One graph reference that names a member of the old class. The edit points it to the same member of the new class. */
 struct FRetarget
 {
 	UEdGraphNode* Node = nullptr;
 	FName Member;
-	ERetargetField Field = ERetargetField::Function;
 	/** The class that the reference names before the edit. The rollback check compares it. */
 	UClass* OldParent = nullptr;
 };
@@ -377,24 +369,25 @@ bool IsDeclaredByAncestorOf(const UStruct* Owner, const UClass* NewClass)
 	return OwnerClass->HasAnyClassFlags(CLASS_Interface) ? NewClass->ImplementsInterface(OwnerClass) : NewClass->IsChildOf(OwnerClass);
 }
 
-/** The class that the converted reference of a node names now. */
-UClass* ReferencedClass(const FRetarget& Retarget)
+/** The member reference that a converted node uses, or null for a bound event, which names its class directly. */
+FMemberReference* MemberReferenceOf(UEdGraphNode* Node)
 {
-	switch (Retarget.Field)
-	{
-	case ERetargetField::Function: return CastChecked<UK2Node_CallFunction>(Retarget.Node)->FunctionReference.GetMemberParentClass();
-	case ERetargetField::Variable: return CastChecked<UK2Node_Variable>(Retarget.Node)->VariableReference.GetMemberParentClass();
-	case ERetargetField::Delegate: return CastChecked<UK2Node_BaseMCDelegate>(Retarget.Node)->DelegateReference.GetMemberParentClass();
-	case ERetargetField::BoundEvent: return CastChecked<UK2Node_ComponentBoundEvent>(Retarget.Node)->DelegateOwnerClass;
-	}
+	if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node)) return &Call->FunctionReference;
+	if (UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node)) return &Variable->VariableReference;
+	if (UK2Node_BaseMCDelegate* Delegate = Cast<UK2Node_BaseMCDelegate>(Node)) return &Delegate->DelegateReference;
 	return nullptr;
 }
 
-void AddRetarget(FPlan& Plan, UEdGraphNode* Node, FName Member, ERetargetField Field)
+/** The class that the converted reference of a node names now. */
+UClass* ReferencedClass(UEdGraphNode* Node)
 {
-	FRetarget Retarget{Node, Member, Field};
-	Retarget.OldParent = ReferencedClass(Retarget);
-	Plan.Retargets.Add(Retarget);
+	if (const FMemberReference* Reference = MemberReferenceOf(Node)) return Reference->GetMemberParentClass();
+	return CastChecked<UK2Node_ComponentBoundEvent>(Node)->DelegateOwnerClass;
+}
+
+void AddRetarget(FPlan& Plan, UEdGraphNode* Node, FName Member)
+{
+	Plan.Retargets.Add({Node, Member, ReferencedClass(Node)});
 }
 
 FString NodeLabel(const UEdGraphNode* Node)
@@ -420,6 +413,18 @@ FString LinkState(const UEdGraphNode* Node)
 	}
 	Parts.Sort();
 	return Node->NodeGuid.ToString() + TEXT("{") + FString::Join(Parts, TEXT(",")) + TEXT("}");
+}
+
+/** Converts a member access to the same member of the new class, or blocks the plan when Why gives a reason. Member can be null only with a reason. */
+void ConvertOrBlock(FPlan& Plan, UEdGraphNode* Node, const FString& Label, const FFieldVariant& Member, const FString& Why)
+{
+	if (!Why.IsEmpty())
+	{
+		Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+		return;
+	}
+	AddRetarget(Plan, Node, Member.GetFName());
+	Plan.Add(FString::Printf(TEXT("%s: converted, %s %s.%s"), *Label, Member.IsUObject() ? TEXT("calls") : TEXT("uses"), *Plan.NewClass->GetName(), *Member.GetName()));
 }
 
 /** True when a pin that reads the widget value accepts a value of the new class unchanged. */
@@ -498,41 +503,20 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 		}
 		if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
 		{
-			const UFunction* Function = Call->GetTargetFunction();
-			const FString Why = WhyFunctionDiffers(Function, Plan.NewClass);
-			if (Why.IsEmpty())
-			{
-				AddRetarget(Plan, Node, Function->GetFName(), ERetargetField::Function);
-				Plan.Add(FString::Printf(TEXT("%s: converted, calls %s.%s"), *Label, *Plan.NewClass->GetName(), *Function->GetName()));
-			}
-			else
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+			UFunction* Function = Call->GetTargetFunction();
+			ConvertOrBlock(Plan, Node, Label, Function, WhyFunctionDiffers(Function, Plan.NewClass));
 			return;
 		}
 		if (const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node))
 		{
-			const FProperty* Property = Variable->GetPropertyForVariable();
-			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
-			if (Why.IsEmpty())
-			{
-				AddRetarget(Plan, Node, Property->GetFName(), ERetargetField::Variable);
-				Plan.Add(FString::Printf(TEXT("%s: converted, uses %s.%s"), *Label, *Plan.NewClass->GetName(), *Property->GetName()));
-			}
-			else
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+			FProperty* Property = Variable->GetPropertyForVariable();
+			ConvertOrBlock(Plan, Node, Label, Property, WhyPropertyDiffers(Property, Plan.NewClass));
 			return;
 		}
 		if (const UK2Node_BaseMCDelegate* Delegate = Cast<UK2Node_BaseMCDelegate>(Node))
 		{
-			const FProperty* Property = Delegate->GetProperty();
-			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
-			if (Why.IsEmpty())
-			{
-				AddRetarget(Plan, Node, Property->GetFName(), ERetargetField::Delegate);
-				Plan.Add(FString::Printf(TEXT("%s: converted, uses %s.%s"), *Label, *Plan.NewClass->GetName(), *Property->GetName()));
-			}
-			else
-				Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+			FProperty* Property = Delegate->GetProperty();
+			ConvertOrBlock(Plan, Node, Label, Property, WhyPropertyDiffers(Property, Plan.NewClass));
 			return;
 		}
 	}
@@ -579,7 +563,7 @@ void PlanGraphs(FPlan& Plan)
 					const FMulticastDelegateProperty* NewDelegate = FindFProperty<FMulticastDelegateProperty>(Plan.NewClass, Event->DelegatePropertyName);
 					if (NewDelegate != nullptr && NewDelegate->SameType(Delegate))
 					{
-						AddRetarget(Plan, Node, Event->DelegatePropertyName, ERetargetField::BoundEvent);
+						AddRetarget(Plan, Node, Event->DelegatePropertyName);
 						Plan.Add(Label + FString::Printf(TEXT(": converted, binds %s.%s"), *Plan.NewClass->GetName(), *Event->DelegatePropertyName.ToString()));
 					}
 					else
@@ -590,17 +574,12 @@ void PlanGraphs(FPlan& Plan)
 			{
 				if (!MemberCall->MemberVariableToCallOn.IsSelfContext() || MemberCall->MemberVariableToCallOn.GetMemberName() != Name) continue;
 				Plan.Nodes.AddUnique(Node);
-				const UFunction* Function = MemberCall->GetTargetFunction();
+				UFunction* Function = MemberCall->GetTargetFunction();
 				const FString Label = NodeLabel(Node);
 				if (Function != nullptr && IsDeclaredByAncestorOf(Function->GetOwnerClass(), Plan.NewClass))
 					Plan.Add(Label + TEXT(": kept, the new class has the same function"));
-				else if (const FString Why = WhyFunctionDiffers(Function, Plan.NewClass); Why.IsEmpty())
-				{
-					AddRetarget(Plan, Node, Function->GetFName(), ERetargetField::Function);
-					Plan.Add(FString::Printf(TEXT("%s: converted, calls %s.%s"), *Label, *Plan.NewClass->GetName(), *Function->GetName()));
-				}
 				else
-					Plan.Block(IncompatibleCode, FString::Printf(TEXT("%s: %s"), *Label, *Why));
+					ConvertOrBlock(Plan, Node, Label, Function, WhyFunctionDiffers(Function, Plan.NewClass));
 			}
 		}
 	}
@@ -1002,26 +981,6 @@ FString ResolveClass(const FString& Input, UClass*& OutClass, FString& OutCode)
 	return FString();
 }
 
-/** True when the class or a widget that its designer tree places depends on the Blueprint itself. */
-bool DependsOn(UClass* Class, const UWidgetBlueprint* Blueprint)
-{
-	TArray<UClass*> Pending{Class};
-	TSet<UClass*> Visited;
-	while (!Pending.IsEmpty())
-	{
-		UClass* Current = Pending.Pop();
-		bool bSeen = false;
-		if (Current == nullptr) continue;
-		Visited.Add(Current, &bSeen);
-		if (bSeen) continue;
-		if (Current->ClassGeneratedBy == Blueprint) return true;
-		Pending.Add(Current->GetSuperClass());
-		if (const UWidgetBlueprint* Dependency = Cast<UWidgetBlueprint>(Current->ClassGeneratedBy))
-			if (Dependency->WidgetTree) Dependency->WidgetTree->ForEachWidget([&Pending](UWidget* Item) { Pending.Add(Item->GetClass()); });
-	}
-	return false;
-}
-
 struct FRun
 {
 	FTurboMCPResult Result;
@@ -1078,7 +1037,7 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 	FString Code;
 	FString Error = ResolveClass(NewClass, Plan.NewClass, Code);
 	if (!Error.IsEmpty()) return Run.Refuse(*Code, Error);
-	if (DependsOn(Plan.NewClass, Plan.Blueprint))
+	if (TurboMCPWidgetOps::DependsOn(Plan.NewClass, Plan.Blueprint))
 		return Run.Refuse(TEXT("invalid_class"), FString::Printf(TEXT("%s depends on this Widget Blueprint, so the replacement would create a circular widget dependency."), *Plan.NewClass->GetPathName()));
 
 	const FName Name = Plan.Old->GetFName();
@@ -1156,19 +1115,6 @@ FString BuildPlan(FRun& Run, const FString& Asset, const FString& Widget, const 
 
 const TCHAR* Limits = TEXT("Checks cover this Blueprint only. External assets, child Blueprints and string lookups are not checked. "
 	"Values that equal the class default of the old class are not copied: the new widget keeps its own class defaults.");
-
-FString Preview(const FString& Asset, const FString& Widget, const FString& NewClass)
-{
-	FRun Run;
-	FPlan Plan;
-	const FString Refusal = BuildPlan(Run, Asset, Widget, NewClass, /*bEdit=*/false, Plan);
-	if (!Refusal.IsEmpty()) return Refusal;
-	Run.Result.Outcome = ETurboMCPResultOutcome::Planned;
-	return Run.Respond(TEXT("preview: Replace the class of one placed widget. Nothing changed.\n") + Body(Plan)
-		+ TEXT("\nconfirm: ") + Plan.Token
-		+ TEXT("\nThe edit needs this confirm token. A change to the tree, to a listed value or to a listed reference makes the token stale. ")
-		+ Limits + TEXT(" The edit runs a structural refresh, not a full compile, and does not save."));
-}
 
 /** Detaches and discards a staged widget that never entered the tree. */
 void Discard(UWidget* Staged)
@@ -1252,7 +1198,7 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 		else if (LinkState(Node) != Before.Links[Index]) Failed.Add(FString::Printf(TEXT("%s changed its pins or links"), *NodeLabel(Node)));
 	}
 	for (const FRetarget& Retarget : Plan.Retargets)
-		if (ReferencedClass(Retarget) != Plan.NewClass) Failed.Add(FString::Printf(TEXT("%s does not name the new class"), *NodeLabel(Retarget.Node)));
+		if (ReferencedClass(Retarget.Node) != Plan.NewClass) Failed.Add(FString::Printf(TEXT("%s does not name the new class"), *NodeLabel(Retarget.Node)));
 	if (FSnapshot::CountBindings(Plan.Blueprint, Before.Name) != Before.Bindings) Failed.Add(TEXT("the designer bindings of the widget changed"));
 	return Failed;
 }
@@ -1278,7 +1224,7 @@ bool VerifyRestored(const FPlan& Plan, const FSnapshot& Before, const UWidget* N
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 		if (LinkState(Plan.Nodes[Index]) != Before.Links[Index]) return false;
 	for (const FRetarget& Retarget : Plan.Retargets)
-		if (ReferencedClass(Retarget) != Retarget.OldParent) return false;
+		if (ReferencedClass(Retarget.Node) != Retarget.OldParent) return false;
 	return Plan.Blueprint->WidgetVariableNameToGuidMap.FindRef(Before.Name) == Before.Guid;
 }
 
@@ -1328,28 +1274,31 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 
 	for (const FRetarget& Retarget : Plan.Retargets)
 	{
-		switch (Retarget.Field)
-		{
-		case ERetargetField::Function:
-			CastChecked<UK2Node_CallFunction>(Retarget.Node)->FunctionReference.SetExternalMember(Retarget.Member, Plan.NewClass);
-			break;
-		case ERetargetField::Variable:
-			CastChecked<UK2Node_Variable>(Retarget.Node)->VariableReference.SetExternalMember(Retarget.Member, Plan.NewClass);
-			break;
-		case ERetargetField::Delegate:
-			CastChecked<UK2Node_BaseMCDelegate>(Retarget.Node)->DelegateReference.SetExternalMember(Retarget.Member, Plan.NewClass);
-			break;
-		case ERetargetField::BoundEvent:
+		if (FMemberReference* Reference = MemberReferenceOf(Retarget.Node))
+			Reference->SetExternalMember(Retarget.Member, Plan.NewClass);
+		else
 			CastChecked<UK2Node_ComponentBoundEvent>(Retarget.Node)->DelegateOwnerClass = Plan.NewClass;
-			break;
-		}
 	}
 	// The refresh regenerates the skeleton class, so the widget variable takes the new class. The next compile reconstructs the nodes.
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Plan.Blueprint);
 	return {};
 }
+}
 
-FString Edit(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm)
+FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass)
+{
+	FRun Run;
+	FPlan Plan;
+	const FString Refusal = BuildPlan(Run, Asset, Widget, NewClass, /*bEdit=*/false, Plan);
+	if (!Refusal.IsEmpty()) return Refusal;
+	Run.Result.Outcome = ETurboMCPResultOutcome::Planned;
+	return Run.Respond(TEXT("preview: Replace the class of one placed widget. Nothing changed.\n") + Body(Plan)
+		+ TEXT("\nconfirm: ") + Plan.Token
+		+ TEXT("\nThe edit needs this confirm token. A change to the tree, to a listed value or to a listed reference makes the token stale. ")
+		+ Limits + TEXT(" The edit runs a structural refresh, not a full compile, and does not save."));
+}
+
+FString UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm)
 {
 	FRun Run;
 	FPlan Plan;
@@ -1377,11 +1326,11 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 	}
 	New->SetFlags(RF_Transactional);
 	Run.Result.Effects.Add(TEXT("widget_constructor_executed"));
-	for (const FCopy& Copy : Plan.Copies) CopyValue(Copy, Plan.Old, New);
+	for (const auto& Copy : Plan.Copies) CopyValue(Copy, Plan.Old, New);
 	// The flag is an authored choice even when it equals the default of the old class, and the two defaults can differ.
 	New->bIsVariable = Plan.Old->bIsVariable;
 	TArray<FString> Staged;
-	for (const FCopy& Copy : Plan.Copies)
+	for (const auto& Copy : Plan.Copies)
 		if (!IsCopied(Copy, Plan.Old, New)) Staged.Add(Copy.To->GetName());
 	if (!Staged.IsEmpty())
 	{
@@ -1482,15 +1431,4 @@ FString Edit(const FString& Asset, const FString& Widget, const FString& NewClas
 		+ FString::Printf(TEXT("\npackage: %s is dirty%s."), *Package->GetName(), Before.bDirty ? TEXT(", as before") : TEXT(" now, it was clean before"))
 		+ TEXT("\nOne undo restores the old widget. The structural refresh is not a full compile. Compile with EditTurboMCPCompile, read the tree, then save with EditTurboMCPSave. ")
 		+ Limits);
-}
-}
-
-FString UTurboMCPPreviewToolset::PreviewTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass)
-{
-	return Preview(Asset, Widget, NewClass);
-}
-
-FString UTurboMCPEditToolset::EditTurboMCPWidgetClassReplace(const FString& Asset, const FString& Widget, const FString& NewClass, const FString& Confirm)
-{
-	return Edit(Asset, Widget, NewClass, Confirm);
 }

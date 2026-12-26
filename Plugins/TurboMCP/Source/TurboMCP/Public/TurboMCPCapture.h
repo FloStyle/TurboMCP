@@ -9,8 +9,11 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Math/Color.h"
+#include "Templates/SharedPointer.h"
 
 class SGraphEditor;
+class SWidget;
 class UEdGraph;
 class UEdGraphNode;
 
@@ -68,12 +71,9 @@ namespace TurboMCPCaptureSelector
 		double MaxY = 0.0;
 	};
 
-	/** What a selector resolved: the framing mode, the nodes, and the words for both. */
+	/** What a selector resolved: the nodes and the words for them. */
 	struct FSelection
 	{
-		/** The mode name, exactly as `04_FORMATS.md` section 6.1 spells it. */
-		FString Mode;
-
 		/** The nodes to frame. Empty is a refusal, never a wider frame (`D-41`). */
 		TArray<UEdGraphNode*> Targets;
 
@@ -94,9 +94,6 @@ namespace TurboMCPCaptureSelector
 		 * answer, so a caller can check the claim instead of trusting it.
 		 */
 		FString Definition;
-
-		/** The box index a box framing used, or `INDEX_NONE`. */
-		int32 TargetBox = INDEX_NONE;
 	};
 
 	/**
@@ -134,6 +131,15 @@ namespace TurboMCPCaptureSelector
 		SGraphEditor* InEditor,
 		FSelection& OutSelection,
 		FString& OutWhy);
+
+	/**
+	 * Reads the pixels of a live widget and scales them down when an edge is longer than 4096.
+	 *
+	 * OutWidth and OutHeight are the size of OutPixels. OutCapNote is a result line, or empty when the size did not
+	 * change. Returns FALSE with OutError when Slate gives no complete image.
+	 */
+	bool Screenshot(const TSharedRef<SWidget>& Widget, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight,
+		FString& OutCapNote, FString& OutError);
 
 	/**
 	 * Renders one whole Slate window and writes it as a PNG, for `mode screen`.

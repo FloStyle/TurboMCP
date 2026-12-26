@@ -686,24 +686,8 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 	{
 		const int32 Wanted = BoxIndex;
 
-		TArray<UEdGraphNode_Comment*> Boxes;
-		for (UEdGraphNode* Node : Graph->Nodes)
-		{
-			if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
-			{
-				Boxes.Add(Comment);
-			}
-		}
-		// Sorted the same way LookTurboMCPLayoutReport prints them, so an index means the same
-		// thing in both tools. Without this the index would be meaningless.
-		Boxes.Sort([](const UEdGraphNode_Comment& A, const UEdGraphNode_Comment& B)
-		{
-			if (A.NodePosY != B.NodePosY)
-			{
-				return A.NodePosY < B.NodePosY;
-			}
-			return A.NodePosX < B.NodePosX;
-		});
+		TArray<TurboMCPCaptureSelector::FBox> Boxes;
+		TurboMCPCaptureSelector::CollectCommentBoxes(Graph, Boxes);
 
 		if (Wanted < 0 || Wanted >= Boxes.Num())
 		{
@@ -716,7 +700,7 @@ FString UTurboMCPLookToolset::LookTurboMCPCapture(
 				Wanted, Boxes.Num());
 		}
 
-		Targets.Add(Boxes[Wanted]);
+		Targets.Add(Boxes[Wanted].Node);
 		FrameLabel = FString::Printf(TEXT("comment box %d"), Wanted);
 	}
 	else

@@ -360,6 +360,23 @@ bool FTurboMCPMaterial::IsLabelUsage(const UMaterialExpression* InExpression, FS
 	return false;
 }
 
+bool FTurboMCPMaterial::IsLabelNode(const UMaterialExpression* InExpression)
+{
+	FString Ignored;
+	return IsLabelDeclaration(InExpression, Ignored) || IsLabelUsage(InExpression, Ignored);
+}
+
+TArray<FString> FTurboMCPMaterial::KeysOf(const FPlan& InPlan)
+{
+	TArray<FString> Keys;
+	Keys.Reserve(InPlan.Expressions.Num());
+	for (const UMaterialExpression* Expression : InPlan.Expressions)
+	{
+		if (Expression != nullptr) Keys.Add(KeyOf(Expression));
+	}
+	return Keys;
+}
+
 FString FTurboMCPMaterial::CaptionOf(const UMaterialExpression* InExpression)
 {
 	if (InExpression == nullptr)
@@ -720,6 +737,12 @@ TArray<FString> FTurboMCPMaterial::BaselineCompileErrors(UMaterial* InMaterial)
 	// The authored state is the same. Without this, the undo of the edit gives back a dirty package.
 	if (!bDirtyBefore) Package->SetDirtyFlag(false);
 	return Errors;
+}
+
+TArray<FString> FTurboMCPMaterial::NewCompileErrors(const TArray<FString>& InBefore, const TArray<FString>& InAfter)
+{
+	const TSet<FString> Before(InBefore);
+	return InAfter.FilterByPredicate([&Before](const FString& Error) { return !Before.Contains(Error); });
 }
 
 FString FTurboMCPMaterial::OpenEditorRefusal(const UObject* InAsset)
