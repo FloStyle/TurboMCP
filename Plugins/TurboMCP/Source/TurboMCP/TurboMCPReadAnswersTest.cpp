@@ -12,6 +12,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
@@ -19,7 +20,10 @@
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -154,11 +158,107 @@ bool FTurboMCPReadAnswersCastTest::RunTest(const FString& Parameters)
 		TestNull(TEXT("The ambiguous ID creates nothing: ") + Id, FTurboMCPNodeType::BuildProbeNode(User, Graph, Id, Note));
 		TestTrue(TEXT("The refusal names both owners: ") + Note, Note.Contains(TEXT("/A/")) && Note.Contains(TEXT("/B/")));
 	}
+	FTurboMCPNodeType::FPlan Found;
+	if (TestTrue(TEXT("The type search finds the casts: ") + Note, FTurboMCPNodeType::Plan(User->GetPathName(), Graph->GetName(), TEXT("CastTo") + Name, TEXT("50"), Found, Note)))
+	{
+		int32 WithOwner = 0;
+		for (const FTurboMCPNodeType::FMatch& Match : Found.Matches)
+		{
+			if (!Match.TypeId.Contains(TEXT("@"))) continue;
+			++WithOwner;
+			FTurboMCPNodePins::FPlan Pins;
+			TestTrue(TEXT("The pin tool accepts the ID that the search prints: ") + Match.TypeId + TEXT(" ") + Note,
+				FTurboMCPNodePins::Plan(User->GetPathName(), Graph->GetName(), Match.TypeId, Pins, Note) && Pins.Pins.Num() > 0);
+		}
+		TestTrue(TEXT("The search prints an ID for each class"), WithOwner >= 2);
+	}
+	FTurboMCPNodePins::FPlan Wrong;
+	TestFalse(TEXT("The pin tool refuses an unknown owner"), FTurboMCPNodePins::Plan(User->GetPathName(), Graph->GetName(), Plain[0] + TEXT("@/Game/None.None"), Wrong, Note));
+	TestTrue(TEXT("The refusal gives the real IDs: ") + Note, Note.Contains(TEXT("@/")) && Note.Contains(TEXT("/B/")));
 	UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(User, Graph, Qualified, Note);
 	const UK2Node_DynamicCast* Cast = ::Cast<UK2Node_DynamicCast>(Probe);
 	if (TestNotNull(TEXT("The ID with an owner creates a cast"), Cast))
 		TestEqual(TEXT("The cast has the requested class"), Cast->TargetType.Get(), Second->GeneratedClass.Get());
 	if (Probe) FTurboMCPNodeType::RetireProbe(Probe);
+
+	// The reader prints an ID that the write tools accept, for each cast class.
+	auto PlaceCast = [Graph](UClass* NodeClass, UClass* Target)
+	{
+		UK2Node_DynamicCast* Node = NewObject<UK2Node_DynamicCast>(Graph, NodeClass, NAME_None, RF_Transactional);
+		Node->TargetType = Target;
+		Graph->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->AllocateDefaultPins();
+		return Node;
+	};
+	FBlueprintActionDatabase::Get().RefreshAssetActions(User);
+	for (UClass* NodeClass : { UK2Node_DynamicCast::StaticClass(), UK2Node_ClassDynamicCast::StaticClass() })
+	{
+		for (const UBlueprint* Target : { First, Second })
+		{
+			const FString Id = TurboMCPNodeId::GetNodeTypeId(PlaceCast(NodeClass, Target->GeneratedClass));
+			TestTrue(TEXT("The reader names the owner: ") + Id, Id.EndsWith(TEXT("@") + Target->GetPathName()));
+			UEdGraphNode* Copy = FTurboMCPNodeType::BuildProbeNode(User, Graph, Id, Note);
+			const UK2Node_DynamicCast* CopiedCast = ::Cast<UK2Node_DynamicCast>(Copy);
+			if (TestNotNull(TEXT("The printed ID creates a node: ") + Note, CopiedCast))
+				TestTrue(TEXT("The new node has the class of the original"), CopiedCast->TargetType.Get() == Target->GeneratedClass.Get() && CopiedCast->GetClass() == NodeClass);
+			if (Copy) FTurboMCPNodeType::RetireProbe(Copy);
+		}
+		const FString Unique = TurboMCPNodeId::GetNodeTypeId(PlaceCast(NodeClass, User->GeneratedClass));
+		TestTrue(TEXT("A unique cast keeps its short ID: ") + Unique, Unique.Contains(User->GetName()) && !Unique.Contains(TEXT("@")));
+	}
+
+	// A form with a node ID can give the short ID, because the node ID selects the node.
+	const UEdGraphNode* Placed = PlaceCast(UK2Node_DynamicCast::StaticClass(), Second->GeneratedClass);
+	const FString Full = TurboMCPNodeId::GetNodeTypeId(Placed);
+	for (const FString& Written : { Full, Full.Left(Full.Find(TEXT("@"))) })
+	{
+		const FString Checked = UTurboMCPPreviewToolset::PreviewTurboMCPGraphCheck(User->GetPathName(), Graph->GetName(),
+			FString::Printf(TEXT("(%s ; %s\n)"), *Written, *TurboMCPNodeId::MakeForNode(Placed, true)));
+		TestTrue(TEXT("The check accepts the type of the existing node: ") + Checked, Checked.Contains(TEXT("1 node form(s)")) && Checked.Contains(TEXT("0 finding(s)")));
+	}
+	return true;
+}
+
+// The ID of a local variable names the Blueprint, not the function. The action database offers only the local variables
+// of the graph. So the ID selects the variable of the function that gets the node.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPReadAnswersLocalTest, "TurboMCP.Read.Answers.LocalVariableScope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPReadAnswersLocalTest::RunTest(const FString& Parameters)
+{
+	FReadFixture Fixture;
+	UBlueprint* Blueprint = Fixture.NewBlueprint(TEXT("A"), TEXT("BP_Locals_") + Fixture.Suffix);
+	if (!TestNotNull(TEXT("Fixture created"), Blueprint)) return false;
+	FEdGraphPinType Int;
+	Int.PinCategory = UEdGraphSchema_K2::PC_Int;
+	UEdGraph* Functions[3];
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Functions[Index] = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, FString::Printf(TEXT("Work%d"), Index));
+		// The third function has no variable with this name.
+		if (Index < 2) TestTrue(TEXT("Local variable added"), FBlueprintEditorUtils::AddLocalVariable(Blueprint, Functions[Index], TEXT("Total"), Int));
+	}
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
+	for (UClass* NodeClass : { UK2Node_VariableGet::StaticClass(), UK2Node_VariableSet::StaticClass() })
+	{
+		UK2Node_Variable* Node = NewObject<UK2Node_Variable>(Functions[0], NodeClass, NAME_None, RF_Transactional);
+		Node->VariableReference.SetLocalMember(TEXT("Total"), Functions[0]->GetName(), FBlueprintEditorUtils::FindLocalVariableGuidByName(Blueprint, Functions[0], TEXT("Total")));
+		Functions[0]->AddNode(Node, false, false);
+		Node->CreateNewGuid();
+		Node->AllocateDefaultPins();
+		const FString Id = TurboMCPNodeId::GetNodeTypeId(Node);
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			FString Note;
+			UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Functions[Index], Id, Note);
+			const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Probe);
+			if (Index == 2) TestNull(TEXT("A function without the variable refuses the ID: ") + Id, Probe);
+			else if (TestNotNull(TEXT("The ID creates a node: ") + Id + TEXT(" ") + Note, Variable))
+				TestEqual(TEXT("The node reads the variable of its own function"), Variable->VariableReference.GetMemberScopeName(), Functions[Index]->GetName());
+			if (Probe) FTurboMCPNodeType::RetireProbe(Probe);
+		}
+	}
 	return true;
 }
 
@@ -194,6 +294,58 @@ bool FTurboMCPReadAnswersBlueprintTest::RunTest(const FString& Parameters)
 	const FString Missing = UTurboMCPReadToolset::ReadTurboMCPGraphLoad(Blueprint->GetPathName(), TEXT("NoSuchGraph"));
 	TestTrue(TEXT("The refusal lists collapsed and interface graphs: ") + Missing,
 		Missing.Contains(TEXT("CollapsedPart")) && Missing.Contains(TEXT("InterfaceAnswer")));
+
+	// A caller names each entry that leads to it: through the flow, through a pure consumer, and in a loop.
+	{
+		UEdGraph* Graph = PlaceGraph(Blueprint, TEXT("Callers"));
+		FBlueprintEditorUtils::AddUbergraphPage(Blueprint, Graph);
+		const auto Add = [Graph](UEdGraphNode* Node)
+		{
+			Graph->AddNode(Node, false, false);
+			Node->CreateNewGuid();
+			Node->AllocateDefaultPins();
+			return Node;
+		};
+		const auto AddEvent = [&](const TCHAR* Name)
+		{
+			UK2Node_CustomEvent* Event = NewObject<UK2Node_CustomEvent>(Graph);
+			Event->CustomFunctionName = Name;
+			return Add(Event);
+		};
+		const auto AddCall = [&](const UClass* Class, const TCHAR* Name)
+		{
+			UK2Node_CallFunction* Call = NewObject<UK2Node_CallFunction>(Graph);
+			Call->SetFromFunction(Class->FindFunctionByName(Name));
+			return Add(Call);
+		};
+		UEdGraphNode* Events[] = { AddEvent(TEXT("FirstEntry")), AddEvent(TEXT("SecondEntry")) };
+		UEdGraphNode* Print = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		UEdGraphNode* Next = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		UEdGraphNode* Alone = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		UEdGraphNode* Pure = AddCall(UKismetSystemLibrary::StaticClass(), TEXT("GetEngineVersion"));
+		const FName Then = UEdGraphSchema_K2::PN_Then, Execute = UEdGraphSchema_K2::PN_Execute;
+		Events[0]->FindPinChecked(Then)->MakeLinkTo(Print->FindPinChecked(Execute));
+		Events[1]->FindPinChecked(Then)->MakeLinkTo(Next->FindPinChecked(Execute));
+		Print->FindPinChecked(Then)->MakeLinkTo(Next->FindPinChecked(Execute));
+		Next->FindPinChecked(Then)->MakeLinkTo(Next->FindPinChecked(Execute));
+		Pure->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Next->FindPinChecked(TEXT("InString")));
+		TArray<FString> Ids = { TurboMCPNodeId::MakeForNode(Events[0], true), TurboMCPNodeId::MakeForNode(Events[1], true) };
+		Ids.Sort();
+		const FString Both = FString::Join(Ids, TEXT(", "));
+		FTurboMCPBlueprintRead::FRequest CallerRequest;
+		CallerRequest.Detail = FTurboMCPBlueprintRead::EDetail::Signatures;
+		CallerRequest.GraphFilter = { TEXT("Callers") };
+		const FString Relations = FTurboMCPBlueprintRead::Read(Blueprint, CallerRequest).Text;
+		const auto Expect = [&](const UEdGraphNode* Node, const FString& Entries)
+		{
+			TestTrue(TEXT("The caller has the entries ") + Entries + TEXT(": ") + Relations,
+				Relations.Contains(FString::Printf(TEXT("node=%s entry=%s"), *TurboMCPNodeId::MakeForNode(Node, true), *Entries)));
+		};
+		Expect(Print, TurboMCPNodeId::MakeForNode(Events[0], true));
+		Expect(Next, Both);
+		Expect(Pure, Both);
+		Expect(Alone, TEXT("no static entry path found"));
+	}
 
 	FTurboMCPBlueprintJson::FRequest JsonRequest;
 	JsonRequest.BudgetChars = 10;

@@ -11,6 +11,7 @@
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPNameLength.h"
 
 #include "Containers/UnrealString.h"
 #include "Editor/UnrealEd/Public/Editor.h"
@@ -69,7 +70,8 @@ namespace
 			return false;
 		}
 		Name.RemoveFromEnd(TEXT(" and others"));
-		return FindFirstObject<UClass>(*(TEXT("MaterialExpression") + Name), EFindFirstObjectOptions::NativeFirst) != nullptr;
+		// The lookup adds a name to the engine name table, and the text of an author can be long.
+		return TurboMCPNameLength::Fits(Name) && FindFirstObject<UClass>(*(TEXT("MaterialExpression") + Name), EFindFirstObjectOptions::NativeFirst) != nullptr;
 	}
 
 	/** The boxes that stay in place while their expressions move, for the preview and the answer. */

@@ -1181,7 +1181,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
      * Plan a layout for one graph without committing graph changes. Measures native node geometry.
      * Within safety limits, structural quality takes priority over total wire length. Unsupported graphs or unavailable measured
      * geometry are refused rather than estimated. The edit recomputes its plan against current state.
-     * Tidy may duplicate variable getters near their consumers; it does not create local variables.
+     * Tidy may copy a shared local variable getter, Self node or function input near each consumer. It never copies a member variable getter and does not create local variables.
      * Inspect the preview and resulting capture: numeric layout scores do not prove human readability.
      *
 	 * NodeIds accepts "@unboxed": alone selects all unboxed nodes; with node IDs filters that selection to unboxed nodes. Boxed nodes and comments stay fixed.
@@ -2226,7 +2226,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	/**
      * Recompute and apply a layout using the same options as PreviewTurboMCPGraphTidy.
      * A previous preview is not a reservation: the current graph is checked again before editing.
-     * Reports measured results and may duplicate variable getters. Rows/scoped layouts preserve comment corners; whole-graph blocks mode refits comments around their original members.
+     * Reports measured results and may copy a shared local variable getter, Self node or function input near each consumer; it never copies a member variable getter. Rows/scoped layouts preserve comment corners; whole-graph blocks mode refits comments around their original members.
      * Within safety limits, structural quality takes priority over total wire length. Force permits a non-improving score,
      * but does not bypass scope, collision or fixed-boundary wire-growth limits. Changes are undoable and are not compiled or saved.
      * Scoped groups are placed near their fixed connections. Boundary growth is checked before and after editing.

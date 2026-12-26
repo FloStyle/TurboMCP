@@ -708,8 +708,13 @@ TArray<FString> FTurboMCPNodeType::AvailableTypeIds(UBlueprint* InBlueprint, UEd
 	return Out;
 }
 
+struct FTurboMCPNodeType::FActions
+{
+	TArray<FEntry> Entries;
+};
+
 UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGraph* InGraph,
-	const FString& InTypeId, FString& OutNote)
+	const FString& InTypeId, FString& OutNote, TSharedPtr<FActions>* InOutActions)
 {
 	OutNote.Empty();
 
@@ -726,8 +731,14 @@ UEdGraphNode* FTurboMCPNodeType::BuildProbeNode(UBlueprint* InBlueprint, UEdGrap
 
 	// Lookup, check and writers all consume the SAME filtered action list. Keeping the lookup in
 	// `CollectEntries` prevents a type ID from being offered by one tool and rejected by another.
-	TArray<FEntry> Entries;
-	CollectEntries(InBlueprint, InGraph, Entries);
+	TSharedPtr<FActions> Actions = InOutActions ? *InOutActions : nullptr;
+	if (!Actions)
+	{
+		Actions = MakeShared<FActions>();
+		CollectEntries(InBlueprint, InGraph, Actions->Entries);
+		if (InOutActions) { *InOutActions = Actions; }
+	}
+	const TArray<FEntry>& Entries = Actions->Entries;
 	const FEntry* Selected = SelectEntry(Entries, InTypeId, OutNote);
 	if (Selected != nullptr)
 	{
@@ -1245,9 +1256,12 @@ bool FTurboMCPNodePins::Plan(const FString& InAsset, const FString& InGraphName,
 	// The id is matched the way the engine matches it, EXACTLY, because this tool has to build
 	// the node. A near miss here would build a different node than the caller asked for, which
 	// is worse than a refusal, so a miss is reported with the closest real ids instead.
+	// The search words of an entry do not contain its owner path.
+	FString SearchId, OwnerPath;
+	SplitOwner(OutPlan.TypeId, SearchId, OwnerPath);
 	FTurboMCPNodeType::FPlan TypePlan;
 	FString TypeError;
-	if (!FTurboMCPNodeType::Plan(OutPlan.Asset, OutPlan.GraphName, OutPlan.TypeId, TEXT("10"),
+	if (!FTurboMCPNodeType::Plan(OutPlan.Asset, OutPlan.GraphName, SearchId, TEXT("10"),
 			TypePlan, TypeError))
 	{
 		OutError = TypeError;
@@ -1439,9 +1453,6 @@ bool FTurboMCPNodePins::Plan(const FString& InAsset, const FString& InGraphName,
 		return A.Position < B.Position;
 	});
 
-	// THE REAL GRAPH IS CHECKED, not assumed. The probe went into a throwaway graph, and this
-	// is the read-back that proves the real one is untouched (`P3`). It is reported through the
-	// count rather than asserted in a comment.
 	return true;
 }
 
