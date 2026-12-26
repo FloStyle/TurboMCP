@@ -114,6 +114,12 @@ try { $answer="$("""+body+r""")" } catch { $answer='threw: '+$_.Exception.Messag
         result=self.ownership(foreign,'Stop-TurboMCPOwnedEditor -ProjectPath $mine -EnginePath $engine')
         self.assertEqual((result['answer'],result['stopped'],result['removed']),('False',[],0))
 
+    def test_relative_project_path_is_not_an_owner(self):
+        # The folder of the caller must not complete the path.
+        body="[Environment]::CurrentDirectory='C:\\'; (Test-TurboMCPOwnsProcess -ProcessId 45 -Project 'C:\\Mine\\T.uproject' -CommandLine 'UnrealEditor.exe \"Mine\\T.uproject\"' -ExecutablePath 'x').Owned"
+        self.assertEqual(self.ownership('',body)['answer'],'False')
+        self.assertEqual(self.ownership('',body.replace('\"Mine','\"C:\\Mine'))['answer'],'True')
+
     def test_editor_id_is_owned_and_never_the_newest(self):
         body='Get-TurboMCPSingleOwnedEditorId -Project $mine -Engine $engine'
         mine="Editor 41 'C:\\Mine\\T.uproject'"
