@@ -24,6 +24,7 @@
 #include "K2Node_SwitchInteger.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -36,6 +37,7 @@
 #include "TurboMCPGraphStructure.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPNodeId.h"
+#include "UObject/Interface.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
 
@@ -45,18 +47,26 @@ namespace
 	const FName ElsePin = UEdGraphSchema_K2::PN_Else;
 	const FName ExecPin = UEdGraphSchema_K2::PN_Execute;
 
-	/** One transient Blueprint with a function graph and the integer variables A, B and Next. */
+	/** One transient Blueprint with a function graph and the integer variables A, B and Next. A macro library gets a macro graph only. */
 	struct FCollapseFixture
 	{
-		explicit FCollapseFixture(FAutomationTestBase& InTest, UClass* InParent = AActor::StaticClass()) : Test(InTest)
+		explicit FCollapseFixture(FAutomationTestBase& InTest, UClass* InParent = AActor::StaticClass(), EBlueprintType InType = BPTYPE_Normal) : Test(InTest)
 		{
 			Package = CreatePackage(*(TEXT("/Game/Tests/CollapseSafety_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 			Blueprint = FKismetEditorUtilities::CreateBlueprint(InParent, Package, TEXT("BP_CollapseSafety"),
-				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+				InType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			if (InType == BPTYPE_MacroLibrary)
+			{
+				GraphName = TEXT("Shared");
+				Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, *GraphName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+				FBlueprintEditorUtils::AddMacroGraph(Blueprint, Graph, true, nullptr);
+				return;
+			}
 			FEdGraphPinType Integer;
 			Integer.PinCategory = UEdGraphSchema_K2::PC_Int;
 			for (const FName Name : {FName(TEXT("A")), FName(TEXT("B")), FName(TEXT("Next"))})
 			{
+				if (InType != BPTYPE_Normal) break;
 				FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, Integer, TEXT("0"));
 			}
 			AddFunction(TEXT("Flow"));
@@ -296,7 +306,7 @@ bool FTurboMCPCollapseCycleTest::RunTest(const FString&)
 	}
 	F.Link(Nodes[2], UEdGraphSchema_K2::PN_ReturnValue, F.Result, TEXT("Out"));
 	F.Link(F.Entry, ThenPin, F.Result, ExecPin);
-	F.TestRefused(TEXT("The middle node of a chain is not selected"), {Nodes[0], Nodes[2]}, FCollapseFixture::Ids({Nodes[1]})[0]);
+	F.TestRefused(TEXT("The middle node of a chain is not selected"), {Nodes[0], Nodes[2]}, FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection at pin 'A'"), *FCollapseFixture::Ids({Nodes[1]})[0]));
 	TestTrue(TEXT("The full chain is accepted"), F.Preview({Nodes[0], Nodes[1], Nodes[2]}).StartsWith(TEXT("would change")));
 	TestTrue(TEXT("Two adjacent nodes are accepted"), F.Preview({Nodes[1], Nodes[2]}).StartsWith(TEXT("would change")));
 	{
@@ -311,6 +321,117 @@ bool FTurboMCPCollapseCycleTest::RunTest(const FString&)
 		F.Link(SetA, TEXT("Output_Get"), Add, TEXT("A"));
 		F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, SetB, TEXT("B"));
 		F.TestRefused(TEXT("A pure node between two execution nodes"), {SetA, SetB}, FCollapseFixture::Ids({Add})[0]);
+	}
+	UTurboMCPEditToolset::EditTurboMCPFunctionAdd(F.Blueprint->GetPathName(), TEXT("Convert"), TEXT("In:int"), TEXT("Out:int"));
+	const auto Convert = [&F] { return F.Add<UK2Node_CallFunction>([](UK2Node_CallFunction& New) { New.FunctionReference.SetSelfMember(TEXT("Convert")); }); };
+	{
+		// The compiler refuses a data cycle through an execution node too.
+		F.AddFunction(TEXT("Feedback"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_CallFunction* Call = Convert();
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, Call, ExecPin);
+		F.Link(GetA, TEXT("A"), Call, TEXT("In"));
+		F.Link(Call, TEXT("Out"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("An execution node between two selected nodes"), {GetA, SetB}, FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection at pin 'In'"), *FCollapseFixture::Ids({Call})[0]));
+	}
+	{
+		// The compiler reads the output of a Set node with a separate Get node, so this is not a cycle.
+		F.AddFunction(TEXT("Variable"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("5"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, Next, ExecPin);
+		F.Link(Next, TEXT("Output_Get"), SetB, TEXT("B"));
+		F.Link(GetA, TEXT("A"), Next, TEXT("Next"));
+		const FString Before = F.Run();
+		const FString Edit = F.Edit({GetA, SetB});
+		TestTrue(TEXT("A variable between two selected nodes is accepted: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+		TestEqual(TEXT("The result stays the same"), F.Run(), Before);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseEarlyReadTest, "TurboMCP.Workflow.CollapseEarlyRead", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseEarlyReadTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	const auto Accepted = [&](const TCHAR* InWhat, std::initializer_list<UEdGraphNode*> InNodes)
+	{
+		const FString Preview = F.Preview(InNodes);
+		TestTrue(FString(InWhat) + TEXT(" is accepted: ") + Preview, Preview.StartsWith(TEXT("would change")));
+	};
+	const auto Reader = [](UEdGraphNode* InNode) { return FString::Printf(TEXT("Pin 'B' of node '%s' gets its value from"), *FCollapseFixture::Ids({InNode})[0]); };
+	{
+		F.AddFunction(TEXT("Direct"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("The reader is before the selection"), {GetA, SetA}, Reader(SetB));
+		// A collapse that is accepted by mistake moves the nodes, and a link to a moved node damages the graph.
+		if (HasAnyErrors()) return false;
+		Accepted(TEXT("The selection without the value"), {SetA});
+		Accepted(TEXT("The selection with its reader"), {GetA, SetB, SetA});
+
+		UK2Node_CallFunction* Add = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		F.Link(GetA, TEXT("A"), Add, TEXT("A"));
+		F.Link(Add, UEdGraphSchema_K2::PN_ReturnValue, SetB, TEXT("B"));
+		F.TestRefused(TEXT("The reader is behind a pure node"), {GetA, SetA}, Reader(SetB));
+		F.Link(SetA, TEXT("Output_Get"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("The output of a Set node reads the variable"), {SetA}, Reader(SetB));
+	}
+	{
+		F.AddFunction(TEXT("Order"));
+		UK2Node_ExecutionSequence* Sequence = F.Add<UK2Node_ExecutionSequence>();
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, Sequence, ExecPin);
+		F.Link(SetA, ThenPin, Next, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		F.Link(Sequence, TEXT("then_0"), SetB, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetA, ExecPin);
+		F.TestRefused(TEXT("The reader is on an earlier output of a Sequence"), {GetA, SetA}, Reader(SetB));
+		if (HasAnyErrors()) return false;
+		Sequence->FindPinChecked(TEXT("then_0"))->BreakAllPinLinks();
+		Sequence->FindPinChecked(TEXT("then_1"))->BreakAllPinLinks();
+		F.Link(Sequence, TEXT("then_0"), SetA, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetB, ExecPin);
+		Accepted(TEXT("A reader on a later output of a Sequence"), {GetA, SetA});
+	}
+	{
+		// The reader leads back to the selection, but it executes only after the call.
+		F.AddFunction(TEXT("Back"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		F.Link(F.Entry, ThenPin, SetA, ExecPin);
+		F.Link(SetA, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, SetA, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		Accepted(TEXT("A reader after the selection in a loop"), {GetA, SetA});
+	}
+	{
+		// The output of a call is a stored value, so the reader gets the value of the last execution before and after.
+		F.AddFunction(TEXT("Stored"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_CallFunction* Flow = F.Add<UK2Node_CallFunction>([](UK2Node_CallFunction& New) { New.FunctionReference.SetSelfMember(TEXT("Flow")); });
+		UK2Node_VariableSet* Next = F.Set(TEXT("Next"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, SetB, ExecPin);
+		F.Link(SetB, ThenPin, Flow, ExecPin);
+		F.Link(Flow, ThenPin, Next, ExecPin);
+		F.Link(Flow, TEXT("Out"), SetB, TEXT("B"));
+		Accepted(TEXT("A stored value with an earlier reader"), {Flow});
 	}
 	return true;
 }
@@ -360,6 +481,50 @@ bool FTurboMCPCollapseNodesTest::RunTest(const FString&)
 		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
 		First->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Second->FindPinChecked(TEXT("A")));
 		F.TestRefused(TEXT("Animation graph"), {First}, TEXT("Graph 'Poses' is not an event graph"));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseBlueprintTypesTest, "TurboMCP.Workflow.CollapseBlueprintTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseBlueprintTypesTest::RunTest(const FString&)
+{
+	const struct { EBlueprintType Type; UClass* Parent; const TCHAR* Refusal; } Cases[] = {
+		{BPTYPE_MacroLibrary, ACharacter::StaticClass(), TEXT("is a macro library")},
+		{BPTYPE_Interface, UInterface::StaticClass(), TEXT("is a Blueprint interface")},
+		{BPTYPE_FunctionLibrary, UBlueprintFunctionLibrary::StaticClass(), nullptr},
+		{BPTYPE_Const, AActor::StaticClass(), nullptr}};
+	for (const auto& Case : Cases)
+	{
+		FCollapseFixture F(*this, Case.Parent, Case.Type);
+		const FString Asset = F.Blueprint->GetPathName();
+		UK2Node_CallFunction* First = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		F.Link(First, UEdGraphSchema_K2::PN_ReturnValue, Second, TEXT("A"));
+		if (Case.Refusal)
+		{
+			F.TestRefused(Case.Refusal, {First}, Case.Refusal);
+		}
+		else
+		{
+			F.Link(Second, UEdGraphSchema_K2::PN_ReturnValue, F.Result, TEXT("Out"));
+			F.Link(F.Entry, ThenPin, F.Result, ExecPin);
+			const FString Edit = F.Edit({First});
+			TestTrue(TEXT("Collapse: ") + Edit, Edit.StartsWith(TEXT("changed:")));
+			FKismetEditorUtilities::CompileBlueprint(F.Blueprint);
+			TestTrue(FString::Printf(TEXT("Blueprint type %d compiles after the collapse"), static_cast<int32>(Case.Type)), F.Blueprint->Status == BS_UpToDate);
+		}
+		if (Case.Type != BPTYPE_MacroLibrary) continue;
+
+		// The other tools that make a function graph have the same limit.
+		F.Package->SetDirtyFlag(false);
+		const FString Function = UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Asset, TEXT("Compute"), TEXT(""), TEXT(""));
+		TestTrue(TEXT("FunctionAdd refuses: ") + Function, Function.StartsWith(TEXT("unchanged:")) && Function.Contains(Case.Refusal));
+		for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPOverrideAdd(Asset, TEXT("CanJumpInternal")),
+			UTurboMCPEditToolset::EditTurboMCPOverrideAdd(Asset, TEXT("CanJumpInternal"))})
+		{
+			TestTrue(TEXT("OverrideAdd refuses: ") + Answer, Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("does not support overrides")));
+		}
+		TestTrue(TEXT("The macro library has no function"), F.Blueprint->FunctionGraphs.IsEmpty() && !F.Package->IsDirty());
 	}
 	return true;
 }
@@ -532,6 +697,50 @@ bool FTurboMCPCollapseThreadSafeTest::RunTest(const FString&)
 	TestTrue(TEXT("The new function is thread-safe"), GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(F.Blueprint->FunctionGraphs.Last()));
 	FKismetEditorUtilities::CompileBlueprint(F.Blueprint);
 	TestTrue(TEXT("The Blueprint compiles"), F.Blueprint->Status == BS_UpToDate);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseConstTest, "TurboMCP.Workflow.CollapseConst", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseConstTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	const auto CheckConst = [&](const TCHAR* InWhat, const bool bInEnforced, UEdGraphNode* InSelected)
+	{
+		const FString Edit = F.Edit({InSelected});
+		TestTrue(FString(InWhat) + TEXT(": ") + Edit, Edit.StartsWith(TEXT("changed:")));
+		bool bEnforced = !bInEnforced;
+		TestTrue(FString(InWhat) + TEXT(": the new function is const"), GetDefault<UEdGraphSchema_K2>()->IsConstFunctionGraph(F.Blueprint->FunctionGraphs.Last(), &bEnforced));
+		TestEqual(FString(InWhat) + TEXT(": the strict check is the same"), bEnforced, bInEnforced);
+		FKismetEditorUtilities::CompileBlueprint(F.Blueprint);
+		TestTrue(FString(InWhat) + TEXT(": the Blueprint compiles without a message"), F.Blueprint->Status == BS_UpToDate);
+	};
+	for (const bool bEnforced : {true, false})
+	{
+		F.AddFunction(bEnforced ? TEXT("Strict") : TEXT("Relaxed"));
+		F.Entry->AddExtraFlags(FUNC_Const);
+		F.Entry->bEnforceConstCorrectness = bEnforced;
+		UK2Node_CallFunction* Print = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("PrintString"));
+		F.Link(F.Entry, ThenPin, Print, ExecPin);
+		F.Link(Print, ThenPin, F.Result, ExecPin);
+		CheckConst(*F.GraphName, bEnforced, Print);
+	}
+	{
+		// The entry node with the flags is in the function graph, not in its collapsed graph.
+		F.AddFunction(TEXT("Outer"));
+		F.Entry->AddExtraFlags(FUNC_Const);
+		F.Link(F.Entry, ThenPin, F.Result, ExecPin);
+		UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(F.Graph, NAME_None, RF_Transactional);
+		F.Graph->AddNode(Collapsed, false, false);
+		Collapsed->CreateNewGuid();
+		Collapsed->PostPlacedNewNode();
+		Collapsed->AllocateDefaultPins();
+		F.Graph = Collapsed->BoundGraph;
+		F.GraphName = F.Graph->GetName();
+		UK2Node_CallFunction* First = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		UK2Node_CallFunction* Second = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"));
+		F.Link(First, UEdGraphSchema_K2::PN_ReturnValue, Second, TEXT("A"));
+		CheckConst(TEXT("Collapsed graph"), true, First);
+	}
 	return true;
 }
 #endif

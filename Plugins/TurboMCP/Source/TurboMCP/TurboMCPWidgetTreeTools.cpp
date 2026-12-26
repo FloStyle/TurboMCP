@@ -15,6 +15,7 @@
 
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPRollback.h"
 #include "Editor.h"
 #include "WidgetBlueprint.h"
@@ -521,7 +522,7 @@ bool ResolveWidgetFieldPath(UObject* Object, const FString& Requested, FWidgetFi
     void* Container = Object;
     for (int32 Index = 0; Index < Parts.Num(); ++Index)
     {
-        FProperty* Field = FindFProperty<FProperty>(Type, FName(*Parts[Index]));
+        FProperty* Field = FindFProperty<FProperty>(Type, *Parts[Index]);
         if (!IsSafeWidgetField(Field) || Field->GetName() != Parts[Index]) return false;
         if (!Result.Root) Result.Root = Field;
         Result.Leaf = Field;
@@ -586,6 +587,7 @@ FString ValidateWidgetReference(const FObjectProperty* Property, const FString& 
     if (Path == TEXT("None"))
         // The NoClear specifier sets the flag. Some engine properties have the metadata only.
         return Property->HasAnyPropertyFlags(CPF_NoClear) || Property->HasMetaData(TEXT("NoClear")) ? TEXT("This reference cannot be cleared.") : FString();
+    if (!TurboMCPNameLength::Fits(Path)) return TEXT("The reference path is too long: ") + TurboMCPNameLength::Limit() + TEXT(".");
     if (!FPackageName::IsValidObjectPath(Path) || Path.Contains(TEXT(":")) ||
         !Path.StartsWith(TEXT("/"))) return TEXT("Use an exact Unreal object or generated-class path, or None.");
     if (!Path.StartsWith(TEXT("/Script/")))

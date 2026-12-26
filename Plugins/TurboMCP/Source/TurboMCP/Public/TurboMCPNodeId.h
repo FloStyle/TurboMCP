@@ -169,6 +169,7 @@ namespace TurboMCPNodeId
 	 * Format is `<category>|<title>` with every whitespace character removed from
 	 * both, for example `Development|PrintString` or `Math|Float|sin(degrees)`.
 	 * A custom event is special-cased to `AddEvent|Custom|<title>`.
+	 * A cast gets `@<owner path>` only while another loaded class has a cast with the same ID.
 	 *
 	 * This is deliberately the same rule the engine's own Blueprint toolset uses
 	 * in `EditorToolset/Content/Python/editor_toolset/toolsets/blueprint.py`,

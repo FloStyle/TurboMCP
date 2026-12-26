@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
+#include "TurboMCPNameLength.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Animation/WidgetAnimation.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -519,6 +520,9 @@ bool FTurboMCPWidgetTreeEditLetterCaseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The name keeps its letter case"), Typeface().Equals(TEXT("Regular"), ESearchCase::CaseSensitive));
 	const FString Same = Set(TEXT("Regular"));
 	TestTrue(TEXT("The same value is unchanged: ") + Same, Same.StartsWith(TEXT("unchanged:")) && !Same.Contains(TEXT("letter case")));
+	// An FName stops the editor when its text is longer than the engine limit.
+	const FString Long = Set(*FString::ChrN(TurboMCPNameLength::MaxLength + 1, TEXT('a')));
+	TestTrue(TEXT("A name that is too long is refused: ") + Long.Left(200), Long.Contains(TurboMCPNameLength::Limit()) && Typeface() == TEXT("Regular"));
 
 	// The undo record holds the characters of a string, so a new letter case of a string is a change.
 	Fixture.Place<UComboBoxString>(TEXT("Choice"), true);
