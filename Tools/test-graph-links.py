@@ -19,6 +19,7 @@ NAMES = (
     "TurboMCP.GraphLiterals.TextRoundtrip",
     "TurboMCP.GraphLiterals.TextLimit",
     "TurboMCP.GraphLiterals.StructValues",
+    "TurboMCP.GraphLiterals.RedirectedNames",
     "TurboMCP.GraphLiterals.FailedEdit",
     "TurboMCP.GraphLinks.AppendOnSplitMacro",
     "TurboMCP.GraphLinks.SelectIndex",

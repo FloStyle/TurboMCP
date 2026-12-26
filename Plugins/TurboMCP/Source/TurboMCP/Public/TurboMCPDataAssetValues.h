@@ -29,11 +29,12 @@ private:
     void* Data;
 };
 
-/** Property text that gives an equal value when ImportValue reads it over another value, with the same PortFlags.
- * It names each struct member, also a zero, because the import keeps a member without a name. An array element or a
- * map value omits a struct default, and an unbound delegate has no text. Numbers have the precision of the engine text.
+/** Property text. ImportValue with the same PortFlags reads it over another value and gives a value that SameValue accepts.
+ * Not exact: a number has the precision of the engine text, and an unbound delegate, a transient and a deprecated member have no text.
+ * An array element or a map value can omit a member that is equal to its struct default. Other structs name each member, also a zero.
  */
 FString ExportValue(const FProperty* Property, const void* Value, UObject* Owner, int32 PortFlags = 0);
+FString ExportValue(const UScriptStruct* Struct, const void* Value, UObject* Owner, int32 PortFlags = 0);
 
 /** ImportValue for a scalar or a value struct only. Object references use ResolveReference instead.
  * Refusal may alter temporary storage, but never touches live property memory.

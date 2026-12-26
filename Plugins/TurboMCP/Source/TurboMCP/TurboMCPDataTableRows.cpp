@@ -174,16 +174,10 @@ namespace
 		return TurboMCPDataAssetValues::ExportValue(Property, Value, nullptr, CopyFlags);
 	}
 
-	/**
-	 * The engine's text for the whole row. The row is also its own default, as in the copy command of the
-	 * data table editor. A null default makes the engine omit each field that is equal to zero.
-	 * The text is evidence for a report and for a comparison. It rounds numbers, so no row value comes from it.
-	 */
+	/** The text of the whole row, for a report and for a comparison. It rounds numbers, so no row value comes from it. */
 	FString WholeRowText(const UScriptStruct* Struct, const uint8* Row, UObject* Owner)
 	{
-		FString Text;
-		Struct->ExportText(Text, Row, Row, Owner, CopyFlags, nullptr);
-		return Text;
+		return TurboMCPDataAssetValues::ExportValue(Struct, Row, Owner, CopyFlags);
 	}
 
 	/** True when both rows are equal. The text comparison finds a change of letter case, which the engine comparison ignores. */

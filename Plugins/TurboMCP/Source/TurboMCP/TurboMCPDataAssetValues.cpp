@@ -104,10 +104,7 @@ bool IsFinite(const FProperty* Property, const void* Value)
 /** True when the export text of both values is equal, with letter case. FString and FName compare without case. */
 bool SameText(const FProperty* Property, const void* A, const void* B)
 {
-    FString TextA, TextB;
-    Property->ExportTextItem_Direct(TextA, A, nullptr, nullptr, PPF_None);
-    Property->ExportTextItem_Direct(TextB, B, nullptr, nullptr, PPF_None);
-    return TextA.Equals(TextB, ESearchCase::CaseSensitive);
+    return ExportValue(Property, A, nullptr).Equals(ExportValue(Property, B, nullptr), ESearchCase::CaseSensitive);
 }
 
 /** True when both texts have a key and differ only in this key or in the package ID of the namespace. */
@@ -495,8 +492,17 @@ private:
             FValue Scratch(Property);
             FImportMessages Ignored;
             const TCHAR* Cursor = *Text;
-            if (!Struct->GetCppStructOps()->ImportTextItem(Cursor, Scratch.Get(), PortFlags, Owner, &Ignored)
-                || Struct->GetFName() == TEXT("GameplayTag") || Struct->GetFName() == TEXT("GameplayTagContainer"))
+            const bool bRead = Struct->GetCppStructOps()->ImportTextItem(Cursor, Scratch.Get(), PortFlags, Owner, &Ignored);
+            if (bRead && Struct->GetFName() == TEXT("GameplayTag"))
+            {
+                // A tag redirect of the project gives another name than the text. A redirect to no tag loses the value.
+                const FValue NoTag(Property);
+                const int32 ProblemsBefore = Problems.Num();
+                Fields(Struct, Text, Path, PortFlags, Property->Identical(Scratch.Get(), NoTag.Get(), PPF_None) ? Imported : nullptr, Depth);
+                if (Problems.Num() == ProblemsBefore) Leaf(Property, Text, Path, PortFlags, Imported);
+                return;
+            }
+            if (!bRead || Struct->GetFName() == TEXT("GameplayTagContainer"))
             {
                 Fields(Struct, Text, Path, PortFlags, Imported, Depth);
                 return;
@@ -728,61 +734,112 @@ bool IsUnboundDelegate(const FProperty* Property, const void* Value)
     return !Delegates || !Delegates->IsBound();
 }
 
+using FVisitedStructs = TSet<TPair<const UScriptStruct*, bool>>;
+bool NeedsOwnExport(const UScriptStruct* Struct, bool bElement, FVisitedStructs& Visited);
+
 /**
  * True when the engine text is not complete, also with the value as its own default. A struct in a set or in a map key
  * has no default there, and an unbound delegate has no text that its importer reads.
+ * bElement is true for a part of an element. There the engine omits a member that is equal to the struct default.
  */
-bool NeedsOwnExport(const FProperty* Property, TSet<const UScriptStruct*>& Visited)
+bool NeedsOwnExport(const FProperty* Property, bool bElement, FVisitedStructs& Visited)
 {
     const auto IsOpenStruct = [](const FProperty* Element)
     {
         const auto* Struct = CastField<FStructProperty>(Element);
         return Struct && !(Struct->Struct->StructFlags & STRUCT_Atomic);
     };
-    if (const auto* Array = CastField<FArrayProperty>(Property)) return NeedsOwnExport(Array->Inner, Visited);
-    if (const auto* Set = CastField<FSetProperty>(Property)) return IsOpenStruct(Set->ElementProp);
-    if (const auto* Map = CastField<FMapProperty>(Property)) return IsOpenStruct(Map->KeyProp) || NeedsOwnExport(Map->ValueProp, Visited);
+    // The engine compares a string without letter case, and a text without its key.
+    if (bElement && (IsString(Property) || Property->IsA<FTextProperty>())) return true;
+    if (const auto* Array = CastField<FArrayProperty>(Property)) return NeedsOwnExport(Array->Inner, true, Visited);
+    if (const auto* Set = CastField<FSetProperty>(Property)) return IsOpenStruct(Set->ElementProp) || NeedsOwnExport(Set->ElementProp, true, Visited);
+    if (const auto* Map = CastField<FMapProperty>(Property))
+        return IsOpenStruct(Map->KeyProp) || NeedsOwnExport(Map->KeyProp, true, Visited) || NeedsOwnExport(Map->ValueProp, true, Visited);
+    if (const auto* Optional = CastField<FOptionalProperty>(Property)) return NeedsOwnExport(Optional->GetValueProperty(), bElement, Visited);
     const auto* Struct = CastField<FStructProperty>(Property);
-    if (!Struct || (Struct->Struct->StructFlags & STRUCT_ExportTextItemNative)) return false;
+    return Struct && NeedsOwnExport(Struct->Struct, bElement, Visited);
+}
+
+bool NeedsOwnExport(const UScriptStruct* Struct, bool bElement, FVisitedStructs& Visited)
+{
+    // The type of an instanced struct is in its value.
+    if (Struct == TBaseStructure<FInstancedStruct>::Get()) return true;
+    if (Struct->StructFlags & STRUCT_ExportTextItemNative) return false;
+    // The engine exports each member of an atomic struct.
+    bElement &= !(Struct->StructFlags & STRUCT_Atomic);
     // A struct can hold a map of itself.
     bool bVisited = false;
-    Visited.Add(Struct->Struct, &bVisited);
+    Visited.Add({Struct, bElement}, &bVisited);
     if (bVisited) return false;
-    for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
-        if (IsDelegate(*It) || NeedsOwnExport(*It, Visited)) return true;
+    for (TFieldIterator<FProperty> It(Struct); It; ++It)
+        if (IsDelegate(*It) || NeedsOwnExport(*It, bElement, Visited)) return true;
     return false;
+}
+
+void AppendValue(FString& Out, const FProperty* Property, const void* Value, UObject* Owner, int32 PortFlags);
+
+void AppendStruct(FString& Out, const UScriptStruct* Struct, const void* Value, UObject* Owner, int32 PortFlags)
+{
+    const auto* Instanced = Struct == TBaseStructure<FInstancedStruct>::Get() ? static_cast<const FInstancedStruct*>(Value) : nullptr;
+    if (Instanced && Instanced->IsValid())
+    {
+        Out += Instanced->GetScriptStruct()->GetPathName();
+        AppendStruct(Out, Instanced->GetScriptStruct(), Instanced->GetMemory(), Owner, PortFlags);
+        return;
+    }
+    FVisitedStructs Visited;
+    if (Instanced || !NeedsOwnExport(Struct, false, Visited))
+    {
+        // The value is also its own default, so the engine exports each member. A null default omits each zero.
+        Struct->ExportText(Out, Value, Value, Owner, PortFlags, nullptr);
+        return;
+    }
+    PortFlags |= PPF_Delimited;
+    int32 Count = 0;
+    for (TFieldIterator<FProperty> It(Struct); It; ++It)
+    {
+        if (!It->ShouldPort(PortFlags)) continue;
+        for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+        {
+            const void* Member = It->ContainerPtrToValuePtr<void>(Value, Index);
+            if (IsUnboundDelegate(*It, Member)) continue;
+            Out += Count++ == 0 ? TEXT("(") : TEXT(",");
+            Out += It->GetName();
+            if (It->ArrayDim > 1) Out.Appendf(TEXT("[%d]"), Index);
+            Out += TEXT("=");
+            AppendValue(Out, *It, Member, Owner, PortFlags);
+        }
+    }
+    Out += Count == 0 ? TEXT("()") : TEXT(")");
 }
 
 void AppendValue(FString& Out, const FProperty* Property, const void* Value, UObject* Owner, int32 PortFlags)
 {
-    TSet<const UScriptStruct*> Visited;
-    if (!NeedsOwnExport(Property, Visited))
+    if (const auto* Struct = CastField<FStructProperty>(Property))
     {
-        // The value is also its own default, so the engine exports each member. A null default omits each zero.
+        AppendStruct(Out, Struct->Struct, Value, Owner, PortFlags);
+        return;
+    }
+    if (const auto* Optional = CastField<FOptionalProperty>(Property))
+    {
+        const void* Present = Optional->GetValuePointerForReadIfSet(Value);
+        FString Text;
+        if (Present) AppendValue(Text, Optional->GetValueProperty(), Present, Owner, PortFlags);
+        // The engine reads () as no value, and this word as a value without a text, for example an empty array.
+        if (Present && Text.IsEmpty()) Out += TEXT("__INIT__");
+        else Out += TEXT("(") + Text + TEXT(")");
+        return;
+    }
+    FVisitedStructs Visited;
+    if (!NeedsOwnExport(Property, false, Visited))
+    {
         Property->ExportTextItem_Direct(Out, Value, Value, Owner, PortFlags);
         return;
     }
     PortFlags |= PPF_Delimited;
     int32 Count = 0;
     const auto Next = [&Out, &Count] { Out += Count++ == 0 ? TEXT("(") : TEXT(","); };
-    if (const auto* Struct = CastField<FStructProperty>(Property))
-    {
-        for (TFieldIterator<FProperty> It(Struct->Struct); It; ++It)
-        {
-            if (!It->ShouldPort(PortFlags)) continue;
-            for (int32 Index = 0; Index < It->ArrayDim; ++Index)
-            {
-                const void* Member = It->ContainerPtrToValuePtr<void>(Value, Index);
-                if (IsUnboundDelegate(*It, Member)) continue;
-                Next();
-                Out += It->GetName();
-                if (It->ArrayDim > 1) Out.Appendf(TEXT("[%d]"), Index);
-                Out += TEXT("=");
-                AppendValue(Out, *It, Member, Owner, PortFlags);
-            }
-        }
-    }
-    else if (const auto* Array = CastField<FArrayProperty>(Property))
+    if (const auto* Array = CastField<FArrayProperty>(Property))
     {
         FScriptArrayHelper Elements(Array, Value);
         for (int32 Index = 0; Index < Elements.Num(); ++Index)
@@ -823,6 +880,13 @@ FString ExportValue(const FProperty* Property, const void* Value, UObject* Owner
 {
     FString Text;
     AppendValue(Text, Property, Value, Owner, PortFlags);
+    return Text;
+}
+
+FString ExportValue(const UScriptStruct* Struct, const void* Value, UObject* Owner, int32 PortFlags)
+{
+    FString Text;
+    AppendStruct(Text, Struct, Value, Owner, PortFlags);
     return Text;
 }
 
