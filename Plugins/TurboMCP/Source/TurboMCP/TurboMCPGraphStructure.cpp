@@ -68,28 +68,6 @@ namespace
             && (!Getter->VariableReference.IsLocalScope() || Node->GetGraph()==Destination);
     }
 
-	/**
-	 * One graph, looked up the same way the append writer looks it up.
-	 *
-	 * THIS IS A SECOND COPY OF A HELPER THAT LIVES IN AN ANONYMOUS NAMESPACE IN `TurboMCPGraphAppend.cpp`,
-	 * WHICH IS DELIBERATE AND IS THIS PROJECT'S RECORDED PATTERN FOR A HELPER IT CANNOT SHARE: the
-	 * alternative is editing another capability's file, and the risk of a drift is paid down by the SUITE
-	 * ASSERTING THE BEHAVIOUR rather than by trusting the two to stay identical. The same call was made for
-	 * `AssociationName` in the material-instance work, where the duplicate's OUTPUT is asserted so a drift
-	 * would be a check failure rather than a silent divergence.
-	 */
-	UEdGraph* FindGraph(UBlueprint* InBlueprint, const FString& InGraphName)
-	{
-		// *** ONE RESOLUTION POLICY WITH EVERY OTHER TOOL AND THE READER. ***
-		// This was one of EIGHT graph resolvers. It searched UbergraphPages, FunctionGraphs and MacroGraphs;
-		// the reader's TurboMCPNodeId::FindGraphByName searches those THREE PLUS EventGraphs, and nothing
-		// compared them. A node id is `...:GraphName:<hash>` - the graph NAME ONLY - so a name matching
-		// two graphs in different arrays would make this tool EDIT ONE AND REPORT ON ANOTHER, and no
-		// caller could tell. That is the ARC06 family: identity that cannot be verified across calls.
-		// It now delegates, so this tool and the reader resolve a name identically.
-				return TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName);
-	}
-
 	/** Finds a pin by name with the CASE THE ENGINE USES, rather than a case-insensitive guess. */
 	UEdGraphPin* FindPinByName(UEdGraphNode* InNode, const FString& InPinName, bool bInput)
 	{
@@ -488,14 +466,14 @@ bool FTurboMCPGraphStructure::PlanCopy(const FString& InSourceAsset, const FStri
 		return false;
 	}
 
-	UEdGraph* SourceGraphObject = FindGraph(SourceBlueprint, InSourceGraph);
+	UEdGraph* SourceGraphObject = TurboMCPNodeId::FindGraphByName(SourceBlueprint, InSourceGraph);
 	if (SourceGraphObject == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
 			*InSourceGraph, *SourceResolved.PackagePath);
 		return false;
 	}
-	UEdGraph* TargetGraphObject = FindGraph(TargetBlueprint, InTargetGraph);
+	UEdGraph* TargetGraphObject = TurboMCPNodeId::FindGraphByName(TargetBlueprint, InTargetGraph);
 	if (TargetGraphObject == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"),
@@ -1148,7 +1126,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		return false;
 	}
 
-	UEdGraph* Graph = FindGraph(Blueprint, InGraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InGraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s', or the name is ambiguous"), *InGraphName, *Resolved.PackagePath);
@@ -1394,7 +1372,7 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
     if (!Error.IsEmpty()) return false;
     UBlueprint* Blueprint=LoadObject<UBlueprint>(nullptr,*Resolved.ObjectPath);
     if (!Blueprint) { Error=TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: Blueprint is unavailable.")); return false; }
-    UEdGraph* Source=FindGraph(Blueprint,Plan.SourceGraph);
+    UEdGraph* Source=TurboMCPNodeId::FindGraphByName(Blueprint,Plan.SourceGraph);
     if (!Source) { Error=TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: Source graph is unavailable.")); return false; }
     TArray<FString> Keys;
     for (const auto& Node:Plan.Nodes) Keys.Add(Node.SourceKey);
@@ -1665,8 +1643,8 @@ bool FTurboMCPGraphStructure::Apply(const FPlan& InPlan, FString& OutReport, FSt
 		return false;
 	}
 
-	UEdGraph* SourceGraph = FindGraph(SourceBlueprint, InPlan.SourceGraph);
-	UEdGraph* TargetGraph = FindGraph(TargetBlueprint, InPlan.TargetGraph);
+	UEdGraph* SourceGraph = TurboMCPNodeId::FindGraphByName(SourceBlueprint, InPlan.SourceGraph);
+	UEdGraph* TargetGraph = TurboMCPNodeId::FindGraphByName(TargetBlueprint, InPlan.TargetGraph);
 	if (SourceGraph == nullptr || TargetGraph == nullptr || !TargetGraph->GetSchema() || TargetGraph->Nodes.Num() != InPlan.TargetNodeCountBefore)
 	{
 		OutError = TEXT("the source or the target graph no longer exists");
