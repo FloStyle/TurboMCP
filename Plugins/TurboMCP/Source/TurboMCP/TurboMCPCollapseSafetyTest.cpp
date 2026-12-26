@@ -142,7 +142,8 @@ namespace
 		UK2Node_MacroInstance* StockMacro(const TCHAR* InName)
 		{
 			UBlueprint* Library = LoadObject<UBlueprint>(nullptr, TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"));
-			const TObjectPtr<UEdGraph>* Macro = Library ? Library->MacroGraphs.FindByPredicate([InName](const UEdGraph* Candidate) { return Candidate->GetName() == InName; }) : nullptr;
+			check(Library != nullptr);
+			const TObjectPtr<UEdGraph>* Macro = Library->MacroGraphs.FindByPredicate([InName](const UEdGraph* Candidate) { return Candidate->GetName() == InName; });
 			check(Macro);
 			return Add<UK2Node_MacroInstance>([Macro](UK2Node_MacroInstance& New) { New.SetMacroGraph(*Macro); });
 		}
