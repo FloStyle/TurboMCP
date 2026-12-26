@@ -441,7 +441,8 @@ bool FTurboMCPMemberGuardsTest::RunTest(const FString&)
         TestTrue(FString::Printf(TEXT("Event name %s is refused: %s"), Name, *Event), Event.StartsWith(TEXT("unchanged:")) && Event.Contains(TEXT("already the name")));
         TestTrue(FString::Printf(TEXT("Function name %s is refused"), Name), UTurboMCPEditToolset::EditTurboMCPFunctionAdd(Asset, Name).Contains(TEXT("already the name")));
     }
-    TestTrue(TEXT("A free event name is accepted"), UTurboMCPPreviewToolset::PreviewTurboMCPCustomEventAdd(Asset, TEXT("EventGraph"), TEXT("Scored"), FString()).StartsWith(TEXT("preview:")));
+    const FString Free = UTurboMCPPreviewToolset::PreviewTurboMCPCustomEventAdd(Asset, TEXT("EventGraph"), TEXT("Scored"), FString());
+    TestTrue(TEXT("A free event name is accepted: ") + Free, Free.StartsWith(TEXT("preview:")));
 
     // A member write inside a collapsed graph blocks the const flag.
     UK2Node_Composite* Collapsed = NewObject<UK2Node_Composite>(Function, NAME_None, RF_Transactional);
