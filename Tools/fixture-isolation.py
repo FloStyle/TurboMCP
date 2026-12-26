@@ -4,8 +4,8 @@
 
 `prepare` asks the editor to release package write handles and delete assets that did
 not exist at run start. `reload` makes the editor discard stale loaded UObjects after
-the harness overwrites changed files. The plan is JSON so PowerShell and both MCP calls
-agree on the exact package set.
+the harness overwrites changed files, then unloads each fixture package. The plan is JSON
+so PowerShell and the MCP calls agree on the exact package set.
 """
 
 import argparse
@@ -66,7 +66,7 @@ def call(name, arguments):
             details = json.loads(text)
         except json.JSONDecodeError:
             details = None
-        if isinstance(details, dict) and ("prepared" in details or "reloaded" in details):
+        if isinstance(details, dict) and not details.keys().isdisjoint(("prepared", "reloaded", "released")):
             return text
         if "not found" in text.lower():
             continue
@@ -86,20 +86,21 @@ def prepare(fixture, snapshot, plan_path):
         "extras": extras,
         "asset_paths": package_paths(changed),
         "remove_paths": package_paths(extras),
+        "baseline_paths": sorted(package_paths(baseline)),
     }
     # Always ask the live editor: a suite can leave a package dirty in memory
     # without saving it, in which case every disk hash still matches.
     answer = call("prepare_restore", {
         "asset_paths": plan["asset_paths"],
         "remove_paths": plan["remove_paths"],
-        "baseline_paths": sorted(package_paths(baseline)),
+        "baseline_paths": plan["baseline_paths"],
     })
     print(answer)
     try:
         details = json.loads(answer)
     except (TypeError, json.JSONDecodeError):
         details = {}
-    baseline_paths = set(package_paths(baseline))
+    baseline_paths = set(plan["baseline_paths"])
     dirty_paths = [
         p for p in details.get("dirty_paths", "").split(",")
         if p and p in baseline_paths
@@ -117,6 +118,7 @@ def reload(plan_path):
     if plan["asset_paths"]:
         print(call("reload_restored", {"asset_paths": plan["asset_paths"]}))
     print("RELOADED assets=%d" % len(plan["asset_paths"]))
+    print(call("release_loaded", {"baseline_paths": plan["baseline_paths"]}))
 
 
 def main():
@@ -136,4 +138,9 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except RuntimeError as error:
+        # Not on stderr: PowerShell stops at the first line there and loses the reason.
+        print("error: %s" % error)
+        raise SystemExit(1)
