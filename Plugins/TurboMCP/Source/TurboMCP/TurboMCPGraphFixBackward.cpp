@@ -98,14 +98,6 @@ namespace
 		return InNode != nullptr && InNode->IsA<UEdGraphNode_Comment>();
 	}
 
-	/** True when two rectangles overlap, touching edges NOT counting, as the report defines it. */
-	bool RectsOverlap(const FTurboMCPLayoutReport::FRect& A,
-		const FTurboMCPLayoutReport::FRect& B)
-	{
-		return A.MinX < B.MaxX && B.MinX < A.MaxX
-			&& A.MinY < B.MaxY && B.MinY < A.MaxY;
-	}
-
 	/** Resolves an asset and a graph name the way every other capability does. */
 	struct FResolvedGraph
 	{
@@ -321,7 +313,7 @@ namespace
 				continue;
 			}
 
-			if (RectsOverlap(Moved, PlannedRect(Other)))
+			if (Moved.Overlaps(PlannedRect(Other)))
 			{
 				OutBlockerKey = Other.Key;
 				return false;
@@ -347,13 +339,11 @@ namespace
         auto Original = Moved;
         Original.MinX = InMoved.X; Original.MinY = InMoved.Y;
         Original.MaxX = InMoved.X + InMoved.Width; Original.MaxY = InMoved.Y + InMoved.Height;
-        auto Contains = [](const FTurboMCPLayoutReport::FRect& Box, const FTurboMCPLayoutReport::FRect& Node)
-        { return Node.MinX >= Box.MinX && Node.MaxX <= Box.MaxX && Node.MinY >= Box.MinY && Node.MaxY <= Box.MaxY; };
         for (const auto& Box : InBoxRects)
         {
-            const bool WasInside = Contains(Box, Original);
-            const bool IsInside = Contains(Box, Moved);
-            if (WasInside != IsInside || (RectsOverlap(Box, Moved) && !IsInside)) return false;
+            const bool WasInside = Box.Encloses(Original);
+            const bool IsInside = Box.Encloses(Moved);
+            if (WasInside != IsInside || (Box.Overlaps(Moved) && !IsInside)) return false;
         }
         return true;
 	}

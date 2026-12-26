@@ -236,14 +236,6 @@ namespace
 		}
 	}
 
-	/** True when two rectangles overlap, touching edges NOT counting. */
-	bool RectsOverlap(const FTurboMCPLayoutReport::FRect& A,
-		const FTurboMCPLayoutReport::FRect& B)
-	{
-		return A.MinX < B.MaxX && B.MinX < A.MaxX
-			&& A.MinY < B.MaxY && B.MinY < A.MaxY;
-	}
-
 	/** The knot's own footprint, measured from a throwaway knot rather than guessed. */
 	struct FFootprint
 	{
@@ -304,21 +296,21 @@ namespace
 			{
 				continue;
 			}
-			if (RectsOverlap(Footprint, Obstacle.Rect))
+			if (Footprint.Overlaps(Obstacle.Rect))
 			{
 				return FString::Printf(TEXT("a node (%s) is already there"), *Obstacle.Key);
 			}
 		}
 		for (const FTurboMCPLayoutReport::FRect& Comment : InComments)
 		{
-			if (RectsOverlap(Footprint, Comment))
+			if (Footprint.Overlaps(Comment))
 			{
 				return TEXT("a comment box is already there");
 			}
 		}
 		for (const FTurboMCPLayoutReport::FRect& Knot : InKnots)
 		{
-			if (RectsOverlap(Footprint, Knot))
+			if (Footprint.Overlaps(Knot))
 			{
 				return TEXT("another knot is too close, and two knots are never stacked");
 			}
@@ -839,7 +831,7 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
         Bounds.MaxX = Wire.KnotX + Footprint.Width + StackClearance; Bounds.MaxY = Wire.KnotY + Footprint.Height + StackClearance;
         bool Conflict = false;
         for (const auto& Other : Reserved)
-            if (Other.Key != Key && RectsOverlap(Bounds, Other.Value)) { Conflict = true; break; }
+            if (Other.Key != Key && Bounds.Overlaps(Other.Value)) { Conflict = true; break; }
         if (Conflict) { Wire.bRefused = true; Wire.RefusalReason = TEXT("another planned reroute reserves this space"); }
         else { Reserved.Add(Key, Bounds); Accepted.Add(Index); }
     }
