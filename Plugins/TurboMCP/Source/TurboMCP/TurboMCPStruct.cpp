@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPStruct.h"
+#include "TurboMCPStructStoredValues.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
@@ -1417,6 +1418,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		return false;
 	}
 
+	OutPlan.StoredValues = FTurboMCPStructStoredValues::Describe(Struct, OutPlan.Changes);
 	return true;
 }
 
@@ -1474,6 +1476,7 @@ FString FTurboMCPStruct::RenderPreviewFields(const FPlanFields& InPlan)
 		}
 	}
 
+	Out += InPlan.StoredValues;
 	Out += TEXT("\nThe edit checks field names again; a failure rolls the complete edit back. ")
 		TEXT("This preview does not reserve the struct or prove dependent assets will compile.");
 	return Out;
@@ -1762,6 +1765,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 	for (const FFieldChange& Change : InPlan.Changes)
 		if (Change.Op == EFieldOp::Change && Change.bTypeChanges && !Change.OldDefault.IsEmpty())
 			Out += TEXT("\nnote: ") + Change.Field.Name + DescribeTypeChange(Change);
+	Out += InPlan.StoredValues;
 	Out += TEXT("\nThe asset is loaded but not saved. Inspect the result before calling EditTurboMCPSave; ")
 		TEXT("unsaved changes will be lost when the editor closes.");
 
