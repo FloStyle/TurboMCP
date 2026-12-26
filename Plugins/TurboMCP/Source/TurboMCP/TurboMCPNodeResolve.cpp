@@ -38,6 +38,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPHash.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPSavedSearchIndex.h"
 #include "TurboMCPBlueprintRead.h"
 #include "K2Node_FunctionEntry.h"
 
@@ -783,6 +784,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     };
     bool bStop = false;
     TSet<FName> SafePackages;
+    TurboMCPSavedSearchIndex::FPage SavedIndex({WordList, GraphName, NodeClass, MatchMode == TEXT("any"), IncludeLiterals}, bJson, CountOnly);
     while (AssetIndex < Candidates.Num() && Visited < 16 && !bStop)
     {
         const FAssetData& Candidate = Candidates[AssetIndex];
@@ -801,7 +803,9 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         }
         if (!Blocker.IsEmpty())
         {
+            if (!SavedIndex.HasRoom(Characters, 24000)) { bStop = true; break; }
             AddSkip(Candidate.GetObjectPathString(), Blocker);
+            Characters += SavedIndex.Add(Registry, Candidate);
             ++Skipped; ++AssetIndex; NodeIndex = 0; continue;
         }
         TArray<UEdGraph*> Graphs;
@@ -894,6 +898,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
         Object->SetObjectField(TEXT("query"), Query);
         Object->SetArrayField(TEXT("hits"), JsonHits);
         Object->SetArrayField(TEXT("skipped"), JsonSkips);
+        SavedIndex.AppendJson(*Object);
         Object->SetNumberField(TEXT("eligible_assets"), Candidates.Num());
         Object->SetNumberField(TEXT("nodes_searched_this_page"), Searched);
         Object->SetNumberField(TEXT("matches_this_page"), Matched);
@@ -920,6 +925,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPNodeFind(
     if (Matched == 0) Result += bScanFinished && TotalMatched == 0 && TotalSkipped == 0 ? TEXT("Nothing matched in the completed scan. Try fewer or broader terms.\n") : TEXT("No matches on this page; this is not proof of absence.\n");
     for (const FString& Line : Lines) Result += Line + TEXT("\n");
     for (const FString& Refusal : Refusals) Result += TEXT("skipped: ") + Refusal + TEXT("\n");
+    SavedIndex.AppendText(Result);
     Result += bScanFinished ? TEXT("next_cursor: none\n") : TEXT("next_cursor: ") + NextCursor + TEXT("\n");
     Result += TEXT("Follow every cursor without editing assets. matches_so_far is a final total only when scan_finished=true; skipped assets prevent exhaustive conclusions. No edit, compile, save, checkout, map load or PIE was requested. Asset loading may execute native load hooks; this is not a sandbox.");
     return Result;
