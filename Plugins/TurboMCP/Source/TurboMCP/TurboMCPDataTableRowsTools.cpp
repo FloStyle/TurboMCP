@@ -170,10 +170,7 @@ namespace
 		Error = FTurboMCPDataTableRows::Apply(Table, Plan, OutReport);
 		if (!Error.IsEmpty())
 		{
-			// `Apply` always reads the written rows back, INCLUDING after a partial write. Do not hide that
-			// measurement behind the refusal: it names every requested field that is missing or differs.
-			return OutReport.IsEmpty() ? Error : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("%s\n\n%s"), *Error, *OutReport),
-				Error.StartsWith(TEXT("unchanged:")) ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
+			return Error;
 		}
 
 		if (OutReport.StartsWith(TEXT("unchanged:")))

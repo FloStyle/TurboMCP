@@ -62,6 +62,9 @@ public:
 	static FString Add(const FString& InAsset, const FString& InName,
 		const FString& InInputs = TEXT(""), const FString& InOutputs = TEXT(""));
 
-	/** Removes a function and reports what was freed. */
-	static FString Remove(const FString& InAsset, const FString& InName);
+	/**
+	 * Removes a function and reports what was freed. Refuses before the change when a child Blueprint overrides the
+	 * function, and when uses exist and `bInAcceptCallers` is false.
+	 */
+	static FString Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers = false);
 };

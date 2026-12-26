@@ -82,6 +82,9 @@ FString UTurboMCPEditToolset::EditTurboMCPStructFields(
 		return FTurboMCPToolError::AsError(Error);
 	}
 
+	if (Plan.bNoEffect)
+		return FString::Printf(TEXT("unchanged: each moved field already has the requested place in %s; no transaction created; checkout=not_requested; save=not_requested"), *Plan.ObjectPath);
+
 	// Attempt checkout before editing; report failures without implying the asset was saved.
 	TArray<FString> Targets;
 	Targets.Add(Plan.ObjectPath);

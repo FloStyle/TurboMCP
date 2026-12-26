@@ -1,6 +1,6 @@
 # 2.1.0 release plan
 
-Status: in development on branch `dev/v2.1.0`. The release is not approved, and `release/status.json` says `not_ready`.
+Status: in development on branch `dev/v2.1-fixes`. The release is not approved, and `release/status.json` says `not_ready`.
 
 [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Milestone 2.1.0](https://github.com/FloStyle/TurboMCP/milestone/3) | [2.0.0 record](release-2.0.0.md) | [Engine compatibility](engine-compatibility.md)
 
@@ -33,6 +33,25 @@ The merge to `main` closes #4, #64 and #69. Each other issue stays open, because
 | [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. | `bc54baf1`, `0cec1bd0`, `96bcabfb`, `2231804d`, `9922dc94` |
 | [#69](https://github.com/FloStyle/TurboMCP/issues/69) | The variable remove and rename scans no longer refuse a widely used Blueprint that has no reader. | `89a20491`, `040cdb69` |
 
+## Defects of 2.0.0 that 2.1.0 corrects
+
+A full review of the plugin found these defects. Each one can damage an asset, lose a value or stop the editor. Do not use the named tools of 2.0.0 for these cases.
+
+| Tool in 2.0.0 | Defect | Check your assets |
+| --- | --- | --- |
+| Struct creation and struct field edits with `category=` | The category text replaces the type of the field. | Yes, see [the repair steps](#repair-struct-fields-that-200-edited-with-category). |
+| Struct field edits | An undo does not restore the compiled fields when the first change sets a default. | Compile the struct and compare its fields. |
+| Struct creation, then an editor undo | The undo removes the field data and keeps the asset. The next read can stop the editor. | Delete such a struct and create it again. |
+| DataTable row edits | A field that the request does not name can change. A bad value can write a default. | Compare the edited rows with source control. |
+| DataTable row edits in a composite table | The answer is `written`, but the engine discards the change. | Make the edit in the parent table. |
+| Save without thumbnail | The save of a level writes a `.uasset` file beside the `.umap` file. The `.umap` file keeps the old content, and the editor closes without a save prompt. | Look for a `.uasset` file beside a `.umap` file with the same name. Make the lost level changes again. |
+| Material and material instance edits while the asset is open in its editor | The editor has its own copy. Its next Apply or Save writes this copy over the edit without a message. | Read the material again and look for the edit. |
+| Material Blocks edit | An input can stay on a deleted label node. The link is lost later without a message. | Look for inputs without a link. |
+| Dead-node removal | The tool can remove live nodes: the pose chain of an animation graph, a Timeline with its nodes, or the Return node of a function with outputs. | Compare the graph with source control. |
+| Collapse to function | The new function can execute other nodes or read other values than the graph did. In a macro library, the tool stops the editor. | Test the collapsed function. |
+| Graph edits near macro nodes and split pins | A node that rebuilds its pins can lose its links. | Read the graph again after each edit. |
+| Names of 1024 characters or more | The editor stops. | No. |
+
 ## Behavior changes for users
 
 - A graph tool accepts the long node ID, the short node ID and a bare key of six or more hexadecimal digits. An ambiguous ID is refused, and the refusal lists the full IDs. Node resolve and trace refuse a bare key, because they take no graph.
@@ -56,6 +75,63 @@ The merge to `main` closes #4, #64 and #69. Each other issue stays open, because
 - `EditTurboMCPFunctionRename` updates RepNotify variables and the local variables of child overrides. It lists text that names the function, for example in a timer node.
 - `PreviewTurboMCPLocalVars` and `EditTurboMCPLocalVars` refuse an empty graph name and list the functions.
 - One undo restores a function that `EditTurboMCPFunctionRemove` removed.
+
+### Undo and failed edits
+
+- One editor undo reverts each edit of FunctionAdd, VarsAdd, LocalVariableAdd, DispatcherAdd, InterfaceAdd, InterfaceRemove, MergeMembers, OverrideAdd, GraphTransfer and WidgetSubtreeCopy.
+- These tools leave no undo step: StructNew, EnumAdd, BlueprintCreate, FunctionLibraryCreate, AssetDuplicate and BlueprintReparent.
+- A failed edit undoes itself and compares the result with the state before the edit. The answer starts with `unchanged` only when the two states are equal. In all other cases it starts with `partial`.
+- Compile the Blueprint after a redo of a function rename. Until then, a call shows the old name.
+- The delete of a loaded Blueprint first releases the node menu entries that can block the delete.
+
+### Values and data assets
+
+- A DataTable row edit keeps the exact value of each field that the request does not name.
+- The value tools refuse a value when one part of the text is not valid, and they name that part. This applies to data assets, DataTables, properties, widgets, button styles and variable defaults.
+- These values are refused: a number with a decimal point in an integer field, an empty list element, a repeated map key, a hard reference that does not resolve, and a DataTable field that is transient or deprecated.
+- Hexadecimal text is stored with its value. A set or a map needs the decimal form.
+- `map_upsert` keeps the members of an existing entry that the request does not name.
+- The answer has a `note:` line when a soft reference names a missing asset, or when the engine replaces the key of a localized text.
+- A change of letter case only is written in a string. It is not written in a name, because the editor undo cannot revert it.
+- The row tools refuse a composite DataTable and name the parent table of each row. The reader shows the parent tables.
+
+### Graph edits
+
+- GraphCollapse refuses a selection when the function would execute other nodes, would need its own result, or would read a value at another time. It also refuses a node that a function graph cannot hold.
+- GraphCollapse, FunctionAdd and OverrideAdd refuse a macro library.
+- The dead-node tools start from each node that the compiler keeps. A Timeline is never a dead node. The answer names each live input that loses its link.
+- GraphAppend refuses a new value on an existing node, a link on a split pin and a literal path that does not load. It lists the data links that it replaces.
+- After GraphAppend creates an event, the next tool call sees the event without a compile.
+- The graph writers accept at most 24000 characters of graph text in one call. Divide a longer graph.
+- A NodeFind cursor is refused after an edit. Start the search again.
+- The event graph transfer refuses a duplicate event and an event that is not valid.
+- Tidy does not compile. It lists the comment boxes that lose nodes or expressions.
+- A list of node IDs accepts a graph name that contains a comma, if the name is in quotes.
+- An ambiguous node type ID is refused. The reader then prints the ID with its owner path.
+
+### Structs, functions and variables
+
+- The struct preview refuses a list that removes the last field.
+- A vector, rotator, transform or color default with a member that is not a number is refused. In 2.0.0 the member became 0.
+- FunctionRename and FunctionFlags refuse a function that a child Blueprint implements as an event. The refusal names the node.
+- OverrideAdd refuses during play and inside an open transaction. BlueprintReparent refuses a parent that has a component with the same name.
+- A new enum has at most 254 values.
+- Function and local variable renames refuse a change of letter case only.
+
+### Materials and saves
+
+- The material edits refuse a material that is open in its editor. The Blocks, Tidy and LabelPromote edits also refuse a material with a collapsed graph.
+- The material readers print the output and the channels of a link, for example `:R`. A second label with the same name ends with `_Value2`.
+- `EditTurboMCPSaveWithoutThumbnail` refuses a level.
+- A save of an unknown asset name answers `unchanged` with the code `not_found`. Both save tools refuse an object inside an asset.
+- AssetRevert refuses inside a host undo capture. A save reports its source control effects.
+
+### Scripts
+
+- `Tools/tmcp.py` ends with exit code 1 when the server refuses an edit.
+- The options `-StopForeignEditors`, `all` and `-SkipSlow` are gone. The scripts `check-includes.py`, `make-tools-doc.py` and `make-test-blueprint.py` are gone.
+- A recovery keeps a copy of each file that it replaces in the folder `displaced` of the run.
+- An editor of another project blocks a test run only when it uses the same engine or the same project, or when its command line is not clear.
 
 ### Repair struct fields that 2.0.0 edited with `category=`
 
