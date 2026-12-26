@@ -97,20 +97,11 @@ struct FChild
 	TArray<FCopy> SlotCopies;
 };
 
-enum class ERetargetField : uint8
-{
-	Function,
-	Variable,
-	Delegate,
-	BoundEvent,
-};
-
 /** One graph reference that names a member of the old class. The edit points it to the same member of the new class. */
 struct FRetarget
 {
 	UEdGraphNode* Node = nullptr;
 	FName Member;
-	ERetargetField Field = ERetargetField::Function;
 	/** The class that the reference names before the edit. The rollback check compares it. */
 	UClass* OldParent = nullptr;
 };
@@ -377,24 +368,25 @@ bool IsDeclaredByAncestorOf(const UStruct* Owner, const UClass* NewClass)
 	return OwnerClass->HasAnyClassFlags(CLASS_Interface) ? NewClass->ImplementsInterface(OwnerClass) : NewClass->IsChildOf(OwnerClass);
 }
 
-/** The class that the converted reference of a node names now. */
-UClass* ReferencedClass(const FRetarget& Retarget)
+/** The member reference that a converted node uses, or null for a bound event, which names its class directly. */
+FMemberReference* MemberReferenceOf(UEdGraphNode* Node)
 {
-	switch (Retarget.Field)
-	{
-	case ERetargetField::Function: return CastChecked<UK2Node_CallFunction>(Retarget.Node)->FunctionReference.GetMemberParentClass();
-	case ERetargetField::Variable: return CastChecked<UK2Node_Variable>(Retarget.Node)->VariableReference.GetMemberParentClass();
-	case ERetargetField::Delegate: return CastChecked<UK2Node_BaseMCDelegate>(Retarget.Node)->DelegateReference.GetMemberParentClass();
-	case ERetargetField::BoundEvent: return CastChecked<UK2Node_ComponentBoundEvent>(Retarget.Node)->DelegateOwnerClass;
-	}
+	if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node)) return &Call->FunctionReference;
+	if (UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node)) return &Variable->VariableReference;
+	if (UK2Node_BaseMCDelegate* Delegate = Cast<UK2Node_BaseMCDelegate>(Node)) return &Delegate->DelegateReference;
 	return nullptr;
 }
 
-void AddRetarget(FPlan& Plan, UEdGraphNode* Node, FName Member, ERetargetField Field)
+/** The class that the converted reference of a node names now. */
+UClass* ReferencedClass(UEdGraphNode* Node)
 {
-	FRetarget Retarget{Node, Member, Field};
-	Retarget.OldParent = ReferencedClass(Retarget);
-	Plan.Retargets.Add(Retarget);
+	if (const FMemberReference* Reference = MemberReferenceOf(Node)) return Reference->GetMemberParentClass();
+	return CastChecked<UK2Node_ComponentBoundEvent>(Node)->DelegateOwnerClass;
+}
+
+void AddRetarget(FPlan& Plan, UEdGraphNode* Node, FName Member)
+{
+	Plan.Retargets.Add({Node, Member, ReferencedClass(Node)});
 }
 
 FString NodeLabel(const UEdGraphNode* Node)
@@ -502,7 +494,7 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 			const FString Why = WhyFunctionDiffers(Function, Plan.NewClass);
 			if (Why.IsEmpty())
 			{
-				AddRetarget(Plan, Node, Function->GetFName(), ERetargetField::Function);
+				AddRetarget(Plan, Node, Function->GetFName());
 				Plan.Add(FString::Printf(TEXT("%s: converted, calls %s.%s"), *Label, *Plan.NewClass->GetName(), *Function->GetName()));
 			}
 			else
@@ -515,7 +507,7 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
 			if (Why.IsEmpty())
 			{
-				AddRetarget(Plan, Node, Property->GetFName(), ERetargetField::Variable);
+				AddRetarget(Plan, Node, Property->GetFName());
 				Plan.Add(FString::Printf(TEXT("%s: converted, uses %s.%s"), *Label, *Plan.NewClass->GetName(), *Property->GetName()));
 			}
 			else
@@ -528,7 +520,7 @@ void PlanReader(FPlan& Plan, UEdGraphPin* Pin)
 			const FString Why = WhyPropertyDiffers(Property, Plan.NewClass);
 			if (Why.IsEmpty())
 			{
-				AddRetarget(Plan, Node, Property->GetFName(), ERetargetField::Delegate);
+				AddRetarget(Plan, Node, Property->GetFName());
 				Plan.Add(FString::Printf(TEXT("%s: converted, uses %s.%s"), *Label, *Plan.NewClass->GetName(), *Property->GetName()));
 			}
 			else
@@ -579,7 +571,7 @@ void PlanGraphs(FPlan& Plan)
 					const FMulticastDelegateProperty* NewDelegate = FindFProperty<FMulticastDelegateProperty>(Plan.NewClass, Event->DelegatePropertyName);
 					if (NewDelegate != nullptr && NewDelegate->SameType(Delegate))
 					{
-						AddRetarget(Plan, Node, Event->DelegatePropertyName, ERetargetField::BoundEvent);
+						AddRetarget(Plan, Node, Event->DelegatePropertyName);
 						Plan.Add(Label + FString::Printf(TEXT(": converted, binds %s.%s"), *Plan.NewClass->GetName(), *Event->DelegatePropertyName.ToString()));
 					}
 					else
@@ -596,7 +588,7 @@ void PlanGraphs(FPlan& Plan)
 					Plan.Add(Label + TEXT(": kept, the new class has the same function"));
 				else if (const FString Why = WhyFunctionDiffers(Function, Plan.NewClass); Why.IsEmpty())
 				{
-					AddRetarget(Plan, Node, Function->GetFName(), ERetargetField::Function);
+					AddRetarget(Plan, Node, Function->GetFName());
 					Plan.Add(FString::Printf(TEXT("%s: converted, calls %s.%s"), *Label, *Plan.NewClass->GetName(), *Function->GetName()));
 				}
 				else
@@ -1252,7 +1244,7 @@ TArray<FString> VerifyReplaced(const FPlan& Plan, const FSnapshot& Before, const
 		else if (LinkState(Node) != Before.Links[Index]) Failed.Add(FString::Printf(TEXT("%s changed its pins or links"), *NodeLabel(Node)));
 	}
 	for (const FRetarget& Retarget : Plan.Retargets)
-		if (ReferencedClass(Retarget) != Plan.NewClass) Failed.Add(FString::Printf(TEXT("%s does not name the new class"), *NodeLabel(Retarget.Node)));
+		if (ReferencedClass(Retarget.Node) != Plan.NewClass) Failed.Add(FString::Printf(TEXT("%s does not name the new class"), *NodeLabel(Retarget.Node)));
 	if (FSnapshot::CountBindings(Plan.Blueprint, Before.Name) != Before.Bindings) Failed.Add(TEXT("the designer bindings of the widget changed"));
 	return Failed;
 }
@@ -1278,7 +1270,7 @@ bool VerifyRestored(const FPlan& Plan, const FSnapshot& Before, const UWidget* N
 	for (int32 Index = 0; Index < Plan.Nodes.Num(); ++Index)
 		if (LinkState(Plan.Nodes[Index]) != Before.Links[Index]) return false;
 	for (const FRetarget& Retarget : Plan.Retargets)
-		if (ReferencedClass(Retarget) != Retarget.OldParent) return false;
+		if (ReferencedClass(Retarget.Node) != Retarget.OldParent) return false;
 	return Plan.Blueprint->WidgetVariableNameToGuidMap.FindRef(Before.Name) == Before.Guid;
 }
 
@@ -1328,21 +1320,10 @@ TArray<FString> ApplyCore(const FPlan& Plan, const FSnapshot& Before, UWidget* N
 
 	for (const FRetarget& Retarget : Plan.Retargets)
 	{
-		switch (Retarget.Field)
-		{
-		case ERetargetField::Function:
-			CastChecked<UK2Node_CallFunction>(Retarget.Node)->FunctionReference.SetExternalMember(Retarget.Member, Plan.NewClass);
-			break;
-		case ERetargetField::Variable:
-			CastChecked<UK2Node_Variable>(Retarget.Node)->VariableReference.SetExternalMember(Retarget.Member, Plan.NewClass);
-			break;
-		case ERetargetField::Delegate:
-			CastChecked<UK2Node_BaseMCDelegate>(Retarget.Node)->DelegateReference.SetExternalMember(Retarget.Member, Plan.NewClass);
-			break;
-		case ERetargetField::BoundEvent:
+		if (FMemberReference* Reference = MemberReferenceOf(Retarget.Node))
+			Reference->SetExternalMember(Retarget.Member, Plan.NewClass);
+		else
 			CastChecked<UK2Node_ComponentBoundEvent>(Retarget.Node)->DelegateOwnerClass = Plan.NewClass;
-			break;
-		}
 	}
 	// The refresh regenerates the skeleton class, so the widget variable takes the new class. The next compile reconstructs the nodes.
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Plan.Blueprint);
