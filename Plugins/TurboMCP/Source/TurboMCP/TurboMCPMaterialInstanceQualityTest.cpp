@@ -1,9 +1,9 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPMaterialInstance.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -32,8 +32,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialInstanceQualityTest,
     "TurboMCP.Material.InstanceQuality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialInstanceQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MaterialQuality_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_Base"), RF_Public | RF_Standalone);
     auto* Scalar = NewObject<UMaterialExpressionScalarParameter>(Material);
     Scalar->ParameterName = TEXT("Amount"); Scalar->DefaultValue = 0.25f;

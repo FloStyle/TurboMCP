@@ -26,12 +26,14 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPScopedTidyTest,
     "TurboMCP.Graph.ScopedTidy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/ScopedTidy_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("ScopedTidy"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -227,6 +229,7 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
     Result->FindPinChecked(UEdGraphSchema_K2::PN_Execute)->BreakAllPinLinks();
     Previous->MakeLinkTo(Result->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
     TestEqual(TEXT("Seven-node function fixture"), Function->Nodes.Num(), 7);
+    const FIntPoint ResultPosition(Result->NodePosX, Result->NodePosY);
     const FString FunctionEdit = UTurboMCPEditToolset::EditTurboMCPGraphTidy(BP->GetPathName(), Function->GetName(), false, SelectedCalls);
     AddInfo(FunctionEdit);
     TestTrue(TEXT("Five-node selected chain is placed locally"), FunctionEdit.StartsWith(TEXT("changed:")));
@@ -237,7 +240,7 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Function calls return near fixed lane"), FMath::Abs(Call->NodePosY) < 500);
         LastX = Call->NodePosX;
     }
-    TestEqual(TEXT("Function result remains fixed"), Result->NodePosX, 2500);
+    TestEqual(TEXT("Function result remains fixed"), FIntPoint(Result->NodePosX, Result->NodePosY), ResultPosition);
     AddInfo(TEXT("Function capture: ") + UTurboMCPLookToolset::LookTurboMCPCapture(BP->GetPathName(), Function->GetName(), TEXT("graph"), TEXT(""), TEXT("2048x512")));
     // Whole-graph control: the selected-boundary repair must not change the
     // existing ability to organize a small function when every node can move.
@@ -308,9 +311,9 @@ bool FTurboMCPScopedTidyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Box-target lane remains local"), FMath::Abs(Node->NodePosY - BoxedCall->NodePosY) < 500);
         LastX = Node->NodePosX;
     }
-    TestEqual(TEXT("Boxed consumer stays fixed"), BoxedCall->NodePosX, 2400);
-    TestEqual(TEXT("Target comment stays fixed"), TargetBox->NodePosX, 2360);
-    TestEqual(TEXT("Target comment is not resized"), TargetBox->NodeWidth, 400);
+    TestEqual(TEXT("Boxed consumer stays fixed"), FIntPoint(BoxedCall->NodePosX, BoxedCall->NodePosY), FIntPoint(2400, 80));
+    TestEqual(TEXT("Target comment stays fixed"), FIntPoint(TargetBox->NodePosX, TargetBox->NodePosY), FIntPoint(2360, 0));
+    TestEqual(TEXT("Target comment is not resized"), FIntPoint(TargetBox->NodeWidth, TargetBox->NodeHeight), FIntPoint(400, 350));
     AddInfo(TEXT("Boxed-target capture: ") + UTurboMCPLookToolset::LookTurboMCPCapture(BP->GetPathName(), Graph->GetName(), TEXT("graph"), TEXT(""), TEXT("2048x512")));
     Graph = FBlueprintEditorUtils::CreateNewGraph(BP, TEXT("DenseReports"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
     FBlueprintEditorUtils::AddUbergraphPage(BP, Graph);
@@ -378,6 +381,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPGroupMovementTest,
     "TurboMCP.Graph.GroupMovement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPGroupMovementTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/GroupMove_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("GroupMove"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -484,6 +488,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBackwardReviewTest,
     "TurboMCP.Graph.BackwardReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBackwardReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/BackwardReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BackwardReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -645,6 +650,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPositionsReviewTest,
     "TurboMCP.Graph.PositionsReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPositionsReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/PositionsReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("PositionsReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
@@ -702,6 +708,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPKnotsReviewTest,
     "TurboMCP.Graph.KnotsReview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPKnotsReviewTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/KnotsReview_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("KnotsReview"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());

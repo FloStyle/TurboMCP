@@ -3,10 +3,10 @@
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "BlueprintEditorLibrary.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTypeParser.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -22,6 +22,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPInterfaceLocalTest,
     "TurboMCP.GraphAppend.InterfaceLocal", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPInterfaceLocalTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     FEdGraphPinType TimerAlias;
     FEdGraphPinType TimerPath;
     FString TimerWhy;
@@ -35,7 +36,6 @@ bool FTurboMCPInterfaceLocalTest::RunTest(const FString& Parameters)
             TimerAlias == TimerPath && TimerAlias.PinCategory == UEdGraphSchema_K2::PC_Struct);
     }
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/InterfaceLocal_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* Interface = FKismetEditorUtilities::CreateBlueprint(UInterface::StaticClass(), Package, TEXT("BPI_Local"), BPTYPE_Interface, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Local"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!TestNotNull(TEXT("Interface fixture"), Interface) || !TestNotNull(TEXT("Implementation fixture"), BP)) return false;

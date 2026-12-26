@@ -18,11 +18,13 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetBoundEventTest,"TurboMCP.GraphAppend.WidgetBoundEvent",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetBoundEventTest::RunTest(const FString&)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetEvent_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     auto* BP=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Events"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetEventTest"),false);
     if (!TestNotNull(TEXT("Widget fixture"),BP)) return false;

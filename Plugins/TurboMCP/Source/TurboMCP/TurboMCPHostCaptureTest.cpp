@@ -4,7 +4,6 @@
 // S1 of docs/audit/ue59-safety-and-overlap-review.md.
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 #include "Dom/JsonObject.h"
@@ -46,6 +45,7 @@
 #include "TurboMCPKitRow.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPRollback.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPValueFixture.h"
 
@@ -165,7 +165,7 @@ namespace TurboMCPHostCaptureTest
 		return Buffer->Undo(false);
 	}
 
-	/** A disposable, unsaved Blueprint fixture. DisposeAsset removes it. */
+	/** A disposable, unsaved Blueprint fixture. */
 	UBlueprint* MakeBlueprint(const TCHAR* Name)
 	{
 		UPackage* Package = CreatePackage(*(FString(TEXT("/Game/Tests/")) + Name + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -176,20 +176,6 @@ namespace TurboMCPHostCaptureTest
 			FAssetRegistryModule::AssetCreated(Blueprint);
 		}
 		return Blueprint;
-	}
-
-	void DisposeAsset(UObject* Asset)
-	{
-		if (Asset == nullptr)
-		{
-			return;
-		}
-		FAssetRegistryModule::AssetDeleted(Asset);
-		Asset->ClearFlags(RF_Public | RF_Standalone);
-		Asset->MarkAsGarbage();
-		UPackage* Package = Asset->GetOutermost();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
 	}
 
 	UK2Node_CallFunction* AddCall(UEdGraph* Graph, UClass* Library, const TCHAR* Function, int32 X, int32 Y)
@@ -272,6 +258,7 @@ namespace TurboMCPHostCaptureTest
 
 bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	using namespace TurboMCPHostCaptureTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
 	UTransBuffer* EditorBuffer = Cast<UTransBuffer>(GEditor->Trans);
@@ -284,14 +271,6 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPHostCaptureTest"));
 	if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
 	FAssetRegistryModule::AssetCreated(Blueprint);
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
-	};
 
 	UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("HostCaptureGraph"), RF_Transactional);
 	Graph->Schema = UEdGraphSchema_K2::StaticClass();
@@ -602,14 +581,6 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 	UBlueprint* Locals = MakeBlueprint(TEXT("HostCaptureLocals"));
 	UDataTable* Table = nullptr;
 	UDataTable* CorrectedTable = nullptr;
-	ON_SCOPE_EXIT
-	{
-		DisposeAsset(CorrectedTable);
-		DisposeAsset(Paths);
-		DisposeAsset(Delegates);
-		DisposeAsset(Locals);
-		DisposeAsset(Table);
-	};
 
 	// (d1) The graph refactor tools, the reader repoint, the batch edit, the call swap and the graph copy.
 	if (TestNotNull(TEXT("d1: the path fixture exists"), Paths))

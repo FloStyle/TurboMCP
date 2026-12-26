@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLogCapture.h"
+#include "TurboMCPTestAssets.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Async/Async.h"
@@ -150,6 +151,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FTurboMCPCompileLogCaptureTest, FTurboMC
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
 {
+	const FTurboMCPTestAssets TestAssets;
 	if (!TestNotNull(TEXT("the editor engine exists"), GEditor))
 	{
 		return false;
@@ -183,11 +185,6 @@ bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
 	ON_SCOPE_EXIT
 	{
 		GEditor->OnBlueprintPreCompile().Remove(Hook);
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
 	};
 
 	bLogFromHook = true;
