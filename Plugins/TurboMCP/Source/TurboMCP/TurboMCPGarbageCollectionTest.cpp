@@ -151,7 +151,8 @@ bool FTurboMCPCreationUndoTest::RunTest(const FString& Parameters)
 	};
 	UBlueprint* Control = nullptr;
 	RunCapturedAndUndo(*this, TEXT("Control: engine creation"), [&Control] { Control = MakeBlueprint(); return FString(); },
-		[&Control] { return IsValid(Control) || !IsValid(Control->GeneratedClass); }, true);
+		[&Control] { return Control == nullptr || IsValid(Control) || !IsValid(Control->GeneratedClass); }, true);
+	if (!TestNotNull(TEXT("Control Blueprint"), Control)) return false;
 	Release(*Control);
 	const FString ActorPath = NewPath(TEXT("BP_UndoCreate"));
 	CheckBlueprint(TEXT("BlueprintCreate"), ActorPath, [&] { return UTurboMCPEditToolset::EditTurboMCPBlueprintCreate(TEXT("/Script/Engine.Actor"), ActorPath); });
