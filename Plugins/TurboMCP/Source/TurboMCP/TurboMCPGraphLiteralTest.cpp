@@ -12,10 +12,15 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPPinLiteral.h"
 #include "TurboMCPValueFixture.h"
+#include "UObject/CoreRedirects.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 // The literals that the pin default tool, Patch and Append write.
 namespace TurboMCPGraphLiteralTest
@@ -565,6 +570,76 @@ bool FTurboMCPStructLiteralTest::RunTest(const FString& Parameters)
 	// Append reads the value of an existing node only to compare it.
 	const FString Existing = AppendPreview(F, Form(F, Sound, TEXT(" Sound \"/Game/") + Long + TEXT("\"")) + AppendText(Good));
 	TestTrue(TEXT("Append refuses a long path on an existing node"), Existing.Contains(TEXT("Append does not support a new value")));
+	return !HasAnyErrors();
+}
+
+// The engine replaces an old name when it imports a value, so the imported value differs from the text.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPRedirectedLiteralTest, "TurboMCP.GraphLiterals.RedirectedNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPRedirectedLiteralTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPGraphLiteralTest;
+	FTurboMCPGraphTestFixture F(TEXT("RedirectedNames"));
+	if (!TestTrue(TEXT("Fixture"), F.IsValid())) return false;
+	UK2Node_CallFunction* Print = F.AddPrint();
+	FString Error;
+	auto Accepts = [&](UScriptStruct* Struct, const TCHAR* Text)
+	{
+		UEdGraphPin* Pin = Print->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, Struct, TEXT("Redirected"));
+		TurboMCPPinLiteral::FValue Value;
+		Error.Reset();
+		const bool bAccepted = TurboMCPPinLiteral::Parse(*F.Schema, *Pin, Text, Value, Error, false) && Value.String == Text;
+		Print->RemovePin(Pin);
+		return bAccepted;
+	};
+	auto TestAccepted = [&](const TCHAR* What, UScriptStruct* Struct, const TCHAR* Text)
+	{
+		const bool bAccepted = Accepts(Struct, Text);
+		TestTrue(FString::Printf(TEXT("%s: %s"), What, *Error), bAccepted);
+	};
+
+	UScriptStruct* Tag = FindObject<UScriptStruct>(nullptr, TEXT("/Script/GameplayTags.GameplayTag"));
+	UScriptStruct* Tags = FindObject<UScriptStruct>(nullptr, TEXT("/Script/GameplayTags.GameplayTagContainer"));
+	UObject* Settings = FindObject<UObject>(nullptr, TEXT("/Script/GameplayTags.Default__GameplayTagsSettings"));
+	const FProperty* TagProperty = Tag ? Tag->FindPropertyByName(TEXT("TagName")) : nullptr;
+	FProperty* Redirects = Settings ? Settings->GetClass()->FindPropertyByName(TEXT("GameplayTagRedirects")) : nullptr;
+	if (!TestTrue(TEXT("Gameplay tag types"), Tags != nullptr && TagProperty != nullptr && Redirects != nullptr)) return false;
+	void* List = Redirects->ContainerPtrToValuePtr<void>(Settings);
+	const TurboMCPDataAssetValues::FValue Before(Redirects, List);
+	auto Refresh = [Settings, Redirects]
+	{
+		FPropertyChangedEvent Event(Redirects);
+		Settings->PostEditChangeProperty(Event);
+	};
+	{
+		ON_SCOPE_EXIT
+		{
+			Redirects->CopyCompleteValue(List, Before.Get());
+			Refresh();
+		};
+		TestTrue(TEXT("Tag redirects"), TurboMCPDataAssetValues::ImportValue(Redirects,
+			TEXT("((OldTagName=\"TurboMCP.Old\",NewTagName=\"TurboMCP.New\"),(OldTagName=\"TurboMCP.Lost\",NewTagName=\"None\"))"), List, nullptr, Error));
+		Refresh();
+		FStructOnScope Read(Tag);
+		Tag->ImportText(TEXT("(TagName=\"TurboMCP.Old\")"), Read.GetStructMemory(), nullptr, PPF_SerializedAsImportText, nullptr, Tag->GetName());
+		TestEqual(TEXT("The engine redirects the tag"), *TagProperty->ContainerPtrToValuePtr<FName>(Read.GetStructMemory()), FName(TEXT("TurboMCP.New")));
+
+		TestAccepted(TEXT("A redirected tag is accepted"), Tag, TEXT("(TagName=\"TurboMCP.Old\")"));
+		TestAccepted(TEXT("A redirected tag in a container is accepted"), Tags, TEXT("(GameplayTags=((TagName=\"TurboMCP.Old\"),(TagName=\"TurboMCP.Other\")))"));
+		TestTrue(TEXT("A redirect to no tag loses the value"), !Accepts(Tag, TEXT("(TagName=\"TurboMCP.Lost\")")) && Error.Contains(TEXT("TurboMCP.Lost")));
+		TestTrue(TEXT("An unknown member stays refused"), !Accepts(Tag, TEXT("(TagName=\"TurboMCP.Old\",Q=1)")) && Error.Contains(TEXT("has no field Q")));
+	}
+	TestTrue(TEXT("No tag is a legal value"), Accepts(Tag, TEXT("(TagName=\"None\")")));
+
+	// The engine cannot remove a value change, so this one stays until the editor closes. Only this test uses the old name.
+	FCoreRedirect Kind(ECoreRedirectFlags::Type_Enum, TEXT("/Script/TurboMCP.ETurboMCPValueKind"), TEXT("/Script/TurboMCP.ETurboMCPValueKind"));
+	Kind.ValueChanges.Add(TEXT("TurboMCPOldSecond"), TEXT("Second"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&Kind, 1), TEXT("TurboMCPTest"));
+	const FCoreRedirect Package(ECoreRedirectFlags::Type_Package, TEXT("/Script/TurboMCPOldModule"), TEXT("/Script/TurboMCP"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&Package, 1), TEXT("TurboMCPTest"));
+	TestAccepted(TEXT("A redirected enum value is accepted"), FTurboMCPValueRow::StaticStruct(), TEXT("(Kind=TurboMCPOldSecond)"));
+	TestAccepted(TEXT("A redirected class path is accepted"), FTurboMCPValueRow::StaticStruct(), TEXT("(Icon=\"/Script/TurboMCPOldModule.TurboMCPValueAsset\")"));
+	FCoreRedirects::RemoveRedirectList(MakeArrayView(&Package, 1), TEXT("TurboMCPTest"));
 	return !HasAnyErrors();
 }
 
