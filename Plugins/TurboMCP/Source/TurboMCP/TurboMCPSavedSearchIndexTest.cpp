@@ -111,8 +111,8 @@ namespace TurboMCPSavedSearchIndexTest
 	struct FSearch
 	{
 		TArray<FString> Terms;
-		FString Graph;
-		FString NodeClass;
+		FString Graph = {};
+		FString NodeClass = {};
 		bool bAny = false;
 		bool bLiterals = false;
 
@@ -201,7 +201,7 @@ bool FTurboMCPSavedSearchTagTest::RunTest(const FString& Parameters)
 	FString OldTable = Encode(int32(9));
 	const TCHAR* const OldNames[] = {TEXT("Uber"), TEXT("Name"), TEXT("EventGraph"), TEXT("Nodes"), TEXT("ClassName"),
 		TEXT("K2Node_Probe"), TEXT("NodeGuid"), TEXT("0123")};
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(OldNames); ++Index) OldTable += OldEntry(Index, OldNames[Index]);
+	for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(OldNames)); ++Index) OldTable += OldEntry(Index, OldNames[Index]);
 	TestEqual(TEXT("A table without developer notes is readable"),
 		FSearch{{TEXT("old title")}}.Run(MakeTag(OldTable + OldEntry(8, TEXT("Old Title")), NodeJson, EFiBVersion::FIB_VER_INTERFACE_GRAPHS)).MatchedNodes, 1);
 	// An empty text of the oldest layout ends at its type.
