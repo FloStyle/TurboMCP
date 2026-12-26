@@ -43,8 +43,8 @@ enum class EStore : uint8
 {
     /** Tagged properties: Blueprint classes and their instances. */
     Tagged,
-    /** Tagged properties, saved again when the new default is set after the type change. */
-    TableRow,
+    /** Tagged properties, saved again when the new default is set after the type change: table rows and instanced structs. */
+    Resaved,
     /** Text: the default of a member of another user struct. */
     StructText,
     /** Text: the default of a local variable. */
@@ -141,14 +141,7 @@ public:
         InspectStructs();
         InspectTables();
         InspectBlueprints();
-        const UObject* Last = nullptr;
-        FTurboMCPStructStoredValues::VisitInstanced(Struct, [&](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value)
-        {
-            if (Last && Last != Holder) EndAsset(Last, TEXT(""));
-            Last = Holder;
-            InspectValue(Layout, Value, Layout->GetDefaultInstance(), EStore::Tagged, Path);
-        });
-        if (Last) EndAsset(Last, TEXT(""));
+        InspectInstanced();
         Assets.Sort();
         FString Out;
         for (const FString& Asset : Assets) Out += Asset;
@@ -209,8 +202,8 @@ private:
         // An old layout can be older than the changed field.
         if (!Probe.Struct->ChildProperties) return;
         const bool bText = Store == EStore::StructText || Store == EStore::LocalText;
-        // The table saves its rows again for the new default, so a row value that is empty after the type change follows it.
-        const bool bFollowsNewDefault = Store == EStore::TableRow && Default == Layout->GetDefaultInstance();
+        // The engine saves these again for the new default, so a value that is empty after the type change follows it.
+        const bool bFollowsNewDefault = Store == EStore::Resaved && Default == Layout->GetDefaultInstance();
         FStructOnScope Result(Probe.Struct.Get()), Empty(Probe.Struct.Get());
         // The conversion below is a test, so its messages are not a problem of an asset.
         LOG_SCOPE_VERBOSITY_OVERRIDE(LogClass, ELogVerbosity::Error);
@@ -347,9 +340,21 @@ private:
             const UUserDefinedStruct* Row = Cast<UUserDefinedStruct>(Table->GetRowStruct());
             if (!Row || !IsValid(Table) || !Table->IsAsset() || Table->IsA<UCompositeDataTable>() || !Carries(Row, Struct)) continue;
             for (const TPair<FName, uint8*>& Pair : Table->GetRowMap())
-                if (Pair.Value) InspectStruct(Row, Pair.Value, nullptr, EStore::TableRow, TEXT("row ") + Pair.Key.ToString());
+                if (Pair.Value) InspectStruct(Row, Pair.Value, nullptr, EStore::Resaved, TEXT("row ") + Pair.Key.ToString());
             EndAsset(Table, TEXT(""));
         }
+    }
+
+    void InspectInstanced()
+    {
+        const UObject* Last = nullptr;
+        FTurboMCPStructStoredValues::VisitInstanced(Struct, [&](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value, const uint8* Default)
+        {
+            if (Last && Last != Holder) EndAsset(Last, TEXT(""));
+            Last = Holder;
+            InspectValue(Layout, Value, Default, EStore::Resaved, Path);
+        });
+        if (Last) EndAsset(Last, TEXT(""));
     }
 
     void InspectBlueprints()
@@ -449,7 +454,7 @@ bool FTurboMCPStructStoredValues::Contains(const UScriptStruct* Type, const UUse
 }
 
 void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struct,
-    TFunctionRef<void(const UObject*, const FString&, const UUserDefinedStruct*, const uint8*)> Visit)
+    TFunctionRef<void(const UObject*, const FString&, const UUserDefinedStruct*, const uint8*, const uint8*)> Visit)
 {
     // An instanced struct refers to its type, and a property bag refers to the bag type that has the members.
     TSet<UObject*> Types;
@@ -466,24 +471,39 @@ void FTurboMCPStructStoredValues::VisitInstanced(const UUserDefinedStruct* Struc
     Holders.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
     for (UObject* Holder : Holders)
     {
-        // The visitor calls the function for each property. The first property of the struct stands for the value.
-        Holder->GetClass()->Visit(Holder, [&](const FPropertyVisitorContext& Context)
+        auto VisitIn = [&](const UStruct* Type, void* Data, const UStruct* DefaultType, const void* DefaultData, const FString& Where)
         {
-            const TArray<FPropertyVisitorInfo>& Path = Context.Path.GetPath();
-            const FPropertyVisitorInfo& Top = Path.Last();
-            if (Top.Property->IsA<FObjectPropertyBase>()) return EPropertyVisitorControlFlow::StepOver;
-            const UUserDefinedStruct* Layout = Cast<UUserDefinedStruct>(Top.ParentStructType);
-            if (!Layout || Top.Property != Layout->PropertyLink || !IsLayoutOf(Layout, Struct)) return EPropertyVisitorControlFlow::StepInto;
-            const bool bInstanced = Path.ContainsByPredicate([](const FPropertyVisitorInfo& Info)
+            // The visitor calls the function for each property. The first property of the struct stands for the value.
+            Type->Visit(Data, [&](const FPropertyVisitorContext& Context)
             {
-                const FStructProperty* Property = CastField<FStructProperty>(Info.Property);
-                return Property && Property->Struct == FInstancedStruct::StaticStruct();
+                const TArray<FPropertyVisitorInfo>& Path = Context.Path.GetPath();
+                const FPropertyVisitorInfo& Top = Path.Last();
+                const EPropertyVisitorControlFlow Next = Top.Property->IsA<FObjectPropertyBase>() ? EPropertyVisitorControlFlow::StepOver : EPropertyVisitorControlFlow::StepInto;
+                const UUserDefinedStruct* Layout = Cast<UUserDefinedStruct>(Top.ParentStructType);
+                if (!Layout || Top.Property != Layout->PropertyLink || !IsLayoutOf(Layout, Struct)) return Next;
+                bool bInstanced = false, bHasDefault = DefaultData != nullptr;
+                FString Text = PropertyVisitorHelpers::PathToString(MakeArrayView(Path).LeftChop(1));
+                for (const FPropertyVisitorInfo& Info : Path)
+                {
+                    const FStructProperty* Property = CastField<FStructProperty>(Info.Property);
+                    bInstanced |= Property && Property->Struct == FInstancedStruct::StaticStruct();
+                    // The engine gives no default to the content of a property bag or of a container.
+                    bHasDefault &= !(Property && Property->Struct == FInstancedPropertyBag::StaticStruct())
+                        && (Info.PropertyInfo == EPropertyVisitorInfoType::None || Info.PropertyInfo == EPropertyVisitorInfoType::StaticArrayIndex);
+                    if (Info.Property->GetOwner<UUserDefinedStruct>()) Text.ReplaceInline(*Info.Property->GetName(), *Info.Property->GetAuthoredName());
+                }
+                if (!bInstanced) return Next;
+                // The path leads to the first property of the default only when the default holds the same struct.
+                const void* First = bHasDefault ? PropertyVisitorHelpers::ResolveVisitedPath(DefaultType, const_cast<void*>(DefaultData), Context.Path) : nullptr;
+                Visit(Holder, Where + Text, Layout, static_cast<const uint8*>(Context.Data.ParentStructData),
+                    First ? static_cast<const uint8*>(First) - Top.Property->GetOffset_ForInternal() : Layout->GetDefaultInstance());
+                return Next;
             });
-            if (bInstanced)
-                Visit(Holder, Holder->GetPathName() + TEXT(" ") + PropertyVisitorHelpers::PathToString(MakeArrayView(Path).LeftChop(1)), Layout,
-                    static_cast<const uint8*>(Context.Data.ParentStructData));
-            return EPropertyVisitorControlFlow::StepInto;
-        });
+        };
+        const FString Where = Holder->GetPathName() + TEXT(" ");
+        const UClass* Class = Holder->GetClass();
+        const UClass* DefaultClass = Holder->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
+        VisitIn(Class, Holder, DefaultClass, DefaultClass ? DefaultClass->GetDefaultObject(false) : nullptr, Where);
     }
 }
 

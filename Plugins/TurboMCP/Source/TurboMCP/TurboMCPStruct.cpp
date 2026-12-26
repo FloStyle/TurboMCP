@@ -157,7 +157,7 @@ namespace
 		static TMap<FString, FInstance> ReadInstances(const UUserDefinedStruct* Edited)
 		{
 			TMap<FString, FInstance> Out;
-			FTurboMCPStructStoredValues::VisitInstanced(Edited, [&Out](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value)
+			FTurboMCPStructStoredValues::VisitInstanced(Edited, [&Out](const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value, const uint8*)
 			{
 				FInstance& Instance = Out.Add(Path);
 				Instance.Holder = Holder;
