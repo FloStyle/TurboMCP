@@ -477,6 +477,12 @@ bool FTurboMCPUndoGraphTransferNeedsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The event is accepted when a parent of the target has the interface"), Preview(Source, TEXT("NotifyWork"), Heir).StartsWith(TEXT("preview:")));
 	FKismetEditorUtilities::CompileBlueprint(Target);
 	TestTrue(TEXT("The event is also accepted after the compile of the parent"), Preview(Source, TEXT("NotifyWork"), Heir).StartsWith(TEXT("preview:")));
+	UEdGraph* const Implementation = FBlueprintEditorUtils::CreateNewGraph(Heir, TEXT("Notify"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+	FBlueprintEditorUtils::AddFunctionGraph<UClass>(Heir, Implementation, false, nullptr);
+	const FTurboMCPUndoTestFixture::FCompare BeforeConflict = FTurboMCPUndoTestFixture::SourceOf({Heir})();
+	for (const FString& Answer : {Preview(Source, TEXT("NotifyWork"), Heir), UTurboMCPEditToolset::EditTurboMCPGraphTransfer(Source->GetPathName(), TEXT("NotifyWork"), Heir->GetPathName(), FString())})
+		TestTrue(TEXT("The event is refused when the target has a function graph with its name"), Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("a graph named 'Notify'")));
+	TestEqual(TEXT("The refused event changes nothing"), BeforeConflict(), FString());
 
 	const FEdGraphPinType Component(UEdGraphSchema_K2::PC_Object, NAME_None, USceneComponent::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType());
 	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Lamp"), Component);

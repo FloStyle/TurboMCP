@@ -23,6 +23,8 @@ namespace
 {
 	const TCHAR* const TestGroup = TEXT("TurboMCP");
 	bool GSkipsTests = false;
+	/** The entry of the project that the exclusion of the session replaces. */
+	TOptional<FAutomationTestExcludelistEntry> GReplacedEntry;
 
 	bool IsTestPackage(const FString& Name)
 	{
@@ -118,15 +120,22 @@ bool TurboMCPTestProject::IsCurrent()
 
 void TurboMCPTestProject::SkipTests()
 {
-	// An exclusion that the project already has must stay after the session.
-	if (IsCurrent() || UAutomationTestExcludelist::Get()->IsTestExcluded(TestGroup))
+	if (IsCurrent())
 	{
 		return;
 	}
+	UAutomationTestExcludelist* const Exclusions = UAutomationTestExcludelist::Get();
+	const FAutomationTestExcludelistEntry* const Existing = Exclusions->GetExcludeTestEntry(TestGroup);
+	if (Existing && !Existing->HasConditions())
+	{
+		return;
+	}
+	// An entry for one platform or one rendering interface does not skip the tests everywhere.
+	GReplacedEntry = Existing ? TOptional<FAutomationTestExcludelistEntry>(*Existing) : NullOpt;
 	FAutomationTestExcludelistEntry Entry;
 	Entry.Reason = TEXT("The TurboMCP tests change assets and reset the undo buffer, so they run only in the project TurboMCPTest");
 	Entry.Warn = true;
-	UAutomationTestExcludelist::Get()->AddToExcludeTest(TestGroup, Entry);
+	Exclusions->AddToExcludeTest(TestGroup, Entry);
 	GSkipsTests = true;
 }
 
@@ -134,7 +143,13 @@ void TurboMCPTestProject::AllowTests()
 {
 	if (GSkipsTests)
 	{
-		UAutomationTestExcludelist::Get()->RemoveFromExcludeTest(TestGroup);
+		UAutomationTestExcludelist* const Exclusions = UAutomationTestExcludelist::Get();
+		Exclusions->RemoveFromExcludeTest(TestGroup);
+		if (GReplacedEntry)
+		{
+			Exclusions->AddToExcludeTest(TestGroup, *GReplacedEntry);
+			GReplacedEntry.Reset();
+		}
 		GSkipsTests = false;
 	}
 }

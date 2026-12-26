@@ -101,7 +101,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - The answer has a `note:` line when a soft reference names a missing asset, or when the engine replaces the key of a localized text.
 - A change of letter case only is written in a string. It is not written in a name, because the editor undo cannot revert it.
 - The row tools refuse a composite DataTable and name the parent table of each row. The reader shows the parent tables.
-- A value in an answer names each member of a struct, also a member that is zero, false or empty. A copy of this text gives an equal value in a new entry, a new row or an existing value. The engine rounds numbers in text. Answers with large structs are longer.
+- A value in an answer names each member of a struct, also a member that is zero, false or empty. In the text of an array or a map, a struct can omit a member that is equal to the default of the struct. A copy of the complete text gives an equal value in a new entry, a new row or an existing value. The engine rounds numbers in text. Answers with large structs are longer.
 - Struct defaults accept the forms of the compiler, for example `R=1 G=0 B=0 A=1` for a color.
 - A gameplay tag with an old name is accepted when the project redirects it to another tag. The property or the table row then stores the new tag.
 - The widget tree shows a property that differs from the class default only in letter case. It names only the struct members that differ.
@@ -154,6 +154,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 ### Scripts
 
 - `Tools/tmcp.py` ends with exit code 1 when the server refuses an edit.
+- The native tests of the plugin run only in the project `TurboMCPTest`. In another project, a test session skips them and gives the reason.
 - The options `-StopForeignEditors`, `all` and `-SkipSlow` are gone. The scripts `check-includes.py`, `make-tools-doc.py` and `make-test-blueprint.py` are gone.
 - A recovery keeps a copy of each file that it replaces in the folder `displaced` of the run.
 - An editor of another project blocks a test run only when it uses the same engine or the same project, or when its command line is not clear.

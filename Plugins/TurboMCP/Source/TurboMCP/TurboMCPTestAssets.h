@@ -41,7 +41,9 @@ namespace TurboMCPTestProject
 {
 	bool IsCurrent();
 
-	/** Adds the exclusion for this session. It does nothing in the test project. */
+	/** Adds the exclusion for this session. It does nothing in the test project.
+	 * If the user changes a test exclusion in the Automation window during the session, the engine saves this exclusion also.
+	 */
 	void SkipTests();
 
 	/** Removes the exclusion, so that a later save of the exclusion list does not write it to the project. */
