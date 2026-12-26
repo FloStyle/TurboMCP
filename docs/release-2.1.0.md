@@ -133,7 +133,7 @@ A full review of the plugin found these defects. Each one can damage an asset, l
 - After a struct edit, do not save a loaded DataTable that holds this struct in an instanced struct cell. Reload the table from disk. This is a limit of the engine.
 - A vector, rotator, transform or color default with a member that is not a number is refused. In 2.0.0 the member became 0.
 - FunctionRename and FunctionFlags refuse a function that a child Blueprint implements as an event. The refusal names the node.
-- VarsAdd, FunctionAdd, DispatcherAdd, MergeMembers and GraphTransfer refuse a name that a loaded child Blueprint already uses. Before, the engine renamed the member of the child, and the answer did not say it. Child Blueprints that are not loaded are not checked.
+- VarsAdd, FunctionAdd, DispatcherAdd, MergeMembers and GraphTransfer refuse a name that a member of a loaded child Blueprint has. Before, the engine renamed the member of the child, and the answer did not say it. A local variable, a macro or an event page of a child does not refuse. For a Blueprint interface, a graph with this name in a Blueprint that implements it also refuses. Child Blueprints that are not loaded are not checked.
 - GraphCollapse, OverrideAdd, the local variable tools and the widget tools refuse a name when the engine would rename or break a member of a loaded child Blueprint. The answer names the child and the member.
 - InterfaceRemove says that child Blueprints that are not loaded were not updated.
 - OverrideAdd refuses during play and inside an open transaction. BlueprintReparent refuses a parent that has a component with the same name.
