@@ -71,12 +71,9 @@ namespace TurboMCPCaptureSelector
 		double MaxY = 0.0;
 	};
 
-	/** What a selector resolved: the framing mode, the nodes, and the words for both. */
+	/** What a selector resolved: the nodes and the words for them. */
 	struct FSelection
 	{
-		/** The mode name, exactly as `04_FORMATS.md` section 6.1 spells it. */
-		FString Mode;
-
 		/** The nodes to frame. Empty is a refusal, never a wider frame (`D-41`). */
 		TArray<UEdGraphNode*> Targets;
 
@@ -97,9 +94,6 @@ namespace TurboMCPCaptureSelector
 		 * answer, so a caller can check the claim instead of trusting it.
 		 */
 		FString Definition;
-
-		/** The box index a box framing used, or `INDEX_NONE`. */
-		int32 TargetBox = INDEX_NONE;
 	};
 
 	/**
