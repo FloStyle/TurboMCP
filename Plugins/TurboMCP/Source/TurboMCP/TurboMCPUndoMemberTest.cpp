@@ -131,6 +131,55 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoChildNameTest, "TurboMCP.Undo.ChildNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// The engine renames a member of a loaded child when its parent gets a member with the same name.
+bool FTurboMCPUndoChildNameTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoMemberTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Owner = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NameOwner"));
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NameSource"));
+	if (!Owner || !Source) return false;
+	const FEdGraphPinType Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+	UBlueprint* const Child = Fixture.NewBlueprint(Owner->GeneratedClass, TEXT("BP_NameChild"));
+	if (!Child) return false;
+	FBlueprintEditorUtils::AddMemberVariable(Child, TEXT("Health"), Integer);
+	UBlueprintEditorLibrary::AddFunctionGraph(Child, TEXT("Heal"));
+	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Health"), Integer);
+	UBlueprintEditorLibrary::AddFunctionGraph(Source, TEXT("Heal"));
+	for (UBlueprint* const Blueprint : {Child, Source}) FKismetEditorUtilities::CompileBlueprint(Blueprint);
+
+	const FString Asset = Owner->GetPathName(), From = Source->GetPathName();
+	const FTurboMCPUndoTestFixture::FCompare Before = FTurboMCPUndoTestFixture::SourceOf({Owner, Child})();
+	const int32 Steps = Fixture.Steps();
+	auto Refuses = [&](const TCHAR* Tool, const TCHAR* Member, const FString& Answer)
+	{
+		AddInfo(Answer);
+		TestTrue(FString(Tool) + TEXT(" names the child and the member"), Answer.StartsWith(TEXT("unchanged: "))
+			&& Answer.Contains(FString::Printf(TEXT("child conflict: %s in %s"), Member, *Child->GetPathName())));
+		TestEqual(FString(Tool) + TEXT(" changes neither Blueprint"), Before(), FString());
+		TestEqual(FString(Tool) + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	Refuses(TEXT("VarsAdd"), TEXT("Health"), FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float, Health: int")));
+	Refuses(TEXT("VarsAdd with the name of a function"), TEXT("Heal"), FTools::EditTurboMCPVarsAdd(Asset, TEXT("Heal: int")));
+	Refuses(TEXT("FunctionAdd"), TEXT("Heal"), FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Heal")));
+	Refuses(TEXT("FunctionAdd with the name of a variable"), TEXT("Health"), FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Health")));
+	Refuses(TEXT("DispatcherAdd preview"), TEXT("Health"), FPreviews::PreviewTurboMCPDispatcherAdd(Asset, TEXT("Health"), FString()));
+	Refuses(TEXT("DispatcherAdd"), TEXT("Health"), FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("Health"), FString()));
+	Refuses(TEXT("MergeMembers preview"), TEXT("Health"), FPreviews::PreviewTurboMCPMergeMembers(From, Asset, FString()));
+	Refuses(TEXT("MergeMembers"), TEXT("Heal"), FTools::EditTurboMCPMergeMembers(From, Asset, FString()));
+	Refuses(TEXT("GraphTransfer preview"), TEXT("Heal"), FPreviews::PreviewTurboMCPGraphTransfer(From, TEXT("Heal"), Asset, FString()));
+	Refuses(TEXT("GraphTransfer"), TEXT("Heal"), FTools::EditTurboMCPGraphTransfer(From, TEXT("Heal"), Asset, FString()));
+
+	const FString Added = FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float"));
+	TestTrue(TEXT("A free name is added, and the answer gives the limit of the check: ") + Added,
+		Added.StartsWith(TEXT("changed: ")) && Added.Contains(TEXT("Child Blueprints that are not loaded were not checked")));
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoContractTest, "TurboMCP.Undo.Contracts",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

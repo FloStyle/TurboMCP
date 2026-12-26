@@ -841,7 +841,7 @@ public:
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
-     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved.
+     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a loaded child Blueprint uses is refused.
      * @param Inputs Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
@@ -1815,7 +1815,7 @@ public:
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
-     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved.
+     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a loaded child Blueprint uses is refused.
      * @param Inputs Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
@@ -2141,7 +2141,7 @@ public:
 	 * Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function.
 	 * Requires an idle editor outside PIE. Reports lost caller links as partial changes; does not automatically roll them back.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
-	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names are refused; whitespace is trimmed.
+	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names, and names that a loaded child Blueprint uses, are refused; whitespace is trimmed.
 	 * @param Inputs Optional comma-separated Name: Type declarations, for example Score: int, Enabled: bool. Empty/default creates no inputs. Names must be unique across inputs/outputs. Types: bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable class/struct/enum paths; array<T>, set<T>, map<K,V>; object/class/softobject/softclass/interface<ClassPath>. No nested containers; set elements/map keys must be hashable.
 	 * @param Outputs Optional comma-separated Name: Type declarations, for example Result: float. Empty/default creates no outputs. Uses the same type syntax and name rules as Inputs; no parameter default-value syntax is supported here.
 	 */
