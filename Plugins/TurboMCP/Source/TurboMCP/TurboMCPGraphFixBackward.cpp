@@ -98,25 +98,6 @@ namespace
 		return InNode != nullptr && InNode->IsA<UEdGraphNode_Comment>();
 	}
 
-	/**
-	 * A node's rectangle in graph coordinates.
-	 *
-	 * IT DELEGATES TO THE REPORT, which is the only rectangle convention in this project and the one
-	 * `L-LAYOUT-REPORT` publishes numbers from. Two tools disagreeing about where a node IS would be an
-	 * invisible inconsistency.
-	 */
-	FTurboMCPLayoutReport::FRect RectOf(const UEdGraphNode* InNode)
-	{
-		auto Rect = FTurboMCPLayoutReport::RectOf(InNode);
-        if (InNode)
-        {
-            const FVector2D Size = FTurboMCPGraphTidy::AlignmentNodeSize(InNode);
-            Rect.MaxX = Rect.MinX + Size.X;
-            Rect.MaxY = Rect.MinY + Size.Y;
-        }
-        return Rect;
-	}
-
 	/** True when two rectangles overlap, touching edges NOT counting, as the report defines it. */
 	bool RectsOverlap(const FTurboMCPLayoutReport::FRect& A,
 		const FTurboMCPLayoutReport::FRect& B)
@@ -608,8 +589,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 					continue;
 				}
 
-				const FTurboMCPLayoutReport::FRect SourceRect = RectOf(Node);
-				const FTurboMCPLayoutReport::FRect TargetRect = RectOf(FarOwner);
+				const FTurboMCPLayoutReport::FRect SourceRect = FTurboMCPLayoutReport::RectOf(Node);
+				const FTurboMCPLayoutReport::FRect TargetRect = FTurboMCPLayoutReport::RectOf(FarOwner);
 
 				if (TargetRect.MinX >= SourceRect.MaxX)
 				{
@@ -781,7 +762,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 		// offending consumer, then stable node identity and input-pin order.
 		UEdGraphNode* ConsumerNode = nullptr;
 		int32 ConsumerPinIndex = INDEX_NONE;
-		const FTurboMCPLayoutReport::FRect InitialGetterRect = RectOf(GetterNode);
+		const FTurboMCPLayoutReport::FRect InitialGetterRect = FTurboMCPLayoutReport::RectOf(GetterNode);
 		for (UEdGraphPin* Output : GetterK2->Pins)
 		{
 			if (!Output || Output->Direction != EGPD_Output) continue;
@@ -791,12 +772,12 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 				UEdGraphNode* Owner = Link->GetOwningNodeUnchecked();
 				if (!Owner || Owner == GetterNode || IsComment(Owner) || IsKnot(Owner)
 					|| IndexOfKey(Index, KeyOf(Owner)) == INDEX_NONE) continue;
-				const FTurboMCPLayoutReport::FRect CandidateRect = RectOf(Owner);
+				const FTurboMCPLayoutReport::FRect CandidateRect = FTurboMCPLayoutReport::RectOf(Owner);
 				if (InitialGetterRect.MinY < CandidateRect.MaxY || InitialGetterRect.MaxX <= CandidateRect.MinX) continue;
 				const int32 CandidatePinIndex = Owner->Pins.IndexOfByKey(Link);
 				if (CandidatePinIndex == INDEX_NONE) continue;
-				if (!ConsumerNode || CandidateRect.MinX < RectOf(ConsumerNode).MinX
-					|| (CandidateRect.MinX == RectOf(ConsumerNode).MinX && KeyOf(Owner) < KeyOf(ConsumerNode))
+				if (!ConsumerNode || CandidateRect.MinX < FTurboMCPLayoutReport::RectOf(ConsumerNode).MinX
+					|| (CandidateRect.MinX == FTurboMCPLayoutReport::RectOf(ConsumerNode).MinX && KeyOf(Owner) < KeyOf(ConsumerNode))
 					|| (Owner == ConsumerNode && CandidatePinIndex < ConsumerPinIndex))
 				{
 					ConsumerNode = Owner;
@@ -820,8 +801,8 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const FTurboMCPLayoutReport::FRect GetterRect = RectOf(GetterNode);
-		const FTurboMCPLayoutReport::FRect ConsumerRect = RectOf(ConsumerNode);
+		const FTurboMCPLayoutReport::FRect GetterRect = FTurboMCPLayoutReport::RectOf(GetterNode);
+		const FTurboMCPLayoutReport::FRect ConsumerRect = FTurboMCPLayoutReport::RectOf(ConsumerNode);
 
 		// `bUnderneath`, the report's own comparison, reused so the two tools agree.
 		if (GetterRect.MinY < ConsumerRect.MaxY || GetterRect.MaxX <= ConsumerRect.MinX)
@@ -915,7 +896,7 @@ bool FTurboMCPGraphFixBackward::Plan(const FString& InAsset, const FString& InGr
 			continue;
 		}
 
-		const FTurboMCPLayoutReport::FRect StrayRect = RectOf(StrayNode);
+		const FTurboMCPLayoutReport::FRect StrayRect = FTurboMCPLayoutReport::RectOf(StrayNode);
 		if (FMath::Abs(StrayRect.MinX) > OriginBand || FMath::Abs(StrayRect.MinY) > OriginBand)
 		{
 			continue;
