@@ -5,6 +5,7 @@
 #include "BlueprintEditorLibrary.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
@@ -184,6 +185,41 @@ bool FTurboMCPUndoChildNameTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A free name is added, and the answer gives the limit of the check: ") + Added,
 		Added.StartsWith(TEXT("changed: ")) && Added.Contains(TEXT("Child Blueprints that are not loaded were not checked")));
 
+	// The engine changes only the members of a child. A local variable, a macro, a collapsed graph and an event page keep their names.
+	FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Cure"), FString(), TEXT("Amount:int"));
+	for (UBlueprint* const Blueprint : {Owner, Child}) FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	const FString Override = FTools::EditTurboMCPOverrideAdd(Child->GetPathName(), TEXT("Cure"));
+	UEdGraph* const Heal = FunctionNamed(Child, TEXT("Heal"));
+	if (!TestTrue(TEXT("The child overrides the function: ") + Override, Heal && FunctionNamed(Child, TEXT("Cure")))) return false;
+	auto NewGraph = [Child](const TCHAR* Name) { return FBlueprintEditorUtils::CreateNewGraph(Child, Name, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass()); };
+	FBlueprintEditorUtils::AddLocalVariable(Child, Heal, TEXT("Index"), Integer);
+	UEdGraph* const Macro = NewGraph(TEXT("Twist"));
+	FBlueprintEditorUtils::AddMacroGraph(Child, Macro, true, nullptr);
+	UEdGraph* const Page = NewGraph(TEXT("Extra"));
+	FBlueprintEditorUtils::AddUbergraphPage(Child, Page);
+	FTurboMCPUndoTestFixture::AddNode<UK2Node_CustomEvent>(Page, 0, [](UK2Node_CustomEvent* Node) { Node->CustomFunctionName = TEXT("Shout"); });
+	UEdGraph* const Collapsed = FTurboMCPUndoTestFixture::AddNode<UK2Node_Composite>(Page, 300, [](UK2Node_Composite*) {})->BoundGraph;
+	if (!TestNotNull(TEXT("Collapsed graph"), Collapsed)) return false;
+	Collapsed->Rename(TEXT("Fold"), nullptr, REN_DontCreateRedirectors);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Child);
+	FKismetEditorUtilities::CompileBlueprint(Child);
+
+	const FString Event = FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Shout"));
+	TestTrue(TEXT("The name of a custom event is refused: ") + Event, Event.StartsWith(TEXT("unchanged: ")) && Event.Contains(TEXT("child conflict: Shout in ")));
+	// The override of the child would get the name of its macro.
+	const FString Renamed = FTools::EditTurboMCPFunctionRename(Asset, TEXT("Cure"), TEXT("Twist"));
+	TestTrue(TEXT("The rename of an override onto a macro is refused: ") + Renamed, Renamed.StartsWith(TEXT("error: NewName conflicts in child Blueprint: ") + Child->GetPathName()));
+	const FString Variables = FTools::EditTurboMCPVarsAdd(Asset, TEXT("Index: int, Extra: int, Fold: int"));
+	TestTrue(TEXT("A name that is not a member of the child is added: ") + Variables, Variables.StartsWith(TEXT("changed: ")));
+	const FString Function = FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Twist"));
+	TestTrue(TEXT("A function with the name of a macro of the child is added: ") + Function, FunctionNamed(Owner, TEXT("Twist")) != nullptr);
+	for (UBlueprint* const Blueprint : {Owner, Child}) FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	TestTrue(TEXT("The parent and the child compile"), Owner->Status != BS_Error && Child->Status != BS_Error);
+	TArray<UK2Node_FunctionEntry*> Entries;
+	Heal->GetNodesOfClass(Entries);
+	TestTrue(TEXT("The child keeps its names"), Entries.Num() == 1 && Entries[0]->LocalVariables.Num() == 1 && Entries[0]->LocalVariables[0].VarName == TEXT("Index")
+		&& Macro->GetName() == TEXT("Twist") && Page->GetName() == TEXT("Extra") && Collapsed->GetName() == TEXT("Fold"));
+
 	// A Blueprint that implements an interface is a child of it, also before its next compile.
 	UBlueprint* const Interface = Fixture.NewBlueprint(UInterface::StaticClass(), TEXT("BPI_Name"), BPTYPE_Interface);
 	if (!Interface) return false;
@@ -194,6 +230,8 @@ bool FTurboMCPUndoChildNameTest::RunTest(const FString& Parameters)
 	const FString InInterface = FTools::EditTurboMCPFunctionAdd(Interface->GetPathName(), TEXT("Health"));
 	TestTrue(TEXT("A function of the interface with the name of a member is refused: ") + InInterface,
 		InInterface.StartsWith(TEXT("unchanged: ")) && InInterface.Contains(TEXT("child conflict: Health in ") + Child->GetPathName()));
+	const FString OnMacro = FTools::EditTurboMCPFunctionAdd(Interface->GetPathName(), TEXT("Twist"));
+	TestTrue(TEXT("A function of the interface with the name of a macro is refused: ") + OnMacro, OnMacro.Contains(TEXT("child conflict: Twist in ") + Child->GetPathName()));
 	TestTrue(TEXT("The child keeps its variable"), FBlueprintEditorUtils::FindNewVariableIndex(Child, TEXT("Health")) != INDEX_NONE);
 	return !HasAnyErrors();
 }
