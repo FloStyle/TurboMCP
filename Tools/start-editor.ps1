@@ -210,15 +210,12 @@ function Get-TurboMCPRunningEditors {
         FOUR, all four of them this project's. The name-based cmdlet was reporting a subset, so a stop built on
         it would have declared success while three editors held the plugin DLL and the fixture. CIM also gives
         the command line in the same call, which is what ownership is decided from.
+
+        Throws when the process query fails, because an unknown state must not read as "no editor".
     #>
     param([string] $ProjectPath, [string] $EnginePath)
 
-    $records = @()
-    try {
-        $records = @(Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'" -ErrorAction Stop)
-    } catch {
-        $records = @()
-    }
+    $records = @(Get-TurboMCPEditorRecords)
     $owned = @(); $foreign = @()
     foreach ($record in $records) {
         $id = [int]$record.ProcessId
@@ -254,7 +251,8 @@ function Stop-TurboMCPOwnedEditor {
         return $false
     }
 
-    $state = Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath
+    try { $state = Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath }
+    catch { Fail $_.Exception.Message; return $false }
     foreach ($entry in $state.Foreign) {
         Warn ("editor pid {0} belongs to another project and was NOT stopped: {1}" -f $entry.Id, $entry.Reason)
     }
@@ -278,12 +276,13 @@ function Stop-TurboMCPOwnedEditor {
     # Unowned Live Coding processes are not stopped. A locked build must fail visibly.
 
     $deadline = (Get-Date).AddSeconds(30)
+    # One failed query here says nothing about the editor, so the loop asks again until the deadline.
     while ((Get-Date) -lt $deadline) {
-        $still = (Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath).Owned
-        if ($still.Count -eq 0) { break }
+        try { if ((Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath).Owned.Count -eq 0) { break } } catch { }
         Start-Sleep -Seconds 1
     }
-    $left = @((Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath).Owned)
+    try { $left = @((Get-TurboMCPRunningEditors -ProjectPath $ProjectPath -EnginePath $EnginePath).Owned) }
+    catch { Fail $_.Exception.Message; return $false }
     if ($left.Count -gt 0) {
         Fail "this project's editor is still alive after 30s (pid $($left[0].Id))"
         return $false
@@ -383,7 +382,12 @@ Step 'Existing editor'
 # line names THIS project, and refuses when the running editor belongs to a different checkout - because
 # replacing another project's editor is not what the caller asked for, and the previous behaviour could end a
 # session that had nothing to do with this repository.
-$editorState = Get-TurboMCPRunningEditors -ProjectPath $Project -EnginePath $Engine
+try { $editorState = Get-TurboMCPRunningEditors -ProjectPath $Project -EnginePath $Engine }
+catch {
+    Fail $_.Exception.Message
+    Write-Host '        Nothing was started.' -ForegroundColor Yellow
+    exit 7
+}
 $Running = $editorState.Owned
 $ForeignEditors = $editorState.Foreign
 $PortBusy = Get-NetTCPConnection -LocalPort $McpPort -State Listen -ErrorAction SilentlyContinue

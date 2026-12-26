@@ -602,8 +602,8 @@ FString FTurboMCPGraphDead::Apply(const FPlan& InPlan)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -617,12 +617,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDeadCleanupTest, "TurboMCP.Graph.DeadC
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPDeadCleanupTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DeadCleanup_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("DeadFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPDeadTest"));
     if (!TestNotNull(TEXT("Fixture created"), BP)) return false;
     FAssetRegistryModule::AssetCreated(BP);
-    ON_SCOPE_EXIT { FAssetRegistryModule::AssetDeleted(BP); BP->ClearFlags(RF_Public | RF_Standalone); BP->MarkAsGarbage(); Package->SetDirtyFlag(false); Package->MarkAsGarbage(); };
     UEdGraph* Graph = NewObject<UEdGraph>(BP, TEXT("CleanupGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass(); BP->UbergraphPages.Add(Graph);
     auto Add = [&](UEdGraphNode* N) { Graph->AddNode(N, false, false); N->CreateNewGuid(); N->PostPlacedNewNode(); N->AllocateDefaultPins(); };

@@ -164,6 +164,8 @@ def main():
         print("RESULT: FAIL (the fixture test is not registered, so no check below could mean anything)")
         return 1
 
+    # Two runs in one editor: an ensure fires one time per session unless the fixture resets it.
+    first = str(session.call(AUTO_TOOLSET, "RunTests", {"testNames": [FIXTURE_TEST]}))
     run = str(session.call(AUTO_TOOLSET, "RunTests", {"testNames": [FIXTURE_TEST]}))
     print(run[:600])
 
@@ -177,12 +179,12 @@ def main():
                   WHOLE_ENSURE + "Ensure condition failed: other"):
         check("the error rule finds: %s" % extra,
               len(foreign_errors(json.dumps({"tests": [{"errors": sample + [extra]}]}))) == 1)
-    foreign = foreign_errors(run)
+    foreign = foreign_errors(first) + foreign_errors(run)
     check("the two expected ensures explain each error of the fixture test", not foreign, foreign[:3])
     check("the test reached the end of its run rather than erroring out",
           FIXTURE_TEST in run, run[:200])
     check("the engine's ensure is what the test reported, not some other error",
-          "Ensure condition failed" in run, run[:200])
+          "Ensure condition failed" in first and "Ensure condition failed" in run, run[:200])
 
     print()
     print("=== 2. what the fixture measured inside the process, read from the editor's log ===")
@@ -213,7 +215,7 @@ def main():
     check("the engine logged its own ensure rather than only a message it carries",
           "Ensure condition failed" in ensured, ensured[:200])
     check("the ensure names the asset that was queued while another compiled",
-          "BP_TestAlpha" in ensured or "BP_TestAlpha" in report, ensured[:200])
+          EXPECTED_ENGINE_TEXTS[0] in report.partition("; ensureText=")[2], report[-400:])
 
     print()
     print("=== 4. E-COMPILE's report: its shape, and its honesty when the engine logged nothing ===")

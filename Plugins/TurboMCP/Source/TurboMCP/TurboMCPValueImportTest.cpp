@@ -10,6 +10,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPValueFixture.h"
 #include "UObject/UnrealType.h"
 
@@ -161,6 +162,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLongNamesTest,
     "TurboMCP.DataAsset.LongNames", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPLongNamesTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     FTurboMCPNameValues Values;
     FString Error;
     auto Import = [&](const TCHAR* Field, const FString& Text, int32 PortFlags = PPF_None)
@@ -212,10 +214,6 @@ bool FTurboMCPLongNamesTest::RunTest(const FString& Parameters)
         UTurboMCPEditToolset::EditTurboMCPDataAssetProperty(Asset->GetPathName(), TEXT("Tag"), TEXT("set"), TEXT(""), Long, Revision)})
         if (!TestTrue(TEXT("The data asset edit refuses a long name"), Answer.StartsWith(TEXT("refused:")) && Answer.Contains(TurboMCPNameLength::Limit()))) AddInfo(Answer.Left(500));
     TestTrue(TEXT("The data asset keeps its values"), Asset->Entries.IsEmpty() && Asset->Tag.IsNone());
-    FAssetRegistryModule::AssetDeleted(Asset);
-    Asset->GetPackage()->SetDirtyFlag(false);
-    Asset->ClearFlags(RF_Public | RF_Standalone);
-    Asset->MarkAsGarbage();
     return !HasAnyErrors();
 }
 
@@ -224,6 +222,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPPartialStructTest,
     "TurboMCP.DataAsset.PartialStructValues", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPPartialStructTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using FEdit = UTurboMCPEditToolset;
     UTurboMCPValueAsset::StaticClass()->GetDefaultObject();
     const FString PackagePath = TEXT("/Game/Tests/TurboMCPPartial_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
@@ -265,15 +264,6 @@ bool FTurboMCPPartialStructTest::RunTest(const FString& Parameters)
     const UTurboMCPValueChild* Value = Cast<UTurboMCPValueChild>(Owner->Child);
     if (TestNotNull(TEXT("The owned child exists"), Value))
         TestTrue(TEXT("The child keeps the class default of the other member"), Value->Stats.Count == 40 && Value->Stats.Weight == 2.f);
-
-    // Only the disposable, never-saved fixtures of this test.
-    for (UObject* Object : TArray<UObject*>{Asset, Owner})
-    {
-        FAssetRegistryModule::AssetDeleted(Object);
-        Object->GetPackage()->SetDirtyFlag(false);
-        Object->ClearFlags(RF_Public | RF_Standalone);
-        Object->MarkAsGarbage();
-    }
     return !HasAnyErrors();
 }
 #endif

@@ -17,6 +17,7 @@
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
+#include "TurboMCPTestAssets.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBlueprintReferenceDefaultTest,
     "TurboMCP.Read.BlueprintReferenceDefault",
@@ -24,10 +25,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBlueprintReferenceDefaultTest,
 
 bool FTurboMCPBlueprintReferenceDefaultTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Temp/TurboMCP/ReferenceDefault_")
         + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     Package->SetFlags(RF_Transient);
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); Package->MarkAsGarbage(); };
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),
         Package, TEXT("BP_ReferenceDefault"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
