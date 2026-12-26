@@ -28,6 +28,7 @@
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPLayoutReport.h"
 #include "TurboMCPGraphLinks.h"
+#include "TurboMCPGraphScratch.h"
 #include "TurboMCPGraphTidy.h"
 #include "EdGraphSchema_K2.h"
 #include "TurboMCPNodeId.h"
@@ -278,10 +279,7 @@ namespace
     {
         FFootprint Out;
         TGuardValue<ITransaction*> SuppressUndo(GUndo, nullptr);
-        TStrongObjectPtr<UBlueprint> Scratch(NewObject<UBlueprint>(GetTransientPackage(), NAME_None, RF_Transient));
-        Scratch->ParentClass = Blueprint->ParentClass;
-        Scratch->GeneratedClass = Blueprint->GeneratedClass;
-        Scratch->SkeletonGeneratedClass = Blueprint->SkeletonGeneratedClass;
+        const TStrongObjectPtr<UBlueprint> Scratch(TurboMCPGraphScratch::NewOwner(*Blueprint));
         UEdGraph* ProbeGraph = NewObject<UEdGraph>(Scratch.Get(), NAME_None, RF_Transient);
         ProbeGraph->Schema = UEdGraphSchema_K2::StaticClass();
         Scratch->UbergraphPages.Add(ProbeGraph);

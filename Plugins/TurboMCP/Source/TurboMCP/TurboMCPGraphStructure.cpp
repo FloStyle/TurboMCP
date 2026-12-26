@@ -47,6 +47,7 @@
 #include "K2Node_FunctionResult.h"
 #include "EdGraphNode_Comment.h"
 #include "TurboMCPGraphReachability.h"
+#include "TurboMCPGraphScratch.h"
 #include "TurboMCPGraphText.h"
 #include "TurboMCPGraphTidy.h"
 #include "ScopedTransaction.h"
@@ -750,11 +751,8 @@ namespace
 	struct FFunctionProbe
 	{
 		explicit FFunctionProbe(const UBlueprint& InBlueprint)
-			: Owner(NewObject<UBlueprint>(GetTransientPackage(), InBlueprint.GetClass(), NAME_None, RF_Transient))
+			: Owner(TurboMCPGraphScratch::NewOwner(InBlueprint))
 		{
-			Owner->ParentClass = InBlueprint.ParentClass;
-			Owner->GeneratedClass = InBlueprint.GeneratedClass;
-			Owner->SkeletonGeneratedClass = InBlueprint.SkeletonGeneratedClass;
 			Graph = NewObject<UEdGraph>(Owner.Get(), NAME_None, RF_Transient);
 			Graph->Schema = UEdGraphSchema_K2::StaticClass();
 			Owner->FunctionGraphs.Add(Graph);
