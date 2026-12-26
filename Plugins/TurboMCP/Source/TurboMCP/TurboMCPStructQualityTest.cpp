@@ -9,6 +9,7 @@
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
 #include "UObject/Package.h"
 #include "Misc/PackageName.h"
 #include "Engine/Blueprint.h"
@@ -391,6 +392,98 @@ bool FTurboMCPStructRollbackDependentsTest::RunTest(const FString&)
         TestTrue(TEXT("Blueprint compiles") + When, Clean->Status != BS_Error);
         TestEqual(TEXT("Compiled Blueprint value") + When, BlueprintValue(Clean), BlueprintBefore);
     }
+    return true;
+}
+
+// A type change converts the values that other assets store. The answer must name each value that does not survive.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructStoredValuesTest,
+    "TurboMCP.Struct.StoredValues", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_Stored_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
+    {
+        TestTrue(TEXT("Struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path + Suffix, Fields).StartsWith(TEXT("changed:")));
+        return FindObject<UUserDefinedStruct>(nullptr, *(Path + Suffix + TEXT(".") + Name + Suffix));
+    };
+    UUserDefinedStruct* Struct = MakeStruct(TEXT(""), TEXT("Whole: int, default=1, Part: float, default=2, Mark: int, default=3, Level: int, default=4"));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    UUserDefinedStruct* Outer = MakeStruct(TEXT("_Outer"), TEXT("Inner: ") + Struct->GetPathName());
+    if (!TestNotNull(TEXT("Outer struct exists"), Outer)) return false;
+    auto Member = [Struct](const TCHAR* Friendly) { return FStructureEditorUtils::GetPropertyByFriendlyName(Struct, Friendly); };
+    auto Field = [&](const void* Value, const TCHAR* Friendly)
+    {
+        FString Out;
+        const FProperty* Property = Member(Friendly);
+        Property->ExportText_InContainer(0, Out, Value, nullptr, nullptr, PPF_None);
+        return Out;
+    };
+    const FString Stored = FString::Printf(TEXT("(%s=7,%s=5.500000,%s=9,%s=8)"), *Member(TEXT("Whole"))->GetName(), *Member(TEXT("Part"))->GetName(),
+        *Member(TEXT("Mark"))->GetName(), *Member(TEXT("Level"))->GetName());
+    TestTrue(TEXT("Outer default is set"), FStructureEditorUtils::ChangeVariableDefaultValue(Outer, FStructureEditorUtils::GetVarDesc(Outer)[0].VarGuid, Stored));
+    UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), CreatePackage(*(Path + TEXT("_Blueprint"))),
+        TEXT("BP_Stored"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    FEdGraphPinType StructType;
+    StructType.PinCategory = UEdGraphSchema_K2::PC_Struct; StructType.PinSubCategoryObject = Struct;
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Settings"), StructType, Stored);
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Untouched"), StructType);
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    UDataTable* Table = NewObject<UDataTable>(CreatePackage(*(Path + TEXT("_Table"))), TEXT("DT_Stored"), RF_Public | RF_Standalone | RF_Transactional);
+    Table->RowStruct = Struct;
+    {
+        FStructOnScope Row(Struct);
+        Table->AddRow(TEXT("Untouched"), Row.GetStructMemory(), Struct);
+        *Member(TEXT("Level"))->ContainerPtrToValuePtr<int32>(Row.GetStructMemory()) = 0;
+        Table->AddRow(TEXT("Zero"), Row.GetStructMemory(), Struct);
+        TestNotNull(TEXT("Row text is read"), Struct->ImportText(*Stored, Row.GetStructMemory(), nullptr, PPF_None, GWarn, Struct->GetName()));
+        Table->AddRow(TEXT("Own"), Row.GetStructMemory(), Struct);
+    }
+    UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Blueprint->GetPackage(), Table->GetPackage()};
+    ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
+    for (UPackage* Package : Packages) Package->SetDirtyFlag(false);
+
+    const TCHAR* Changes = TEXT("Whole: float, Part: int, Mark: string, default=Nothing, Level: float, default=6");
+    const int32 UndoBefore = GEditor->Trans->GetQueueLength();
+    const FString RowsBefore = Table->GetTableAsCSV();
+    const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path, Changes); AddInfo(Preview);
+    TestEqual(TEXT("The preview records no undo"), GEditor->Trans->GetQueueLength(), UndoBefore);
+    TestEqual(TEXT("The preview keeps the rows"), Table->GetTableAsCSV(), RowsBefore);
+    for (const UPackage* Package : Packages) TestFalse(Package->GetName() + TEXT(" stays clean in the preview"), Package->IsDirty());
+
+    // The edit makes the engine report the values that it cannot read.
+    AddExpectedMessage(TEXT("Cannot parse value. Property: Inner"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+    AddExpectedMessage(TEXT("Type mismatch"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+    const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Edited);
+    TestTrue(TEXT("The edit runs"), Edited.StartsWith(TEXT("changed:")));
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    TestTrue(TEXT("The Blueprint compiles"), Blueprint->Status != BS_Error);
+    for (const FString& Answer : {Preview, Edited})
+    {
+        for (const TCHAR* Asset : {TEXT("_Outer ("), TEXT("BP_Stored (Blueprint)"), TEXT("DT_Stored (DataTable)")})
+            TestTrue(FString::Printf(TEXT("The answer names %s"), Asset), Answer.Contains(Asset));
+        for (const TCHAR* Line : {TEXT("default.Inner.Part: '5.500000' becomes '5'"), TEXT("default.Inner.Mark: '9' is lost"),
+            TEXT("default Settings.Part: '5.500000' becomes '5'"), TEXT("default Settings.Mark: '9' is lost"),
+            TEXT("row Own.Part: '5.500000' becomes '5'"), TEXT("row Own.Mark: '9' is lost"), TEXT("row Zero.Level: '0' is replaced by the new default")})
+            TestTrue(FString::Printf(TEXT("The answer has the line: %s"), Line), Answer.Contains(Line));
+        TestFalse(TEXT("An integer that a float holds is not a loss"), Answer.Contains(TEXT(".Whole: ")));
+        TestFalse(TEXT("A value that follows the default is not a loss"), Answer.Contains(TEXT("Untouched")));
+    }
+    // The values after the edit prove the lines above.
+    const FStructProperty* Inner = CastField<FStructProperty>(*TFieldIterator<FProperty>(Outer));
+    const FStructProperty* Settings = FindFProperty<FStructProperty>(Blueprint->GeneratedClass, TEXT("Settings"));
+    if (!TestNotNull(TEXT("Outer member"), Inner) || !TestNotNull(TEXT("Blueprint variable"), Settings)) return false;
+    const void* Values[] = {Inner->ContainerPtrToValuePtr<void>(Outer->GetDefaultInstance()),
+        Settings->ContainerPtrToValuePtr<void>(Blueprint->GeneratedClass->GetDefaultObject()), Table->FindRowUnchecked(TEXT("Own"))};
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Values); ++Index)
+    {
+        const FString Where = FString::Printf(TEXT(" in store %d"), Index);
+        TestEqual(TEXT("The integer stays") + Where, Field(Values[Index], TEXT("Whole")), FString(TEXT("7.000000")));
+        TestEqual(TEXT("The fraction goes") + Where, Field(Values[Index], TEXT("Part")), FString(TEXT("5")));
+        TestEqual(TEXT("The text field has no old value") + Where, Field(Values[Index], TEXT("Mark")), Index == 0 ? FString() : FString(TEXT("Nothing")));
+        TestEqual(TEXT("The second integer stays") + Where, Field(Values[Index], TEXT("Level")), FString(TEXT("8.000000")));
+    }
+    TestEqual(TEXT("The zero follows the new default"), Field(Table->FindRowUnchecked(TEXT("Zero")), TEXT("Level")), FString(TEXT("6.000000")));
     return true;
 }
 
