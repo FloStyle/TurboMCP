@@ -541,7 +541,7 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     if (!TestNotNull(TEXT("Outer member"), Inner) || !TestNotNull(TEXT("Blueprint variable"), Settings)) return false;
     const void* Values[] = {Inner->ContainerPtrToValuePtr<void>(Outer->GetDefaultInstance()),
         Settings->ContainerPtrToValuePtr<void>(Blueprint->GeneratedClass->GetDefaultObject()), Table->FindRowUnchecked(TEXT("Own"))};
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Values); ++Index)
+    for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(Values)); ++Index)
     {
         const FString Where = FString::Printf(TEXT(" in store %d"), Index);
         TestEqual(TEXT("The integer stays") + Where, Field(Values[Index], TEXT("Whole")), FString(TEXT("7.000000")));

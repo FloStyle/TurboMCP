@@ -464,7 +464,7 @@ public:
         FString Token;
         TWeakObjectPtr<UWorld> World;
         int32 PlayerIndex=0;
-        TWeakObjectPtr<AActor> Fixture;
+        TWeakObjectPtr<AActor> Fixture={};
     };
     TArray<FSide> Sides;
     FAutomationTestBase* Test=nullptr;

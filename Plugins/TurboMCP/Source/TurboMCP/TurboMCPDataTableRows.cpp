@@ -814,7 +814,9 @@ FString Apply(UDataTable* Table, const FPlan& Plan, FString& OutReport)
     const FGuid OwnedId = Transaction->IsOutstanding() && Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth()
         && !Buffer->UndoBuffer.IsEmpty() ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
     if (!OwnedId.IsValid())
+    {
         return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: DataTable edit could not acquire an owned undo record"));
+    }
 	Table->Modify();
 
 	// Each row with new values is written once, in place when it exists. Each row that existed and ends absent is removed once.
