@@ -495,7 +495,7 @@ FString FTurboMCPFunction::Add(const FString& InAsset, const FString& InName,
 	return bComplete ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }
 
-FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers)
+FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers, int32 InLimit)
 {
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
 		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: function removal requires an idle editor outside PIE and active transactions"));
@@ -536,7 +536,7 @@ FString FTurboMCPFunction::Remove(const FString& InAsset, const FString& InName,
         if (!Graph->bAllowDeletion)
             return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, FString::Printf(TEXT("unchanged: function '%s' is protected against deletion; no graph was removed; save=not_requested"), *Graph->GetName()));
         const FString RemovedGraph = Graph->GetName();
-        const FTurboMCPFunctionUses Found = FTurboMCPFunctionUses::Find(Blueprint, Graph, bInAcceptCallers);
+        const FTurboMCPFunctionUses Found = FTurboMCPFunctionUses::Find(Blueprint, Graph, bInAcceptCallers, InLimit);
         if (!Found.Error.IsEmpty()) return Found.Error;
         auto List = [](const TArray<FString>& Lines)
         {

@@ -186,9 +186,13 @@ namespace
 			return Hash.Finalize().Hash;
 		}
 
-		/** The search for instanced structs visits each loaded object, so ask for it only when the edit can lose a value. */
-		FDependentState(const UUserDefinedStruct* Edited, bool bCanLoseValues) : EditedStruct(Edited)
+		FDependentState(const UUserDefinedStruct* Edited, const TArray<FTurboMCPStruct::FFieldChange>& Changes) : EditedStruct(Edited)
 		{
+			using EFieldOp = FTurboMCPStruct::EFieldOp;
+			const bool bCanLoseValues = Changes.ContainsByPredicate([](const FTurboMCPStruct::FFieldChange& Change) { return Change.Op == EFieldOp::Remove || Change.bTypeChanges; });
+			// A move, a tooltip or a category changes no row.
+			const bool bCanChangeRows = bCanLoseValues || Changes.ContainsByPredicate([](const FTurboMCPStruct::FFieldChange& Change) { return Change.Op == EFieldOp::Add || !Change.Field.Default.IsEmpty(); });
+			// The search for instanced structs visits each loaded object.
 			if (bCanLoseValues) Instances = ReadInstances(Edited);
 			for (TObjectIterator<UPackage> It; It; ++It)
 				if (It->IsDirty()) Dirty.Add(*It);
@@ -202,6 +206,7 @@ namespace
 				Outer.Defaults.Reserve(Fields.Num());
 				for (const FStructVariableDescription& Field : Fields) Outer.Defaults.Emplace(Field.VarGuid, Field.DefaultValue);
 			}
+			if (!bCanChangeRows) return;
 			// A composite table copies its rows from its parent tables.
 			for (TObjectIterator<UDataTable> It; It; ++It)
 				if (IsValid(*It) && It->IsAsset() && !It->IsA<UCompositeDataTable>() && FTurboMCPStructStoredValues::Contains(It->GetRowStruct(), Edited)) Tables.Add({*It, HashRows(**It)});
@@ -245,8 +250,9 @@ namespace
 
 	/**
 	 * Gives the outer structs their defaults back when the edit is undone. The engine calls `Revert` while it loads the
-	 * records. The compile comes later, in `PostUndo` of the edited struct. This one compile builds each inner struct
-	 * before its outer struct and then loads the rows of the data tables, so all of them get the old defaults.
+	 * records. The compile comes later, in `PostUndo` of the edited struct. This one compile builds an inner struct before
+	 * its outer struct and then loads the rows of the data tables, so all of them get the old defaults. But the engine
+	 * does not see a struct that is only the value type of a map, so the order of two such structs is not fixed.
 	 *
 	 * A second compile after the undo is not safe: it saves the rows against the wrong default and loses values.
 	 * An undo record of an outer struct is not sufficient: `PostUndo` then compiles each recorded struct in no fixed
@@ -1614,8 +1620,7 @@ FString FTurboMCPStruct::ApplyFields(const FPlanFields& InPlan, ETurboMCPRefusal
 			TEXT("than trusted from the plan, so nothing was changed."), *InPlan.ObjectPath);
 	}
 
-	const bool bCanLoseValues = InPlan.Changes.ContainsByPredicate([](const FFieldChange& Change) { return Change.Op == EFieldOp::Remove || Change.bTypeChanges; });
-	const TSharedRef<const FDependentState> Dependents = MakeShared<FDependentState>(Struct, bCanLoseValues);
+	const TSharedRef<const FDependentState> Dependents = MakeShared<FDependentState>(Struct, InPlan.Changes);
 	const FString StateBefore = StateOf(Struct);
 	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructFields", "Edit User Struct Fields"), nullptr);
 	// The engine records the struct one time, with the change reason of that moment, and the undo compiles with this

@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "TurboMCPAssetResolver.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPFunction.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPNodeId.h"
@@ -212,11 +213,10 @@ bool FTurboMCPMemberRemoveUsesTest::RunTest(const FString&)
 
     // Above the candidate limit, only an accepted removal runs, and an override in a child still refuses it.
     {
-        const TGuardValue<int32> Limit(FTurboMCPFunctionPackageScan::MaxCandidates, 1);
-        const FString Over = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared")); AddInfo(Over);
+        const FString Over = FTurboMCPFunction::Remove(Asset, TEXT("Shared"), false, 1); AddInfo(Over);
         TestTrue(TEXT("Above the limit the removal is refused"), Over.StartsWith(TEXT("error:")) && Over.Contains(TEXT("AcceptCallers")) && Owner->FunctionGraphs.Contains(Shared));
-        TestTrue(TEXT("Above the limit a child event refuses the removal"), UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("OpenDoor"), true).Contains(Event->GetPathName()));
-        const FString Partial = UTurboMCPEditToolset::EditTurboMCPFunctionRemove(Asset, TEXT("Shared"), true); AddInfo(Partial);
+        TestTrue(TEXT("Above the limit a child event refuses the removal"), FTurboMCPFunction::Remove(Asset, TEXT("OpenDoor"), true, 1).Contains(Event->GetPathName()));
+        const FString Partial = FTurboMCPFunction::Remove(Asset, TEXT("Shared"), true, 1); AddInfo(Partial);
         TestTrue(TEXT("Above the limit the accepted removal runs"), Partial.StartsWith(TEXT("changed:")) && Partial.Contains(TEXT("The search is not complete"))
             && Partial.Contains(Outside->GetPathName()));
         TestTrue(TEXT("Undo of that removal"), GEditor->UndoTransaction() && Owner->FunctionGraphs.Contains(Shared));
