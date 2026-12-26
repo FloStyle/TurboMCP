@@ -22,32 +22,6 @@
 #include "Editor/TransBuffer.h"
 
 namespace {
-// *** ONE RESOLUTION POLICY, NOT TWO THAT CAN DRIFT. ***
-//
-// This was a SECOND graph resolver. It searched UbergraphPages, FunctionGraphs and MacroGraphs; the reader's
-// `TurboMCPNodeId::FindGraphByName` searches those THREE PLUS EventGraphs, and nothing compared the two.
-// MEASURED on the acceptance fixture they returned the same pointer with one match each, so they agreed by luck
-// of the fixture rather than by construction - and a graph name matching two graphs in different arrays would
-// have made this tool EDIT ONE AND REPORT ON ANOTHER, because a node id carries only the graph NAME
-// (`...:GraphName:<hash>`). That is the ARC06 family: identity that cannot be verified across calls.
-//
-// It now DELEGATES, so the tool and the reader resolve a name identically. The local name is kept so no call site
-// changes. The ambiguity refusal belongs in the shared resolver; until that lands, this is one resolver instead
-// of two that can disagree.
-UEdGraph* FindGraph(UBlueprint* B, const FString& Name) {
- int32 Matches = 0;
- UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(B, Name, Matches);
- if (!Graph) return nullptr;
-        return Matches == 1 ? Graph : nullptr;
-}
-
-UEdGraphNode* FindNode(UEdGraph* G, const FString& Id, FString& OutError) {
- return TurboMCPNodeId::SelectNode(G, Id, OutError);
-}
-UEdGraphNode* FindNode(UEdGraph* G, const FString& Id) {
- FString Unused;
- return FindNode(G, Id, Unused);
-}
 UEdGraphPin* FindPin(UEdGraphNode* N, const FString& Name, EEdGraphPinDirection Direction) {
  if (!N) return nullptr;
  UEdGraphPin* Match = nullptr;
@@ -107,7 +81,7 @@ bool FTurboMCPGraphRepoint::PlanOnGraph(UBlueprint* B,UEdGraph* G,UEdGraph* Iden
  FString IdError;
  auto Locate=[&](const FString& Id)->UEdGraphNode*
  {
-     UEdGraphNode* Original=FindNode(IdentityGraph,Id,IdError);
+     UEdGraphNode* Original=TurboMCPNodeId::SelectNode(IdentityGraph,Id,IdError);
      return Original?TurboMCPGraphScratch::ByGuid(G,Original->NodeGuid):nullptr;
  };
  // Scratch graphs may be renamed during duplication; apply must resolve the live graph.
@@ -212,7 +186,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 {
 	Out = FApplyOutcome();
 	Report.Empty(); Error.Empty();
-	const double StartSeconds = FPlatformTime::Seconds();
 
     UTransBuffer* Buffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
     // A joined transaction belongs to the caller, one level below a host undo capture when there is one.
@@ -241,7 +214,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	if (!Error.IsEmpty()) { Out.Outcome = ETurboMCPResultOutcome::Failed; Out.Code = TEXT("asset_unresolved"); return false; }
 
 	UBlueprint* B = LoadObject<UBlueprint>(nullptr, *R.ObjectPath);
-	UEdGraph* G = FindGraph(B, P.GraphName);
+	UEdGraph* G = TurboMCPNodeId::FindGraphByName(B, P.GraphName);
 	if (!B || !G || !G->GetSchema())
 	{
 		Error = TEXT("graph disappeared before apply");
@@ -250,7 +223,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 		Out.Rollback = ETurboMCPResultRollback::NotNeeded;  // nothing was touched
 		return false;
 	}
-	UEdGraphNode* DeleteCandidate = FindNode(G, P.SourceNodeId);
+	UEdGraphNode* DeleteCandidate = TurboMCPGraphScratch::Find(G, P.SourceNodeId);
 	UEdGraphPin* PlannedOutput = FindPin(DeleteCandidate, P.SourcePin, EGPD_Output);
 	if (!PlannedOutput || PlannedOutput->LinkedTo.Num() != P.Readers.Num())
 	{
@@ -272,7 +245,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	Out.Assets.Add(R.PackagePath);
 
     const bool bDirtyBefore = B->GetOutermost()->IsDirty();
-    Out.bDirtyBefore = bDirtyBefore;
     FDirtyFlagGuard DirtyGuard(B->GetOutermost(), bDirtyBefore);
     // A joined transaction belongs to the caller, and the caller verifies its own rollback.
     TOptional<FTurboMCPSourceSnapshot> Snapshot;
@@ -297,7 +269,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
     {
         // The state is unknown until the comparison with the snapshot.
         Out.Rollback = ETurboMCPResultRollback::Failed;
-        Out.bChanged = true;
         Out.Changed = 2;
         DirtyGuard.bKeepChange = true;
         if (bJoinCallerTransaction) return;
@@ -312,7 +283,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
         if (bRestored)
         {
             Out.Rollback = ETurboMCPResultRollback::Complete;
-            Out.bChanged = false;
             Out.Changed = 0;
         }
     };
@@ -320,7 +290,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	G->Modify();
     for (UEdGraphNode* Node : G->Nodes) if (Node) Node->Modify();
 
-	UEdGraphNode* Source = FindNode(G, P.SourceNodeId);
+	UEdGraphNode* Source = TurboMCPGraphScratch::Find(G, P.SourceNodeId);
 	UEdGraphPin* SourceOut = FindPin(Source, P.SourcePin, EGPD_Output);
 	if (!SourceOut)
 	{
@@ -352,7 +322,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	}
 	else
 	{
-		Target = FindNode(G, P.TargetNodeId);
+		Target = TurboMCPGraphScratch::Find(G, P.TargetNodeId);
 	}
 	UEdGraphPin* TargetOut = FindPin(Target, P.TargetPin, EGPD_Output);
 	if (!TargetOut)
@@ -371,7 +341,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	NewLinks.Reserve(P.Readers.Num());
 	for (const FReader& Item : P.Readers)
 	{
-		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
+		UEdGraphNode* Consumer = TurboMCPGraphScratch::Find(G, Item.ConsumerNodeId);
 		UEdGraphPin* ConsumerPin = FindPin(Consumer, Item.ConsumerPin, EGPD_Input);
 		if (!ConsumerPin || !ConsumerPin->LinkedTo.Contains(SourceOut) || !SourceOut->LinkedTo.Contains(ConsumerPin))
 		{
@@ -401,7 +371,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	// not contain the new link is a failure even though every engine call returned true.
 	for (const FReader& Item : P.Readers)
 	{
-		UEdGraphNode* Consumer = FindNode(G, Item.ConsumerNodeId);
+		UEdGraphNode* Consumer = TurboMCPGraphScratch::Find(G, Item.ConsumerNodeId);
 		UEdGraphPin* ConsumerPin = FindPin(Consumer, Item.ConsumerPin, EGPD_Input);
 		if (!ConsumerPin || !SourceOut || !TargetOut || !ConsumerPin->LinkedTo.Contains(TargetOut)
             || !TargetOut->LinkedTo.Contains(ConsumerPin)
@@ -438,7 +408,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	}
 
     FBlueprintEditorUtils::MarkBlueprintAsModified(B);
-    Out.bChanged = true;
     Out.Changed = 1;
     Out.Compile = ETurboMCPResultCompile::NotRun;
     // Keep the owned transaction open through final readback.
@@ -448,7 +417,6 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 		Out.Code = TEXT("ok");
 		Out.Rollback = ETurboMCPResultRollback::NotNeeded;
 		Out.Save = ETurboMCPResultSave::NotRequested;
-		Out.ElapsedMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 
 		CreatedTargetId = P.bCreateTarget ? TurboMCPNodeId::MakeForNode(Target, true) : P.TargetNodeId;
 	}
@@ -465,7 +433,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 	// `$anyForeign.Count -eq 0` both hid real defects. Both operands are printed on failure.
 	{
 		int32 NodeCountAfter = -1;
-		if (UEdGraph* GAfter = FindGraph(B, P.GraphName))
+		if (UEdGraph* GAfter = TurboMCPNodeId::FindGraphByName(B, P.GraphName))
 		{
 			NodeCountAfter = GAfter->Nodes.Num();
 		}

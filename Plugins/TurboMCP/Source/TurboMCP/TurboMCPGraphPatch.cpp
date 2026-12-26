@@ -75,15 +75,6 @@ namespace
         return false;
     }
 
-	/** One graph is looked up the same way in all three writers. A local copy of APPEND's helper. */
-	UEdGraph* FindGraphLocal(UBlueprint* InBlueprint, const FString& InGraphName)
-	{
-        int32 Matches = 0;
-        UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(InBlueprint, InGraphName.TrimStartAndEnd(), Matches);
-        if (!Graph) return nullptr;
-        return Matches == 1 ? Graph : nullptr;
-    }
-
 	/** The one non-orphaned pin with this name and direction, matched case-sensitively as the format prints it. */
 	UEdGraphPin* PinOf(UEdGraphNode* InNode, const FString& InName, EEdGraphPinDirection InDirection)
 	{
@@ -102,12 +93,6 @@ namespace
 			}
 		}
 		return Found;
-	}
-
-	/** The input pin with this name, matched case-sensitively as the format prints it. */
-	UEdGraphPin* PinByName(UEdGraphNode* InNode, const FString& InName)
-	{
-		return PinOf(InNode, InName, EGPD_Input);
 	}
 
 	/** The names of the pins of one direction, for a refusal that lists the real ones. */
@@ -325,7 +310,7 @@ namespace
 			return Node != nullptr
 				&& Node->Pins.ContainsByPredicate([](const UEdGraphPin* Pin) { return Pin != nullptr && Pin->LinkedTo.Num() > 0; })
 				&& Update.Pins.ContainsByPredicate([Node](const TurboMCPGraphTextLex::FPinForm& Form)
-					{ const UEdGraphPin* Pin = PinByName(Node, Form.Name); return Pin != nullptr && CanRebuildPins(*Pin); });
+					{ const UEdGraphPin* Pin = PinOf(Node, Form.Name, EGPD_Input); return Pin != nullptr && CanRebuildPins(*Pin); });
 		});
 		if (!bMeasure) return;
 
@@ -340,7 +325,7 @@ namespace
 				UEdGraphNode* Node = TurboMCPGraphScratch::ByGuid(Scratch.Graph, Update.NodeGuid);
 				bool bDifferent = false;
 				FString Error;
-				if (!SetLiteral(Scratch.Graph, PinByName(Node, Form.Name), Unquote(Form.Value), bDifferent, Error)) return;
+				if (!SetLiteral(Scratch.Graph, PinOf(Node, Form.Name, EGPD_Input), Unquote(Form.Value), bDifferent, Error)) return;
 			}
 		}
 		// The engine can insert a conversion node when it makes a link again. The edit undoes such a patch, so the
@@ -394,7 +379,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 			*Resolved.PackagePath);
 		return false;
 	}
-	UEdGraph* Graph = FindGraphLocal(Blueprint, OutPlan.Append.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, OutPlan.Append.GraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
@@ -451,7 +436,7 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 				continue;
 			}
 
-			UEdGraphPin* Target = PinByName(Node, Pin.Name);
+			UEdGraphPin* Target = PinOf(Node, Pin.Name, EGPD_Input);
 			if (Target == nullptr)
 			{
 				// THE REFUSAL LISTS THE REAL NAMES, which the spec requires for a pin that does not exist.
@@ -627,14 +612,14 @@ bool FTurboMCPGraphPatch::Plan(const FString& InAsset, const FString& InGraphNam
 		{
             bool bDifferent = false;
             FString ValidationError;
-            if (!SetLiteral(Target, PinByName(Node, Pin.Name), Unquote(Pin.Value), bDifferent, ValidationError, /*bValidateOnly=*/!bLinkEdits))
+            if (!SetLiteral(Target, PinOf(Node, Pin.Name, EGPD_Input), Unquote(Pin.Value), bDifferent, ValidationError, /*bValidateOnly=*/!bLinkEdits))
             {
                 OutPlan.Refusals.Add(FString::Printf(TEXT("line %d: pin '%s': %s"), Pin.Line, *Pin.Name, *ValidationError));
                 continue;
             }
             Update.bWouldChange |= bDifferent;
             // The literal can rebuild the node, so find the pin again.
-            const UEdGraphPin* Written = PinByName(Node, Pin.Name);
+            const UEdGraphPin* Written = PinOf(Node, Pin.Name, EGPD_Input);
             const FString Note = Written ? TurboMCPPinLiteral::MissingAssetNote(*Written, Unquote(Pin.Value)) : FString();
             if (!Note.IsEmpty()) OutPlan.Notes.Add(FString::Printf(TEXT("line %d: %s"), Pin.Line, *Note));
 		}
@@ -848,7 +833,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		OutError = FString::Printf(TEXT("'%s' is not a Blueprint"), *Resolved.PackagePath);
 		return false;
 	}
-	UEdGraph* Graph = FindGraphLocal(Blueprint, InPlan.Append.GraphName);
+	UEdGraph* Graph = TurboMCPNodeId::FindGraphByName(Blueprint, InPlan.Append.GraphName);
 	if (Graph == nullptr)
 	{
 		OutError = FString::Printf(TEXT("no graph named '%s' in '%s'"),
@@ -882,7 +867,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		}
 		for (const TurboMCPGraphTextLex::FPinForm& Pin : Update.Pins)
 		{
-			if (PinByName(Node, Pin.Name) == nullptr)
+			if (PinOf(Node, Pin.Name, EGPD_Input) == nullptr)
 			{
 				OutError = FString::Printf(TEXT("unchanged: line %d: pin '%s' is missing after planning; preview again; no write attempted"), Pin.Line, *Pin.Name);
 				return false;
@@ -904,7 +889,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
             {
                 bool bDifferent = false;
                 FString ValidationError;
-                if (!SetLiteral(Graph, PinByName(Node, Pin.Name), Unquote(Pin.Value), bDifferent, ValidationError, true))
+                if (!SetLiteral(Graph, PinOf(Node, Pin.Name, EGPD_Input), Unquote(Pin.Value), bDifferent, ValidationError, true))
                 {
                     OutError = FString::Printf(TEXT("line %d: pin '%s': %s; no write attempted"), Pin.Line, *Pin.Name, *ValidationError);
                     return false;
@@ -999,7 +984,7 @@ bool FTurboMCPGraphPatch::Apply(const FPlan& InPlan, FString& OutReport, FString
 		bool bNodeChanged = false;
 		for (const TurboMCPGraphTextLex::FPinForm& Pin : Update.Pins)
 		{
-			UEdGraphPin* Target = PinByName(Node, Pin.Name);
+			UEdGraphPin* Target = PinOf(Node, Pin.Name, EGPD_Input);
 			if (Target == nullptr)
 			{
 				// THE PLAN CHECKED THIS AND IT HELD THEN. Reaching here means the graph moved underneath, so it

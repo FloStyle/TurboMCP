@@ -16,14 +16,11 @@ inline UEdGraphNode* ByGuid(UEdGraph* Graph,const FGuid& Guid)
     if(Graph) for(UEdGraphNode* Node:Graph->Nodes) if(Node && Node->NodeGuid==Guid) return Node;
     return nullptr;
 }
-inline UEdGraphNode* Find(UEdGraph* Graph,const FString& Id,FString& OutError)
-{
-    return TurboMCPNodeId::SelectNode(Graph,Id,OutError);
-}
+/** The one node that Id names, or null. Use `TurboMCPNodeId::SelectNode` when the refusal text is necessary. */
 inline UEdGraphNode* Find(UEdGraph* Graph,const FString& Id)
 {
     FString Unused;
-    return Find(Graph,Id,Unused);
+    return TurboMCPNodeId::SelectNode(Graph,Id,Unused);
 }
 /**
  * Makes a transient Blueprint that owns probe graphs and borrows the classes of a live Blueprint.

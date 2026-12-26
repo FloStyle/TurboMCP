@@ -254,22 +254,6 @@ namespace
 			*TurboMCPNodeId::MakeForNode(InNode), InReason);
 	}
 
-	bool IsPureValueNode(const UEdGraphNode* InNode)
-	{
-		if (InNode == nullptr)
-		{
-			return false;
-		}
-		for (const UEdGraphPin* Pin : InNode->Pins)
-		{
-			if (Pin != nullptr && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
 	/** Detect a value cycle without using the call stack. */
 	bool HasValueCycle(const UEdGraphNode* InStart)
 	{
@@ -299,7 +283,7 @@ namespace
 					{
 						return true;
 					}
-					if (IsPureValueNode(Target) && !Visited.Contains(Target))
+					if (Target != nullptr && !TurboMCPGraphReachability::HasExecPin(Target) && !Visited.Contains(Target))
 					{
 						Visited.Add(Target);
 						Pending.Add(Target);
@@ -426,7 +410,6 @@ void FTurboMCPGraphText::CollectEntryPoints(const UEdGraph* InGraph,
 			Entry.Node = Node;
 			Entry.Kind = TEXT("event");
 			Entry.Name = Custom->CustomFunctionName.ToString();
-			Entry.bIsCustomEvent = true;
 		}
 		else if (const UK2Node_Event* Event = Cast<UK2Node_Event>(Node))
 		{
