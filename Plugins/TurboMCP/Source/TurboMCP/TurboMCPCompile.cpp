@@ -13,6 +13,7 @@
 
 #include "Algo/StableSort.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorAssetLibrary.h"
@@ -27,6 +28,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -296,8 +298,12 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 
 		FCompilerResultsLog CompileLog;
 		CompileLog.bLogInfoOnly = false;
-		// Saving is a separate tool action, regardless of the editor preference.
-		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
+		{
+			// The undo of a host capture would mark the new widget tree of the class as garbage (docs/architecture.md, ARC10).
+			TGuardValue<ITransaction*> SuppressCompileUndo(GUndo, nullptr);
+			// Saving is a separate tool action, regardless of the editor preference.
+			FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
+		}
 		const TurboMCPCompileBaseline::FComparison Comparison = TurboMCPCompileBaseline::CompareAndRefresh(
 			Blueprint->GetPathName(), Blueprint->GetBlueprintGuid(), CompileLog.Messages);
 		// The compiler messages are reported from CompileLog below.

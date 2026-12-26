@@ -452,6 +452,8 @@ Each edit tool that changes an existing asset makes one undo step. One Undo in t
 | `EditTurboMCPBlueprintReparent` | 0. Reparent the Blueprint again. |
 | `EditTurboMCPAssetDelete`, `EditTurboMCPAssetRevert`, `EditTurboMCPSave`, `EditTurboMCPSaveWithoutThumbnail`, `EditTurboMCPCompile` and `EditTurboMCPVcsCheckout` | 0 |
 
+An edit with 0 undo steps also leaves nothing in the undo step of a host, for example the AI Assistant of Unreal 5.9. The undo of the host keeps the new asset, the new parent or the compiled class.
+
 A preview makes no undo step. When a failed edit answers `unchanged: rollback=complete`, the tool restored the state itself and left no undo step.
 
 ### Node IDs and member names

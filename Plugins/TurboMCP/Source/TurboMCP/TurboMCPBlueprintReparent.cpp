@@ -4,6 +4,7 @@
 #include "TurboMCPTransactionGuard.h"
 #include "BlueprintEditorLibrary.h"
 #include "Blueprint/UserWidget.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
@@ -12,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPLogCapture.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 
@@ -90,7 +92,11 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
         +TEXT("\nExecution refreshes graph nodes and compiles. Project code may execute and objects may be reinstanced. The edit leaves no undo step and has no rollback. No automatic save. Preview checks compatibility; it does not prove compilation will succeed.");
     if (Confirmation!=Consent) return Refuse(TEXT("Confirmation must exactly match the preview confirmation text, including compile consent."));
     FTurboMCPLogCapture Capture;
-    UBlueprintEditorLibrary::ReparentBlueprint(BP,Parent);
+    {
+        // The undo of a host capture would restore the old parent, but not the class that this call compiles.
+        TGuardValue<ITransaction*> SuppressCompileUndo(GUndo,nullptr);
+        UBlueprintEditorLibrary::ReparentBlueprint(BP,Parent);
+    }
     const bool ParentMatches=BP->ParentClass==Parent;
     const bool GeneratedMatches=BP->GeneratedClass && BP->GeneratedClass->GetSuperClass()==Parent;
     const bool Compiled=(BP->Status==BS_UpToDate || BP->Status==BS_UpToDateWithWarnings) && Capture.ErrorCount()==0;
