@@ -550,6 +550,113 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     return true;
 }
 
+// A data table stores only the differences from the default of its row struct. When the row struct contains the edited
+// struct, an undo must load the rows against the old default of the row struct, or a row silently gets another value.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructOuterTablesTest,
+    "TurboMCP.Struct.OuterTables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructOuterTablesTest::RunTest(const FString&)
+{
+    const FString Name = TEXT("S_OuterTables_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = TEXT("/Game/Tests/") + Name;
+    auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
+    {
+        TestTrue(TEXT("Struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path + Suffix, Fields).StartsWith(TEXT("changed:")));
+        return FindObject<UUserDefinedStruct>(nullptr, *(Path + Suffix + TEXT(".") + Name + Suffix));
+    };
+    UUserDefinedStruct* Struct = MakeStruct(TEXT(""), TEXT("Part: float, default=5, Kept: int, default=1"));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    UUserDefinedStruct* Outer = MakeStruct(TEXT("_Outer"), TEXT("In: ") + Struct->GetPathName());
+    if (!TestNotNull(TEXT("Outer struct exists"), Outer)) return false;
+    const FString PartName = FStructureEditorUtils::GetPropertyByFriendlyName(Struct, TEXT("Part"))->GetName();
+    const FString KeptName = FStructureEditorUtils::GetPropertyByFriendlyName(Struct, TEXT("Kept"))->GetName();
+    TestTrue(TEXT("Outer default is set"), FStructureEditorUtils::ChangeVariableDefaultValue(Outer, FStructureEditorUtils::GetVarDesc(Outer)[0].VarGuid,
+        FString::Printf(TEXT("(%s=7.500000,%s=1)"), *PartName, *KeptName)));
+    // This struct contains the outer struct, and its default comes from the outer struct.
+    UUserDefinedStruct* Third = MakeStruct(TEXT("_Third"), TEXT("Mid: ") + Outer->GetPathName());
+    if (!TestNotNull(TEXT("Third struct exists"), Third)) return false;
+
+    // One row has the default of the row struct, one row has the default of the edited struct, and one row has the
+    // value that the default of the row struct gets when 7.5 becomes an integer.
+    TArray<UDataTable*> Tables;
+    for (UUserDefinedStruct* RowStruct : {Outer, Third})
+    {
+        const TCHAR* Suffix = RowStruct == Outer ? TEXT("_OuterTable") : TEXT("_ThirdTable");
+        UDataTable* Table = NewObject<UDataTable>(CreatePackage(*(Path + Suffix)), *(Name + Suffix), RF_Public | RF_Standalone | RF_Transactional);
+        Table->RowStruct = RowStruct;
+        Tables.Add(Table);
+    }
+    auto Fill = [&]()
+    {
+        for (UDataTable* Table : Tables)
+        {
+            const UScriptStruct* RowStruct = Table->GetRowStruct();
+            Table->EmptyTable();
+            FStructOnScope Row(RowStruct);
+            void* Inner = TFieldIterator<FProperty>(RowStruct)->ContainerPtrToValuePtr<void>(Row.GetStructMemory());
+            if (RowStruct == Third) Inner = TFieldIterator<FProperty>(Outer)->ContainerPtrToValuePtr<void>(Inner);
+            float& Part = *FStructureEditorUtils::GetPropertyByFriendlyName(Struct, TEXT("Part"))->ContainerPtrToValuePtr<float>(Inner);
+            TestEqual(TEXT("The row starts with the default of the outer struct"), Part, 7.5f);
+            Table->AddRow(TEXT("OuterDefault"), Row.GetStructMemory(), RowStruct);
+            Part = 5.f;
+            Table->AddRow(TEXT("InnerDefault"), Row.GetStructMemory(), RowStruct);
+            Part = 7.f;
+            Table->AddRow(TEXT("Rounded"), Row.GetStructMemory(), RowStruct);
+        }
+    };
+    auto Rows = [&Tables]() { return Tables[0]->GetTableAsCSV() + Tables[1]->GetTableAsCSV(); };
+    auto Defaults = [Outer, Third]()
+    {
+        FString Out;
+        for (const UUserDefinedStruct* Each : {Outer, Third})
+        {
+            Out += FStructureEditorUtils::GetVarDesc(Each)[0].DefaultValue + TEXT(" | ");
+            FBlueprintEditorUtils::PropertyValueToString(*TFieldIterator<FProperty>(Each), Each->GetDefaultInstance(), Out, nullptr);
+            Out += TEXT("\n");
+        }
+        return Out;
+    };
+    UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Third->GetPackage(), Tables[0]->GetPackage(), Tables[1]->GetPackage()};
+    ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
+    AddExpectedMessage(TEXT("Potential data loss during conversion"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+    TArray<FTurboMCPStruct::FReader> Readers;
+    FTurboMCPStruct::FindReaders(Struct, Readers);
+    const FString Removal = FString::Printf(TEXT("remove:Part, force=%d"), Readers.Num());
+    const FString DefaultsBefore = Defaults();
+    for (const FString& Changes : {Removal, FString(TEXT("Part: int"))})
+    {
+        // The engine records the rows only for the first undo, so each list starts with new rows.
+        Fill();
+        const FString RowsBefore = Rows();
+        const FString When = TEXT(" of ") + Changes;
+        // A list that fails after its first change: the last change has no field.
+        FTurboMCPStruct::FPlanFields Plan;
+        FString Error;
+        if (!TestTrue(TEXT("Plan"), FTurboMCPStruct::PlanFieldEdits(Path, Changes + TEXT(", Kept: tooltip=x"), Plan, Error))) { AddError(Error); return false; }
+        Plan.Changes.Last().Field.Name = TEXT("NoField");
+        for (UPackage* Package : Packages) Package->SetDirtyFlag(false);
+        ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+        ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+        const FString Failed = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Failed);
+        TestTrue(TEXT("The rollback is complete") + When, Failed.StartsWith(TEXT("unchanged:")) && Rollback == ETurboMCPResultRollback::Complete);
+        TestEqual(TEXT("The rollback restores the rows") + When, Rows(), RowsBefore);
+        TestEqual(TEXT("The rollback restores the defaults") + When, Defaults(), DefaultsBefore);
+        for (const UPackage* Package : Packages) TestFalse(Package->GetName() + TEXT(" is clean after the rollback") + When, Package->IsDirty());
+
+        const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Edited);
+        TestTrue(TEXT("The edit runs") + When, Edited.StartsWith(TEXT("changed:")));
+        const FString DefaultsAfter = Defaults();
+        TestTrue(TEXT("Undo runs") + When, GEditor->UndoTransaction());
+        TestEqual(TEXT("The undo restores the rows") + When, Rows(), RowsBefore);
+        TestEqual(TEXT("The undo restores the defaults") + When, Defaults(), DefaultsBefore);
+        TestTrue(TEXT("Redo runs") + When, GEditor->RedoTransaction());
+        TestEqual(TEXT("The redo converts the defaults again") + When, Defaults(), DefaultsAfter);
+        TestTrue(TEXT("Second undo runs") + When, GEditor->UndoTransaction());
+        TestEqual(TEXT("The second undo restores the defaults") + When, Defaults(), DefaultsBefore);
+    }
+    return true;
+}
+
 // The compiled properties, the stored fields and the default instance must agree after each undo, redo and rollback.
 // Each list starts with a default, because the engine then records a change reason that keeps the compiled properties.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructUndoLayoutTest,
