@@ -243,6 +243,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
 	// A host capture ignores that cancel, so nothing of the creation may enter its record (docs/architecture.md, ARC10).
 	TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+	TurboMCPTransactionGuard::KeepOutOfHostUndo(Package);
 
 	// The engine's own creator, not a hand-built UUserDefinedEnum: it maintains the
 	// display-name map and the `_MAX` entry the editor relies on.
