@@ -21,6 +21,7 @@
 #include "WidgetBlueprint.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPTransactionGuard.h"
 
@@ -120,6 +121,9 @@ FString UTurboMCPEditToolset::EditTurboMCPWidgetBindAdd(
     }
     if(MatchCount==1 && Same)
         return FString::Printf(TEXT("unchanged: %s.%s already calls %s. No binding metadata changed; no compile or save was requested."),*TargetWidget->GetName(),*CanonicalProperty,*TargetFunction->GetName());
+    // The compiler makes a variable for each widget that has a binding.
+    if(!TargetWidget->bIsVariable)
+        if(const FString Refusal=FTurboMCPChildNames::ChangeRefusal(*WidgetBlueprint,{TargetWidget->GetFName()},FTurboMCPChildNames::ECause::Widget);!Refusal.IsEmpty())return Refusal;
     FDelegateEditorBinding Binding;
     Binding.ObjectName=TargetWidget->GetName();Binding.PropertyName=FName(*CanonicalProperty);
     Binding.FunctionName=TargetFunction->GetFName();Binding.Kind=EBindingKind::Function;

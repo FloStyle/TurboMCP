@@ -4,10 +4,12 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "K2Node_FunctionEntry.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
@@ -80,6 +82,83 @@ bool FTurboMCPUndoWidgetTest::RunTest(const FString& Parameters)
 
 	FKismetEditorUtilities::CompileBlueprint(Target);
 	TestTrue(TEXT("The target compiles after the undo steps"), Target->Status != BS_Error);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoChildWidgetTest, "TurboMCP.Undo.ChildWidgets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A widget that becomes a variable changes a member of a loaded child with the same name.
+bool FTurboMCPUndoChildWidgetTest::RunTest(const FString& Parameters)
+{
+	using FTools = UTurboMCPEditToolset;
+	using FPreviews = UTurboMCPPreviewToolset;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	auto NewWidget = [&](const TCHAR* Name, UClass* Class)
+	{
+		UWidgetBlueprint* const Result = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Fixture.NewPackage(Name), Name, BPTYPE_Normal,
+			Class, UCanvasPanel::StaticClass(), TEXT("TurboMCPUndoTest"), false);
+		if (TestNotNull(Name, Result)) Fixture.Own(Result);
+		return Result;
+	};
+	auto Place = [](UWidgetBlueprint* Blueprint, UClass* Class, const TCHAR* Name)
+	{
+		UWidget* const Widget = Blueprint->WidgetTree->ConstructWidget<UWidget>(Class, Name);
+		CastChecked<UPanelWidget>(Blueprint->WidgetTree->RootWidget)->AddChild(Widget);
+		Blueprint->OnVariableAdded(Widget->GetFName());
+		return Widget;
+	};
+	UWidgetBlueprint* const Source = NewWidget(TEXT("WBP_ChildSource"), UUserWidget::StaticClass());
+	UWidgetBlueprint* const Owner = NewWidget(TEXT("WBP_ChildOwner"), UUserWidget::StaticClass());
+	if (!Source || !Owner) return false;
+	Place(Source, UButton::StaticClass(), TEXT("Title"));
+	UWidget* const Caption = Place(Owner, UTextBlock::StaticClass(), TEXT("Caption"));
+	const FString From = Source->GetPathName(), Asset = Owner->GetPathName(), Root = Owner->WidgetTree->RootWidget->GetName();
+	FTools::EditTurboMCPFunctionAdd(Asset, TEXT("ReadCaption"), FString(), TEXT("ReturnValue:text"));
+	TArray<UK2Node_FunctionEntry*> Entries;
+	FBlueprintEditorUtils::GetAllNodesOfClass(Owner, Entries);
+	for (UK2Node_FunctionEntry* const Entry : Entries) Entry->AddExtraFlags(FUNC_BlueprintPure | FUNC_Const);
+	for (UBlueprint* const Blueprint : {Source, Owner}) FKismetEditorUtilities::CompileBlueprint(Blueprint);
+
+	UWidgetBlueprint* const Child = NewWidget(TEXT("WBP_ChildOfOwner"), Owner->GeneratedClass);
+	if (!Child) return false;
+	const FEdGraphPinType Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+	FBlueprintEditorUtils::AddMemberVariable(Child, TEXT("Title"), Integer);
+	FBlueprintEditorUtils::AddMemberVariable(Child, TEXT("Caption"), Integer);
+	Place(Child, UButton::StaticClass(), TEXT("Action"));
+	FKismetEditorUtilities::CompileBlueprint(Child);
+	if (!TestTrue(TEXT("The fixtures compile"), Owner->Status != BS_Error && Child->Status != BS_Error)) return false;
+
+	const FTurboMCPUndoTestFixture::FCompare Before = FTurboMCPUndoTestFixture::SourceOf({Owner, Child})();
+	const int32 Steps = Fixture.Steps();
+	auto Refuses = [&](const TCHAR* Tool, const TCHAR* Member, const FString& Answer)
+	{
+		AddInfo(Answer);
+		TestTrue(FString(Tool) + TEXT(" names the child and the member"), Answer.StartsWith(TEXT("unchanged: "))
+			&& Answer.Contains(FString::Printf(TEXT("child conflict: %s in %s"), Member, *Child->GetPathName())));
+		TestEqual(FString(Tool) + TEXT(" changes neither Blueprint"), Before(), FString());
+		TestEqual(FString(Tool) + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	const FString Button = TEXT("/Script/UMG.Button");
+	Refuses(TEXT("WidgetAdd preview"), TEXT("Title"), FPreviews::PreviewTurboMCPWidgetAdd(Asset, Root, Button, TEXT("Title")));
+	Refuses(TEXT("WidgetAdd"), TEXT("Title"), FTools::EditTurboMCPWidgetAdd(Asset, Root, Button, TEXT("Title")));
+	Refuses(TEXT("WidgetAdd with the name of a widget"), TEXT("Action"), FTools::EditTurboMCPWidgetAdd(Asset, Root, Button, TEXT("Action")));
+	Refuses(TEXT("WidgetSubtreeCopy preview"), TEXT("Title"), FPreviews::PreviewTurboMCPWidgetSubtreeCopy(From, TEXT("Title"), Asset, Root));
+	Refuses(TEXT("WidgetSubtreeCopy"), TEXT("Title"), FTools::EditTurboMCPWidgetSubtreeCopy(From, TEXT("Title"), Asset, Root));
+	Refuses(TEXT("WidgetRename"), TEXT("Title"), FTools::EditTurboMCPWidgetRename(Asset, TEXT("Caption"), TEXT("Title")));
+	Refuses(TEXT("WidgetsAsVars"), TEXT("Caption"), FTools::EditTurboMCPWidgetsAsVars(Asset, TEXT("Caption"), true));
+	Refuses(TEXT("WidgetBindAdd"), TEXT("Caption"), FTools::EditTurboMCPWidgetBindAdd(Asset, TEXT("Caption"), TEXT("Text"), TEXT("ReadCaption")));
+	// A text block is not a variable, so the class of the parent gets no property.
+	const FString Text = FPreviews::PreviewTurboMCPWidgetAdd(Asset, Root, TEXT("/Script/UMG.TextBlock"), TEXT("Title"));
+	TestTrue(TEXT("A widget that is not a variable is accepted: ") + Text, Text.StartsWith(TEXT("preview:")));
+
+	// The edit without the check changes the child. The case of the widget Action is not run, because the engine compiler has an ensure for it.
+	AddExpectedMessagePlain(TEXT("conflicting name"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	Caption->bIsVariable = true;
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Owner);
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+	FKismetEditorUtilities::CompileBlueprint(Child);
+	TestEqual(TEXT("The compile renames the variable of the child"), FBlueprintEditorUtils::FindNewVariableIndex(Child, TEXT("Caption")), static_cast<int32>(INDEX_NONE));
 	return !HasAnyErrors();
 }
 #endif

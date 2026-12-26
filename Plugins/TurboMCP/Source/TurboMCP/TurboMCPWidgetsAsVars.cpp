@@ -17,6 +17,7 @@
 #include "TurboMCPWidgetOps.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPTransactionGuard.h"
@@ -140,6 +141,13 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 			Real.Num() > 0 ? *FString::Join(Real, TEXT(", ")) : TEXT("(none)")));
 	}
 
+    if (InPlan.bIsVariable)
+    {
+        TSet<FName> NewNames;
+        for (const UWidget* Widget : Targets) if (!Widget->bIsVariable) NewNames.Add(Widget->GetFName());
+        if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*WidgetBlueprint, NewNames, FTurboMCPChildNames::ECause::Widget); !Refusal.IsEmpty()) return Refusal;
+    }
+
     // Refuse the entire batch before changing any flags. Existing self-variable
     // nodes would otherwise lose their generated member on skeleton regeneration.
     // This is a local graph check, not a project-wide dependency scan.
@@ -228,6 +236,7 @@ FString FTurboMCPWidgetsAsVars::Apply(const FPlan& InPlan)
 	Out += TEXT("\n; Changes are in memory; this tool does not save the asset.");
 	Out += TEXT("\n; Changing a flag may regenerate the Blueprint skeleton and run editor callbacks; this is not a full compile.");
 	Out += TEXT("\n; One undo restores the flags. Review the flags, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
+	if (Changed > 0 && InPlan.bIsVariable) Out += FTurboMCPChildNames::Limit();
 
 	return Out;
 }
