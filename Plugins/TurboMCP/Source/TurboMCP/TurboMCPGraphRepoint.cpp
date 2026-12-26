@@ -215,7 +215,7 @@ bool FTurboMCPGraphRepoint::ApplyTransacted(const FPlan& P, const FApplyContext&
 
 	UBlueprint* B = LoadObject<UBlueprint>(nullptr, *R.ObjectPath);
 	UEdGraph* G = TurboMCPNodeId::FindGraphByName(B, P.GraphName);
-	if (!B || !G || !G->GetSchema())
+	if (!B || G == nullptr || !G->GetSchema())
 	{
 		Error = TEXT("graph disappeared before apply");
 		Out.Outcome = ETurboMCPResultOutcome::Failed;
