@@ -697,7 +697,7 @@ namespace
 	/**
 	 * True when the node completes before the next node starts, so that its outputs come from its inputs.
 	 *
-	 * A latent node, an async task and a Timeline continue later, from an event. A function graph refuses them.
+	 * An async task and a Timeline continue later, from an event. A function graph refuses them, but not a latent call.
 	 * The result is false for a macro and a collapsed graph, because their content is not examined.
 	 */
 	bool CompletesAtOnce(const UEdGraphNode& InNode, const UEdGraph* InFunctionGraph)
@@ -788,20 +788,64 @@ namespace
 		return nullptr;
 	}
 
-	/** Null for a stored value: the output of an execution node, `self`, or a reroute without a source. */
-	const UEdGraphNode* FindPureSource(const UEdGraphPin* InOutput)
+	/**
+	 * The node whose value a reader gets at the time of the read: a pure node or a Set node. The compiler replaces the
+	 * output of a Set node with a Get node. Null for the stored output of another execution node, for `self`, and for
+	 * a reroute without a source.
+	 */
+	const UEdGraphNode* FindLiveSource(const UEdGraphPin* InOutput)
 	{
 		const UEdGraphNode* Node = FindValueSource(InOutput);
-		return Node && !TurboMCPGraphReachability::HasExecPin(Node) && !Node->IsA<UK2Node_Self>() ? Node : nullptr;
+		if (!Node || Node->IsA<UK2Node_Self>()) return nullptr;
+		return !TurboMCPGraphReachability::HasExecPin(Node) || Node->IsA<UK2Node_VariableSet>() ? Node : nullptr;
+	}
+
+	/** True for a loop of the standard macro library. Such a loop has no latent node. Another macro can use the same pin names. */
+	bool IsStandardLoop(const UEdGraphNode& InNode)
+	{
+		const UK2Node_MacroInstance* Instance = Cast<UK2Node_MacroInstance>(&InNode);
+		const UEdGraph* Macro = Instance ? Instance->GetMacroGraph() : nullptr;
+		return Macro && Macro->GetOutermost()->GetFName() == TEXT("/Engine/EditorBlueprintResources/StandardMacros")
+			&& InNode.FindPin(TEXT("LoopBody"), EGPD_Output) && InNode.FindPin(TEXT("Completed"), EGPD_Output);
+	}
+
+	/** Collects the unselected nodes that a flow of the graph reaches without the selection. */
+	void FindIndependentNodes(const TSet<UEdGraphNode*>& InSelected, const UEdGraph* InGraph, TSet<const UEdGraphNode*>& OutNodes)
+	{
+		TArray<const UEdGraphNode*> Pending;
+		for (const UEdGraphNode* Node : InGraph->Nodes)
+		{
+			// An event, a function entry and a macro input start a flow. They have no execution input.
+			if (!Node || InSelected.Contains(Node) || !TurboMCPGraphReachability::HasExecPin(Node)
+				|| Node->Pins.ContainsByPredicate([](const UEdGraphPin* Pin) { return IsExecPin(Pin) && Pin->Direction == EGPD_Input; })) continue;
+			OutNodes.Add(Node);
+			Pending.Add(Node);
+		}
+		while (!Pending.IsEmpty())
+		{
+			for (const UEdGraphPin* Pin : Pending.Pop(EAllowShrinking::No)->Pins)
+			{
+				if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					const UEdGraphNode* Target = Linked ? Linked->GetOwningNodeUnchecked() : nullptr;
+					bool bKnown = !Target || InSelected.Contains(Target);
+					if (!bKnown) OutNodes.Add(Target, &bKnown);
+					if (!bKnown) Pending.Add(Target);
+				}
+			}
+		}
 	}
 
 	/**
 	 * Refuses a collapse that takes a value away from an unselected node that executes before the call.
 	 *
-	 * A pure node, and the output of a Set node, give their value when a node reads them. After the collapse, the
-	 * value exists only when the call returned. Another execution node stores its output, so its readers do not change.
+	 * After the collapse, a value exists only when the call returned. A selected execution node stores its output, so
+	 * its readers get the last value before and after. A reroute with an unselected source, and `self`, only pass a
+	 * value: a warning names each other reader that can execute without the call.
 	 */
-	void CheckEarlyReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphPin* InEntry, const UEdGraph* InFunctionGraph, TArray<FString>& Refusals)
+	void CheckEarlyReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphPin* InEntry, const UEdGraph* InFunctionGraph,
+		TArray<FString>& Refusals, TArray<FString>& OutWarnings)
 	{
 		// The unselected nodes from which a path leads to the call. The walk forward starts at those that start a flow.
 		TSet<const UEdGraphNode*> Leading;
@@ -832,9 +876,11 @@ namespace
 		{
 			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
 			const bool bLeads = Leading.Contains(Node);
-			if (!bLeads && !CompletesAtOnce(*Node, InFunctionGraph)) continue;
+			const bool bLoop = IsStandardLoop(*Node);
+			const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+			if (!bLeads && ((Call && Call->IsLatentFunction()) || (!bLoop && !CompletesAtOnce(*Node, InFunctionGraph)))) continue;
 			// These nodes complete one output before they start the next one. A MultiGate starts one output only.
-			const bool bInOrder = (Node->IsA<UK2Node_ExecutionSequence>() && !Node->IsA<UK2Node_MultiGate>()) || Node->IsA<UK2Node_ForEachElementInEnum>();
+			const bool bInOrder = bLoop || (Node->IsA<UK2Node_ExecutionSequence>() && !Node->IsA<UK2Node_MultiGate>()) || Node->IsA<UK2Node_ForEachElementInEnum>();
 			for (const UEdGraphPin* Pin : Node->Pins)
 			{
 				if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
@@ -857,12 +903,18 @@ namespace
 
 		TArray<const UEdGraphPin*> Readers;
 		TSet<const UEdGraphNode*> Visited;
+		TSet<const UEdGraphNode*> Independent;
 		for (const UEdGraphNode* Node : InSelected)
 		{
 			for (const UEdGraphPin* Pin : Node->Pins)
 			{
 				if (!Pin || Pin->Direction != EGPD_Output || IsExecPin(Pin) || Pin->LinkedTo.IsEmpty()) continue;
-				if (const UEdGraphNode* Source = FindValueSource(Pin); !FindPureSource(Pin) && !(Source && Source->IsA<UK2Node_VariableSet>())) continue;
+				const UEdGraphNode* Source = FindValueSource(Pin);
+				const bool bPasses = Source && !FindLiveSource(Pin);
+				if (!Source || (bPasses && !Source->IsA<UK2Node_Self>() && InSelected.Contains(Source))) continue;
+				if (bPasses && Independent.IsEmpty()) FindIndependentNodes(InSelected, Node->GetGraph(), Independent);
+				// A source that executes only after the call gives its value to the next call.
+				const bool bLateSource = bPasses && !Source->IsA<UK2Node_Self>() && !Independent.Contains(Source);
 				Readers.Reset();
 				Readers.Append(Pin->LinkedTo);
 				Visited.Reset();
@@ -875,6 +927,8 @@ namespace
 					{
 						if (Early.Contains(Consumer))
 							Refusals.Add(FString::Printf(TEXT("Pin %s gets its value from %s, and it reads the value before the selection executes. After the collapse, only the call gives the value. This would change the pin to an old value or a default value. Leave node '%s' out of the selection, or link the pin to a node that is not selected."), *DescribePin(Reader), *DescribePin(Pin), *KeyOf(Node)));
+						else if (bLateSource || (bPasses && Independent.Contains(Consumer)))
+							OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s, which only passes the value of node '%s'. After the collapse, it gets the value that the last call read. This is an old value or a default value if no call executed before it, or if the source executes after the call. Leave node '%s' out of the selection, or link the pin to the source."), *DescribePin(Reader), *DescribePin(Pin), *KeyOf(Source), *KeyOf(Node)));
 						continue;
 					}
 					bool bVisited = false;
@@ -890,28 +944,24 @@ namespace
 	/**
 	 * Lists the values that a collapse reads at another time.
 	 *
-	 * A pure node executes immediately before each node that uses it. After the collapse, an outside value is a
-	 * parameter, which the call reads before the first selected node, and an inside value is an output, which
-	 * the function gives when it returns.
+	 * A reader executes a pure node, or reads the variable of a Set node, immediately before it uses the value. After the
+	 * collapse, the call reads each outside value before the first selected node. The function gives each inside value
+	 * when it returns.
 	 */
 	void FindMovedReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphNode* InFirst, TArray<FString>& OutWarnings)
 	{
 		for (const UEdGraphNode* Consumer : InSelected)
 		{
-			if (!TurboMCPGraphReachability::HasExecPin(Consumer))
+			for (const UEdGraphPin* Pin : Consumer->Pins)
 			{
-				for (const UEdGraphPin* Pin : Consumer->Pins)
+				if (!Pin || Pin->Direction != EGPD_Output || IsExecPin(Pin) || !FindLiveSource(Pin)) continue;
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
 				{
-					if (!Pin || Pin->Direction != EGPD_Output || !FindPureSource(Pin)) continue;
-					for (const UEdGraphPin* Linked : Pin->LinkedTo)
-					{
-						if (!Linked || InSelected.Contains(Linked->GetOwningNode())) continue;
-						OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the last call, or a default value if no call executed before it."), *DescribePin(Linked), *DescribePin(Pin)));
-					}
+					if (!Linked || InSelected.Contains(Linked->GetOwningNode())) continue;
+					OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the last call, or a default value if no call executed before it."), *DescribePin(Linked), *DescribePin(Pin)));
 				}
-				continue;
 			}
-			if (Consumer == InFirst) continue;
+			if (Consumer == InFirst || !TurboMCPGraphReachability::HasExecPin(Consumer)) continue;
 			TArray<const UEdGraphNode*> Pending{Consumer};
 			TSet<const UEdGraphNode*> Visited{Consumer};
 			while (!Pending.IsEmpty())
@@ -921,13 +971,14 @@ namespace
 					if (!Pin || Pin->Direction != EGPD_Input) continue;
 					for (const UEdGraphPin* Linked : Pin->LinkedTo)
 					{
-						const UEdGraphNode* Source = FindPureSource(Linked);
+						const UEdGraphNode* Source = FindLiveSource(Linked);
 						bool bVisited = !Source;
 						if (!bVisited) Visited.Add(Source, &bVisited);
 						if (bVisited) continue;
 						if (InSelected.Contains(Source))
 						{
-							Pending.Add(Source);
+							// A selected Set node reads its own inputs when it executes, so the outer loop examines them.
+							if (!TurboMCPGraphReachability::HasExecPin(Source)) Pending.Add(Source);
 							continue;
 						}
 						OutWarnings.Add(FString::Printf(TEXT("%s gives a value to node '%s', which is not the first node of the selection. After the collapse, the call reads the value before the first node executes. Select that source node too if the selection can change the value."), *DescribePin(Linked), *KeyOf(Consumer)));
@@ -1285,7 +1336,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	if (ExecutionInputs.Num() == 1)
 	{
 		const UEdGraphPin* EntryPin = *ExecutionInputs.CreateConstIterator();
-		CheckEarlyReads(SelectedSet, EntryPin, Probe.Graph, OutPlan.Refusals);
+		CheckEarlyReads(SelectedSet, EntryPin, Probe.Graph, OutPlan.Refusals, OutPlan.Warnings);
 		FindMovedReads(SelectedSet, EntryPin->GetOwningNode(), OutPlan.Warnings);
 	}
 	TMap<UEdGraphPin*, FName> SignatureNames;

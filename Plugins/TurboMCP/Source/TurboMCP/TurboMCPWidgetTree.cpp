@@ -153,8 +153,22 @@ namespace
 			It->ExportTextItem_Direct(ThisText, ThisValue, nullptr, nullptr, PPF_None);
 			It->ExportTextItem_Direct(DefaultText, DefaultValue, nullptr, nullptr, PPF_None);
 
-			if (ThisText != DefaultText)
+			if (!ThisText.Equals(DefaultText, ESearchCase::CaseSensitive))
 			{
+				if (CastField<FStructProperty>(*It))
+				{
+					// Name only the members that differ, on both sides, also a member that is zero.
+					FString ThisMembers;
+					FString DefaultMembers;
+					It->ExportTextItem_Direct(ThisMembers, ThisValue, DefaultValue, nullptr, PPF_None);
+					It->ExportTextItem_Direct(DefaultMembers, DefaultValue, ThisValue, nullptr, PPF_None);
+					// The engine comparison ignores letter case, so such a difference needs the complete text.
+					if (!ThisMembers.Equals(DefaultMembers, ESearchCase::CaseSensitive))
+					{
+						ThisText = MoveTemp(ThisMembers);
+						DefaultText = MoveTemp(DefaultMembers);
+					}
+				}
 				OutDiff.Add(FString::Printf(TEXT("%s=%s (class default %s)"),
 					*It->GetName(), *ThisText, *DefaultText));
 			}

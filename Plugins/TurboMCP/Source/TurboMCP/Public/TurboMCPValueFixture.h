@@ -151,3 +151,101 @@ public:
     UPROPERTY(EditAnywhere, Category="Test")
     FTurboMCPValueStats Stats;
 };
+
+DECLARE_DYNAMIC_DELEGATE(FTurboMCPCopyDelegate);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTurboMCPCopyDelegates);
+
+/** A key of a set or a map. The engine exports such a struct without its default. */
+USTRUCT()
+struct FTurboMCPCopyKey
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    int32 Id = 7;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FName Group = TEXT("DefaultGroup");
+
+    bool operator==(const FTurboMCPCopyKey& Other) const { return Id == Other.Id && Group == Other.Group; }
+    friend uint32 GetTypeHash(const FTurboMCPCopyKey& Key) { return HashCombine(GetTypeHash(Key.Id), GetTypeHash(Key.Group)); }
+};
+
+/** Value members only, so each value tool accepts the struct. */
+USTRUCT()
+struct FTurboMCPCopyValue
+{
+    GENERATED_BODY()
+
+    FTurboMCPCopyValue() : bFirst(true), bSecond(true) {}
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    bool bEnabled = true;
+    UPROPERTY(EditAnywhere, Category="Test")
+    uint8 bFirst : 1;
+    UPROPERTY(EditAnywhere, Category="Test")
+    uint8 bSecond : 1;
+    UPROPERTY(EditAnywhere, Category="Test", meta=(Bitmask))
+    int32 Flags = 3;
+    UPROPERTY(EditAnywhere, Category="Test")
+    ETurboMCPValueKind Kind = ETurboMCPValueKind::Second;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FString Label = TEXT("DefaultLabel");
+    UPROPERTY(EditAnywhere, Category="Test")
+    FName Tag = TEXT("DefaultTag");
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPValueStats Stats;
+};
+
+/** Members that only the row and property value tools accept. */
+USTRUCT()
+struct FTurboMCPCopyParts
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    FText Title = INVTEXT("Default title");
+    UPROPERTY(EditAnywhere, Category="Test")
+    TObjectPtr<UObject> Icon = UObject::StaticClass();
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<int32> Numbers = {1, 2};
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPValueStats Fixed[2];
+    UPROPERTY(EditAnywhere, Category="Test")
+    TSet<FTurboMCPCopyKey> Keys;
+    UPROPERTY()
+    FTurboMCPCopyDelegate Done;
+    UPROPERTY()
+    FTurboMCPCopyDelegates AllDone;
+    UPROPERTY(EditAnywhere, Category="Test")
+    int32 Last = 4;
+};
+
+USTRUCT()
+struct FTurboMCPCopyRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPCopyValue Value;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<FTurboMCPCopyValue> List;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FTurboMCPCopyKey, FTurboMCPCopyValue> Entries;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TSet<FTurboMCPCopyKey> Keys;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPCopyParts Parts;
+};
+
+UCLASS()
+class UTurboMCPCopyAsset : public UDataAsset
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(EditAnywhere, Category="Test")
+    FTurboMCPCopyValue Value;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<FTurboMCPCopyValue> List;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TMap<FName, FTurboMCPCopyValue> Entries;
+};

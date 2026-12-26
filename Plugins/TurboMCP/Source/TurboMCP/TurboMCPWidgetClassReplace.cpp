@@ -12,6 +12,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPResult.h"
 #include "TurboMCPRollback.h"
@@ -188,7 +189,7 @@ FString ExportValue(const FProperty* Property, const UObject* Object)
 	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
 	{
 		if (Index > 0) Text += TEXT(", ");
-		Property->ExportText_InContainer(Index, Text, Object, nullptr, const_cast<UObject*>(Object), PPF_None);
+		Text += TurboMCPDataAssetValues::ExportValue(Property, Property->ContainerPtrToValuePtr<void>(Object, Index), const_cast<UObject*>(Object));
 	}
 	return Text;
 }
