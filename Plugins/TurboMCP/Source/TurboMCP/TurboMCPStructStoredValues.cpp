@@ -565,5 +565,5 @@ FString FTurboMCPStructStoredValues::Describe(const UUserDefinedStruct* Struct, 
         + DescribeUnloaded(Struct)
         + TEXT("\n  A lost value becomes the default of the field, or the empty value in a struct that contains this struct. ")
         TEXT("Node pins were not read. A child Blueprint or a map that is not loaded can also store a value. ")
-        TEXT("One undo restores the values in structs and data tables, but an undo after a redo does not restore the data tables. No undo restores a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit.");
+        TEXT("One undo restores the values in structs and data tables, but an undo after a redo does not restore the data tables. No undo restores a value in an instanced struct, in a property bag, in a table cell of an instanced struct type, or in a Blueprint that was compiled after the edit.");
 }
