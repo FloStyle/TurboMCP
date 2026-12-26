@@ -533,7 +533,7 @@ static FString Graph(const FString& Source,const FString& SourceGraph,const FStr
         {
             // Without the interface, the compiler accepts the event, but nothing calls it.
             UClass* Owner=I->EventReference.GetMemberParentClass();
-            if(Owner && Owner->HasAnyClassFlags(CLASS_Interface) && !(T->SkeletonGeneratedClass && T->SkeletonGeneratedClass->ImplementsInterface(Owner->GetAuthoritativeClass())))Missing+=TEXT("\ninterface of an event: ")+Owner->GetAuthoritativeClass()->GetPathName();
+            if(Owner && Owner->HasAnyClassFlags(CLASS_Interface) && !FTurboMCPChildNames::Implements(*T,Owner->GetAuthoritativeClass()))Missing+=TEXT("\ninterface of an event: ")+Owner->GetAuthoritativeClass()->GetPathName();
         }
         if(auto* V=Cast<UK2Node_Variable>(N))
         {

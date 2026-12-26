@@ -17,8 +17,7 @@ namespace TurboMCPChildNames
 	{
 		if (Parent.BlueprintType == BPTYPE_Interface)
 		{
-			// Not FBlueprintEditorUtils::ImplementsInterface, which reads a missing interface asset as a null class.
-			return Parent.GeneratedClass && Blueprint.SkeletonGeneratedClass && Blueprint.SkeletonGeneratedClass->ImplementsInterface(Parent.GeneratedClass);
+			return FTurboMCPChildNames::Implements(Blueprint, Parent.GeneratedClass);
 		}
 		for (const UClass* Class = Blueprint.ParentClass; Class; Class = Class->GetSuperClass())
 		{
@@ -128,6 +127,23 @@ FString FTurboMCPChildNames::ChangeRefusal(const UBlueprint& Parent, const TSet<
 		Reason = TEXT("has a variable with the name of the local variable. Unreal would rename the variable of the child at its next compile. Use another name, or rename the variable of the child first.");
 	}
 	return TurboMCPChildNames::Refusal(FindChanged(Parent, Names, Cause), Reason);
+}
+
+bool FTurboMCPChildNames::Implements(const UBlueprint& Blueprint, const UClass* Interface)
+{
+	if (!Interface)
+	{
+		return false;
+	}
+	for (const UBlueprint* Current = &Blueprint; Current; Current = Current->ParentClass ? Cast<UBlueprint>(Current->ParentClass->ClassGeneratedBy) : nullptr)
+	{
+		// Not FBlueprintEditorUtils::ImplementsInterface, which reads a missing interface asset as a null class.
+		if (Current->ImplementedInterfaces.ContainsByPredicate([Interface](const FBPInterfaceDescription& Declared) { return Declared.Interface && Declared.Interface->IsChildOf(Interface); }))
+		{
+			return true;
+		}
+	}
+	return Blueprint.ParentClass && Blueprint.ParentClass->ImplementsInterface(Interface);
 }
 
 const TCHAR* FTurboMCPChildNames::Limit()
