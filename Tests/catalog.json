@@ -1506,6 +1506,20 @@
       "tier": "engine",
       "timeout_seconds": 900,
       "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-garbage-collection",
+      "path": "Tools/test-garbage-collection.py",
+      "tier": "engine",
+      "timeout_seconds": 600,
+      "acceptance": "not_mapped"
+    },
+    {
+      "id": "test-garbage-race",
+      "path": "Tools/test-garbage-race.py",
+      "tier": "engine",
+      "timeout_seconds": 3300,
+      "acceptance": "not_mapped"
     }
   ]
 }

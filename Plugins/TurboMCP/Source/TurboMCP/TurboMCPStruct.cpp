@@ -15,6 +15,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -32,6 +33,7 @@
 #include "ScopedTransaction.h"
 #include "Misc/ScopeExit.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
@@ -875,6 +877,8 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	// The struct utilities open their own transactions, so one outer transaction collects them and leaves no undo step.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "StructNew", "Create User Struct"), nullptr);
 	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
+	// A host capture ignores that cancel, so nothing of the creation may enter its record (docs/architecture.md, ARC10).
+	TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
 
 	// *** THE ENGINE'S OWN CREATOR, NOT A HAND-BUILT `UUserDefinedStruct`, AND THIS ONE CALL IS THE WHOLE
 	// MEASUREMENT. *** `CreateUserDefinedStruct` installs the `UUserDefinedStructEditorData` that `AddVariable`
@@ -939,6 +943,9 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 
 	if (Failed.Num() > 0)
 	{
+		// The struct stays, so the caller must be able to find and save it.
+		FAssetRegistryModule::AssetCreated(Struct);
+		Package->MarkPackageDirty();
 		// REPORTED AS PARTIAL RATHER THAN DESCRIBED AS A SUCCESS. A caller told "3 of 4" can fix it; a caller told
 		// "created" cannot.
 		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(

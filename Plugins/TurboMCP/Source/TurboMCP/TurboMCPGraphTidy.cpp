@@ -40,6 +40,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageUtils.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 #include "SGraphPanel.h"
 #include "SGraphNode.h"
@@ -4406,11 +4407,8 @@ namespace
   if (!Blueprint) { Result=TEXT("Blueprint graph unavailable"); return false; }
   // Copy only graph objects into a transient Blueprint shell. Duplicating the entire
   // Blueprint would invoke PostDuplicateBlueprint and can compile/reinstance classes.
-  TStrongObjectPtr<UBlueprint> Scratch(NewObject<UBlueprint>(GetTransientPackage(),Blueprint->GetClass(),NAME_None,RF_Transient));
-  if (!Scratch.IsValid()) { Result=TEXT("could not create transient preview owner"); return false; }
-  Scratch->ParentClass=Blueprint->ParentClass;
-  Scratch->GeneratedClass=Blueprint->GeneratedClass;
-  Scratch->SkeletonGeneratedClass=Blueprint->SkeletonGeneratedClass;
+  const TStrongObjectPtr<UBlueprint> Scratch(TurboMCPGraphScratch::NewOwner(*Blueprint));
+  ON_SCOPE_EXIT { Scratch->MarkAsGarbage(); };
   Scratch->NewVariables=Blueprint->NewVariables;
   TMap<UObject*,UObject*> Created;
   FObjectDuplicationParameters Parameters(Original,Scratch.Get());
@@ -5712,10 +5710,8 @@ bool FTurboMCPGraphTidy::MeasureRerouteGeometry(const FPlan& Plan, double Cleara
     { Error=TEXT("Route planning requires a Blueprint K2 graph."); return false; }
 
     TGuardValue<ITransaction*> SuppressUndo(GUndo,nullptr);
-    TStrongObjectPtr<UBlueprint> Scratch(NewObject<UBlueprint>(GetTransientPackage(),NAME_None,RF_Transient));
-    Scratch->ParentClass=Blueprint->ParentClass;
-    Scratch->GeneratedClass=Blueprint->GeneratedClass;
-    Scratch->SkeletonGeneratedClass=Blueprint->SkeletonGeneratedClass;
+    const TStrongObjectPtr<UBlueprint> Scratch(TurboMCPGraphScratch::NewOwner(*Blueprint));
+    ON_SCOPE_EXIT { Scratch->MarkAsGarbage(); };
     UEdGraph* ProbeGraph=NewObject<UEdGraph>(Scratch.Get(),NAME_None,RF_Transient);
     ProbeGraph->Schema=UEdGraphSchema_K2::StaticClass();
     Scratch->UbergraphPages.Add(ProbeGraph);
