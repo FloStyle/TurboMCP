@@ -9,7 +9,10 @@
 #include "TurboMCPNodeId.h"
 #include "TurboMCPToolsetsInternal.h"
 #include "TurboMCPTypeParser.h"
+#include "Dom/JsonObject.h"
 #include "JsonObjectConverter.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -269,14 +272,81 @@ bool FTurboMCPMemberStructDefaultsTest::RunTest(const FString&)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberNameLengthTest, "TurboMCP.Members.NameLength",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
+namespace TurboMCPMemberReview
 {
+FString Repeat(const TCHAR* Item, const TCHAR* Separator)
+{
+    TArray<FString> Items;
+    for (int32 Index = 0; Index < 64; ++Index) Items.Add(FString::Printf(TEXT("%s%02d"), Item, Index));
+    return FString::Join(Items, Separator);
+}
+
+/** The help text of one tool argument. */
+FString ArgumentHelp(const UFunction& Function, const FString& Argument)
+{
+    const FString Help = Function.GetMetaData(TEXT("ToolTip"));
+    const int32 Start = Help.Find(TEXT("@param ") + Argument + TEXT(" "), ESearchCase::CaseSensitive);
+    if (Start == INDEX_NONE) return FString();
+    const int32 End = Help.Find(TEXT("@"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Start + 1);
+    return Help.Mid(Start, End == INDEX_NONE ? MAX_int32 : End - Start);
+}
+}
+
+// The check at the tool entry must know what each argument holds. A list that it reads as one name refuses normal calls.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPArgumentLengthTest, "TurboMCP.Members.ArgumentLength",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPArgumentLengthTest::RunTest(const FString&)
+{
+    using namespace TurboMCPMemberReview;
     const FString Long = FString::ChrN(1100, TEXT('a'));
+    struct FCase { FString Legal; TArray<FString> Refused; };
+    TMap<FString, FCase> Cases;
+    auto Add = [&Cases](std::initializer_list<const TCHAR*> Names, const FString& Legal, const TArray<FString>& Refused)
+    {
+        for (const TCHAR* Name : Names) Cases.Add(Name, FCase{Legal, Refused});
+    };
+    const TCHAR* const Path = TEXT("/Game/Some/Folder/BP_AssetNumber");
+    // The equal signs do not separate names, so the complete text is one name.
+    const FString Equals = FString::ChrN(550, TEXT('a')) + TEXT("=") + FString::ChrN(550, TEXT('b'));
+    Add({TEXT("Assets"), TEXT("Exclude"), TEXT("GraphFilter"), TEXT("MainPath"), TEXT("NodeIds"), TEXT("PreviewTurboMCPComment.Nodes"),
+        TEXT("EditTurboMCPComment.Nodes"), TEXT("Toolsets"), TEXT("Widgets"), TEXT("WrapAfter"), TEXT("ReadTurboMCPDataAssetProperty.Asset"),
+        TEXT("ReadTurboMCPDataAssetProperty.Property"), TEXT("EditTurboMCPTrace.NodeId"), TEXT("LookTurboMCPCapture.Target")},
+        Repeat(Path, TEXT(",")) + TEXT("|") + Repeat(Path, TEXT(" | ")), {Long, TEXT("A,") + Long, Long + TEXT("|A"), Equals});
+    Add({TEXT("Checks"), TEXT("Columns"), TEXT("Inputs"), TEXT("Kinds"), TEXT("Outputs"), TEXT("ReadTurboMCPBPLint.Assets")},
+        Repeat(Path, TEXT(", ")), {TEXT("A,") + Long, Repeat(Path, TEXT("|"))});
+    Add({TEXT("LookTurboMCPGraphPositions.NodeIds")}, Repeat(Path, TEXT("\n")), {TEXT("A\n") + Long, Repeat(Path, TEXT(","))});
+    Add({TEXT("Query"), TEXT("Words")}, Repeat(TEXT("SomeSearchWord"), TEXT(" ")), {TEXT("A ") + Long});
+    Add({TEXT("Values")}, Repeat(TEXT("Name=Some display name"), TEXT(",")), {TEXT("A,") + Long});
+    Add({TEXT("Groups"), TEXT("Links"), TEXT("MovableNodeIdsJson"), TEXT("Names"), TEXT("Operations"), TEXT("Options"), TEXT("Positions"),
+        TEXT("Rules"), TEXT("PreviewTurboMCPGraphRemove.Nodes"), TEXT("EditTurboMCPGraphRemove.Nodes")},
+        TEXT("[{\"id\":\"") + Repeat(Path, TEXT("\",\"x\":4},{\"id\":\"")) + TEXT("\"}]"),
+        {TEXT("[[\"") + Long + TEXT("\"]]"), TEXT("{\"") + Long + TEXT("\":\"A\"}")});
+    Add({TEXT("Arguments"), TEXT("InitialFieldsJSON"), TEXT("QueryJSON"), TEXT("SampleValuesJson"), TEXT("SlotFieldsJSON")},
+        TEXT("{\"Label\":\"") + Long + TEXT("\"}"), {TEXT("{\"") + Long + TEXT("\":\"A\"}")});
+    Add({TEXT("PreviewTurboMCPGraphCheck.Text"), TEXT("PreviewTurboMCPGraphAppend.Text"), TEXT("EditTurboMCPGraphAppend.Text"),
+        TEXT("PreviewTurboMCPGraphPatch.Text"), TEXT("EditTurboMCPGraphPatch.Text"), TEXT("PreviewTurboMCPGraphReplace.Text"), TEXT("EditTurboMCPGraphReplace.Text")},
+        TEXT("; a remark ") + Long + TEXT("\n(\"Development|PrintString\" ; label A\n InString \"") + Long + TEXT("; (-> x:y)\" ; in 3\n)\n"),
+        {TEXT("(\"") + Long + TEXT("\"\n)\n"), TEXT("(") + Long + TEXT("\n)\n"), TEXT("(Type ; label ") + Long + TEXT("\n)\n"),
+        TEXT("(Type ; BP_A:EventGraph") + Long + TEXT(":0123456789abcdef0123456789abcdef\n)\n"),
+        TEXT("(Type\n ") + Long + TEXT(" 1\n)\n"), TEXT("(Type\n In (-> ") + Long + TEXT(":Out)\n)\n"), TEXT("(Type\n In (-> A:") + Long + TEXT(")\n)\n"),
+        TEXT("; tmcp-unlink-v1: {\"fromNode\":\"") + Long + TEXT("\"}\n")});
+    Add({TEXT("Changes"), TEXT("Command"), TEXT("Confirm"), TEXT("Confirmation"), TEXT("Contains"), TEXT("Cursor"), TEXT("Default"), TEXT("EntryFilter"),
+        TEXT("Fields"), TEXT("Filter"), TEXT("Key"), TEXT("Overrides[]"), TEXT("PreviewToken"), TEXT("Revision"), TEXT("RowFilter"), TEXT("Rows[]"), TEXT("Text"),
+        TEXT("Value"), TEXT("Values[]"), TEXT("Variables")}, Long, {});
+
+    // Each argument that holds one name. Add a new argument here, or give it a legal long text above.
+    TArray<FString> NameList;
+    FString(TEXT("Action AnchorNodeId Asset AssetPath Box ButtonFilter Cap Category ClassFilter ClassPath Color Const ContainingCommentId Continuation Count DestinationBox ")
+        TEXT("Detail Direction Enabled EventName Execution ExpectedParent ExposeOnSpawn Folder Force Format Function FunctionName FunctionOrEvent GraphName Include InstanceEditable ")
+        TEXT("Interface KeepOld KeepSource Kind LayoutMode Limit Map MatchMode MemberKind MemberName Mode Name NewClass NewName NewParent NodeClass NodeId NodeIds[] ObjectNodeId ")
+        TEXT("ObjectPath ObjectPin Operation OutputProperty PackagePath Parent ParentClass Path PinName Placement Private Property Pure Reader ReplacementTypeId RouteWires Scope ")
+        TEXT("Seconds Since Size Source SourceAsset SourceGraph SourceNodeId SourcePin SourceWidget Struct Target TargetAsset TargetGraph TargetNodeId TargetPin TargetTypeId ")
+        TEXT("TextMode TokenBudget Tool ToolName Toolset ToolsetName Type TypeId Widget WidgetClass WidgetName WorldPath PreviewTurboMCPNodeType.Words"))
+        .ParseIntoArray(NameList, TEXT(" "));
+    const TSet<FString> Names(NameList);
+
+    int32 Checked = 0;
     FString Error;
-    int32 Names = 0;
-    TSet<FString> Text;
     for (const TSubclassOf<UToolsetDefinition>& Toolset : TurboMCPToolsets::GetToolsetClasses())
         for (TFieldIterator<UFunction> Function(Toolset.Get(), EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
         {
@@ -286,28 +356,52 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
                 if (It->HasAnyPropertyFlags(CPF_ReturnParm)) continue;
                 const bool bArray = CastField<FArrayProperty>(*It) != nullptr;
                 if (!bArray && !CastField<FStrProperty>(*It)) continue;
-                auto Check = [&](const FString& Value)
+                auto Accepts = [&](const FString& Value)
                 {
-                    return TurboMCPNameLength::CheckArguments(**Function, FString::Printf(TEXT("{\"%s\":%s\"%s\"%s}"),
-                        *FJsonObjectConverter::StandardizeCase(It->GetName()), bArray ? TEXT("[") : TEXT(""), *Value, bArray ? TEXT("]") : TEXT("")), Error);
+                    const TSharedRef<FJsonObject> Input = MakeShared<FJsonObject>();
+                    const FString Key = FJsonObjectConverter::StandardizeCase(It->GetName());
+                    if (bArray) Input->SetArrayField(Key, {MakeShared<FJsonValueString>(Value)});
+                    else Input->SetStringField(Key, Value);
+                    FString Json;
+                    FJsonSerializer::Serialize(Input, TJsonWriterFactory<>::Create(&Json));
+                    const bool bAccepted = TurboMCPNameLength::CheckArguments(**Function, Json, Error);
+                    if (!bAccepted) TestTrue(Function->GetName() + TEXT(": the refusal gives the limit"), Error.Contains(TEXT("is too long")) && Error.Contains(TurboMCPNameLength::Limit()));
+                    return bAccepted;
                 };
-                if (Check(Long)) Text.Add(It->GetName()); else ++Names;
+                ++Checked;
+                const FString Argument = It->GetName() + (bArray ? TEXT("[]") : TEXT(""));
+                const FString Full = Function->GetName() + TEXT(".") + Argument;
+                const FCase* Case = Names.Contains(Full) ? nullptr : Cases.Find(Full);
+                if (!Case && !Names.Contains(Full)) Case = Cases.Find(Argument);
+                if (Case)
+                {
+                    TestTrue(Full + TEXT(" accepts a legal long text"), Accepts(Case->Legal));
+                    for (const FString& Refused : Case->Refused) TestFalse(Full + TEXT(" refuses a long name: ") + Refused.Left(40), Accepts(Refused));
+                    continue;
+                }
+                if (!Names.Contains(Full) && !Names.Contains(Argument)) AddError(Full + TEXT(" is not classified. Add it to TurboMCPNameLength.cpp and to this test."));
+                TestFalse(Full + TEXT(" refuses a long name"), Accepts(Long));
+                // An old argument name can hold a list in a new tool.
+                const FString Help = ArgumentHelp(**Function, It->GetName());
+                if (Argument != TEXT("Color") && (Help.Contains(TEXT("separated")) || Help.Contains(TEXT("JSON array")) || Help.Contains(TEXT("JSON object"))))
+                    AddError(Full + TEXT(" is a list in its help text, but the check reads it as one name."));
             }
         }
-    AddInfo(FString::Printf(TEXT("name arguments checked: %d; free text: %s"), Names, *FString::Join(Text.Array(), TEXT(", "))));
-    TestTrue(TEXT("Most arguments are names"), Names > 300);
-    for (const TCHAR* Name : {TEXT("Asset"), TEXT("Function"), TEXT("NewName"), TEXT("Name"), TEXT("PackagePath"), TEXT("ClassPath"), TEXT("Widget"), TEXT("GraphName"), TEXT("Type"), TEXT("NodeIds"), TEXT("Property")})
-        TestFalse(FString::Printf(TEXT("%s has a limit"), Name), Text.Contains(Name));
+    AddInfo(FString::Printf(TEXT("arguments checked: %d"), Checked));
+    TestTrue(TEXT("Most tools were checked"), Checked > 500);
+    const UFunction* DataAsset = UTurboMCPReadToolset::StaticClass()->FindFunctionByName(TEXT("ReadTurboMCPDataAssetProperty"));
+    TestTrue(TEXT("The help text is available"), DataAsset && ArgumentHelp(*DataAsset, TEXT("Asset")).Contains(TEXT("separated by commas")));
+    return !HasAnyErrors();
+}
 
-    // A list can be longer than one name, and free text has no limit.
-    const UFunction* Rename = UTurboMCPPreviewToolset::StaticClass()->FindFunctionByName(TEXT("PreviewTurboMCPLocalVars"));
-    const UFunction* Append = UTurboMCPPreviewToolset::StaticClass()->FindFunctionByName(TEXT("PreviewTurboMCPGraphAppend"));
-    if (!TestNotNull(TEXT("List tool"), Rename) || !TestNotNull(TEXT("Text tool"), Append)) return false;
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberNameLengthTest, "TurboMCP.Members.NameLength",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
+{
+    const FString Long = FString::ChrN(1100, TEXT('a'));
+    FString Error;
     FString List;
     for (int32 Index = 0; Index < 300; ++Index) List += FString::Printf(TEXT("Name%d,"), Index);
-    TestTrue(TEXT("A long list is accepted"), TurboMCPNameLength::CheckArguments(*Rename, FString::Printf(TEXT("{\"names\":\"%s\"}"), *List), Error));
-    TestFalse(TEXT("A long name in a list is refused"), TurboMCPNameLength::CheckArguments(*Rename, FString::Printf(TEXT("{\"names\":\"A,%s\"}"), *Long), Error));
-    TestTrue(TEXT("Long text is accepted"), TurboMCPNameLength::CheckArguments(*Append, FString::Printf(TEXT("{\"text\":\"%s\"}"), *Long), Error));
 
     // The shared readers of names inside free text.
     FTurboMCPAssetResolver::FResolved Resolved;

@@ -1,20 +1,26 @@
 """Run the member regressions of the 2.1.0 full review on transient Blueprints."""
 import runpy
 from pathlib import Path
-from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, Session
+from tmcp import EDIT_TOOLSET, PREVIEW_TOOLSET, READ_TOOLSET, Session
 
 support = runpy.run_path(str(Path(__file__).with_name("test-widget-roundtrip.py")))
 NAMES = ("TurboMCP.Members.FunctionRenameUsers", "TurboMCP.Members.ChildEvent", "TurboMCP.Members.VariableDefaults",
-         "TurboMCP.Members.StructDefaults", "TurboMCP.Members.NameLength", "TurboMCP.Members.BoundEventUse",
+         "TurboMCP.Members.StructDefaults", "TurboMCP.Members.NameLength", "TurboMCP.Members.ArgumentLength", "TurboMCP.Members.BoundEventUse",
          "TurboMCP.Members.RemovedNodeData", "TurboMCP.Members.Guards",
          "TurboMCP.Members.TransferEvents", "TurboMCP.Members.ReparentComponent")
 session = Session()
 session.connect()
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
+failures = []
 for name in NAMES:
     raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
     print(raw)
-    support["parse_run_tests_report"](raw, name)
+    try:
+        support["parse_run_tests_report"](raw, name)
+    except ValueError as error:
+        failures.append(f"{name}: {error}")
+if failures:
+    raise RuntimeError("; ".join(failures))
 
 # Without the check at the tool entry, each of these calls stops the editor.
 LONG = "a" * 1100
@@ -31,4 +37,15 @@ for toolset, tool, arguments in (
         answer = str(error)
     if "too long" not in answer:
         raise RuntimeError(tool + " accepted a name of 1100 characters: " + answer[:300])
+# A list can have more characters than one name.
+PATHS = ",".join(f"/Game/Tests/SomeFolder/DA_AssetNumber{index:02d}" for index in range(64))
+for toolset, tool, arguments in (
+        (READ_TOOLSET, "ReadTurboMCPDataAssetProperty", {"asset": PATHS, "property": "Tag", "mode": "values"}),
+        (PREVIEW_TOOLSET, "PreviewTurboMCPGraphTidy", {"asset": "BP_X", "graphName": "EventGraph", "nodeIds": [], "wrapAfter": PATHS})):
+    try:
+        answer = str(session.call(toolset, tool, arguments))
+    except Exception as error:
+        answer = str(error)
+    if "too long" in answer:
+        raise RuntimeError(tool + " refused a legal list: " + answer[:300])
 print("RESULT: PASS")
