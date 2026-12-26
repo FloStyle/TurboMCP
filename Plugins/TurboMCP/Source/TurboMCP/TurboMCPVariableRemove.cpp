@@ -45,6 +45,17 @@ bool DerivesFrom(UClass* Class, const UBlueprint* Owner)
     return false;
 }
 
+// The packages of the owner and of its loaded children.
+// They seed the frontier because registry inheritance data can lag unsaved edits.
+TArray<FName> LoadedClassPackages(const UBlueprint* Owner)
+{
+    TArray<FName> ClassPackages{Owner->GetOutermost()->GetFName()};
+    for (TObjectIterator<UBlueprint> It; It; ++It)
+        if (IsValid(*It) && *It != Owner && !It->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) && DerivesFrom(It->ParentClass, Owner))
+            ClassPackages.AddUnique(It->GetOutermost()->GetFName());
+    return ClassPackages;
+}
+
 // Registry-only preflight: loading a Blueprint can also load hard dependencies.
 // This rejects known unsafe packages; it does not sandbox native PostLoad callbacks.
 // A loaded package ends the walk: its hard imports are in memory, so the seed load does not load them again.
@@ -105,11 +116,7 @@ FString InspectReferences(UBlueprint* Owner, const FBPVariableDescription& Varia
 {
     IAssetRegistry& Registry=FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
     if (Registry.IsLoadingAssets() || Registry.IsGathering()) return TEXT("error: Asset discovery is still running; retry preview after it finishes. Nothing removed.");
-    // Loaded children seed the frontier because registry inheritance data can lag unsaved edits.
-    TArray<FName> ClassPackages{Owner->GetOutermost()->GetFName()};
-    for (TObjectIterator<UBlueprint> It; It; ++It)
-        if (IsValid(*It) && *It != Owner && !It->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) && DerivesFrom(It->ParentClass, Owner))
-            ClassPackages.AddUnique(It->GetOutermost()->GetFName());
+    const TArray<FName> ClassPackages = LoadedClassPackages(Owner);
     const FTurboMCPFunctionPackageScan Scan = FTurboMCPFunctionDependencyScan::CollectPackages(ClassPackages,
         [&Registry](FName Package, TArray<FName>& Referencers) { Registry.GetReferencers(Package, Referencers); },
         [&Registry, Owner](FName Package, FString& InspectError)
@@ -602,11 +609,7 @@ FString Discover(UBlueprint* Owner, TArray<UBlueprint*>& Blueprints, FString& Co
 {
     IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
     if (Registry.IsLoadingAssets() || Registry.IsGathering()) return TEXT("Asset discovery is still running. Retry after it finishes.");
-    // Loaded children seed the frontier because registry inheritance data can lag unsaved edits.
-    TArray<FName> ClassPackages{Owner->GetOutermost()->GetFName()};
-    for (TObjectIterator<UBlueprint> It; It; ++It)
-        if (IsValid(*It) && *It != Owner && !It->HasAnyFlags(RF_ClassDefaultObject | RF_Transient) && DerivesFrom(It->ParentClass, Owner))
-            ClassPackages.AddUnique(It->GetOutermost()->GetFName());
+    const TArray<FName> ClassPackages = LoadedClassPackages(Owner);
     TArray<FAssetData> Assets;
     auto IsUnsaved = [&Registry, &Assets](FName Package)
     {
