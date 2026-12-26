@@ -495,7 +495,7 @@ bool FTurboMCPStructLiteralTest::RunTest(const FString& Parameters)
 	const TCHAR* const Unknown = TEXT("(X=1,Q=2)");
 	const TCHAR* const NotNumber = TEXT("(X=1,Y=abc)");
 	const FString NoField = TEXT("has no field Q");
-	auto AppendText = [&F](const TCHAR* Value)
+	auto AppendText = [](const TCHAR* Value)
 	{
 		return FString::Printf(TEXT("(\"Function|/Script/Engine.KismetMathLibrary:Normal2D\" ; label Added\n A \"%s\"\n)\n"), Value);
 	};

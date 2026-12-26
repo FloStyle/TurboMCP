@@ -32,7 +32,7 @@ struct FWindowText
 {
     TSharedRef<SWindow> Window;
     // Empty when the window can be searched.
-    FString SkipReason;
+    FString SkipReason = {};
     bool bHasPlayViewport = false;
     // A popup of a window with a game viewport can belong to the game or to the editor.
     bool bUnknownOwner = false;
@@ -95,7 +95,7 @@ public:
     const int32 MatchLimit;
     const int32 MaxDepth;
     TArray<FPlayWorldText>& Worlds;
-    TArray<TSharedPtr<FJsonValue>> Matches;
+    TArray<TSharedPtr<FJsonValue>> Matches = {};
     int32 Found = 0;
 
     void Visit(const TSharedRef<SWidget>& Widget, FWindowText& Window, int32 WindowIndex, int32 WorldIndex, bool bAncestorsVisible, int32 Depth)
