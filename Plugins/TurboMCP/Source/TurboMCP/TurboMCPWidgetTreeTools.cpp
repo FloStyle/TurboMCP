@@ -374,22 +374,9 @@ FString AddDesignerWidget(const FString& Asset, const FString& Parent, const FSt
     const bool bNewVariable = !BindWidget && Class->GetDefaultObject<UWidget>()->bIsVariable;
     if (bNewVariable)
         if (const FString Refusal = FTurboMCPChildNames::ChangeRefusal(*Blueprint, {FName(*NewName)}, FTurboMCPChildNames::ECause::Widget); !Refusal.IsEmpty()) return Refusal;
-    // Traverse class ancestry and designer dependencies before constructing anything.
-    // This also catches an indirect dependency back to the destination Blueprint.
-    TArray<UClass*> Pending { Class };
-    TSet<UClass*> Visited;
-    while (!Pending.IsEmpty())
-    {
-        UClass* Current = Pending.Pop();
-        if (!Current || Visited.Contains(Current)) continue;
-        Visited.Add(Current);
-        if (Current->ClassGeneratedBy == Blueprint)
-            return TEXT("error: Adding this class would create a circular widget dependency. Nothing changed.");
-        Pending.Add(Current->GetSuperClass());
-        if (UWidgetBlueprint* Dependency = Cast<UWidgetBlueprint>(Current->ClassGeneratedBy))
-            if (Dependency->WidgetTree)
-                Dependency->WidgetTree->ForEachWidget([&](UWidget* Item) { Pending.Add(Item->GetClass()); });
-    }
+    // Check before anything is constructed. An indirect dependency back to the destination Blueprint counts too.
+    if (TurboMCPWidgetOps::DependsOn(Class, Blueprint))
+        return TEXT("error: Adding this class would create a circular widget dependency. Nothing changed.");
     // The panel creates the new slot from this class, so its default object stands in for the slot
     // during validation. All slot fields are checked before any widget is constructed.
     const UPanelWidget* Panel = Cast<UPanelWidget>(ParentWidget);
