@@ -25,12 +25,7 @@
 
 namespace
 {
-bool DerivesFrom(UClass* Class, UBlueprint* Owner)
-{
-    for(UClass* Current=Class; Current; Current=Current->GetSuperClass())
-        if(Current->ClassGeneratedBy==Owner) return true;
-    return false;
-}
+using TurboMCPBlueprintClass::DerivesFrom;
 // The variables whose RepNotify function has this name. The compiler clears an unresolved name without a message.
 void ForEachRepNotify(const TArray<UBlueprint*>& Blueprints, FName Function, TFunctionRef<void(UBlueprint&, FBPVariableDescription&)> Visit)
 {
