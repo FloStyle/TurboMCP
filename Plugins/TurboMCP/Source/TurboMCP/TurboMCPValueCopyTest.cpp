@@ -14,10 +14,10 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPValueFixture.h"
 #include "TurboMCPWidgetTree.h"
 #include "UObject/Package.h"
@@ -103,16 +103,6 @@ FString Line(const FString& Answer, const TCHAR* Label)
     return Text;
 }
 
-/** Releases a disposable asset that was never saved. The next collection removes it. */
-void Release(UObject* Asset)
-{
-    if (!Asset) return;
-    FAssetRegistryModule::AssetDeleted(Asset);
-    Asset->ClearFlags(RF_Public | RF_Standalone);
-    if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset)) Blueprint->Status = BS_UpToDate;
-    Asset->GetPackage()->SetDirtyFlag(false);
-}
-
 UPackage* NewPackage(const TCHAR* Name)
 {
     return CreatePackage(*(FString(TEXT("/Game/Tests/")) + Name + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -158,8 +148,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedEntryTest,
     "TurboMCP.DataAsset.CopiedEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedEntryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UTurboMCPCopyAsset* Asset = NewObject<UTurboMCPCopyAsset>(NewPackage(TEXT("TurboMCPCopy_")), TEXT("Copy"), RF_Public | RF_Standalone | RF_Transactional);
-    ON_SCOPE_EXIT { Release(Asset); };
     FAssetRegistryModule::AssetCreated(Asset);
     const FTurboMCPCopyValue Zero = ZeroValue();
     Asset->Entries.Add(TEXT("Old"), Zero);
@@ -188,8 +178,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedRowTest,
     "TurboMCP.DataTable.CopiedRow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedRowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UDataTable* Table = NewObject<UDataTable>(NewPackage(TEXT("TurboMCPCopyRows_")), TEXT("CopyRows"), RF_Public | RF_Standalone | RF_Transactional);
-    ON_SCOPE_EXIT { Release(Table); };
     Table->RowStruct = FTurboMCPCopyRow::StaticStruct();
     const FTurboMCPCopyRow Zero = ZeroRow();
     Table->AddRow(TEXT("Old"), Zero);
@@ -225,10 +215,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedWidgetValueTest,
     "TurboMCP.WidgetTreeEdit.CopiedValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedWidgetValueTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(NewPackage(TEXT("TurboMCPCopyWidget_")), TEXT("WBP_Copy"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("ValueCopyTest"), false);
     if (!TestNotNull(TEXT("The Widget Blueprint exists"), Blueprint)) return false;
-    ON_SCOPE_EXIT { Release(Blueprint); };
     UBorder* Border = Blueprint->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border"));
     UCanvasPanelSlot* Slot = Cast<UCanvasPanel>(Blueprint->WidgetTree->RootWidget)->AddChildToCanvas(Border);
     Blueprint->OnVariableAdded(Border->GetFName());
@@ -273,10 +263,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPChangedWidgetValueTest,
     "TurboMCP.WidgetTreeEdit.ChangedValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPChangedWidgetValueTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(NewPackage(TEXT("TurboMCPChangedWidget_")), TEXT("WBP_Changed"), BPTYPE_Normal,
         UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("ValueCopyTest"), false);
     if (!TestNotNull(TEXT("The Widget Blueprint exists"), Blueprint)) return false;
-    ON_SCOPE_EXIT { Release(Blueprint); };
     UTextBlock* Title = Blueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
     UBorder* Border = Blueprint->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border"));
     for (UWidget* Widget : TArray<UWidget*>{Title, Border})
@@ -303,13 +293,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCopiedStyleValueTest,
     "TurboMCP.WidgetTreeEdit.CopiedStyleValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCopiedStyleValueTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // CommonUI is enabled in TestProject. It is not a dependency of the plugin.
     FModuleManager::Get().LoadModule(TEXT("CommonUI"));
     UClass* StyleClass = LoadClass<UObject>(nullptr, TEXT("/Script/CommonUI.CommonButtonStyle"));
     if (!TestNotNull(TEXT("Style class"), StyleClass)) return false;
     UBlueprint* Style = FKismetEditorUtilities::CreateBlueprint(StyleClass, NewPackage(TEXT("TurboMCPCopyStyle_")), TEXT("BS_Copy"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("ValueCopyTest"));
-    ON_SCOPE_EXIT { Release(Style); };
     FKismetEditorUtilities::CompileBlueprint(Style);
     const FString Asset = Style->GetPathName();
     const auto Edit = [&](const FString& Value)
