@@ -20,6 +20,7 @@
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Knot.h"
 #include "K2Node_LoadAsset.h"
+#include "K2Node_MacroInstance.h"
 #include "K2Node_MultiGate.h"
 #include "K2Node_Self.h"
 #include "K2Node_SwitchInteger.h"
@@ -135,6 +136,15 @@ namespace
 		UK2Node_CallFunction* Call(UClass* InClass, const FName InName)
 		{
 			return Add<UK2Node_CallFunction>([InClass, InName](UK2Node_CallFunction& New) { New.SetFromFunction(InClass->FindFunctionByName(InName)); });
+		}
+
+		/** An instance of an engine macro, for example `ForLoop`. */
+		UK2Node_MacroInstance* StockMacro(const TCHAR* InName)
+		{
+			UBlueprint* Library = LoadObject<UBlueprint>(nullptr, TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"));
+			const TObjectPtr<UEdGraph>* Macro = Library ? Library->MacroGraphs.FindByPredicate([InName](const UEdGraph* Candidate) { return Candidate->GetName() == InName; }) : nullptr;
+			check(Macro);
+			return Add<UK2Node_MacroInstance>([Macro](UK2Node_MacroInstance& New) { New.SetMacroGraph(*Macro); });
 		}
 
 		void Link(UEdGraphNode* InFrom, const FName InOutput, UEdGraphNode* InTo, const FName InInput)
@@ -508,6 +518,77 @@ bool FTurboMCPCollapseEarlyReadTest::RunTest(const FString&)
 		F.Link(Branch, ElsePin, First, ExecPin);
 		const FString Other = F.Preview({Self, Second});
 		TestTrue(TEXT("A reader on another branch has a warning: ") + Other, Other.StartsWith(TEXT("would change")) && Warnings(Other) == 1 && Other.Contains(FCollapseFixture::Ids({First})[0]));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCollapseLoopReadTest, "TurboMCP.Workflow.CollapseLoopRead", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPCollapseLoopReadTest::RunTest(const FString&)
+{
+	FCollapseFixture F(*this);
+	const auto Accepted = [&](const TCHAR* InWhat, std::initializer_list<UEdGraphNode*> InNodes)
+	{
+		const FString Preview = F.Preview(InNodes);
+		TestTrue(FString(InWhat) + TEXT(" is accepted: ") + Preview, Preview.StartsWith(TEXT("would change")));
+	};
+	const auto Reader = [](UEdGraphNode* InNode) { return FString::Printf(TEXT("Pin 'B' of node '%s' gets its value from"), *FCollapseFixture::Ids({InNode})[0]); };
+	for (const TCHAR* Name : {TEXT("ForLoop"), TEXT("ForLoopWithBreak"), TEXT("WhileLoop"), TEXT("ForEachLoop"), TEXT("ForEachLoopWithBreak"), TEXT("ReverseForEachLoop")})
+	{
+		F.AddFunction(FString(TEXT("Loop")) + Name);
+		UK2Node_MacroInstance* Loop = F.StockMacro(Name);
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		UEdGraphPin* Body = Loop->FindPinChecked(TEXT("LoopBody"));
+		UEdGraphPin* Completed = Loop->FindPinChecked(TEXT("Completed"));
+		F.Entry->FindPinChecked(ThenPin)->MakeLinkTo(Loop->GetExecPin());
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		F.Link(SetA, ThenPin, F.Result, ExecPin);
+		F.Link(Loop, TEXT("LoopBody"), SetB, ExecPin);
+		F.Link(Loop, TEXT("Completed"), SetA, ExecPin);
+		F.TestRefused(*FString::Printf(TEXT("The reader is in the body of %s"), Name), {GetA, SetA}, Reader(SetB));
+		if (HasAnyErrors()) return false;
+		Body->BreakAllPinLinks();
+		Completed->BreakAllPinLinks();
+		SetA->FindPinChecked(ThenPin)->BreakAllPinLinks();
+		F.Link(Loop, TEXT("LoopBody"), SetA, ExecPin);
+		F.Link(Loop, TEXT("Completed"), SetB, ExecPin);
+		Accepted(*FString::Printf(TEXT("A reader after the body of %s"), Name), {GetA, SetA});
+		Completed->BreakAllPinLinks();
+		F.Link(SetA, ThenPin, SetB, ExecPin);
+		Accepted(*FString::Printf(TEXT("A reader after the selection in the body of %s"), Name), {GetA, SetA});
+	}
+	{
+		// The loop does not lead to the call, but it completes before the next output of the Sequence.
+		F.AddFunction(TEXT("LoopInOrder"));
+		UK2Node_ExecutionSequence* Sequence = F.Add<UK2Node_ExecutionSequence>();
+		UK2Node_MacroInstance* Loop = F.StockMacro(TEXT("ForLoop"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		F.Link(F.Entry, ThenPin, Sequence, ExecPin);
+		F.Link(Sequence, TEXT("then_0"), Loop, ExecPin);
+		F.Link(Sequence, TEXT("then_1"), SetA, ExecPin);
+		F.Link(Loop, TEXT("LoopBody"), SetB, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		F.TestRefused(TEXT("The reader is in a loop on an earlier output of a Sequence"), {GetA, SetA}, Reader(SetB));
+		if (HasAnyErrors()) return false;
+	}
+	{
+		// The reader executes after the delay, when the loop and the call are complete.
+		F.UseEventGraph();
+		UK2Node_CustomEvent* Event = F.Add<UK2Node_CustomEvent>([](UK2Node_CustomEvent& New) { New.CustomFunctionName = TEXT("StartLoop"); });
+		UK2Node_MacroInstance* Loop = F.StockMacro(TEXT("ForLoop"));
+		UK2Node_CallFunction* Delay = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("Delay"));
+		UK2Node_VariableGet* GetA = F.Get(TEXT("A"));
+		UK2Node_VariableSet* SetB = F.Set(TEXT("B"), TEXT("0"));
+		UK2Node_VariableSet* SetA = F.Set(TEXT("A"), TEXT("1"));
+		F.Link(Event, ThenPin, Loop, ExecPin);
+		F.Link(Loop, TEXT("LoopBody"), Delay, ExecPin);
+		F.Link(Delay, ThenPin, SetB, ExecPin);
+		F.Link(Loop, TEXT("Completed"), SetA, ExecPin);
+		F.Link(GetA, TEXT("A"), SetB, TEXT("B"));
+		Accepted(TEXT("A reader after a delay in the loop body"), {GetA, SetA});
 	}
 	return true;
 }

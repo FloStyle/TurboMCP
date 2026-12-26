@@ -800,6 +800,15 @@ namespace
 		return !TurboMCPGraphReachability::HasExecPin(Node) || Node->IsA<UK2Node_VariableSet>() ? Node : nullptr;
 	}
 
+	/** True for a loop of the standard macro library. Such a loop has no latent node. Another macro can use the same pin names. */
+	bool IsStandardLoop(const UEdGraphNode& InNode)
+	{
+		const UK2Node_MacroInstance* Instance = Cast<UK2Node_MacroInstance>(&InNode);
+		const UEdGraph* Macro = Instance ? Instance->GetMacroGraph() : nullptr;
+		return Macro && Macro->GetOutermost()->GetFName() == TEXT("/Engine/EditorBlueprintResources/StandardMacros")
+			&& InNode.FindPin(TEXT("LoopBody"), EGPD_Output) && InNode.FindPin(TEXT("Completed"), EGPD_Output);
+	}
+
 	/** Collects the unselected nodes that a flow of the graph reaches without the selection. */
 	void FindIndependentNodes(const TSet<UEdGraphNode*>& InSelected, const UEdGraph* InGraph, TSet<const UEdGraphNode*>& OutNodes)
 	{
@@ -867,9 +876,10 @@ namespace
 		{
 			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
 			const bool bLeads = Leading.Contains(Node);
-			if (!bLeads && !CompletesAtOnce(*Node, InFunctionGraph)) continue;
+			const bool bLoop = IsStandardLoop(*Node);
+			if (!bLeads && !bLoop && !CompletesAtOnce(*Node, InFunctionGraph)) continue;
 			// These nodes complete one output before they start the next one. A MultiGate starts one output only.
-			const bool bInOrder = (Node->IsA<UK2Node_ExecutionSequence>() && !Node->IsA<UK2Node_MultiGate>()) || Node->IsA<UK2Node_ForEachElementInEnum>();
+			const bool bInOrder = bLoop || (Node->IsA<UK2Node_ExecutionSequence>() && !Node->IsA<UK2Node_MultiGate>()) || Node->IsA<UK2Node_ForEachElementInEnum>();
 			for (const UEdGraphPin* Pin : Node->Pins)
 			{
 				if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
