@@ -841,7 +841,7 @@ public:
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
-     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved.
+     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a loaded child Blueprint uses is refused.
      * @param Inputs Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
@@ -872,7 +872,7 @@ public:
     /**
      * Prepare missing member declarations before copying graph bodies between Blueprints.
      *
-     * Creates declared variables with defaults, function signatures, dispatcher signatures and custom-event declarations on a new named event graph. Exact-name exclusions skip creation without deleting existing target members. GraphTransfer can replace matching empty event declarations with their bodies; connected or commented target events refuse. Compatible existing members are retained; differing variable types or callable signatures refuse. Compile both assets first. Does not copy widget trees, interfaces, function bodies, animations or bindings. Add required interfaces and copy widget subtrees separately, then use GraphTransfer. A failed edit can leave earlier declarations created; inspect the target before retrying.
+     * Creates declared variables with defaults, function signatures, dispatcher signatures and custom-event declarations on a new named event graph. Exact-name exclusions skip creation without deleting existing target members. GraphTransfer can replace matching empty event declarations with their bodies; connected or commented target events refuse. Compatible existing members are retained; differing variable types or callable signatures refuse. Compile both assets first. Does not copy widget trees, interfaces, function bodies, animations or bindings. Add required interfaces and copy widget subtrees separately, then use GraphTransfer. A failed edit undoes itself and reports if the target was restored.
      * Preview only: may load assets but does not edit them. An unchanged response means no work is needed.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -889,7 +889,7 @@ public:
     /**
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
-     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members and conflicting custom events refuse. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
+     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
      * Preview only: may load assets but does not edit them. An unchanged response means no work is needed.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -1601,7 +1601,7 @@ static FString PreviewTurboMCPGraphKnots(const FString& Asset, const FString& Gr
 	/**
      * Plan a node copy and report external links; loads both Blueprints without applying the copy, compiling or saving.
      * Required target members must already exist. External links that cannot resolve in the target are reported and left unconnected. Inspect the preview, then check layout, links and compilation after editing; preview does not guarantee edit success.
-     * GraphCopy refuses the whole selection if it includes a local-variable node or a Format Text node. To copy the other nodes, leave these nodes out of the selection. Recreate them in the destination graph and use GraphConnect to restore their links.
+     * GraphCopy refuses the whole selection if it includes a local-variable node, a Format Text node or an AddComponent node. To copy the other nodes, leave these nodes out of the selection. Recreate them in the destination graph and use GraphConnect to restore their links.
      * @param SourceAsset Required source Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused.
      * @param SourceGraph Required existing source graph name, e.g. EventGraph; use the reader's name. Missing targets are refused.
      * @param NodeIds Required array of source reader node IDs. Empty means nothing to copy. Use exact IDs from the source graph; unresolved or unsupported selections are refused. Structural nodes and comments are refused. Copies retain relative positions with a +40 offset; use GraphConnect for boundary wires and GraphTidy for layout afterward.
@@ -1815,7 +1815,7 @@ public:
      * Example: Name=OnPurchase; Inputs=Accepted:bool,Buyer:object</Script/Engine.Actor>.
      *
      * @param Asset Required target Blueprint asset path, such as /Game/UI/WBP_Target.WBP_Target, or an unambiguous asset name. Prefer the full path.
-     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved.
+     * @param Name Required unused member identifier, for example OnPurchase. Letters, digits and underscores only; start with a letter or underscore. None is reserved. A name that a loaded child Blueprint uses is refused.
      * @param Inputs Required string: comma-separated Name:Type pairs. Use an empty string for no parameters. Example: Accepted:bool,Buyer:object</Script/Engine.Actor>. Parameter names must be distinct; nested container types use shared type syntax.
      *
      * @return A preview/edited/unchanged summary or an error with the reason. Structural refresh is not proof of successful compilation. Read back and compile before saving.
@@ -1846,7 +1846,7 @@ public:
     /**
      * Prepare missing member declarations before copying graph bodies between Blueprints.
      *
-     * Creates declared variables with defaults, function signatures, dispatcher signatures and custom-event declarations on a new named event graph. Exact-name exclusions skip creation without deleting existing target members. GraphTransfer can replace matching empty event declarations with their bodies; connected or commented target events refuse. Compatible existing members are retained; differing variable types or callable signatures refuse. Compile both assets first. Does not copy widget trees, interfaces, function bodies, animations or bindings. Add required interfaces and copy widget subtrees separately, then use GraphTransfer. A failed edit can leave earlier declarations created; inspect the target before retrying.
+     * Creates declared variables with defaults, function signatures, dispatcher signatures and custom-event declarations on a new named event graph. Exact-name exclusions skip creation without deleting existing target members. GraphTransfer can replace matching empty event declarations with their bodies; connected or commented target events refuse. Compatible existing members are retained; differing variable types or callable signatures refuse. Compile both assets first. Does not copy widget trees, interfaces, function bodies, animations or bindings. Add required interfaces and copy widget subtrees separately, then use GraphTransfer. A failed edit undoes itself and reports if the target was restored.
      * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -1863,7 +1863,7 @@ public:
     /**
      * Copy one complete owned graph, including its nodes, connections, layout, comments and locals.
      *
-     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members and conflicting custom events refuse. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
+     * Compile both assets and prepare referenced members/widgets first. Existing executable logic is never overwritten. Source-owned macro dependencies must already exist in the target; unresolved calls, missing self members, missing interfaces of events and conflicting custom events refuse. Timeline and AddComponent nodes refuse, because their data is not in the graph: copy and paste these graphs in the Blueprint editor. Matching empty custom-event declarations can be replaced; connected, commented or disabled declarations are protected. This does not perform a whole-asset merge or automatically tidy the copied layout.
      * Mutates the target in memory and requests structural refresh, which can compile dependencies. Does not save. One undo restores the target.
      * Requires the editor game thread outside PIE and active transactions.
      *
@@ -2141,7 +2141,7 @@ public:
 	 * Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function.
 	 * Requires an idle editor outside PIE. Reports lost caller links as partial changes; does not automatically roll them back.
 	 * @param Asset Required Blueprint name or package/object path, for example /Game/Tests/BP_NodeTest; empty or unresolved values are refused.
-	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names are refused; whitespace is trimmed.
+	 * @param Name Required new identifier, for example ComputeScore; starts with a letter or underscore, then letters, digits or underscores. Empty, None, existing and parent function names, and names that a loaded child Blueprint uses, are refused; whitespace is trimmed.
 	 * @param Inputs Optional comma-separated Name: Type declarations, for example Score: int, Enabled: bool. Empty/default creates no inputs. Names must be unique across inputs/outputs. Types: bool, byte, int, int64, float, real, double, name, string, text; vector, rotator, transform, vector2d, linearcolor, color; loadable class/struct/enum paths; array<T>, set<T>, map<K,V>; object/class/softobject/softclass/interface<ClassPath>. No nested containers; set elements/map keys must be hashable.
 	 * @param Outputs Optional comma-separated Name: Type declarations, for example Result: float. Empty/default creates no outputs. Uses the same type syntax and name rules as Inputs; no parameter default-value syntax is supported here.
 	 */
@@ -2697,7 +2697,7 @@ static FString EditTurboMCPGraphKnots(const FString& Asset, const FString& Graph
 	/**
      * Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save.
      * Required target members must already exist. External links that cannot resolve in the target are reported and left unconnected. Inspect the preview, then check layout, links and compilation after editing; preview does not guarantee edit success.
-     * GraphCopy refuses the whole selection if it includes a local-variable node or a Format Text node. To copy the other nodes, leave these nodes out of the selection. Recreate them in the destination graph and use GraphConnect to restore their links.
+     * GraphCopy refuses the whole selection if it includes a local-variable node, a Format Text node or an AddComponent node. To copy the other nodes, leave these nodes out of the selection. Recreate them in the destination graph and use GraphConnect to restore their links.
      * @param SourceAsset Required source Blueprint path or unique short name, e.g. /Game/Tests/BP_NodeTest. Empty or ambiguous input is refused.
      * @param SourceGraph Required existing source graph name, e.g. EventGraph; use the reader's name. Missing targets are refused.
      * @param NodeIds Required array of source reader node IDs. Empty means nothing to copy. Use exact IDs from the source graph; unresolved or unsupported selections are refused. Structural nodes and comments are refused. Copies retain relative positions with a +40 offset; use GraphConnect for boundary wires and GraphTidy for layout afterward.

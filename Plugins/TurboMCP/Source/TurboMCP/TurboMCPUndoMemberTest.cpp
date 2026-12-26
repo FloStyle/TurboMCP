@@ -103,18 +103,22 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 	Fixture.Prove(TEXT("FunctionFlags"), Source, [&] { return FTools::EditTurboMCPFunctionFlags(Asset, TEXT("Compute"), TEXT("true"), TEXT("true")); }, Asset);
 	Fixture.ProveWithFailure(TEXT("DispatcherAdd"), Source, [&] { return FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("OnScored"), TEXT("Value:int,Label:string")); }, Asset);
 	Fixture.ProveWithFailure(TEXT("FunctionAdd"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Measure"), TEXT("Value:int"), TEXT("Result:bool")); }, Asset);
-	Fixture.bCompileAfterRedo = true;
 	Fixture.ProveWithFailure(TEXT("FunctionRename"), Source, [&] { return FTools::EditTurboMCPFunctionRename(Asset, TEXT("Refresh"), TEXT("Reload")); });
-	Fixture.bCompileAfterRedo = false;
+	// A new function gets the old name after a redo and before a compile. The call must stay on the renamed function.
+	const FGuid RefreshGuid = Refresh->GraphGuid;
+	const FString Renamed = FTools::EditTurboMCPFunctionRename(Asset, TEXT("Refresh"), TEXT("Reload"));
+	TestTrue(TEXT("The rename can be undone and redone: ") + Renamed, Renamed.StartsWith(TEXT("edited")) && GEditor->UndoTransaction() && GEditor->RedoTransaction());
+	const FString Reused = FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Refresh"));
+	TestTrue(TEXT("The new function has the old name: ") + Reused, Reused.StartsWith(TEXT("changed")));
+	TestTrue(TEXT("The call stays on the renamed function"), Call->FunctionReference.GetMemberName() == TEXT("Reload") && Call->FunctionReference.GetMemberGuid() == RefreshGuid);
+	TestTrue(TEXT("The two edits can be undone"), GEditor->UndoTransaction() && GEditor->UndoTransaction() && Refresh->GetName() == TEXT("Refresh"));
 	Fixture.Prove(TEXT("FunctionRemove"), Source, [&] { return FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"), /*AcceptCallers=*/true); }, Asset);
 	// A call node without its function exists after this removal, so the add must refresh that node.
 	const FString Removed = FTools::EditTurboMCPFunctionRemove(Asset, TEXT("Refresh"), /*AcceptCallers=*/true);
 	TestTrue(TEXT("The function of the call is absent: ") + Removed, Removed.StartsWith(TEXT("changed")) && !FunctionNamed(Owner, TEXT("Refresh")));
-	// The engine clears the GUID of an absent function when an undo loads its call, so start without that GUID.
-	Call->FunctionReference.SetSelfMember(TEXT("Refresh"), FGuid());
-	Fixture.bCompileAfterRedo = true;
+	// Without a correction, the undo of the add clears this GUID, so a failed add answers "partial".
+	TestEqual(TEXT("The call keeps the GUID of the removed function"), Call->FunctionReference.GetMemberGuid(), RefreshGuid);
 	Fixture.ProveWithFailure(TEXT("FunctionAdd for an existing call"), Source, [&] { return FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Refresh")); }, Asset);
-	Fixture.bCompileAfterRedo = false;
 	TestTrue(TEXT("The removal can be undone after the add was undone"), GEditor->UndoTransaction() && FunctionNamed(Owner, TEXT("Refresh")) == Refresh);
 
 	// A string default keeps its letter case, so a different case is a different default.
@@ -128,6 +132,55 @@ bool FTurboMCPUndoMemberTest::RunTest(const FString& Parameters)
 		FKismetEditorUtilities::CompileBlueprint(Blueprint);
 		TestTrue(Blueprint->GetName() + TEXT(" compiles after the undo steps"), Blueprint->Status != BS_Error);
 	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPUndoChildNameTest, "TurboMCP.Undo.ChildNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// The engine renames a member of a loaded child when its parent gets a member with the same name.
+bool FTurboMCPUndoChildNameTest::RunTest(const FString& Parameters)
+{
+	using namespace TurboMCPUndoMemberTest;
+	FTurboMCPUndoTestFixture Fixture(*this);
+	UBlueprint* const Owner = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NameOwner"));
+	UBlueprint* const Source = Fixture.NewBlueprint(AActor::StaticClass(), TEXT("BP_NameSource"));
+	if (!Owner || !Source) return false;
+	const FEdGraphPinType Integer = FTurboMCPUndoTestFixture::Type(UEdGraphSchema_K2::PC_Int);
+	FKismetEditorUtilities::CompileBlueprint(Owner);
+	UBlueprint* const Child = Fixture.NewBlueprint(Owner->GeneratedClass, TEXT("BP_NameChild"));
+	if (!Child) return false;
+	FBlueprintEditorUtils::AddMemberVariable(Child, TEXT("Health"), Integer);
+	UBlueprintEditorLibrary::AddFunctionGraph(Child, TEXT("Heal"));
+	FBlueprintEditorUtils::AddMemberVariable(Source, TEXT("Health"), Integer);
+	UBlueprintEditorLibrary::AddFunctionGraph(Source, TEXT("Heal"));
+	for (UBlueprint* const Blueprint : {Child, Source}) FKismetEditorUtilities::CompileBlueprint(Blueprint);
+
+	const FString Asset = Owner->GetPathName(), From = Source->GetPathName();
+	const FTurboMCPUndoTestFixture::FCompare Before = FTurboMCPUndoTestFixture::SourceOf({Owner, Child})();
+	const int32 Steps = Fixture.Steps();
+	auto Refuses = [&](const TCHAR* Tool, const TCHAR* Member, const FString& Answer)
+	{
+		AddInfo(Answer);
+		TestTrue(FString(Tool) + TEXT(" names the child and the member"), Answer.StartsWith(TEXT("unchanged: "))
+			&& Answer.Contains(FString::Printf(TEXT("child conflict: %s in %s"), Member, *Child->GetPathName())));
+		TestEqual(FString(Tool) + TEXT(" changes neither Blueprint"), Before(), FString());
+		TestEqual(FString(Tool) + TEXT(" makes no undo step"), Fixture.Steps(), Steps);
+	};
+	Refuses(TEXT("VarsAdd"), TEXT("Health"), FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float, Health: int")));
+	Refuses(TEXT("VarsAdd with the name of a function"), TEXT("Heal"), FTools::EditTurboMCPVarsAdd(Asset, TEXT("Heal: int")));
+	Refuses(TEXT("FunctionAdd"), TEXT("Heal"), FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Heal")));
+	Refuses(TEXT("FunctionAdd with the name of a variable"), TEXT("Health"), FTools::EditTurboMCPFunctionAdd(Asset, TEXT("Health")));
+	Refuses(TEXT("DispatcherAdd preview"), TEXT("Health"), FPreviews::PreviewTurboMCPDispatcherAdd(Asset, TEXT("Health"), FString()));
+	Refuses(TEXT("DispatcherAdd"), TEXT("Health"), FTools::EditTurboMCPDispatcherAdd(Asset, TEXT("Health"), FString()));
+	Refuses(TEXT("MergeMembers preview"), TEXT("Health"), FPreviews::PreviewTurboMCPMergeMembers(From, Asset, FString()));
+	Refuses(TEXT("MergeMembers"), TEXT("Heal"), FTools::EditTurboMCPMergeMembers(From, Asset, FString()));
+	Refuses(TEXT("GraphTransfer preview"), TEXT("Heal"), FPreviews::PreviewTurboMCPGraphTransfer(From, TEXT("Heal"), Asset, FString()));
+	Refuses(TEXT("GraphTransfer"), TEXT("Heal"), FTools::EditTurboMCPGraphTransfer(From, TEXT("Heal"), Asset, FString()));
+
+	const FString Added = FTools::EditTurboMCPVarsAdd(Asset, TEXT("Speed: float"));
+	TestTrue(TEXT("A free name is added, and the answer gives the limit of the check: ") + Added,
+		Added.StartsWith(TEXT("changed: ")) && Added.Contains(TEXT("Child Blueprints that are not loaded were not checked")));
 	return !HasAnyErrors();
 }
 
@@ -161,6 +214,8 @@ bool FTurboMCPUndoContractTest::RunTest(const FString& Parameters)
 	const FString Added = AddInterface();
 	const FString Implemented = FTools::EditTurboMCPOverrideAdd(Asset, TEXT("Notify"));
 	TestTrue(TEXT("The interface event has a body: ") + Implemented, Added.StartsWith(TEXT("edited")) && GiveBody(Owner, TEXT("Notify")));
+	const FString RemovePreview = FPreviews::PreviewTurboMCPInterfaceRemove(Asset, InterfacePath);
+	TestTrue(TEXT("The preview names the children that it does not update: ") + RemovePreview, RemovePreview.Contains(TEXT("Child Blueprints that are not loaded are not updated.")));
 	Fixture.ProveWithFailure(TEXT("InterfaceRemove"), OwnerSource, [&]
 	{
 		return FTools::EditTurboMCPInterfaceRemove(Asset, InterfacePath,

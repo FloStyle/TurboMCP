@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPVarsAdd.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPRollback.h"
 #include "TurboMCPSourceSnapshot.h"
@@ -730,6 +731,11 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 			TEXT("unchanged: %d name(s) are invalid or already used, so nothing was added: %s"),
 			Clashes.Num(), *FString::Join(Clashes, TEXT(", "))));
 	}
+	const FString ChildRefusal = FTurboMCPChildNames::Refusal(*Blueprint, RequestedNames);
+	if (!ChildRefusal.IsEmpty())
+	{
+		return ChildRefusal;
+	}
 
     int32 Added = 0;
     TArray<FEdGraphPinType> ResolvedTypes;
@@ -854,6 +860,7 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 	FString Out = FString::Printf(TEXT("changed: added %d variable(s) to %s"), Added, *Resolved.ObjectPath);
 	Out += FString::Printf(TEXT("\nread back from the Blueprint: %d of %d"),
 		Confirmed, InPlan.Variables.Num());
+	Out += FTurboMCPChildNames::Limit();
 
 	Out += TEXT("\n; Changes are in memory and are not saved. Read-back checks names only, not defaults, flags or full compilation.");
 	Out += TEXT("\n; Review the variables, then use EditTurboMCPCompile and EditTurboMCPSave as needed. One editor undo removes all of them.");
