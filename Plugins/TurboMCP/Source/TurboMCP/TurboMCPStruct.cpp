@@ -903,6 +903,7 @@ FString FTurboMCPStruct::ApplyNew(const FPlanNew& InPlan)
 	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
 	// A host capture ignores that cancel, so nothing of the creation may enter its record (docs/architecture.md, ARC10).
 	TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+	TurboMCPTransactionGuard::KeepOutOfHostUndo(Package);
 
 	// *** THE ENGINE'S OWN CREATOR, NOT A HAND-BUILT `UUserDefinedStruct`, AND THIS ONE CALL IS THE WHOLE
 	// MEASUREMENT. *** `CreateUserDefinedStruct` installs the `UUserDefinedStructEditorData` that `AddVariable`

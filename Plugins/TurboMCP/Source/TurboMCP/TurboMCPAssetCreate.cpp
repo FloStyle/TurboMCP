@@ -106,6 +106,7 @@ FString CreateBlueprintAsset(bool Apply, const FString& ParentClass, const FStri
     UPackage* Package = CreatePackage(*PackagePath);
     if (!Package)
         return Refuse(TEXT("The destination package could not be created."));
+    TurboMCPTransactionGuard::KeepOutOfHostUndo(Package);
     UBlueprint* Blueprint = nullptr;
     {
         // The undo of a host capture would mark the Blueprint as garbage and keep its class (docs/architecture.md, ARC10).
@@ -182,6 +183,7 @@ FString DuplicateExistingAsset(bool Apply, const FString& SourceAsset, const FSt
             + TEXT("error: Unreal did not duplicate the asset. ") + (bPackageLeft ? TEXT("A destination package remains in memory; inspect ") + PackagePath : FString(TEXT("Nothing was created.")))
             + TEXT(" The editor log has the reason.");
     }
+    TurboMCPTransactionGuard::KeepOutOfHostUndo(Copy->GetPackage());
     const UBlueprint* CopyBlueprint = Cast<UBlueprint>(Copy);
     if (Copy->GetPathName() != ObjectPath || Copy->GetClass() != Source->GetClass()
         || (SourceBlueprint && (!CopyBlueprint || CopyBlueprint->ParentClass.Get() != SourceBlueprint->ParentClass.Get() || !CopyBlueprint->GeneratedClass)))
