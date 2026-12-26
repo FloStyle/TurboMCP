@@ -697,7 +697,7 @@ namespace
 	/**
 	 * True when the node completes before the next node starts, so that its outputs come from its inputs.
 	 *
-	 * A latent node, an async task and a Timeline continue later, from an event. A function graph refuses them.
+	 * An async task and a Timeline continue later, from an event. A function graph refuses them, but not a latent call.
 	 * The result is false for a macro and a collapsed graph, because their content is not examined.
 	 */
 	bool CompletesAtOnce(const UEdGraphNode& InNode, const UEdGraph* InFunctionGraph)
@@ -877,7 +877,8 @@ namespace
 			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
 			const bool bLeads = Leading.Contains(Node);
 			const bool bLoop = IsStandardLoop(*Node);
-			if (!bLeads && !bLoop && !CompletesAtOnce(*Node, InFunctionGraph)) continue;
+			const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+			if (!bLeads && ((Call && Call->IsLatentFunction()) || (!bLoop && !CompletesAtOnce(*Node, InFunctionGraph)))) continue;
 			// These nodes complete one output before they start the next one. A MultiGate starts one output only.
 			const bool bInOrder = bLoop || (Node->IsA<UK2Node_ExecutionSequence>() && !Node->IsA<UK2Node_MultiGate>()) || Node->IsA<UK2Node_ForEachElementInEnum>();
 			for (const UEdGraphPin* Pin : Node->Pins)
