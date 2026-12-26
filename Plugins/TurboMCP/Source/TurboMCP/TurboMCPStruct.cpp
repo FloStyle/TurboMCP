@@ -1516,7 +1516,7 @@ bool FTurboMCPStruct::PlanFieldEdits(const FString& InStruct, const FString& InC
 		return false;
 	}
 
-	OutPlan.StoredValues = FTurboMCPStructStoredValues::Describe(Struct, OutPlan.Changes);
+	if (!FTurboMCPStructStoredValues::Describe(Struct, OutPlan.Changes, OutPlan.StoredValues, OutError)) return false;
 	// Both fields of a move exist here, so a false answer means that the field already has this place.
 	OutPlan.bNoEffect = !OutPlan.Changes.ContainsByPredicate([Struct](const FFieldChange& Change)
 	{

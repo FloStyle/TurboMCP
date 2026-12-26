@@ -592,6 +592,109 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     return true;
 }
 
+// The engine stops the editor when a stored text of 1024 or more characters becomes a name, so the tool must refuse first.
+// Never run this test without the refusal: the edit then stops the editor.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructLongTextToNameTest,
+    "TurboMCP.Struct.LongTextToName", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTurboMCPStructLongTextToNameTest::RunTest(const FString&)
+{
+    const FTurboMCPTestAssets TestAssets;
+    const FString Path = TEXT("/Game/Tests/S_LongText_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    auto MakeStruct = [&](const TCHAR* Suffix, const FString& Fields)
+    {
+        TestTrue(TEXT("Struct created"), UTurboMCPEditToolset::EditTurboMCPStructNew(Path + Suffix, Fields).StartsWith(TEXT("changed:")));
+        return FindObject<UUserDefinedStruct>(nullptr, *(Path + Suffix + TEXT(".") + FPackageName::GetShortName(Path) + Suffix));
+    };
+    auto Set = [](const UUserDefinedStruct* Struct, void* Data, const TCHAR* Friendly, const FString& Text)
+    {
+        FProperty* Property = FStructureEditorUtils::GetPropertyByFriendlyName(Struct, Friendly);
+        void* Value = Property->ContainerPtrToValuePtr<void>(Data);
+        if (const FStrProperty* String = CastField<FStrProperty>(Property)) String->SetPropertyValue(Value, Text);
+        else if (const FTextProperty* Display = CastField<FTextProperty>(Property)) Display->SetPropertyValue(Value, FText::AsCultureInvariant(Text));
+        else static_cast<TArray<FString>*>(Value)->Add(Text);
+    };
+    auto MakeTable = [&](UUserDefinedStruct* Struct, const TCHAR* Suffix, const TCHAR* Friendly, int32 Length)
+    {
+        UDataTable* Table = NewObject<UDataTable>(CreatePackage(*(Path + Suffix)), *(TEXT("DT") + FString(Suffix)), RF_Public | RF_Standalone | RF_Transactional);
+        Table->RowStruct = Struct;
+        FStructOnScope Row(Struct);
+        Set(Struct, Row.GetStructMemory(), Friendly, FString::ChrN(Length, TEXT('a')));
+        Table->AddRow(TEXT("Long"), Row.GetStructMemory(), Struct);
+        return Table;
+    };
+    UUserDefinedStruct* Struct = MakeStruct(TEXT(""), TEXT("Mark: string, Note: text, List: array<string>, Kept: int"));
+    if (!TestNotNull(TEXT("Struct exists"), Struct)) return false;
+    UUserDefinedStruct* Outer = MakeStruct(TEXT("_Outer"), TEXT("Inner: ") + Struct->GetPathName());
+    if (!TestNotNull(TEXT("Outer struct exists"), Outer)) return false;
+
+    // One asset of each kind has the long text.
+    UDataTable* Table = MakeTable(Struct, TEXT("_Mark"), TEXT("Mark"), 1100);
+    UDataTable* Notes = MakeTable(Struct, TEXT("_Note"), TEXT("Note"), 1100);
+    UDataTable* Lists = MakeTable(Struct, TEXT("_List"), TEXT("List"), 1100);
+    const FString Stored = FString::Printf(TEXT("(%s=\"%s\")"), *FStructureEditorUtils::GetPropertyByFriendlyName(Struct, TEXT("Mark"))->GetName(), *FString::ChrN(1100, TEXT('a')));
+    TestTrue(TEXT("Outer default is set"), FStructureEditorUtils::ChangeVariableDefaultValue(Outer, FStructureEditorUtils::GetVarDesc(Outer)[0].VarGuid, Stored));
+    UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), CreatePackage(*(Path + TEXT("_Blueprint"))),
+        TEXT("BP_LongText"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    FEdGraphPinType Type;
+    Type.PinCategory = UEdGraphSchema_K2::PC_Struct;
+    Type.PinSubCategoryObject = FInstancedStruct::StaticStruct();
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Slot"), Type);
+    Type.PinSubCategoryObject = FInstancedPropertyBag::StaticStruct();
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Bag"), Type);
+    Type.PinSubCategoryObject = Struct;
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Compiled"), Type, Stored);
+    UEdGraph* Function = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("WithLocal"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+    FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, Function, true, nullptr);
+    TestTrue(TEXT("Local variable"), FBlueprintEditorUtils::AddLocalVariable(Blueprint, Function, TEXT("Local"), Type, Stored));
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("NotCompiled"), Type, Stored);
+    UObject* Holder = Blueprint->GeneratedClass->GetDefaultObject();
+    const FStructProperty* SlotProperty = FindFProperty<FStructProperty>(Holder->GetClass(), TEXT("Slot"));
+    const FStructProperty* BagProperty = FindFProperty<FStructProperty>(Holder->GetClass(), TEXT("Bag"));
+    if (!TestNotNull(TEXT("Instanced struct variable"), SlotProperty) || !TestNotNull(TEXT("Property bag variable"), BagProperty)) return false;
+    SlotProperty->ContainerPtrToValuePtr<FInstancedStruct>(Holder)->InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Long")));
+    FInstancedPropertyBag& Bag = *BagProperty->ContainerPtrToValuePtr<FInstancedPropertyBag>(Holder);
+    Bag.AddProperty(TEXT("Held"), EPropertyBagPropertyType::Struct, Struct);
+    Bag.SetValueStruct(TEXT("Held"), FConstStructView(Struct, Table->FindRowUnchecked(TEXT("Long"))));
+
+    const FString RowsBefore = Table->GetTableAsCSV() + Notes->GetTableAsCSV() + Lists->GetTableAsCSV();
+    const FString DefaultBefore = FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue;
+    for (UPackage* Package : TestAssets.NewPackages()) Package->SetDirtyFlag(false);
+    const int32 UndoBefore = GEditor->Trans->GetQueueLength();
+    auto Refuses = [&](const TCHAR* Changes, const TArray<const TCHAR*>& Parts)
+    {
+        for (const FString& Answer : {UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path, Changes), UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes)})
+        {
+            AddInfo(Answer);
+            TestTrue(FString(TEXT("The answer refuses ")) + Changes, Answer.StartsWith(TEXT("error:")) && Answer.Contains(TEXT("at most 896 characters")));
+            for (const TCHAR* Part : Parts) TestTrue(FString::Printf(TEXT("The refusal of %s has: %s"), Changes, Part), Answer.Contains(Part));
+        }
+    };
+    Refuses(TEXT("Mark: name"), {TEXT(".DT_Mark (DataTable)"), TEXT("row Long.Mark: a text of 1100 characters"), TEXT("_Outer ("), TEXT("default.Inner.Mark: "),
+        TEXT("default Compiled.Mark: "), TEXT("default NotCompiled.Mark: "), TEXT("local variable WithLocal.Local.Mark: "), TEXT(" Slot.Mark: "), TEXT("Bag.Value.Held.Mark: ")});
+    Refuses(TEXT("Note: name"), {TEXT("DT_Note"), TEXT("row Long.Note: a text of 1100 characters")});
+    Refuses(TEXT("List: array<name>"), {TEXT("DT_List"), TEXT("row Long.List: a text of 1100 characters")});
+    TestEqual(TEXT("The refusals keep the rows"), Table->GetTableAsCSV() + Notes->GetTableAsCSV() + Lists->GetTableAsCSV(), RowsBefore);
+    TestEqual(TEXT("The refusals keep the default of the outer struct"), FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue, DefaultBefore);
+    TestTrue(TEXT("The refusals keep the field"), FStructureEditorUtils::GetPropertyByFriendlyName(Struct, TEXT("Mark"))->IsA<FStrProperty>());
+    TestEqual(TEXT("The refusals record no undo"), GEditor->Trans->GetQueueLength(), UndoBefore);
+    for (const UPackage* Package : TestAssets.NewPackages()) TestFalse(Package->GetName() + TEXT(" stays clean"), Package->IsDirty());
+    TestTrue(TEXT("A type that makes no name is not refused"), UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path, TEXT("Note: string, List: array<int>")).StartsWith(TEXT("preview:")));
+
+    // The limit itself, in a struct that no other asset uses.
+    UUserDefinedStruct* Limit = MakeStruct(TEXT("_Limit"), TEXT("Mark: string, Kept: int"));
+    if (!TestNotNull(TEXT("Second struct exists"), Limit)) return false;
+    UDataTable* Fits = MakeTable(Limit, TEXT("_Fits"), TEXT("Mark"), 897);
+    TestTrue(TEXT("A text above the limit refuses"), UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(Path + TEXT("_Limit"), TEXT("Mark: name")).Contains(TEXT("a text of 897 characters")));
+    Set(Limit, Fits->FindRowUnchecked(TEXT("Long")), TEXT("Mark"), FString::ChrN(896, TEXT('a')));
+    const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path + TEXT("_Limit"), TEXT("Mark: name")); AddInfo(Edited);
+    TestTrue(TEXT("A text at the limit becomes a name"), Edited.StartsWith(TEXT("changed:")) && Edited.Contains(TEXT("An asset that is not loaded converts its values when it loads")));
+    const FNameProperty* Mark = CastField<FNameProperty>(FStructureEditorUtils::GetPropertyByFriendlyName(Limit, TEXT("Mark")));
+    if (!TestNotNull(TEXT("The field is a name"), Mark)) return false;
+    TestEqual(TEXT("The name has each character"), Mark->GetPropertyValue_InContainer(Fits->FindRowUnchecked(TEXT("Long"))).ToString(), FString::ChrN(896, TEXT('a')));
+    return true;
+}
+
 // A data table stores only the differences from the default of its row struct. When the row struct contains the edited
 // struct, an undo must load the rows against the old default of the row struct, or a row silently gets another value.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPStructOuterTablesTest,

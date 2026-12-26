@@ -33,7 +33,11 @@ struct FTurboMCPStructStoredValues
     /**
      * Converts copies of the stored values with the conversion that the engine uses for each kind of asset.
      * Changes no asset and loads no asset. Packages that are not loaded are named, and their values are not read.
-     * Returns an empty text when no change in the list changes a type.
+     * `Out` stays empty when no change in the list changes a type.
+     *
+     * The engine stops the editor when it makes a name of a text of 1024 or more characters, and the compile of the edit
+     * makes a name of each stored text of a String or Text field that becomes a Name.
+     * @return false with the reason in `OutError` when a loaded asset has such a text. The caller MUST then refuse the edit.
      */
-    static FString Describe(const UUserDefinedStruct* Struct, const TArray<FTurboMCPStruct::FFieldChange>& Changes);
+    static bool Describe(const UUserDefinedStruct* Struct, const TArray<FTurboMCPStruct::FFieldChange>& Changes, FString& Out, FString& OutError);
 };
