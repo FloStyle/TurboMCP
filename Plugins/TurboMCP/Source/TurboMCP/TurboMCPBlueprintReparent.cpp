@@ -97,6 +97,7 @@ FString Reparent(bool Edit, const FString& Asset, const FString& NewParent,
         TGuardValue<ITransaction*> SuppressCompileUndo(GUndo,nullptr);
         UBlueprintEditorLibrary::ReparentBlueprint(BP,Parent);
     }
+    TurboMCPTransactionGuard::KeepCompileOutOfHostUndo(*BP);
     const bool ParentMatches=BP->ParentClass==Parent;
     const bool GeneratedMatches=BP->GeneratedClass && BP->GeneratedClass->GetSuperClass()==Parent;
     const bool Compiled=(BP->Status==BS_UpToDate || BP->Status==BS_UpToDateWithWarnings) && Capture.ErrorCount()==0;

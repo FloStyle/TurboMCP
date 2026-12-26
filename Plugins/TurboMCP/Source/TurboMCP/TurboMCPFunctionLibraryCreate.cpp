@@ -36,6 +36,7 @@ FString CreateLibrary(bool Apply, const FString& PackagePath)
         return TEXT("unchanged\npreview: create Blueprint function library ") + ObjectPath + TEXT("\nNo package or asset was created. Creation initializes a generated class; it does not save to disk.");
     UPackage* Package = CreatePackage(*PackagePath);
     if (!Package) return Refuse(TEXT("The destination package could not be created."));
+    TurboMCPTransactionGuard::KeepOutOfHostUndo(Package);
     UBlueprintFunctionLibraryFactory* Factory = NewObject<UBlueprintFunctionLibraryFactory>();
     UBlueprint* Blueprint = nullptr;
     {

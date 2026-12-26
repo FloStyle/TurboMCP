@@ -304,6 +304,7 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 			// Saving is a separate tool action, regardless of the editor preference.
 			FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
 		}
+		TurboMCPTransactionGuard::KeepCompileOutOfHostUndo(*Blueprint);
 		const TurboMCPCompileBaseline::FComparison Comparison = TurboMCPCompileBaseline::CompareAndRefresh(
 			Blueprint->GetPathName(), Blueprint->GetBlueprintGuid(), CompileLog.Messages);
 		// The compiler messages are reported from CompileLog below.
