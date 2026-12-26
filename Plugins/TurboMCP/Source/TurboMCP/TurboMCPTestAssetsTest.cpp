@@ -75,7 +75,7 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the asset of the earlier test stays"), IsValid(Earlier));
 
 	// In the project of a user, the release does nothing and the session skips the tests.
-	const UAutomationTestExcludelist* const Exclusions = UAutomationTestExcludelist::Get();
+	UAutomationTestExcludelist* const Exclusions = UAutomationTestExcludelist::Get();
 	TurboMCPTestProject::SkipTests();
 	TestFalse(TEXT("the test project runs the tests"), Exclusions->IsTestExcluded(GetTestFullName()));
 	TOptional<FTurboMCPTestAssets> Foreign{InPlace};
@@ -103,6 +103,18 @@ bool FTurboMCPTestAssetsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("the tests of the user run"), Exclusions->IsTestExcluded(TEXT("TurboMCPGame.Test")));
 		TurboMCPTestProject::AllowTests();
 		TestFalse(TEXT("the exclusion ends with the session"), Exclusions->IsTestExcluded(GetTestFullName()));
+
+		FAutomationTestExcludelistEntry OtherPlatform;
+		OtherPlatform.Platforms.Add(TEXT("OtherPlatform"));
+		OtherPlatform.Reason = TEXT("Reason of the user");
+		Exclusions->AddToExcludeTest(TEXT("TurboMCP"), OtherPlatform);
+		ON_SCOPE_EXIT { Exclusions->RemoveFromExcludeTest(TEXT("TurboMCP")); };
+		TestFalse(TEXT("the exclusion of the user is for another platform"), Exclusions->IsTestExcluded(GetTestFullName(), {}, nullptr, nullptr));
+		TurboMCPTestProject::SkipTests();
+		TestTrue(TEXT("the tests are skipped on this platform also"), Exclusions->IsTestExcluded(GetTestFullName(), {}, nullptr, nullptr));
+		TurboMCPTestProject::AllowTests();
+		const FAutomationTestExcludelistEntry* const Restored = Exclusions->GetExcludeTestEntry(TEXT("TurboMCP"));
+		TestTrue(TEXT("the exclusion of the user is back"), Restored && Restored->Reason == OtherPlatform.Reason && Restored->Platforms.Contains(TEXT("OtherPlatform")));
 	}
 	TestEqual(TEXT("the undo steps of the user stay"), GEditor->Trans->GetQueueLength(), UndoSteps);
 	TestTrue(TEXT("the asset of the user stays"), Kept->IsAsset());
