@@ -6,7 +6,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPEnumAdd.h"
+#include "TurboMCPNameLength.h"
 #include "TurboMCPTransactionGuard.h"
+#include "CoreGlobals.h"
+#include "ScopedTransaction.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/UnrealTemplate.h"
+#include "TurboMCPResult.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/UnrealString.h"
@@ -108,6 +114,14 @@ bool FTurboMCPEnumAdd::Plan(const FString& InPath, const FString& InValues,
 		return false;
 	}
 
+	// A Blueprint stores an enum value in one byte. The engine adds the _MAX value, and 255 means "invalid".
+	constexpr int32 MaxValues = 254;
+	if (Parts.Num() > MaxValues)
+	{
+		OutError = FString::Printf(TEXT("%d values given. A Blueprint enum has at most %d values."), Parts.Num(), MaxValues);
+		return false;
+	}
+
 	TSet<FName> Seen;
 	for (const FString& Raw : Parts)
 	{
@@ -130,6 +144,12 @@ bool FTurboMCPEnumAdd::Plan(const FString& InPath, const FString& InValues,
 			return false;
 		}
 
+		// The engine stores each value as AssetName::Name in one FName.
+		if (OutPlan.AssetName.Len() + 2 + Name.Len() > TurboMCPNameLength::MaxLength)
+		{
+			OutError = TEXT("an enumerator name is too long: with the enum name, ") + TurboMCPNameLength::Limit() + TEXT(".");
+			return false;
+		}
 		if (Seen.Contains(FName(*Name)))
 		{
 			// A duplicate would produce an enum the engine cannot look up reliably, so it
@@ -196,7 +216,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	// Enum editor utilities open their own transactions and invoke change callbacks.
 	// Do not nest asset creation inside a caller-owned transaction or a play session.
 	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: enum creation requires an idle editor outside PIE and active transactions; no asset was created; save=not_requested");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: enum creation requires an idle editor outside PIE and active transactions; no asset was created; save=not_requested"));
 	const FString ObjectPath = FString::Printf(TEXT("%s.%s"),
 		*InPlan.PackagePath, *InPlan.AssetName);
 
@@ -205,9 +225,9 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	if (FindObject<UObject>(nullptr, *ObjectPath) != nullptr
 		|| FPackageName::DoesPackageExist(InPlan.PackagePath))
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
 			TEXT("unchanged: %s already exists, so it was not touched. Pick another path, ")
-			TEXT("using a different asset name."), *InPlan.PackagePath);
+			TEXT("using a different asset name."), *InPlan.PackagePath));
 	}
 
 	UPackage* Package = CreatePackage(*InPlan.PackagePath);
@@ -217,10 +237,18 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 			TEXT("error: could not create the package %s."), *InPlan.PackagePath);
 	}
 
+	// An undo cannot remove a new asset. The enum utilities open one transaction for each display name,
+	// so one outer transaction collects them and leaves no undo step.
+	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "EnumAdd", "TurboMCP create enum"), nullptr);
+	ON_SCOPE_EXIT { TurboMCPTransactionGuard::CancelAfterRestore(Transaction); };
+	// A host capture ignores that cancel, so nothing of the creation may enter its record (docs/architecture.md, ARC10).
+	TGuardValue<ITransaction*> SuppressCreationUndo(GUndo, nullptr);
+	TurboMCPTransactionGuard::KeepOutOfHostUndo(Package);
+
 	// The engine's own creator, not a hand-built UUserDefinedEnum: it maintains the
 	// display-name map and the `_MAX` entry the editor relies on.
 	UEnum* Enum = FEnumEditorUtils::CreateUserDefinedEnum(
-		Package, FName(*InPlan.AssetName), RF_Public | RF_Standalone);
+		Package, FName(*InPlan.AssetName), RF_Public | RF_Standalone | RF_Transactional);
 
 	if (Enum == nullptr)
 	{
@@ -231,16 +259,9 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 	UUserDefinedEnum* UserEnum = Cast<UUserDefinedEnum>(Enum);
 	if (UserEnum == nullptr)
 	{
-		return FString::Printf(
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %s was created but is not a user-defined enum, so it cannot be ")
-			TEXT("edited in the enum editor."), *InPlan.AssetName);
-	}
-
-	// One enumerator per value, through the engine's utility so the internal `_MAX` entry
-	// stays in the right place.
-	for (int32 Index = 0; Index < InPlan.Values.Num(); ++Index)
-	{
-		FEnumEditorUtils::AddNewEnumeratorForUserDefinedEnum(UserEnum);
+			TEXT("edited in the enum editor."), *InPlan.AssetName), ETurboMCPResultRollback::NotSupported);
 	}
 
     // Use qualified names through the public enum API; retain Unreal's sentinel.
@@ -267,9 +288,12 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		// `SetEnums` returns false when a `_MAX` entry already exists and is not last, which
 		// means the enum is in a state the caller cannot use. Saying so beats reporting a
 		// success whose names may not have landed.
-		return FString::Printf(
+		// The enum stays, so the caller must be able to find and save it.
+		FAssetRegistryModule::AssetCreated(UserEnum);
+		Package->MarkPackageDirty();
+		return TurboMCPFail(ETurboMCPRefusal::EngineError, FString::Printf(
 			TEXT("partial: %s was created but the engine rejected its value names; the cause was not verified. ")
-			TEXT("Inspect the unsaved asset before saving or retrying; no rollback was attempted."), *InPlan.AssetName);
+			TEXT("Inspect the unsaved asset before saving or retrying; no rollback was attempted."), *InPlan.AssetName), ETurboMCPResultRollback::NotSupported);
 	}
 
 	int32 Renamed = 0;
@@ -323,7 +347,7 @@ FString FTurboMCPEnumAdd::Apply(const FPlan& InPlan)
 		Out += FString::Printf(TEXT("\ndisplay names set: %d"), ShownAs);
 	}
 	Out += TEXT("\nThe asset is loaded but not saved; inspect the result before calling EditTurboMCPSave. ");
-	Out += TEXT("Unsaved changes will be lost when the editor closes.");
+	Out += TEXT("Unsaved changes will be lost when the editor closes. A new asset has no undo step. EditTurboMCPAssetDelete can remove it only after a save.");
 
-	return Out;
+	return bVerified ? Out : TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, ETurboMCPResultRollback::NotSupported);
 }

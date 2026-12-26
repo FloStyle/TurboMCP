@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/Guid.h"
 #include "TurboMCPDataTableRows.h"
 #include "Tools/TurboMCPToolsets.h"
@@ -10,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "TurboMCPKitRow.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/DataTable.h"
 #include "Engine/Blueprint.h"
 #include "EdGraph/EdGraph.h"
@@ -24,16 +24,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableQualityTest,
 
 bool FTurboMCPDataTableQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Temp/TurboMCP/DT_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     Package->SetFlags(RF_Transient);
     UDataTable* Table = NewObject<UDataTable>(Package, TEXT("OwnedRows"), RF_Transient | RF_Transactional);
     Table->RowStruct = FTurboMCPKitRow::StaticStruct();
-    ON_SCOPE_EXIT
-    {
-        Table->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
     FTurboMCPKitRow Seed;
     Seed.Count = 3; Seed.Weight = 2.5f; Seed.Label = TEXT("Preserve");
     Table->AddRow(TEXT("Existing"), Seed);
@@ -155,7 +150,6 @@ bool FTurboMCPDataTableQualityTest::RunTest(const FString& Parameters)
     LiteralPin->DefaultValue = TEXT("DataTable'/Game/Other.Other'");
     RowReadNode->GetDataTablePin()->DefaultObject = nullptr;
     TestFalse(TEXT("Different table does not match"), UTurboMCPReadToolset::ReadTurboMCPDataTable(Asset, TEXT("readers")).Contains(TEXT("CustomLiteral")));
-    ReaderFixture->MarkAsGarbage();
     const FString Folder=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("TurboMCP/Workflow"));
     IFileManager::Get().MakeDirectory(*Folder,true);
     TestTrue(TEXT("Public tool transcript saved"),FFileHelper::SaveStringToFile(Transcript,*FPaths::Combine(Folder,TEXT("datatable-public-review.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));

@@ -38,6 +38,9 @@ namespace
 	/** How many nodes overlap findings are printed for before the list caps. */
 	constexpr int32 MaxOverlapFindings = 20;
 
+	/** How many wires that are not level are printed before the list caps. */
+	constexpr int32 MaxLevelFindings = 128;
+
 	/** How many strays are printed before the list caps. */
 	constexpr int32 MaxStrayFindings = 12;
 
@@ -260,6 +263,31 @@ FVector2D FTurboMCPLayoutReport::PinPosition(const UEdGraphPin* InPin)
 	return FVector2D(EdgeX, EdgeY);
 }
 
+TArray<const UEdGraphPin*> FTurboMCPLayoutReport::TargetsThroughReroutes(const UEdGraphPin& InOutput)
+{
+	TArray<const UEdGraphPin*> Targets;
+	TArray<const UEdGraphPin*> Pending(InOutput.LinkedTo);
+	// Reroutes can form a ring.
+	TSet<const UEdGraphPin*> Seen;
+	while (!Pending.IsEmpty())
+	{
+		const UEdGraphPin* Pin = Pending.Pop(EAllowShrinking::No);
+		bool bSkip = Pin == nullptr;
+		if (!bSkip) Seen.Add(Pin, &bSkip);
+		if (bSkip) continue;
+		const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Pin->GetOwningNodeUnchecked());
+		if (Knot == nullptr)
+		{
+			Targets.Add(Pin);
+		}
+		else if (const UEdGraphPin* Output = Knot->GetPassThroughPin(Pin))
+		{
+			Pending.Append(Output->LinkedTo);
+		}
+	}
+	return Targets;
+}
+
 double FTurboMCPLayoutReport::WireLength(const UEdGraphPin* InPin)
 {
 	if (InPin == nullptr || InPin->LinkedTo.Num() == 0)
@@ -281,8 +309,36 @@ double FTurboMCPLayoutReport::WireLength(const UEdGraphPin* InPin)
 	return Total;
 }
 
+namespace
+{
+	bool Encloses(const FTurboMCPLayoutReport::FRect& InOuter, const FTurboMCPLayoutReport::FRect& InInner)
+	{
+		return InInner.MinX >= InOuter.MinX && InInner.MinY >= InOuter.MinY && InInner.MaxX <= InOuter.MaxX && InInner.MaxY <= InOuter.MaxY;
+	}
+
+	/** The smallest box around the rectangle, the first name for boxes of the same area, or null. Both arrays have the same order. */
+	const UEdGraphNode_Comment* FindOwnerBox(const FTurboMCPLayoutReport::FRect& InRect,
+		const TArray<const UEdGraphNode_Comment*>& InBoxes, const TArray<FTurboMCPLayoutReport::FRect>& InBoxRects)
+	{
+		const UEdGraphNode_Comment* Owner = nullptr;
+		double OwnerArea = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < InBoxes.Num(); ++Index)
+		{
+			const FTurboMCPLayoutReport::FRect& Box = InBoxRects[Index];
+			const double Area = Box.Width() * Box.Height();
+			if (Encloses(Box, InRect)
+				&& (Area < OwnerArea || (Area == OwnerArea && Owner && InBoxes[Index]->GetName() < Owner->GetName())))
+			{
+				Owner = InBoxes[Index];
+				OwnerArea = Area;
+			}
+		}
+		return Owner;
+	}
+}
+
 FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
-	const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance)
+	const UEdGraph* InGraph, const FString& InAssetPath, double AlignmentTolerance, const TSet<const UEdGraphNode*>* InScope)
 {
 	FReport Report;
 	if (InGraph == nullptr)
@@ -291,10 +347,29 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		return Report;
 	}
 
+	// Each limit counts after this test. If not, findings outside the scope could use up the limit.
+	const auto CountFinding = [&Report, InScope](const UEdGraphNode* A, const UEdGraphNode* B = nullptr)
+	{
+		++Report.GraphFindingCount;
+		return InScope == nullptr || InScope->Contains(A) || InScope->Contains(B);
+	};
+	const auto AddLimitNote = [&Report](const TCHAR* Kind, const TCHAR* What, const int32 Found, const int32 Limit)
+	{
+		if (Found <= Limit) return;
+		FFinding& Finding = Report.Findings.AddDefaulted_GetRef();
+		Finding.Kind = Kind;
+		Finding.Detail = FString::Printf(TEXT("(%d more %s not listed)"), Found - Limit, What);
+	};
+
 	// Every node, connected or not, and never twice: the graph's own array is walked
 	// once and each node is added to this list once.
 	TArray<UEdGraphNode*> FlowNodes;
-	TArray<UEdGraphNode_Comment*> Boxes;
+	TArray<const UEdGraphNode_Comment*> Boxes;
+	// The rectangles in the order of the two arrays. The pair loops must not find a size again for each pair.
+	TArray<FRect> FlowRects;
+	TArray<FRect> BoxRects;
+	FlowNodes.Reserve(InGraph->Nodes.Num());
+	FlowRects.Reserve(InGraph->Nodes.Num());
 
 	bool bExtentSet = false;
 
@@ -308,6 +383,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
 		{
 			Boxes.Add(Comment);
+			BoxRects.Add(RectOf(Comment));
 			continue;
 		}
 
@@ -315,7 +391,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		FlowNodes.Add(Node);
 		++Report.NodeCount;
 
-		const FRect Rect = RectOf(Node);
+		const FRect Rect = FlowRects.Add_GetRef(RectOf(Node));
 		if (!bExtentSet)
 		{
 			Report.Extent = Rect;
@@ -333,25 +409,12 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	Report.CommentBoxCount = Boxes.Num();
 
 	// Nesting, computed from the rectangles, exactly as R-COMMENT-LIST does.
-	for (const UEdGraphNode_Comment* Box : Boxes)
+	for (const FRect& BoxRect : BoxRects)
 	{
-		const FRect BoxRect = RectOf(Box);
-		for (const UEdGraphNode_Comment* Other : Boxes)
+		for (const FRect& OtherRect : BoxRects)
 		{
-			if (Other == Box)
-			{
-				continue;
-			}
-			const FRect OtherRect = RectOf(Other);
-			const bool bContains =
-				OtherRect.MinX <= BoxRect.MinX && OtherRect.MinY <= BoxRect.MinY
-				&& OtherRect.MaxX >= BoxRect.MaxX && OtherRect.MaxY >= BoxRect.MaxY;
-			const bool bIdentical =
-				OtherRect.MinX == BoxRect.MinX && OtherRect.MinY == BoxRect.MinY
-				&& OtherRect.Width() == BoxRect.Width()
-				&& OtherRect.Height() == BoxRect.Height();
-
-			if (bContains && !bIdentical)
+			// Two equal rectangles enclose each other. Neither one is nested.
+			if (Encloses(OtherRect, BoxRect) && !Encloses(BoxRect, OtherRect))
 			{
 				++Report.NestedBoxCount;
 				break;
@@ -361,6 +424,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 
 	// The wires. Each link is counted once, from the output side, so an input that
 	// is linked to an output is not measured twice.
+	int32 LevelFound = 0;
 	for (const UEdGraphNode* Node : FlowNodes)
 	{
 		for (const UEdGraphPin* Pin : Node->Pins)
@@ -371,6 +435,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 			}
 
 			const bool bIsExec = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+			// A wire back to `Break` or `Reset` is correct from right to left.
+			const bool bFeedback = bIsExec && TargetsThroughReroutes(*Pin).ContainsByPredicate(&FTurboMCPGraphTidy::IsControlFeedbackInput);
 
 			for (const UEdGraphPin* Other : Pin->LinkedTo)
 			{
@@ -395,7 +461,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 					continue;
 				}
 
-                if (FMath::Abs(FTurboMCPGraphTidy::AlignmentPinPosition(Pin).Y - FTurboMCPGraphTidy::AlignmentPinPosition(Other).Y) > AlignmentTolerance && Report.Findings.Num() < 128)
+                if (FMath::Abs(FTurboMCPGraphTidy::AlignmentPinPosition(Pin).Y - FTurboMCPGraphTidy::AlignmentPinPosition(Other).Y) > AlignmentTolerance
+                    && CountFinding(Source, Target) && ++LevelFound <= MaxLevelFindings)
                 {
                     FFinding Finding;
                     Finding.Kind = bIsExec ? TEXT("exec-not-straight") : TEXT("pin-not-level");
@@ -409,7 +476,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 				const FRect SourceRect = RectOf(Source);
 				const FRect TargetRect = RectOf(Target);
 
-				if (TargetRect.MinX < SourceRect.MaxX)
+				if (!bFeedback && TargetRect.MinX < SourceRect.MaxX && CountFinding(Source, Target))
 				{
 					FFinding Finding;
 					Finding.Kind = bIsExec ? TEXT("backward-exec") : TEXT("backward-data");
@@ -426,6 +493,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 	}
 
+	AddLimitNote(TEXT("pin-not-level"), TEXT("wire(s) that are not level"), LevelFound, MaxLevelFindings);
+
 	Report.bHasNoWires = Report.WireCount == 0;
 
 	// Overlapping nodes. Reported once per pair, in array order, so a pair is never
@@ -435,9 +504,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 	{
 		for (int32 B = A + 1; B < FlowNodes.Num(); ++B)
 		{
-			const FRect RectA = RectOf(FlowNodes[A]);
-			const FRect RectB = RectOf(FlowNodes[B]);
-			if (!RectsOverlap(RectA, RectB))
+			if (!RectsOverlap(FlowRects[A], FlowRects[B]) || !CountFinding(FlowNodes[A], FlowNodes[B]))
 			{
 				continue;
 			}
@@ -458,14 +525,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 			Report.Findings.Add(MoveTemp(Finding));
 		}
 	}
-	if (OverlapsFound > MaxOverlapFindings)
-	{
-		FFinding Finding;
-		Finding.Kind = TEXT("overlap");
-		Finding.Detail = FString::Printf(TEXT("(%d more overlapping pair(s) not listed)"),
-			OverlapsFound - MaxOverlapFindings);
-		Report.Findings.Add(MoveTemp(Finding));
-	}
+	AddLimitNote(TEXT("overlap"), TEXT("overlapping pair(s)"), OverlapsFound, MaxOverlapFindings);
 
 	struct FSegment { const UEdGraphPin* A; const UEdGraphPin* B; FVector2D P; FVector2D Q; };
 	TArray<FSegment> Segments;
@@ -488,7 +548,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 			if (Side(A.P,A.Q,B.P)*Side(A.P,A.Q,B.Q) < 0 && Side(B.P,B.Q,A.P)*Side(B.P,B.Q,A.Q) < 0)
 				++Report.WireCrossings;
 		}
-	if (Report.WireCrossings || Report.bCrossingsCapped)
+	// The crossings are a number of the whole graph, so a scope has no such finding.
+	if ((Report.WireCrossings || Report.bCrossingsCapped) && CountFinding(nullptr))
 	{
 		FFinding F; F.Kind = TEXT("wire-crossings");
 		F.Detail = FString::Printf(TEXT("%d straight-segment crossings%s; approximate pin geometry, not rendered splines"),
@@ -541,7 +602,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 				const bool bUnderneath = GetterRect.MinY >= ConsumerRect.MaxY
 					&& GetterRect.MaxX > ConsumerRect.MinX; // Below-left is an intentional forward-reading layout.
 
-				if (bToTheRight || bUnderneath)
+				if ((bToTheRight || bUnderneath) && CountFinding(Getter, ConsumerNode))
 				{
 					FFinding Finding;
 					Finding.Kind = TEXT("getter-place");
@@ -601,7 +662,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 
 		// A node with no links at all is reported by the disconnected check instead,
 		// so this one is about a node that IS linked but parked far away.
-		if (!bHasAnyLink || Nearest < StrayLinkDistance)
+		if (!bHasAnyLink || Nearest < StrayLinkDistance || !CountFinding(Node))
 		{
 			continue;
 		}
@@ -621,6 +682,8 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		Report.Findings.Add(MoveTemp(Finding));
 	}
 
+	AddLimitNote(TEXT("stray"), TEXT("node(s) at the origin"), StraysFound, MaxStrayFindings);
+
 	// Disconnected groups use the same execution/value liveness rule as the graph
 	// reader and dead-node preview. Keeping one walk prevents those tools from
 	// disagreeing about data-only links and pure value producers.
@@ -637,54 +700,24 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
 		}
 	}
 
-	TArray<const UEdGraphNode*> Disconnected;
+	// One finding for each node, so that the scope and the pages of the report apply to each node. The text says
+	// whether the logic exists somewhere else, which tells an unfinished node from a duplicate.
+	TSet<FString> ReportedSignatures;
 	for (const UEdGraphNode* Node : FlowNodes)
 	{
-		if (!Reachable.Contains(Node))
-		{
-			Disconnected.Add(Node);
-		}
-	}
-
-	if (Disconnected.Num() > 0)
-	{
-		FFinding Finding;
+		if (Reachable.Contains(Node)) continue;
+		const FString Signature = LogicSignature(Node);
+		bool bAlreadyReported = false;
+		ReportedSignatures.Add(Signature, &bAlreadyReported);
+		if (!CountFinding(Node)) continue;
+		const TCHAR* Copy = ConnectedSignatures.Contains(Signature) ? TEXT("repeats logic that exists in the connected graph")
+			: bAlreadyReported ? TEXT("duplicates another disconnected node's logic")
+			: TEXT("logic not present in the connected graph");
+		FFinding& Finding = Report.Findings.AddDefaulted_GetRef();
 		Finding.Kind = TEXT("disconnected");
-		Finding.Detail = FString::Printf(
-			TEXT("%d node(s) cannot be reached from any node without an incoming link:"),
-			Disconnected.Num());
-
-		// One line per node, with whether its logic already exists in the connected
-		// graph. That is what turns a list of orphans into a decision.
-		TSet<FString> ReportedSignatures;
-		for (const UEdGraphNode* Node : Disconnected)
-		{
-			const FString Id = TurboMCPNodeId::MakeForNode(Node);
-			const FString Signature = LogicSignature(Node);
-			const bool bRepeats = ConnectedSignatures.Contains(Signature);
-			const bool bAlreadyListed = ReportedSignatures.Contains(Signature);
-
-			Finding.NodeIds.Add(Id);
-
-			FString Line = FString::Printf(TEXT("\n      %s  %s"),
-				*Id, *TurboMCPNodeId::GetNodeTitle(Node));
-			if (bRepeats)
-			{
-				Line += TEXT("  [repeats logic that exists in the connected graph]");
-			}
-			else if (bAlreadyListed)
-			{
-				Line += TEXT("  [duplicates another disconnected node's logic]");
-			}
-			else
-			{
-				Line += TEXT("  [logic not present in the connected graph]");
-			}
-			Finding.Detail += Line;
-			ReportedSignatures.Add(Signature);
-		}
-
-		Report.Findings.Add(MoveTemp(Finding));
+		const FString& Id = Finding.NodeIds.Add_GetRef(TurboMCPNodeId::MakeForNode(Node));
+		Finding.Detail = FString::Printf(TEXT("%s  %s cannot be reached from any node without an incoming link  [%s]"),
+			*Id, *TurboMCPNodeId::GetNodeTitle(Node), Copy);
 	}
 
     // Review candidates only: an empty override/custom event can be intentional.
@@ -692,56 +725,40 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
     {
         bool HasBody=false;
         for(const UEdGraphPin* Pin:Node->Pins) if(Pin && Pin->Direction==EGPD_Output && Pin->PinType.PinCategory==TEXT("exec") && !Pin->LinkedTo.IsEmpty()) HasBody=true;
-        if(!HasBody)
+        if(!HasBody && CountFinding(Node))
         {
             FFinding Finding; Finding.Kind=TEXT("empty-event-entry");
             Finding.NodeIds.Add(TurboMCPNodeId::MakeForNode(Node));
             Finding.Detail=TEXT("Event has no execution body; review candidate, not automatically safe to delete (an empty override can suppress parent behavior).");
             const FRect EventRect=RectOf(Node);
-            for(const UEdGraphNode* Candidate:InGraph->Nodes) if(Candidate && Candidate->IsA<UEdGraphNode_Comment>())
-            {
-                const FRect BoxRect=RectOf(Candidate);
-                if(EventRect.MinX>=BoxRect.MinX && EventRect.MinY>=BoxRect.MinY && EventRect.MaxX<=BoxRect.MaxX && EventRect.MaxY<=BoxRect.MaxY)
-                    Finding.Detail+=TEXT(" Containing box: ")+TurboMCPNodeId::MakeForNode(Candidate)+TEXT(" (")+Candidate->NodeComment+TEXT(").");
-            }
+            for(int32 Index=0;Index<Boxes.Num();++Index)
+                if(Encloses(BoxRects[Index],EventRect))
+                    Finding.Detail+=TEXT(" Containing box: ")+TurboMCPNodeId::MakeForNode(Boxes[Index])+TEXT(" (")+Boxes[Index]->NodeComment+TEXT(").");
             Report.Findings.Add(MoveTemp(Finding));
         }
     }
-    for(const UEdGraphNode* BoxNode:InGraph->Nodes) if(BoxNode && BoxNode->IsA<UEdGraphNode_Comment>())
+    TArray<FRect> InnerBoxes;
+    TArray<FRect> ChildBoxes;
+    for(int32 BoxIndex=0;BoxIndex<Boxes.Num();++BoxIndex)
     {
-        const FRect Bounds=RectOf(BoxNode); double OccupiedArea=0; int32 Members=0;
-        TArray<FRect> ChildBoxes;
-        for (const UEdGraphNode* Child : InGraph->Nodes) if (Child && Child != BoxNode && Child->IsA<UEdGraphNode_Comment>())
-        {
-            const FRect R = RectOf(Child);
-            if (R.MinX < Bounds.MinX || R.MinY < Bounds.MinY || R.MaxX > Bounds.MaxX || R.MaxY > Bounds.MaxY
-                || (R.MinX == Bounds.MinX && R.MinY == Bounds.MinY && R.MaxX == Bounds.MaxX && R.MaxY == Bounds.MaxY)) continue;
-            bool bInsideAnotherChild = false;
-            for (const UEdGraphNode* Other : InGraph->Nodes) if (Other && Other != Child && Other != BoxNode && Other->IsA<UEdGraphNode_Comment>())
-            {
-                const FRect O = RectOf(Other);
-                if (O.MinX >= Bounds.MinX && O.MinY >= Bounds.MinY && O.MaxX <= Bounds.MaxX && O.MaxY <= Bounds.MaxY
-                    && O.MinX <= R.MinX && O.MinY <= R.MinY && O.MaxX >= R.MaxX && O.MaxY >= R.MaxY
-                    && (O.MinX < R.MinX || O.MinY < R.MinY || O.MaxX > R.MaxX || O.MaxY > R.MaxY))
-                { bInsideAnotherChild = true; break; }
-            }
-            if (!bInsideAnotherChild) ChildBoxes.Add(R);
-        }
+        const UEdGraphNode* BoxNode=Boxes[BoxIndex];
+        const FRect Bounds=BoxRects[BoxIndex]; double OccupiedArea=0; int32 Members=0;
+        InnerBoxes.Reset();
+        for (int32 Index = 0; Index < BoxRects.Num(); ++Index)
+            if (Index != BoxIndex && Encloses(Bounds, BoxRects[Index])) InnerBoxes.Add(BoxRects[Index]);
+        ChildBoxes.Reset();
+        for (const FRect& R : InnerBoxes)
+            if (!Encloses(R, Bounds) && !InnerBoxes.ContainsByPredicate([&R](const FRect& Other) { return Encloses(Other, R) && !Encloses(R, Other); }))
+                ChildBoxes.Add(R);
         for (const FRect& Child : ChildBoxes) OccupiedArea += Child.Width() * Child.Height();
-        for(const UEdGraphNode* Node:InGraph->Nodes) if(Node && !Node->IsA<UEdGraphNode_Comment>())
+        for(const FRect& R:FlowRects)
         {
-            const FRect R=RectOf(Node);
-            if(R.MinX>=Bounds.MinX && R.MinY>=Bounds.MinY && R.MaxX<=Bounds.MaxX && R.MaxY<=Bounds.MaxY)
-            {
-                ++Members;
-                const bool bInChild = ChildBoxes.ContainsByPredicate([&](const FRect& Child) {
-                    return R.MinX >= Child.MinX && R.MinY >= Child.MinY && R.MaxX <= Child.MaxX && R.MaxY <= Child.MaxY;
-                });
-                if (!bInChild) OccupiedArea += R.Width() * R.Height();
-            }
+            if(!Encloses(Bounds,R)) continue;
+            ++Members;
+            if(!ChildBoxes.ContainsByPredicate([&R](const FRect& Child) { return Encloses(Child,R); })) OccupiedArea += R.Width() * R.Height();
         }
         const double BoxArea=(Bounds.MaxX-Bounds.MinX)*(Bounds.MaxY-Bounds.MinY);
-        if((Members>0 || !ChildBoxes.IsEmpty()) && BoxArea>0 && OccupiedArea/BoxArea<0.20)
+        if((Members>0 || !ChildBoxes.IsEmpty()) && BoxArea>0 && OccupiedArea/BoxArea<0.20 && CountFinding(BoxNode))
         {
             FFinding Finding; Finding.Kind=TEXT("sparse-comment-box"); Finding.NodeIds.Add(TurboMCPNodeId::MakeForNode(BoxNode));
             Finding.Detail=FString::Printf(TEXT("%d contained nodes and %d direct child boxes occupy approximately %.0f%% of box area (estimated rectangles). Review whitespace; fit to explicit member IDs with the comment tool if unwanted."),Members,ChildBoxes.Num(),100.0*OccupiedArea/BoxArea);
@@ -753,28 +770,13 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
     // Each endpoint belongs to its smallest enclosing comment (nested boxes
     // therefore have a single, deterministic owner). Unboxed endpoints are explicit.
     TMap<const UEdGraphNode*, const UEdGraphNode*> BoxOwners;
-    for (const UEdGraphNode* Node : InGraph->Nodes)
-    {
-        if (!Node || Node->IsA<UEdGraphNode_Comment>()) continue;
-        const FRect R = RectOf(Node);
-        const UEdGraphNode* Owner = nullptr;
-        double OwnerArea = TNumericLimits<double>::Max();
-        for (const UEdGraphNode* Box : InGraph->Nodes)
-        {
-            if (!Box || !Box->IsA<UEdGraphNode_Comment>()) continue;
-            const FRect B = RectOf(Box);
-            const double Area = (B.MaxX-B.MinX)*(B.MaxY-B.MinY);
-            if (R.MinX >= B.MinX && R.MinY >= B.MinY && R.MaxX <= B.MaxX && R.MaxY <= B.MaxY
-                && (Area < OwnerArea || (Area == OwnerArea && Owner && Box->GetName() < Owner->GetName())))
-            { Owner = Box; OwnerArea = Area; }
-        }
-        BoxOwners.Add(Node, Owner);
-    }
+    BoxOwners.Reserve(FlowNodes.Num());
+    for (int32 Index = 0; Index < FlowNodes.Num(); ++Index)
+        BoxOwners.Add(FlowNodes[Index], FindOwnerBox(FlowRects[Index], Boxes, BoxRects));
     struct FCrossBoxWire { double Length; FString Text; FString SourceId; FString TargetId; FString Rule; };
     TArray<FCrossBoxWire> CrossBoxWires;
-    for (const UEdGraphNode* Node : InGraph->Nodes)
+    for (const UEdGraphNode* Node : FlowNodes)
     {
-        if (!Node || Node->IsA<UEdGraphNode_Comment>()) continue;
         const UEdGraphNode* SourceBox = BoxOwners.FindRef(Node);
         for (const UEdGraphPin* Pin : Node->Pins)
         {
@@ -787,7 +789,7 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
                 const UEdGraphNode* Target = Other->GetOwningNode();
                 if (!Target || Target->GetGraph() != InGraph) continue;
                 const UEdGraphNode* TargetBox = BoxOwners.FindRef(Target);
-                if (SourceBox == TargetBox) continue;
+                if (SourceBox == TargetBox || !CountFinding(Node, Target)) continue;
                 const double Length = FVector2D::Distance(PinPosition(Pin), PinPosition(Other));
                 const FString SourceId = TurboMCPNodeId::MakeForNode(Node);
                 const FString TargetId = TurboMCPNodeId::MakeForNode(Target);
@@ -797,13 +799,9 @@ FTurboMCPLayoutReport::FReport FTurboMCPLayoutReport::Measure(
                 if (!Rule.IsEmpty())
                 {
                     const FRect SourceRect = RectOf(Node), TargetRect = RectOf(Target);
-                    for (const UEdGraphNode* Box : InGraph->Nodes) if (Box && Box->IsA<UEdGraphNode_Comment>())
+                    for (const FRect& B : BoxRects)
                     {
-                        const FRect B = RectOf(Box);
-                        const bool bContainsEndpoint =
-                            (SourceRect.MinX >= B.MinX && SourceRect.MinY >= B.MinY && SourceRect.MaxX <= B.MaxX && SourceRect.MaxY <= B.MaxY)
-                            || (TargetRect.MinX >= B.MinX && TargetRect.MinY >= B.MinY && TargetRect.MaxX <= B.MaxX && TargetRect.MaxY <= B.MaxY);
-                        if (!bContainsEndpoint && SegmentIntersectsRect(PinPosition(Pin), PinPosition(Other), B))
+                        if (!Encloses(B, SourceRect) && !Encloses(B, TargetRect) && SegmentIntersectsRect(PinPosition(Pin), PinPosition(Other), B))
                         { Rule.Empty(); break; }
                     }
                 }
@@ -848,24 +846,20 @@ FTurboMCPLayoutReport::FCrossBoxMeasure FTurboMCPLayoutReport::MeasureCrossBox(
         const FRect* Override = RectOverrides.Find(Node);
         return Override ? *Override : RectOf(Node);
     };
-    TMap<const UEdGraphNode*, const UEdGraphNode*> Owners;
+    TArray<const UEdGraphNode_Comment*> Boxes;
+    TArray<FRect> BoxRects;
     for (const UEdGraphNode* Node : Graph->Nodes)
-    {
-        if (!Node || Node->IsA<UEdGraphNode_Comment>()) continue;
-        const FRect R = Bounds(Node);
-        const UEdGraphNode* Owner = nullptr;
-        double OwnerArea = TNumericLimits<double>::Max();
-        for (const UEdGraphNode* Box : Graph->Nodes)
+        if (const UEdGraphNode_Comment* Box = Cast<UEdGraphNode_Comment>(Node))
         {
-            if (!Box || !Box->IsA<UEdGraphNode_Comment>()) continue;
-            const FRect B = Bounds(Box);
-            const double Area = B.Width()*B.Height();
-            if (R.MinX >= B.MinX && R.MinY >= B.MinY && R.MaxX <= B.MaxX && R.MaxY <= B.MaxY
-                && (Area < OwnerArea || (Area == OwnerArea && Owner && Box->GetName() < Owner->GetName())))
-            { Owner = Box; OwnerArea = Area; }
+            Boxes.Add(Box);
+            BoxRects.Add(Bounds(Box));
         }
-        Owners.Add(Node, Owner);
-    }
+    // Without a box, no wire goes from one box to another.
+    if (Boxes.IsEmpty()) return Result;
+    TMap<const UEdGraphNode*, const UEdGraphNode*> Owners;
+    Owners.Reserve(Graph->Nodes.Num());
+    for (const UEdGraphNode* Node : Graph->Nodes)
+        if (Node && !Node->IsA<UEdGraphNode_Comment>()) Owners.Add(Node, FindOwnerBox(Bounds(Node), Boxes, BoxRects));
     auto Position = [&Bounds](const UEdGraphPin* Pin)
     {
         const UEdGraphNode* Node = Pin->GetOwningNode();

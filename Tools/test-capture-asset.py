@@ -33,7 +33,8 @@ MATERIAL = "/Engine/EngineMaterials/CubeMaterial.CubeMaterial"
 MATERIAL_FUNCTION = "/Engine/Functions/Engine_MaterialFunctions02/Math/Pi.Pi"
 MATERIAL_INSTANCE = "/Engine/VREditor/BasicMeshes/MI_Cube_01.MI_Cube_01"
 WIDGET = "/Game/Tests/WBP_NodeTest.WBP_NodeTest"
-DATATABLE = "/Game/Tests/Kit/TA14_KitDataTable.TA14_KitDataTable"
+# A table that ships with the engine. TA14_KitDataTable is a generated kit asset that a checkout does not have.
+DATATABLE = "/DatasmithContent/Datasmith/AreaLightsTable.AreaLightsTable"
 BLUEPRINT = "/Game/Tests/BP_NodeTest.BP_NodeTest"
 ANIM_SEQUENCE = ("/Engine/Tutorial/SubEditors/TutorialAssets/Character/"
                  "Tutorial_Idle.Tutorial_Idle")
@@ -79,43 +80,17 @@ def check(name, ok, detail=""):
 
 
 def refused(out):
-    """True when the tool answered a refusal, in EITHER of the two shapes it uses.
+    """True when the answer begins with the refusal marker.
 
-    MEASURED ON ROW 2.1 AND REUSED HERE: a mode that returns a plain string beginning
-    `error:` arrives as that string, and a multi-line answer the engine's tool layer
-    decides is an error arrives PREFIXED with `!! isError: `. A check written as
-    `out.startswith("error:")` is red even though the tool refused correctly.
-
-    FAILS ON: either marker being renamed, which would silently turn every `refused`
-    check in this file green. That is what `every_check_can_fail` guards.
+    A refusal that does not begin with `error:` is not flagged by the engine's tool layer,
+    so a caller that checks the prefix reads a failure as a success.
     """
-    return out.startswith("error:") or out.startswith("!! isError:")
+    return out.startswith("error:")
 
 
 def every_check_can_fail():
     """A guard on this file itself, so a renamed marker cannot green the suite."""
-    return (refused("error: x") and refused("!! isError: x")
-            and not refused("look: x") and not refused("ok"))
-
-
-def reads_as_refusal(out):
-    """TRUE only when the answer BEGINS with a refusal marker.
-
-    THIS IS STRICTER THAN `refused` ON PURPOSE AND THE DIFFERENCE IS THE POINT. `refused`
-    accepts a marker anywhere, which is right for deciding "did the tool refuse". This
-    asks the separate question the ENGINE asks: does the answer's FIRST LINE say so? A
-    refusal that does not begin with `error:` is not flagged by the tool layer, so a
-    caller checking the prefix reads a failure as a success.
-
-    MEASURED, AND THIS IS THE DEFECT IT CATCHES: with the target PNG made read-only, the
-    tool returned
-
-        look: capture of an asset editor
-        error: could not write .../CubeMaterial_asset-editor_1664x849.png
-
-    which `refused` accepts and which the engine does NOT flag.
-    """
-    return out.startswith("error:") or out.startswith("!! isError:")
+    return (refused("error: x") and not refused("look: x") and not refused("ok"))
 
 
 def png_size(path):
@@ -192,19 +167,19 @@ def capture(session, kind="", asset="", mode="asset-editor"):
 
 
 def catalogue_counts(out):
-    """The three counts from the table's own footer, or None when it is not there.
+    """The counts from the table's own footer, or None when it is not there.
 
     PARSED, NEVER MATCHED BESIDE: a suite that asserted the sentence "4 BUILT here"
     would break whenever an editor module's load order changed, and would not notice the
     numbers ceasing to add up. This returns the numbers so both can be checked.
     """
     match = re.search(
-        r"kinds: (\d+) BUILT here, (\d+) captured by another tool, (\d+) REFUSED, "
+        r"kinds: (\d+) BUILT here, (\d+) REFUSED, "
         r"of (\d+) named", out)
     if not match:
         return None
-    built, other, refused_n, named = (int(g) for g in match.groups())
-    return {"built": built, "other": other, "refused": refused_n, "named": named}
+    built, refused_n, named = (int(g) for g in match.groups())
+    return {"built": built, "refused": refused_n, "named": named}
 
 
 def main():
@@ -223,8 +198,8 @@ def main():
     # `refused` check below green.
     check("both refusal shapes are recognised, and a success is not a refusal",
           every_check_can_fail())
-    print("        'error: x' -> %s | '!! isError: x' -> %s | 'look: x' -> %s"
-          % (refused("error: x"), refused("!! isError: x"), refused("look: x")))
+    print("        'error: x' -> %s | 'look: x' -> %s"
+          % (refused("error: x"), refused("look: x")))
 
     # ------------------------------------------------------------------
     print()
@@ -253,28 +228,17 @@ def main():
           and "related tool or mode: LookTurboMCPWidgetPreview (requires Execution=allow)" in table)
 
     counts = catalogue_counts(table)
-    check("the three counts are all reported", counts is not None, str(counts))
+    check("the counts are all reported", counts is not None, str(counts))
     if counts:
         check("the counts ADD UP to the number of kinds named",
-              counts["built"] + counts["other"] + counts["refused"] == counts["named"],
-              "%d + %d + %d != %d" % (counts["built"], counts["other"],
-                                      counts["refused"], counts["named"]))
-        check("every acceptance kind is either built here or sent to another tool",
+              counts["built"] + counts["refused"] == counts["named"],
+              "%d + %d != %d" % (counts["built"], counts["refused"], counts["named"]))
+        check("every acceptance kind is built here",
               counts["refused"] == 0,
               "%d refused of %d named: %s"
               % (counts["refused"], counts["named"],
                  ", ".join(l.strip() for l in table.splitlines()
                            if l.strip().startswith("REFUSED"))))
-
-    # THE STABILITY CHECK, AND IT IS THE ONE THAT CAUGHT THE REAL DEFECT. The first
-    # version of this table asked `IsModuleLoaded` and printed a DIFFERENT answer on the
-    # second call of the same process (4/3/2, then 5/3/1, then 6/3/0) because opening an
-    # editor had loaded its module. A capability table that moves as you use the tool is
-    # not a capability table, so the SAME question is asked again after every capture
-    # below and compared to itself.
-    # FAILS ON: any per-call variation, whatever its cause.
-    check("the counts are the same when nothing has been opened yet",
-          counts == catalogue_counts(table))
 
     # ------------------------------------------------------------------
     print()
@@ -344,23 +308,16 @@ def main():
                          ("a missing asset", missing),
                          ("a misspelled mode", unknown_mode)):
         check("%s: the refusal BEGINS with error:" % name,
-              reads_as_refusal(answer),
+              refused(answer),
               "first line is %r" % answer.splitlines()[0][:80])
 
     # AND THE GUARD ON THAT CHECK: the exact string the break test produced must read as
     # NOT a refusal, or the check above could not have caught it.
-    # FAILS ON: `reads_as_refusal` being weakened into a "contains error:" test, which is
+    # FAILS ON: `refused` being weakened into a "contains error:" test, which is
     # the shape the defect had.
     check("a banner followed by an error line does NOT read as a refusal",
-          not reads_as_refusal(
+          not refused(
               "look: capture of an asset editor\nerror: could not write X"))
-
-    # FAILS ON: a valid mode name being refused, which would make every check below
-    # vacuous.
-    unknown_mode = capture(session, mode="asset-editors")
-    check("a misspelled mode is refused rather than ignored", refused(unknown_mode))
-    check("the mode refusal lists asset-editor among the accepted modes",
-          "asset-editor" in unknown_mode)
 
     # ------------------------------------------------------------------
     print()
@@ -382,18 +339,15 @@ def main():
         print()
 
         if refused(out):
-            # A REFUSAL IS AN ACCEPTABLE ANSWER FOR A KIND, but it must be a NAMED one,
-            # and this suite records which kinds were refused rather than quietly
-            # skipping them. It is reported at the end as a measured gap.
-            check("%s: a refusal carries a reason, not a bare failure" % kind,
-                  len(out.split("error:", 1)[-1].strip()) > 40, out.splitlines()[0][:100])
-            measured[kind] = ("REFUSED", None, None)
+            # Unreal 5.9 gives a picture for each of the eight kinds, so a refusal is a regression.
+            check("%s: the editor gives a picture" % kind, False, out.splitlines()[0][:300])
+            measured[kind] = ("REFUSED", None, None, None)
             continue
 
         path = image_path_of(out)
         check("%s: an image path is reported" % kind, path is not None)
         if path is None:
-            measured[kind] = ("NO PATH", None, None)
+            measured[kind] = ("NO PATH", None, None, None)
             continue
 
         # *** THE BANNER IS PRINTED EXACTLY ONCE, AND THE FIRST LINE IS ASSERTED WHOLE. ***
@@ -468,7 +422,8 @@ def main():
         check("%s: the result names the kind it resolved" % kind,
               "\nkind: %s" % kind in out,
               next((l for l in out.splitlines() if l.startswith("kind:")), "(no kind line)"))
-        measured[kind] = ("CAPTURED" if colours is not None else "UNREADABLE", colours, full)
+        measured[kind] = ("CAPTURED" if colours is not None else "UNREADABLE", colours, full,
+                          (claimed_w, claimed_h))
         if colours is not None and (fewest[0] is None or colours < fewest[0]):
             fewest = (colours, full)
 
@@ -563,10 +518,10 @@ def main():
     # FAILS ON: `png_size` being weakened, or the comparison being loosened into a
     # substring test on the sentence - which is the defect row 2.1 recorded, where a check
     # that matched a PREFIX passed against a deliberately broken build.
-    reference = None
-    for verdict, _colours, path in measured.values():
+    reference = reported = None
+    for verdict, _colours, path, size in measured.values():
         if verdict == "CAPTURED" and path:
-            reference = path
+            reference, reported = path, size
             break
 
     check("a captured file is available to break", reference is not None)
@@ -575,8 +530,8 @@ def main():
         shutil.copyfile(reference, scratch)
         try:
             truth = png_size(scratch)
-            check("the copy starts out correct", truth == (1664, 849) or truth is not None,
-                  str(truth))
+            check("the copy starts out with the size that the tool reported", truth == reported,
+                  "header %s, reported %s" % (truth, reported))
 
             # THE WRONG VALUE, WRITTEN INTO THE HEADER WITH A VALID CRC.
             raw = open(scratch, "rb").read()
@@ -626,8 +581,9 @@ def main():
     # counts are what distinguish them.
     captured = {k: v[1] for k, v in measured.items() if v[0] == "CAPTURED"}
     print("        %s" % captured)
-    check("at least three kinds produced a picture", len(captured) >= 3, str(len(captured)))
-    check("the captured kinds do NOT all have the same colour count",
+    check("each kind produced a picture", sorted(captured) == sorted(kind for kind, _ in CAPTURE_CASES),
+          "without a picture: %s" % sorted({kind for kind, _ in CAPTURE_CASES} - set(captured)))
+    check("each captured kind has a different colour count",
           len(set(captured.values())) == len(captured),
           "counts: %s" % sorted(captured.values()))
 
@@ -649,7 +605,7 @@ def main():
     # ------------------------------------------------------------------
     print()
     print("=== WHAT WAS MEASURED ===")
-    for kind, (verdict, colours, _path) in measured.items():
+    for kind, (verdict, colours, _path, _size) in measured.items():
         print("  %-30s %-9s %s" % (kind, verdict, colours))
 
     if failures:

@@ -84,11 +84,7 @@ namespace
 	 * ONLY WHEN IT IS NOT ZERO - the same rule the reader follows, because a line of zeroes on every widget
 	 * is noise and an agent reading two tools must see the same shape in both.
 	 *
-	 * The reflection walk is deliberately limited to `Padding` rather than dumping every property: the
-	 * dialect's `(slot ...)` clause is `P/E-WIDGET-SET`'s to expand, and THIS tool's job is to carry what the
-	 * reader prints so that a round trip is identity. Writing properties the reader does not print would make
-	 * the two disagree, which is the failure this project records under "two tools disagreeing about one
-	 * format".
+	 * The walk is limited to `Padding`. ReadTurboMCPWidgetProperty lists every slot field.
 	 */
 	void SlotAssignments(const UWidget* InWidget, TArray<TurboMCPWidgetTreeText::FAssignment>& OutSlot)
 	{
@@ -121,10 +117,7 @@ namespace
 	/**
 	 * The widget's own assignments, limited to what the reader prints, for the same reason.
 	 *
-	 * `Visibility` IS PRINTED ONLY WHEN IT IS NOT THE DEFAULT, which is the reader's own rule: the reader
-	 * prints the visibility it read, and a tree that wrote `Visibility=Visible` on every widget would
-	 * round trip into text the reader never produces. Writing the non-default ones keeps the two shapes
-	 * identical, WHICH IS THE PROPERTY `T-WIDGET-4` ASKS FOR.
+	 * `Visibility` is printed only when it is not the default, to keep the text short.
 	 */
 	void WidgetAssignments(const UWidget* InWidget, TArray<TurboMCPWidgetTreeText::FAssignment>& OutProperties)
 	{
@@ -149,6 +142,21 @@ namespace
 		return InParentPath.IsEmpty() ? InName : InParentPath + TEXT("/") + InName;
 	}
 
+	/** The package of the Widget Blueprint whose tree holds the widget, or empty when InTree holds it. */
+	FString OwnerOf(const UWidget* InWidget, const UWidgetTree* InTree)
+	{
+		const UWidgetTree* Holder = InWidget->GetTypedOuter<UWidgetTree>();
+		const UUserWidget* Host = Holder != nullptr && Holder != InTree ? Holder->GetTypedOuter<UUserWidget>() : nullptr;
+		if (Host == nullptr)
+		{
+			return FString();
+		}
+		// A child class without its own tree uses the tree of its parent class.
+		const UWidgetBlueprintGeneratedClass* Class = Cast<UWidgetBlueprintGeneratedClass>(Host->GetClass());
+		const UClass* Owner = Class != nullptr ? Class->FindWidgetTreeOwningClass() : nullptr;
+		return (Owner != nullptr ? Owner : Host->GetClass())->GetOutermost()->GetName();
+	}
+
 	/**
 	 * THE WALK, AND THE REASON THIS FILE EXISTS.
 	 *
@@ -158,6 +166,7 @@ namespace
 	 * used here on purpose: it is the flattening that loses the fact this dialect was invented to carry.
 	 */
 	void WalkWidget(const UWidget* InWidget,
+		const UWidgetTree* InTree,
 		const FString& InParentPath,
 		TSet<const UWidget*>& InOutVisited,
 		TurboMCPWidgetTreeText::FNode& OutNode)
@@ -172,11 +181,9 @@ namespace
 		OutNode.Name = InWidget->GetFName().ToString();
 		OutNode.ClassName = ClassNameOf(InWidget);
 		OutNode.bIsVariable = InWidget->bIsVariable;
+		OutNode.Owner = OwnerOf(InWidget, InTree);
 
-		// DERIVED RATHER THAN AUTHORED, which is what makes it trustworthy - the parser does the same for
-		// text it reads. A path a writer invented could disagree with its own nesting.
 		OutNode.Path = JoinPath(InParentPath, OutNode.Name);
-		OutNode.StatedPath = OutNode.Path;
 
 		SlotAssignments(InWidget, OutNode.Slot);
 		WidgetAssignments(InWidget, OutNode.Properties);
@@ -226,7 +233,7 @@ namespace
 				continue;
 			}
 			TurboMCPWidgetTreeText::FNode ChildNode;
-			WalkWidget(Child, OutNode.Path, InOutVisited, ChildNode);
+			WalkWidget(Child, InTree, OutNode.Path, InOutVisited, ChildNode);
 			if (!ChildNode.Name.IsEmpty())
 			{
 				OutNode.Children.Add(MoveTemp(ChildNode));
@@ -296,15 +303,27 @@ bool FTurboMCPWidgetTreeSync::Walk(UBaseWidgetBlueprint* InWidgetBlueprint,
 		return true;
 	}
 
-	if (Tree->RootWidget == nullptr)
+	TSet<const UWidget*> Visited;
+	if (Tree->RootWidget != nullptr)
 	{
-		// A tree with no root is likewise a fact: nothing to walk, and not a failure to walk it.
-		return true;
+		WalkWidget(Tree->RootWidget, Tree, FString(), Visited, OutTree.Root);
+		OutTree.bHasTree = !OutTree.Root.Name.IsEmpty();
 	}
 
-	TSet<const UWidget*> Visited;
-	WalkWidget(Tree->RootWidget, FString(), Visited, OutTree.Root);
-	OutTree.bHasTree = !OutTree.Root.Name.IsEmpty();
+	// The tree itself holds the content that this asset puts in the named slots of its parent class.
+	TArray<FName> SlotNames;
+	Tree->GetSlotNames(SlotNames);
+	for (const FName SlotName : SlotNames)
+	{
+		const UWidget* Content = Tree->GetContentForSlot(SlotName);
+		if (Content == nullptr || Visited.Contains(Content))
+		{
+			continue;
+		}
+		TurboMCPWidgetTreeText::FNamedSlot& NamedSlot = OutTree.NamedSlots.AddDefaulted_GetRef();
+		NamedSlot.Name = SlotName.ToString();
+		WalkWidget(Content, Tree, FString(), Visited, NamedSlot.Content);
+	}
 	return true;
 }
 
@@ -329,7 +348,7 @@ FString FTurboMCPWidgetTreeSync::Read(const FString& Asset)
 		return FString::Printf(TEXT("error: %s"), *Error);
 	}
 
-	if (!Tree.bHasTree)
+	if (!Tree.bHasTree && Tree.NamedSlots.IsEmpty())
 	{
 		// SAID RATHER THAN RENDERED AS NOTHING, because an empty answer and an absent tree are the two
 		// things this project's `P1` rule exists to keep apart.
@@ -338,8 +357,6 @@ FString FTurboMCPWidgetTreeSync::Read(const FString& Asset)
 			*Asset);
 	}
 
-	// THE SAME RENDERER THE WRITER'S PARSER ACCEPTS, which is `D-15`'s requirement that the reader and the
-	// writer share one code path. There is no second printer.
 	FString Context;
 	if (WidgetBlueprint->GeneratedClass)
 		Context += CommonButtonContext(WidgetBlueprint->GeneratedClass->GetDefaultObject(), TEXT("compiled class defaults; not a live instance"));
@@ -354,6 +371,7 @@ FString FTurboMCPWidgetTreeSync::Read(const FString& Asset)
 		});
 	return TurboMCPWidgetTreeText::Render(Tree, 0)
 		+ TEXT("\n; Coverage: hierarchy, names, classes, paths, variable flags, non-default visibility and selected slot padding.\n")
+		+ TEXT("; An entry with :owned-by is an inner widget of a placed user widget. It is read-only here: edit it in the named Widget Blueprint.\n")
 		+ TEXT("; This is not a complete widget export: other properties, bindings and animations are not included.\n")
 		+ TEXT("; Do not use this text as a lossless backup or assume replacement preserves omitted data.") + Context;
 }

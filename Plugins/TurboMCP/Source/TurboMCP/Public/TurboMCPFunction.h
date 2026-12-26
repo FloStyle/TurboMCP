@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "TurboMCPFunctionDependencyScan.h"
 
 class UBlueprint;
 
@@ -52,6 +53,9 @@ public:
 		TArray<FString> OtherUsers;
 	};
 
+	/** True when a variable, component, timeline, dispatcher or graph has the name. An event or a function of this name does not compile. */
+	static bool IsMemberNameTaken(const UBlueprint& InBlueprint, FName InName);
+
 	/** Checks whether a name can be used for a new function on this Blueprint. */
 	static FNameCheck CheckName(UBlueprint* InBlueprint, const FString& InName);
 
@@ -59,6 +63,11 @@ public:
 	static FString Add(const FString& InAsset, const FString& InName,
 		const FString& InInputs = TEXT(""), const FString& InOutputs = TEXT(""));
 
-	/** Removes a function and reports what was freed. */
-	static FString Remove(const FString& InAsset, const FString& InName);
+	/**
+	 * Removes a function and reports what was freed. Refuses before the change when a child Blueprint overrides the
+	 * function, and when uses exist and `bInAcceptCallers` is false. Above `InLimit` packages that refer to the Blueprint,
+	 * the search for uses is not complete, and only `bInAcceptCallers` permits the removal.
+	 */
+	static FString Remove(const FString& InAsset, const FString& InName, bool bInAcceptCallers = false,
+		int32 InLimit = FTurboMCPFunctionPackageScan::MaxCandidates);
 };

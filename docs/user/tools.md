@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Installation](installation.md)
 
-Generated from plugin declarations. For validation and compatibility limits, see [project status](../status.md).
+`Tools/test-tool-parameters.py` checks the parameters on this page against the plugin declarations. For validation and compatibility limits, see [project status](../status.md).
 
 - [UTurboMCPReadToolset](#uturbomcpreadtoolset)
 - [UTurboMCPLookToolset](#uturbomcplooktoolset)
@@ -130,23 +130,23 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `PreviewTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `PreviewTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `PreviewTurboMCPBindFunction` | Preview connecting an existing function through a Create Event node on a transient graph; no live graph edits, compile or save |
-| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `PreviewTurboMCPNodePinGrowth` | Preview growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `PreviewTurboMCPVariableFlags` | Preview flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `PreviewTurboMCPWidgetEvent` | Preview a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
-| `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
+| `PreviewTurboMCPBlueprintReparent` | Preview Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step |
 | `PreviewTurboMCPDelegateRetarget` | Preview the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save |
 | `PreviewTurboMCPBindNewEvent` | Preview creating a typed custom event wired to an existing delegate input, such as the Event pin of a Bind Event node |
 | `PreviewTurboMCPGraphSplitValue` | Preview copies of a shared pure value on a transient graph without editing, compiling or saving the asset; requires an idle editor |
 | `PreviewTurboMCPGraphSequence` | Preview ordered Sequence rows on a transient graph without editing the asset; no compile or save, and requires an idle editor |
 | `PreviewTurboMCPGraphPatch` | Change only what changed: name existing nodes by id and give the pins that differ |
-| `PreviewTurboMCPMaterialTidy` | Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions or instances |
-| `PreviewTurboMCPMaterialLabelPromote` | Plan named reroutes for exact material outputs read by multiple expressions |
-| `PreviewTurboMCPMaterialBlocks` | Plan material label and reroute cleanup using the loaded graph |
+| `PreviewTurboMCPMaterialTidy` | Plan material positions and descriptive column boxes; does not compile, apply layout or save; accepts Materials only, not functions, instances or materials with a collapsed graph |
+| `PreviewTurboMCPMaterialLabelPromote` | Plan named reroutes for exact material outputs read by multiple expressions; a material with a collapsed graph is refused |
+| `PreviewTurboMCPMaterialBlocks` | Plan material label and reroute cleanup using the loaded graph; a material with a collapsed graph is refused |
 | `PreviewTurboMCPDataTableRows` | Inspect proposed row edits using temporary row data; loads the table and may load objects referenced by imported values; does not write rows, compile or save |
 | `PreviewTurboMCPGraphCopy` | Plan a node copy and report external links; loads both Blueprints without applying the copy, compiling or saving |
 | `PreviewTurboMCPGraphCollapse` | Extract a supported selection into a new function |
 | `PreviewTurboMCPStructNew` | Inspect a proposed user-defined struct; type resolution may load referenced assets; does not create, compile or save the struct |
-| `PreviewTurboMCPStructFields` | Inspect proposed struct field edits; loads the struct and referenced types and queries source-control status; does not edit, compile, check out or save the struct |
+| `PreviewTurboMCPStructFields` | Inspect proposed struct field edits; loads the struct and referenced types and queries source-control status; does not edit, compile, check out or save the struct. For a type change it names the assets that do not keep a stored value |
 | `PreviewTurboMCPVcsCheckout` | Inspect checkout eligibility; refreshes provider state and may contact the server, but does not request checkout, asset compilation or saving |
 
 ## UTurboMCPEditToolset
@@ -180,8 +180,8 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPCompile` | Compile up to 25 named assets and report compiler and engine diagnostics; does not save |
 | `EditTurboMCPSave` | Write named asset packages to disk, including packages whose dirty flag is clear; does not explicitly compile |
 | `EditTurboMCPSaveWithoutThumbnail` | Write named asset packages directly to disk without refreshing thumbnails; does not explicitly compile |
-| `EditTurboMCPEnumAdd` | Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no tool-owned undo transaction, explicit Blueprint compile or save |
-| `EditTurboMCPVarsAdd` | Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, can leave partial changes without rollback, and does not perform a full compile or save or create a dedicated undo transaction |
+| `EditTurboMCPEnumAdd` | Create a new user-defined enum in memory in an idle editor outside PIE and active transactions; marks its package dirty and may run enum callbacks, with no undo step, explicit Blueprint compile or save |
+| `EditTurboMCPVarsAdd` | Add Blueprint variables; may regenerate the skeleton repeatedly and run editor callbacks, and does not perform a full compile or save. One undo removes all variables of the call; an editor failure undoes the whole list |
 | `EditTurboMCPVariableRemove` | Remove one unused Blueprint-owned member variable after reference inspection; never deletes graph nodes intentionally |
 | `EditTurboMCPVariableRename` | Rename a member and supported getter/setter references using fresh confirmation; refreshes skeletons, so compile affected assets separately before saving |
 | `EditTurboMCPLocalVariableRemove` | Remove one unused local declaration from an exact owned function |
@@ -192,12 +192,12 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPWidgetRemove` | Remove the widget subtree through the stock editor operation, with an undo transaction and structural refresh |
 | `EditTurboMCPWidgetClassReplace` | Replace the class of one placed designer widget and keep its identity, in one undo transaction |
 | `EditTurboMCPWidgetRename` | Rename an existing designer widget using Unreal's undoable editor operation |
-| `EditTurboMCPWidgetsAsVars` | Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save, and have no dedicated undo transaction |
-| `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, uses engine-managed undo, and does not perform a full compile or save |
+| `EditTurboMCPWidgetsAsVars` | Set named widgets' Is Variable flags; changes may regenerate the Blueprint skeleton and run editor callbacks, do not perform a full compile or save. One undo restores the flags |
+| `EditTurboMCPOverrideAdd` | Create an event or function override through the editor API; may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save. An event override and a function override are one undo step each |
 | `EditTurboMCPOverrideRemove` | Delete an override event node or an entire override function graph and its contents; uses an undo transaction, may regenerate the skeleton and run editor callbacks, and does not perform a full compile or save |
-| `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save or provide a dedicated undo transaction |
-| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; no full compile, save or dedicated undo transaction, and editor callbacks may close asset editors and regenerate the skeleton |
-| `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile, save or dedicated undo transaction |
+| `EditTurboMCPFunctionAdd` | Create a function graph and optional signature; loads types, regenerates the skeleton and refreshes matching self-call nodes, may run editor callbacks, and does not perform a full compile or save. One undo removes the function |
+| `EditTurboMCPFunctionRemove` | Delete a function graph and all its nodes without repairing callers or bindings; refuses when a child Blueprint overrides it, or when callers exist and `AcceptCallers` is false; no full compile or save, and one undo restores the graph. Editor callbacks may close asset editors and regenerate the skeleton |
+| `EditTurboMCPWidgetRetarget` | Remove bindings whose widget or delegate is missing without validating function signatures; changes stay in memory with no compile or save. One undo restores the bindings |
 | `EditTurboMCPWidgetBindAdd` | Add or replace a single-cast designer binding after checking the reflected function signature and property purity |
 | `EditTurboMCPComment` | Create, change, resize or delete comment boxes in an undo transaction; loads/measures the graph and does not compile or save |
 | `EditTurboMCPGraphDead` | Delete statically selected node groups and their links in one undo transaction; requires an idle editor outside PIE; does not compile or save |
@@ -220,25 +220,25 @@ Generated from plugin declarations. For validation and compatibility limits, see
 | `EditTurboMCPGraphConnect` | Connect exact existing node/pin IDs |
 | `EditTurboMCPGraphRemove` | Remove exact nodes and links with scratch preview and one undo |
 | `EditTurboMCPBindFunction` | Connect an existing function through a Create Event node in one undo transaction; replaces the target input and marks the asset modified, with no compile or save |
-| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or associative operators; does not shrink, compile or save |
+| `EditTurboMCPNodePinGrowth` | Edit growth of variadic pins on Make Array, Sequence or operators with an Add Pin button, for example Add and AND; does not shrink, compile or save |
 | `EditTurboMCPVariableFlags` | Edit flags on an existing owned member variable; preserves identity and graph references, without compile or save |
 | `EditTurboMCPWidgetEvent` | Edit a designer widget delegate event; returns pins and an existing/new node ID on edit, without compile or save |
-| `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and undo is not guaranteed across reinstancing |
+| `EditTurboMCPBlueprintReparent` | Edit Blueprint reparenting; execution refreshes nodes and compiles but never saves, and leaves no undo step |
 | `EditTurboMCPDelegateRetarget` | Edit the function selected by an existing Create Event node in place; preserves its identity, object input and consumers, with no compile or save |
 | `EditTurboMCPBindNewEvent` | Create a typed custom event wired to an existing delegate input in one undo transaction |
 | `EditTurboMCPGraphSplitValue` | Copy a shared pure value per connected input in one undo transaction; removes the original and marks the asset modified, without compile, save or automatic tidy |
 | `EditTurboMCPGraphSequence` | Replace an ordered synchronous call chain with Sequence rows in one undo transaction; marks the asset modified but does not compile, save or tidy it |
 | `EditTurboMCPPinDefault` | Set one unconnected K2 input pin default; records an undo transaction and marks the Blueprint dirty; schema callbacks may run and object literals may load assets; does not explicitly compile or save |
 | `EditTurboMCPGraphPatch` | The Edit twin of PreviewTurboMCPGraphPatch |
-| `EditTurboMCPMaterialTidy` | Move material expressions and write comment boxes in an undo transaction; recompiles before and after layout and runs editor callbacks, but does not save; failure cleanup is attempted, not certified restoration |
-| `EditTurboMCPMaterialLabelPromote` | Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes |
-| `EditTurboMCPMaterialBlocks` | Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save, and verifies only expression identities after attempted rollback |
-| `EditTurboMCPMaterialInstanceSet` | Set texture overrides on a Material Instance Constant; loads the instance and textures and runs PostEditChange, which may update rendering resources; no tool-owned undo transaction or save is performed |
+| `EditTurboMCPMaterialTidy` | Move material expressions and write comment boxes in an undo transaction; does not compile or save; a failed edit is undone, and the answer says if the graph is the same as before; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialLabelPromote` | Promote each exact material output and mask read by at least two distinct direct expressions to named reroutes; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialBlocks` | Add labels, rewire inputs and delete redundant usage/reroute nodes in an undo transaction; recompiles materials and runs editor callbacks, does not save; a failed edit is undone, and the answer says if the graph is the same as before; refused for a material with a collapsed graph and while the material is open in an asset editor |
+| `EditTurboMCPMaterialInstanceSet` | Set texture overrides on a Material Instance Constant in one undo step; loads the instance and textures and runs PostEditChange, which may update rendering resources; does not save; refused while the instance is open in an asset editor |
 | `EditTurboMCPDataTableRows` | Set or remove DataTable rows in an undo transaction; removals discard row data and edits may run editor callbacks and mark the package dirty; does not explicitly compile or save |
 | `EditTurboMCPGraphCopy` | Copy selected nodes into a different graph in one undo transaction; preserves the source and does not compile or save |
 | `EditTurboMCPGraphCollapse` | Extract a supported selection into a new function |
-| `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory within an undo transaction in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save |
-| `EditTurboMCPStructFields` | Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data; does not save |
+| `EditTurboMCPStructNew` | Create and compile a user-defined struct in memory in an idle editor outside PIE; marks its package dirty and may run editor callbacks; does not save. The new asset has no undo step |
+| `EditTurboMCPStructFields` | Add, change, reorder or remove struct fields in an undo transaction in an idle editor outside PIE; may check out files, compile structs and trigger dependent editor updates; removal or type changes may lose data, and the answer names the assets that do not keep a stored value after a type change; does not save |
 | `EditTurboMCPVcsCheckout` | Request provider checkout per asset; may contact the server and change source-control or file state, with no automatic rollback of partial success and no asset compile/save request |
 
 ### Replace a supported Blueprint graph
@@ -249,6 +249,25 @@ Generated from plugin declarations. For validation and compatibility limits, see
 4. Call `PreviewTurboMCPGraphReplace` and inspect each listed addition, update and deletion. Submit the same text to `EditTurboMCPGraphReplace` if the preview is correct. If the graph changes, read a fresh edit export and review the changes again.
 
 The initial edit format covers stock K2 call, branch and variable nodes and existing stock function and event terminators. It refuses graph states it cannot represent, such as function locals, unsupported node classes, split or orphaned pins, ambiguous endpoints, execution output fan-out and incomplete links. Edit exports cannot be paginated; a result over the character limit is incomplete. Inspection formats such as `read` and `json` remain available. Use the relevant targeted tool when Replace cannot express the intended change. Replace does not compile or save.
+
+### Append nodes to a graph
+
+`PreviewTurboMCPGraphAppend` and `EditTurboMCPGraphAppend` create nodes, and link them to each other and to existing nodes.
+
+| Rule | Behavior |
+| --- | --- |
+| Existing nodes | A form with a node ID accepts links only. A new value on an existing node is refused; use `EditTurboMCPGraphPatch` for it. |
+| Occupied inputs | An input holds one link. A new link replaces the old one, and the preview and the answer list each replaced link. |
+| Equal types | When a type ID matches more than one other new node, a link by that type ID is refused. Write `; label Name` after the form, then use the label. |
+| Comment boxes | `Placement=local` puts new nodes in the comment box that holds the attachment node. Other boxes stay obstacles. |
+| Pins that change | A link can rebuild the pins of a node, for example an enum on `Index` of a Select node. A link to a pin that no longer exists is refused, and the refusal lists the current pins. |
+
+Append and Patch also share these rules:
+
+- The text has at most 24000 characters.
+- A text default is written as the reader prints it: `InText (text "Hello")`. A quoted literal without the mark is also accepted.
+- A path that does not load is refused on an object or class pin. A soft reference keeps the path, and the answer says that the asset does not exist.
+- A value or a link on a split pin is refused. Use the sub pins.
 
 ### Patch defaults and links of existing nodes
 
@@ -272,9 +291,54 @@ The initial edit format covers stock K2 call, branch and variable nodes and exis
 
 Patch does not compile or save. Compile with `EditTurboMCPCompile`.
 
+### Replace the class of a placed widget
+
+`PreviewTurboMCPWidgetClassReplace` lists each item that the replacement keeps, copies, converts or blocks. `EditTurboMCPWidgetClassReplace` refuses while one item is blocked. An item is blocked when the tool cannot prove that the item stays valid.
+
+| Item | Kept when | Refused when |
+| --- | --- | --- |
+| Named slot content | The new class has a named slot with the same name. | The new class has no such slot. The refusal names the slot and the content. |
+| Animation of the widget | Each track animates a property that has the same name and type on the new class, with a setter where the old class has one. | A track has no matching property, or the tool cannot check the track class. The refusal names the animation and the track. |
+| Animation of the slot of a child | The slot class stays, or the new slot class has the animated property. | The new slot class has no matching property. |
+| Designer binding of the widget | The new class has the same bindable delegate. | The new class has no bindable delegate with the same signature. |
+| Designer binding that reads the widget | The new class inherits the member that the binding reads. | The new class does not inherit the member, or the binding gives the widget itself. |
+| Viewmodel binding or other Blueprint extension | The new class inherits each member that the extension reports. | The new class does not inherit a member, or the extension names the widget without a member. |
+| Member call in a graph | The new class has the same member and signature. | The member has no match, or one call has several targets. |
+| List view, tile view or tree view | The new class is a list view class too. | The new class is not a list view class, for example `DynamicEntryBox`. |
+
+The tool never moves the items, the selection or the entries of a list to a widget with another data model. The refusal names what the replacement would lose and gives these steps:
+
+1. Keep the list, and add the new widget with another name next to it. Use `EditTurboMCPWidgetAdd`.
+2. Make one entry for each item, for example with `BP_CreateEntry` of a `DynamicEntryBox`. Give the item to the entry, and keep the selection in your own code.
+3. Move each blocked reference to the new widget, then compile and test.
+4. Remove the list with `EditTurboMCPWidgetRemove`.
+
+The confirmation token covers each listed item. A change to a slot content, a track or a binding after the preview makes the token stale.
+
+### Separate new compile diagnostics from existing ones
+
+`EditTurboMCPCompile` compares the compiler errors and warnings of each asset with the earlier compile of that asset by the same tool in this editor session.
+
+1. Compile the asset before the edit. This compile is the baseline.
+2. Make the edit.
+3. Compile again. The answer lists the new diagnostics first, each with its node ID.
+
+| Answer | Meaning |
+| --- | --- |
+| `diagnostics since the earlier compile: 1 new, 2 existing, 1 no longer reported` | The counts against the earlier compile. |
+| `new warning: ...`, `new error: ...` | The earlier compile did not report this severity, text and node. A warning that replaces another warning is new, although the count is the same. |
+| `warning: ...`, `error: ...` | The earlier compile reported it too, or there is no earlier compile. |
+| `no earlier compile to compare with` | This is the first compile of the asset in the session, or the earlier one had more than 500 diagnostics. No message has the `new` mark. |
+
+- Each compile becomes the next baseline. A diagnostic that an earlier edit of yours added counts as existing after the second compile.
+- A compile with errors can stop before it reports every warning. The earlier diagnostics that it did not report stay in the baseline.
+- `new` does not name the cause. A change in another asset can also give a new diagnostic.
+- Notes and engine log lines are not compared.
+- No edit is refused without a baseline, and a new diagnostic does not undo an edit.
+
 ### Change DataTable rows in order
 
-`PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`.
+`PreviewTurboMCPDataTableRows` and `EditTurboMCPDataTableRows` apply the operations of one call in the given order. The preview lists the final state of each named row: `added`, `changed`, `unchanged`, `replaced`, `removed` or `absent`. When no row changes, the edit answers `unchanged` and creates no undo step.
 
 | Request for one row | Result |
 | --- | --- |
@@ -284,6 +348,10 @@ Patch does not compile or save. Compile with `EditTurboMCPCompile`.
 | `- R`, then `- R` | Refused: the second removal names a row that is absent at that point. |
 
 The edit applies the final state of each row in one owned transaction, then reads each row back. A table that changed after planning is refused.
+
+A composite table has no rows of its own: the engine copies its rows from its parent tables. The preview and the edit refuse a composite table, and the refusal names the parent table of each requested row. `ReadTurboMCPDataTable` names the parent tables of a composite table and the source table of each shown row. An edit of a parent table updates the loaded composite tables.
+
+The engine keeps the namespace and the key of a localized text such as `NSLOCTEXT("Items", "Sword", "Sword")`. It makes a new key when the namespace has the ID of another package, for example `Items [0123456789ABCDEF]`, or when the key is empty. The answer then has a note. An equal text that the row already has keeps its key, except in an instanced struct. To set your own key, write the namespace without the ID in brackets. The property value tools use the same rule.
 
 ### Reads during a play session
 
@@ -340,13 +408,82 @@ Event dispatchers and delegate variables are out of scope for `EditTurboMCPVaria
 | --- | --- |
 | A play session ends | TurboMCP restores every recorded setting and writes the result to the editor log (category `LogTurboMCP`). |
 | `Command` is `restore` | The preview lists the recorded settings and gives a confirmation. The edit with that confirmation restores them and reports each one. |
+| Something else changed a setting between two TurboMCP changes | That value becomes the original value. The restore returns to it. |
 | A setting changed after TurboMCP set it | TurboMCP does not restore it. The report names the current, the TurboMCP and the original value. |
 
-Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore sets a CVar at console priority, as a manual restore does.
+Unreal gives no read of the Slate event debugger state. TurboMCP assumes that the debugger was stopped before its first start, and it cannot detect a later change by someone else. A setting that TurboMCP changes outside a play session stays until the next play session ends or until a restore request. The restore also gives a CVar the priority that it had before the change, so later project writes work again. A scalability group (`sg.*`) stays at console priority, and the answer says so.
+
+### Play targets
+
+`ReadTurboMCPPlayInputState` with `Target` `list` gives one exact target for each local player of each in-process PIE client. A target ends with its play session.
+
+| Request | One client, one player | One client, split screen | Several clients |
+| --- | --- | --- | --- |
+| Input, menu or state with an exact target | That player | That player | The player of that client |
+| Input or menu with `pie:0` | The player | Refuses. No input is sent. | Refuses. No input is sent. |
+| `ReadTurboMCPPlayInputState` with `pie:0` | The player | Reads player 0, and the `player selection:` line says so | Refuses |
+| `LookTurboMCPCapture` with `Mode` `viewport`, `Target` `pie` | The game layer | The whole game layer. The answer lists each player, its target and its area. | Refuses |
+| `LookTurboMCPCapture` with `Mode` `viewport` and an exact target | The game layer | Only the area of that player | The game layer of that client |
+| `ReadTurboMCPSlateText` with an empty target | All visible windows. Each match names its window and its play world. | The same | The same. The answer lists a client window that it did not search. |
+| `ReadTurboMCPSlateText` with `pie:0` or an exact target | The game viewport | The game viewport, with all players | The game viewport of that client |
+
+A second local player has no input device until a second gamepad connects. The first `hold` or `sequence` for that player maps a virtual device to it, and the answer says so. TurboMCP removes the device when the play session ends. During that time, a gamepad that connects goes to another player.
+
+When the project setting Skip Assigning Gamepad to Player 1 is on, Unreal gives the gamepad of one player to the next player. A gamepad `hold` or `sequence` that would reach the wrong player refuses. A focused menu gets the key first, so input to a menu still works.
+
+### Screen capture window
+
+`LookTurboMCPCapture` with `Mode` `screen` draws one Slate window. The editor does not need the desktop focus. The answer names the window and the rule on its `framed:` and `window selection:` lines.
+
+| State | Window |
+| --- | --- |
+| A Slate window is active | The active window. It can be an editor window or a play window. |
+| No Slate window is active, for example because the editor is in the background | The editor main window. |
+| The editor main window is also hidden or minimized | The front visible window. |
+| No window is visible | None. The call refuses. |
+
+### Access modes
+
+Each TurboMCP tool gives its access mode to Unreal 5.9. The MCP server sends `readOnlyHint=true` for a `Read` tool only. A host can use this hint to run a tool without a question to the user.
+
+| Mode | Tools |
+| --- | --- |
+| `Read` | The `Read`, `Look` and `Preview` tools, except the tools below. A call can load assets, and a load can run project callbacks. |
+| `Write` | The `Edit` tools, except the tools below. Also `ReadTurboMCPBulkExport`, which writes a report file, and `LookTurboMCPCapture` and `LookTurboMCPLayoutDoneCheck`, which can open an asset editor and move its view. |
+| `Execute` | `EditTurboMCPPlayInvoke`, `EditTurboMCPPlayInput`, `EditTurboMCPMenuActivate`, `ReadTurboMCPPlayCheck` and `LookTurboMCPWidgetPreview`. These tools run project code. |
 
 ### Capture files
 
-Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. A limit below 50 can delete the first images of that call before it returns.
+Captures and previews (`LookTurboMCPCapture`, `LookTurboMCPWidgetPreview`, the play viewport capture and the images of `PreviewTurboMCPGraphTidy`) write PNG files to `Saved/TurboMCP/Captures`. Each name ends with an underscore, 32 hexadecimal digits and `.png`. After each write, TurboMCP deletes its oldest files with such a name until the newest 200 remain. Set the number in Editor Preferences > Plugins > TurboMCP > Captures (`MaxCaptureFiles`). 0 means no limit. TurboMCP never deletes other files in the folder or files in its subfolders. One `PreviewTurboMCPGraphTidy` call can write up to 50 images. TurboMCP never deletes an image that the current call wrote, so the folder can hold more files than the limit until the next write.
+
+### Undo of an edit
+
+Each edit tool that changes an existing asset makes one undo step. One Undo in the editor restores the state before the call, and one Redo runs the change again. `EditTurboMCPAssetUndo` accepts these steps for a Blueprint when the step changes only that Blueprint.
+
+| Edit | Undo steps |
+| --- | --- |
+| A change of an existing asset, also when the tool changes many members or nodes | 1 |
+| `EditTurboMCPOverrideAdd` for an event | 1 |
+| `EditTurboMCPOverrideAdd` for a function | 1 |
+| `EditTurboMCPDataAssetCreate` | 1, which removes the new object from memory |
+| Each other tool that creates an asset: Blueprint, function library, duplicate, enum or struct | 0. `EditTurboMCPAssetDelete` can remove the new asset only after a save. Without a save, the asset is lost when the editor closes. |
+| `EditTurboMCPBlueprintReparent` | 0. Reparent the Blueprint again. |
+| `EditTurboMCPAssetDelete`, `EditTurboMCPAssetRevert`, `EditTurboMCPSave`, `EditTurboMCPSaveWithoutThumbnail`, `EditTurboMCPCompile` and `EditTurboMCPVcsCheckout` | 0 |
+
+An edit with 0 undo steps also leaves nothing in the undo of a host, for example the undo queue of the AI Assistant of Unreal 5.9. The undo of the host keeps the new asset, the new parent or the compiled class. This undo queue is a developer option that is off by default. TurboMCP was tested with a simulated host, not with the AI Assistant.
+
+The undo queue of the AI Assistant does not store all parts of an edit, so its undo can be incomplete:
+
+- After an undo of `EditTurboMCPStructFields`, compare the defaults of each struct that contains the edited struct.
+- After an undo of `EditTurboMCPFunctionAdd` or `EditTurboMCPFunctionRename`, check the calls of the function, and compile.
+
+A preview makes no undo step. When a failed edit answers `unchanged: rollback=complete`, the tool restored the state itself and left no undo step.
+
+The undo of `EditTurboMCPStructFields` also restores the values that other structs and data tables store for the struct. It does not restore a value in an instanced struct or a property bag, or in a Blueprint that was compiled after the edit. An undo after a redo does not restore the rows of a data table.
+
+The engine does not convert a struct in an instanced struct cell of a loaded data table. After the edit, do not save such a table. Reload it from disk. The preview of a type change names it.
+
+Unreal stops the editor when a stored String or Text of 1024 or more characters becomes a Name. `PreviewTurboMCPStructFields` and `EditTurboMCPStructFields` refuse such a type change when a loaded asset has a text of more than 896 characters in the field, or a value that they cannot read. The refusal names the asset. They do not read an asset that is not loaded. That asset converts its values when it loads, so look for long texts in it before the edit. They also do not read node pins. The engine keeps the literal of a Make Struct pin and converts it when the Blueprint runs.
 
 ### Node IDs and member names
 
@@ -362,13 +499,15 @@ All TurboMCP tools apply one rule to a node ID. The rule is in `TurboMCPNodeId::
 - A key is a prefix of the node GUID. A key with more digits than the reader printed also matches.
 - A node in a collapsed graph has an ID that names its Blueprint and the collapsed graph.
 - A bare key or a short key that fits two or more nodes is refused. The refusal lists the full ID of each node that fits.
+- When nodes of one graph share one GUID, no ID can select only one of them. The refusal says so. In the Blueprint editor, duplicate one of these nodes and delete the original. The duplicate gets a new GUID.
+- A parameter that accepts only a comment box looks among the comment boxes first. An ordinary node with the same key does not make that key ambiguous. This rule applies to `Box` of the comment tools, `DestinationBox` of the node move tools and the `box:` scope of the reports.
 - `ReadTurboMCPNodeResolve`, `ReadTurboMCPTrace` and `EditTurboMCPTrace` take no graph, so they refuse a bare key.
 
 The variable rename, remove and flags tools ignore the letter case of a member or local variable name, as variable add does. When two declarations differ only in letter case, these tools refuse and name both declarations.
 
 ### Find a tool without the full toolset schema
 
-The engine meta-tool `describe_toolset` (`describe_toolsets` on Unreal 5.9) returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
+The engine meta-tool `describe_toolsets` returns the schemas of a whole toolset. For the Edit toolset, that answer is about 130000 characters, and some clients refuse to show it. Use `ReadTurboMCPToolHelp` instead:
 
 | ToolName | Result |
 | --- | --- |
@@ -388,7 +527,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 
 | Tool | Required | Optional |
 | --- | --- | --- |
-| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth` |
+| `ReadTurboMCPSlateText` | `text` | `includeHidden`, `matchLimit`, `maxDepth`, `target` |
 | `ReadTurboMCPPlayFunction` | `worldPath`, `objectPath`, `functionName` | - |
 | `ReadTurboMCPEditorLog` | - | `category`, `contains`, `since`, `cursor`, `limit` |
 | `ReadTurboMCPDataAssetProperty` | `asset`, `property` | `mode`, `source`, `offset`, `pageSize` |
@@ -548,7 +687,7 @@ Unreal 5.9.0 refuses a call that omits a required parameter. It also refuses a c
 | `EditTurboMCPOverrideAdd` | `asset`, `functionOrEvent` | - |
 | `EditTurboMCPOverrideRemove` | `asset`, `functionOrEvent` | - |
 | `EditTurboMCPFunctionAdd` | `asset`, `name` | `inputs`, `outputs` |
-| `EditTurboMCPFunctionRemove` | `asset`, `name` | - |
+| `EditTurboMCPFunctionRemove` | `asset`, `name` | `acceptCallers` |
 | `EditTurboMCPWidgetRetarget` | `asset` | - |
 | `EditTurboMCPWidgetBindAdd` | `asset`, `widget`, `property` | `function` |
 | `EditTurboMCPComment` | `asset`, `graphName`, `action`, `nodes`, `box` | `text`, `color`, `size` |

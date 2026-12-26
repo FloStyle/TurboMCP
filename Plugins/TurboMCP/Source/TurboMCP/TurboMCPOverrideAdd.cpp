@@ -12,13 +12,21 @@
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
 #include "K2Node_Event.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPDescribe.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTransactionGuard.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "ScopedTransaction.h"
+#include "Editor.h"
 
 namespace
 {
@@ -95,6 +103,14 @@ bool FTurboMCPOverrideAdd::Plan(const FString& InAsset, const FString& InFunctio
 	{
 		OutError = FString::Printf(
 			TEXT("%s is not a Blueprint, so it cannot override anything."),
+			*Resolved.ObjectPath);
+		return false;
+	}
+	// The engine lists the parent functions of a macro library too, and stops the editor when one gets a graph.
+	if (!FBlueprintEditorUtils::DoesSupportOverridingFunctions(Blueprint))
+	{
+		OutError = FString::Printf(
+			TEXT("%s is a macro library, a function library or an interface, which does not support overrides. Add the override to a Blueprint class."),
 			*Resolved.ObjectPath);
 		return false;
 	}
@@ -200,12 +216,21 @@ bool FTurboMCPOverrideAdd::Plan(const FString& InAsset, const FString& InFunctio
 	{
 		OutPlan.AlreadyImplementedIn = Existing->GetName();
 	}
+	// The engine renames nothing for an event, because an event is a node and not a graph.
+	else if (!OutPlan.bIsEvent)
+	{
+		OutPlan.ChildRefusal = FTurboMCPChildNames::ChangeRefusal(*Blueprint, {OutPlan.ResolvedName}, FTurboMCPChildNames::ECause::Override);
+	}
 
 	return true;
 }
 
 FString FTurboMCPOverrideAdd::RenderPreview(const FPlan& InPlan)
 {
+	if (!InPlan.ChildRefusal.IsEmpty())
+	{
+		return InPlan.ChildRefusal;
+	}
 	FString Out = FString::Printf(TEXT("preview: override %s in %s"),
 		*InPlan.ResolvedName.ToString(), *InPlan.Asset);
 	Out += FString::Printf(TEXT("\nkind: %s"), InPlan.bIsEvent ? TEXT("event") : TEXT("function"));
@@ -225,12 +250,14 @@ FString FTurboMCPOverrideAdd::RenderPreview(const FPlan& InPlan)
 	}
 
 	Out += TEXT("\n; Preview loads and inspects the Blueprint; it does not create the override, compile or save.");
-	Out += TEXT("\n; Edit may regenerate the skeleton and run editor callbacks; it uses engine-managed undo and does not perform a full compile or save.");
+	Out += TEXT("\n; Edit may regenerate the skeleton and run editor callbacks; it does not perform a full compile or save. One editor undo removes the override.");
 	return Out;
 }
 
 FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 {
+	if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: override creation requires an idle editor outside PIE and active transactions"));
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
 	if (!ResolveError.IsEmpty())
@@ -248,12 +275,20 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 	// Recheck after planning before asking the editor to create an override.
 	if (UEdGraph* Existing = FindExistingGraph(Blueprint, InPlan.ResolvedName))
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
 			TEXT("unchanged: %s is already overridden in '%s', so nothing was created. ")
 			TEXT("Inspect the existing implementation before deciding what to edit."),
-			*InPlan.ResolvedName.ToString(), *Existing->GetName());
+			*InPlan.ResolvedName.ToString(), *Existing->GetName()));
+	}
+	if (!InPlan.ChildRefusal.IsEmpty())
+	{
+		return InPlan.ChildRefusal;
 	}
 
+	const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+	// The engine opens its own transaction, which has no TurboMCP context. The outer one makes one step that AssetUndo accepts.
+	const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "AddOverride", "TurboMCP add override"), nullptr);
+	Blueprint->Modify();
 	FString Created;
 	FString Kind;
 
@@ -265,9 +300,8 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 
 		if (Node == nullptr)
 		{
-			return FString::Printf(
-				TEXT("error: the editor returned no event node for '%s'. Asset state was not verified or rolled back; inspect it with ReadTurboMCPOverrides before retrying."),
-				*InPlan.ResolvedName.ToString());
+			return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("the editor returned no event node for '%s'."),
+				*InPlan.ResolvedName.ToString()), FTurboMCPRollback::EndAndUndo());
 		}
 
 		Kind = TEXT("event");
@@ -281,14 +315,17 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 
 		if (Graph == nullptr)
 		{
-			return FString::Printf(
-				TEXT("error: the editor returned no function graph for '%s'. Asset state was not verified or rolled back; inspect it with ReadTurboMCPOverrides before retrying."),
-				*InPlan.ResolvedName.ToString());
+			return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("the editor returned no function graph for '%s'."),
+				*InPlan.ResolvedName.ToString()), FTurboMCPRollback::EndAndUndo());
 		}
 
 		Kind = TEXT("function");
 		Created = FString::Printf(TEXT("graph '%s'"), *Graph->GetName());
 	}
+
+	FString Failure;
+	if (FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+		return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 
 	// Verify registration through the editor list independently of the creation return value.
 	bool bNowImplemented = false;
@@ -321,7 +358,11 @@ FString FTurboMCPOverrideAdd::Apply(const FPlan& InPlan)
 	}
 
 	Out += TEXT("\nThe override has no user-authored body. Connect the intended behavior, inspect parent-call requirements, and tidy the affected nodes before compiling. Creation does not prove runtime behavior.");
-	Out += TEXT("\n; The change is in memory and is not saved. Review it, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
+	Out += TEXT("\n; The change is in memory and is not saved. One editor undo removes the override. Review it, then use EditTurboMCPCompile and EditTurboMCPSave as needed.");
+	if (!InPlan.bIsEvent)
+	{
+		Out += FTurboMCPChildNames::Limit();
+	}
 
 	return Out;
 }

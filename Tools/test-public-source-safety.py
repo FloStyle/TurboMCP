@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 
@@ -173,12 +174,18 @@ class ExportSafety(unittest.TestCase):
         data = b'Synthetic acceptance output'
         (self.scratch / 'test.log').write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
+        with zipfile.ZipFile(self.scratch / 'package.zip', 'w') as package:
+            package.writestr('TurboMCP/TurboMCP.uplugin', '{}')
+        package_digest = hashlib.sha256((self.scratch / 'package.zip').read_bytes()).hexdigest()
+        (self.scratch / 'package.zip.json').write_text(json.dumps({
+            'archive': 'package.zip', 'archive_sha256': package_digest, 'source_commit': head,
+            'engine_commit': engine}), encoding='utf8')
         evidence = self.scratch / 'evidence.json'
         evidence.write_text(json.dumps({
             'schema': 1, 'source_commit': head, 'engine_commit': engine,
             'cases': [{'id': 'TEST', 'status': 'passed', 'exit_code': 0, 'command': 'fixture',
                        'log': 'test.log', 'log_sha256': digest}],
-            'artifact': {'path': 'test.log', 'sha256': digest},
+            'artifact': {'path': 'package.zip', 'sha256': package_digest},
         }), encoding='utf8')
         approved = self.scratch / 'approved-synthetic-release'
         with patch.object(sys, 'argv', ['export-public.py', '--output', str(approved),

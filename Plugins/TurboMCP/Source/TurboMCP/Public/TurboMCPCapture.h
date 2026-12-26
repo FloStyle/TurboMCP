@@ -46,14 +46,9 @@ class UEdGraphNode;
  * in its own result is a selector a caller cannot verify.
  *
  * `screen` is the whole editor window, and it REFUSES when the process does not
- * render instead of writing a black image. The engine line that decides it is
- * `RHIGlobals.h:894` (`GUsingNullRHI`), which is what `LaunchEngineLoop.cpp:3343`
- * tests before it installs the Slate NULL renderer at `:3345-3347`. THE PLUGIN CANNOT
- * READ THAT SYMBOL: the `RHI` module is not in `TurboMCP.Build.cs` and the link fails
- * with `unresolved external symbol GRHIGlobals`, so the decision is taken from the
- * `-nullrhi` command line flag (`App.h:405` parses it) and `FApp::IsRendering()`
- * (`App.h:406`). The output says which signal was used rather than implying the
- * engine's own flag was read.
+ * render instead of writing a black image. The signals are `GUsingNullRHI`, which the
+ * engine reads to install the Slate null renderer, and `FApp::CanEverRender()`. The
+ * output says which signal was used.
  */
 namespace TurboMCPCaptureSelector
 {
@@ -141,7 +136,10 @@ namespace TurboMCPCaptureSelector
 		FString& OutWhy);
 
 	/**
-	 * Renders the whole editor window and writes it as a PNG, for `mode screen`.
+	 * Renders one whole Slate window and writes it as a PNG, for `mode screen`.
+	 *
+	 * The window is the active one. When no Slate window is active, it is the editor main
+	 * window, then the front visible window. The result text names the rule that chose it.
 	 *
 	 * @param InOutDescription  The result text, appended to. Carries the window
 	 *                          size, the image size and what was framed, so a
@@ -169,29 +167,9 @@ namespace TurboMCPCaptureSelector
 	void DescribeScreenAvailability(FString& InOutDescription);
 
 	/**
-	 * AN INTERNAL PROBE, NOT PART OF THE `L-CAPTURE` CONTRACT, AND IT IS THE ONE THING
-	 * IN THIS FILE THAT CHANGES THE EDITOR.
+	 * Selects the named nodes, reads the selection back, then restores the original selection.
 	 *
-	 * `selection` cannot be tested without a selection, and `P3` says a Look must not
-	 * create one: "not the editor selection that the user can see"
-	 * (`02_PRINCIPLES.md:29-33`). This probe exists so the positive branch can be
-	 * measured AT ALL, and it is written so that the invariant `P3` protects still holds
-	 * when it returns:
-	 *
-	 *   1. it reads the selection that is ALREADY there and reports it, so a caller can
-	 *      see what it changed from;
-	 *   2. it selects the named nodes through the engine's own
-	 *      `SGraphEditor::SetNodeSelection` (`GraphEditor.h:418-424`);
-	 *   3. it reads back what the engine now holds, so the caller is not told what was
-	 *      asked for but what happened;
-	 *   4. IT CLEARS THE SELECTION AND ASSERTS THAT IT IS EMPTY, so no user visible
-	 *      selection is left behind, and the report says so;
-	 *   5. it is reachable ONLY as an undocumented mode on the tool that already
-	 *      exists, and it is NOT an `AICallable` tool of its own.
-	 *
-	 * A mode that changes the editor is exactly as much of a contract deviation as
-	 * `debug-window`, which returns the whole window while the exported contract says it
-	 * frames the graph. It is named here rather than hidden.
+	 * Mode `select-nodes` calls this, so that a test can measure the `selection` mode. No tool offers it by itself.
 	 *
 	 * @param InPanel   The live graph panel. Null is a refusal, not an empty answer.
 	 * @param InGraph   The graph, for resolving keys.
@@ -211,8 +189,8 @@ namespace TurboMCPCaptureSelector
 	/**
 	 * The measured rendering state of this process, in one block.
 	 *
-	 * `GUsingNullRHI` (`RHIGlobals.h:894`) and `FSlateApplication::IsInitialized()`
-	 * are the two facts that decide whether any PNG path in this plugin can run, and
+	 * `GUsingNullRHI`, `FApp::CanEverRender()` and `FSlateApplication::IsInitialized()`
+	 * are the three facts that decide whether any PNG path in this plugin can run, and
 	 * they are printed as facts rather than as a true or a false alone.
 	 *
 	 * @param InOutDescription  The report, appended to.

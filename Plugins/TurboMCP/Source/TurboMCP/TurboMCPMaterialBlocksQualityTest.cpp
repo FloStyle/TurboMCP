@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "TurboMCPMaterialBlocks.h"
 #include "TurboMCPMaterial.h"
+#include "TurboMCPTestAssets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -31,8 +31,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMaterialBlocksQualityTest,
     "TurboMCP.Material.BlocksQuality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMaterialBlocksQualityTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/BlocksQuality_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UMaterial* Material = NewObject<UMaterial>(Package, TEXT("M_Blocks"), RF_Public | RF_Standalone | RF_Transactional);
     auto* Value = NewObject<UMaterialExpressionVectorParameter>(Material, NAME_None, RF_Transactional);
     Value->MaterialExpressionGuid = FGuid::NewGuid();

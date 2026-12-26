@@ -9,49 +9,60 @@
 
 #include "CoreMinimal.h"
 
+class FProperty;
+
+/** What a rollback did with the transaction that a failed edit owns. */
+enum class ETurboMCPUndo : uint8
+{
+	/** The editor undo ran on the owned record. The caller must still compare the objects. */
+	Undone,
+	/** The engine dropped the owned record, because the transaction recorded no change. */
+	NothingToUndo,
+	/** The call runs in the undo capture of the host, where no owned undo can run. */
+	LeftToHost,
+	/** No undo ran, or the editor refused it. Changes can remain. */
+	Failed
+};
+
 /**
- * THE REVERT, WHICH `FScopedTransaction::Cancel()` IS NOT.
+ * The rollback of a failed edit.
  *
- * *** `Cancel()` DOES NOT UNDO ANYTHING. *** It reaches `UTransBuffer::Cancel` (`EditorTransaction.cpp:1411`),
- * which broadcasts `TransactionCanceled`, calls `GUndo->EndOperation()`, sets `GUndo = nullptr`, and POPS the
- * transaction off the undo buffer. IT NEVER CALLS `Apply()` AND IT TOUCHES NO OBJECT. The header says it in one
- * line (`Transactor.h:538`): "Cancels the current transaction, NO LONGER CAPTURE ACTIONS TO BE PLACED IN THE
- * UNDO BUFFER." So a writer that cancels and reports "ROLLED BACK" has reverted nothing, and the asset keeps
- * whatever the failing pass did.
- *
- * WHAT ACTUALLY REVERTS IS `UEditorEngine::UndoTransaction` (`EditorEngine.h:1068`), which runs
- * `UTransBuffer::Undo` and applies the transaction's inverse - AND THE ORDER IS THE WHOLE POINT:
- *
- *     `UTransBuffer::Undo` reads the UNDO BUFFER (`EditorTransaction.cpp:1638`), and the ACTIVE transaction is
- *     not on it yet. `EndTransaction` is what pushes it. So UNDOING FIRST REVERTS THE PREVIOUS TRANSACTION -
- *     SOMEBODY ELSE'S WORK - and `Cancel()` cannot be used to fix that up afterwards, because it POPS the
- *     record rather than applying it.
- *
- * `bCanRedo == false` then REMOVES the record, so a failed edit cannot be redone either.
- *
- * THIS IS ONE FUNCTION BECAUSE THE TWO CALLS ARE WORTHLESS APART AND THE ORDER BETWEEN THEM IS THE WHOLE
- * CORRECTNESS ARGUMENT. `TurboMCPMaterialBlocks.cpp` proves it with a read-back that names the expression set
- * the plan read; the writers that adopt it next have their suites and nothing finer yet.
+ * `FScopedTransaction::Cancel()` is not a rollback. It removes the record and leaves each object changed.
+ * `UEditorEngine::UndoTransaction` restores the objects, but it reads the undo buffer, and an open
+ * transaction is not complete there. So the owned transaction ends first, and the undo runs only when the
+ * latest record is the owned one. Any other order undoes the previous work of the user.
  */
 struct FTurboMCPRollback
 {
 	/**
-	 * Ends and undoes a single active transaction only if its identity survives finalization.
-	 * Refuses nested, missing and discarded transactions rather than undoing unrelated work.
+	 * Undoes the owned transaction after its end, and removes its record, so no redo is possible.
 	 *
-	 * SAFE WHILE A `FScopedTransaction` IS STILL IN SCOPE. `FScopedTransaction::IsOutstanding()` is
-	 * `Index >= 0` (`ScopedTransaction.cpp:54-57`) and `EndTransaction` does not change it, so the scope's
-	 * destructor calls `EndTransaction()` again - which is a NO-OP, because `UTransBuffer::End` is guarded by
-	 * `if (ActiveCount >= 1)` (`EditorTransaction.cpp:1308`).
+	 * `UTransBuffer::End` drops a record without an effective change. A record that is not in the buffer
+	 * thus means `NothingToUndo`, not a failure. An object that changed without `Modify` has no record, so
+	 * a caller with a snapshot must compare it in that case too.
 	 *
-	 * RETURNS WHETHER THE REVERT HAPPENED, AND A REVERT THAT CANNOT HAPPEN IS SAID OUT LOUD. In a commandlet
-	 * there is no `GEditor`, so there is no undo buffer and nothing can be reverted; that is logged as an error
-	 * rather than swallowed, because a caller whose message says "ROLLED BACK" would otherwise be claiming
-	 * something no one performed.
-	 *
-	 * Inside a host undo capture (Unreal 5.9) it returns false and changes nothing: the capture keeps a
-	 * transaction open, so no undo can run. It calls `TurboMCPTransactionGuard::NoteHostUndo`, and the
-	 * answer then tells the caller to use the undo of the host.
+	 * In a host undo capture the result is `LeftToHost`, and the call notes the host undo for the answer.
 	 */
+	static ETurboMCPUndo UndoEndedTransaction(const FGuid& OwnedId);
+
+	/**
+	 * Ends the single open transaction, then does `UndoEndedTransaction` for it. Refuses a missing or a
+	 * nested transaction with `Failed`.
+	 *
+	 * A `FScopedTransaction` can stay in scope: its destructor ends the transaction again, and
+	 * `UTransBuffer::End` does nothing without an open transaction.
+	 */
+	static ETurboMCPUndo EndAndUndo();
+
+	/** `EndAndUndo` for a caller that needs one answer: true when no recorded change remains. */
 	static bool EndAndUndoActiveTransaction();
+
+	/**
+	 * True when the undo of the editor can revert a change from A to B, two values of Property. An undo record
+	 * compares names without letter case, so the engine drops a record where only the case of a name differs.
+	 */
+	static bool CanRevert(const FProperty& Property, const void* A, const void* B);
+
+	/** One sentence for the answer of the tool. It does not claim a verified restoration. */
+	static const TCHAR* Describe(ETurboMCPUndo Result);
 };

@@ -13,8 +13,10 @@ parsed fixture log, or a fixture directory.
 import importlib.util
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -185,11 +187,57 @@ def case_toolchains(failures):
 
 def case_missing_toolset(failures):
     with tempfile.TemporaryDirectory() as temp:
-        if matrix.find_msvc_144([pathlib.Path(temp)]) is not None:
+        if matrix.find_msvc([pathlib.Path(temp)], '14.44') is not None:
             failures.append('a missing 14.44 toolset was reported as installed')
     status = matrix.leg_status(errors=0, warnings=0, skipped_reason='14.44 toolset missing')
     if status != 'failed':
         failures.append('a missing toolset must fail the leg, got %r' % status)
+
+
+def case_leg_a_compiles_an_up_to_date_target(failures):
+    """An up-to-date build has no diagnostic, so leg A must compile each file itself."""
+    with tempfile.TemporaryDirectory() as temp:
+        base = pathlib.Path(temp)
+        cl = base / 'MSVC/14.50.35717/bin/Hostx64/x64/cl.exe'
+        cl.parent.mkdir(parents=True)
+        cl.write_bytes(b'')
+        run = base / 'run'
+        run.mkdir()
+        (run / 'report.json').write_text('{}', encoding='utf-8')
+        (run / '01.log').write_text('Target is up to date\nResult: Succeeded\n', encoding='utf-8')
+        state = {}
+
+        def fake_run(command, stdout=None, **unused):
+            text = 'Microsoft (R) C/C++ Optimizing Compiler Version 19.50.35739 for x64'
+            code = 0
+            if 'Tools/execute-tests.py' in command:
+                stdout.write('RESULT: PASSED; evidence: %s\n' % (run / 'report.json'))
+            elif 'Tools/compile-with-msvc.py' in command:
+                logs = pathlib.Path(command[command.index('--scratch') + 1]) / 'logs'
+                logs.mkdir(parents=True)
+                (logs / 'TurboMCPThing.log').write_text(state['log'], encoding='utf-8')
+                state['toolset'] = command[command.index('--msvc') + 1]
+                code = 1 if state['log'] else 0
+            return subprocess.CompletedProcess(command, code, text, '')
+
+        for number, log in enumerate(('', MSVC_ABSOLUTE_LOG)):
+            state.clear()
+            state['log'] = log
+            out = base / ('out-%d' % number)
+            out.mkdir()
+            with patch.object(matrix.subprocess, 'run', side_effect=fake_run), \
+                    patch.object(matrix, 'msvc_roots', return_value=[base / 'MSVC']):
+                leg = matrix.leg_a(base, out)
+            if not state.get('toolset', '').endswith('14.50.35717'):
+                failures.append('leg A did not compile the up-to-date target')
+            expected = ('failed', 1) if log else ('passed', 0)
+            if (leg['status'], leg['warnings']) != expected or leg['version'] != '14.50.35739':
+                failures.append('leg A of an up-to-date target gave %r' % leg)
+        with patch.object(matrix.subprocess, 'run', side_effect=fake_run), \
+                patch.object(matrix, 'msvc_roots', return_value=[]):
+            leg = matrix.leg_a(base, out)
+        if leg['status'] != 'failed' or leg['reason'] != '14.50 toolset missing':
+            failures.append('leg A without a 14.50 toolset gave %r' % leg)
 
 
 def case_exit_codes(failures):
@@ -248,6 +296,7 @@ def main():
     case_report(failures)
     case_toolchains(failures)
     case_missing_toolset(failures)
+    case_leg_a_compiles_an_up_to_date_target(failures)
     case_exit_codes(failures)
     case_compiler_version(failures)
     case_clang_conversion(failures)

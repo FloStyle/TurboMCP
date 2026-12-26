@@ -14,7 +14,6 @@ WHAT COUNTS AS A GUARD
         `if (!X)`                           the negated form
         `if (T Y = Cast<T>(X))`             the cast form, checked where the cast lands
         `if (T* Y = Find...(...))`          the same-statement form
-    A `!= nullptr` alone is NOT a guard: it says the pointer is good on one path and says nothing about the other.
 
 EXIT
     0 when every site is guarded, 1 when any is not, with each printed as file:line.

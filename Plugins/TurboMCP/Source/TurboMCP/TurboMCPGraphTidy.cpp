@@ -7,6 +7,7 @@
 
 #include "TurboMCPGraphTidy.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPCaptureFiles.h"
 #include "Misc/Paths.h"
@@ -39,6 +40,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageUtils.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 #include "SGraphPanel.h"
 #include "SGraphNode.h"
@@ -58,17 +60,6 @@ namespace
 {
     // Only known stock control inputs are feedback. A user pin called Reset or
     // an arbitrary execution/data cycle must not silently become a layout hint.
-    bool IsControlFeedbackInput(const UEdGraphPin* Pin)
-    {
-        if (!Pin || Pin->Direction != EGPD_Input || Pin->PinType.PinCategory != TEXT("exec")) return false;
-        const UK2Node_MacroInstance* Macro = Cast<UK2Node_MacroInstance>(Pin->GetOwningNode());
-        const UEdGraph* Definition = Macro ? Macro->GetMacroGraph() : nullptr;
-        if (!Definition || Definition->GetOutermost()->GetName() != TEXT("/Engine/EditorBlueprintResources/StandardMacros")) return false;
-        const FString Name = Definition->GetName();
-        return (Pin->PinName == TEXT("Break") && (Name == TEXT("ForLoopWithBreak") || Name == TEXT("ForEachLoopWithBreak")))
-            || (Pin->PinName == TEXT("Reset") && Name == TEXT("DoOnce"));
-    }
-
     constexpr double GetterClearance = 16.0; // Local readers need space, not a whole execution lane.
 
     // Keep value readers below the incoming exec wire, not below the consumer body.
@@ -84,6 +75,43 @@ namespace
                 return PlannedY + FTurboMCPGraphTidy::AlignmentPinPosition(Pin).Y - Node->NodePosY + 8.0;
         return PlannedY;
     }
+    // Sample the native graph spline. Unreal draws this curve, not the chord of the compact score.
+    TArray<TPair<FVector2D,FVector2D>,TInlineAllocator<16>> TidySplineSegments(const FVector2D& P, const FVector2D& Q)
+    {
+        TArray<TPair<FVector2D,FVector2D>,TInlineAllocator<16>> Segments;
+        const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(P,Q));
+        FVector2D Previous=P;
+        for (int32 Step=1;Step<=16;++Step)
+        {
+            const double T=Step/16.0,T2=T*T,T3=T2*T;
+            const FVector2D Next=P*(2*T3-3*T2+1)+Tangent*(T3-2*T2+T)+Q*(-2*T3+3*T2)+Tangent*(T3-T2);
+            Segments.Emplace(Previous,Next); Previous=Next;
+        }
+        return Segments;
+    }
+
+    bool TidySegmentEntersRect(const FVector2D& A, const FVector2D& B, double L, double T, double R, double Bottom)
+    {
+        double Enter=0,Leave=1;
+        auto Clip=[&](double Start,double Delta,double Min,double Max)
+        {
+            if(FMath::Abs(Delta)<0.000001) return Start>Min && Start<Max;
+            double T0=(Min-Start)/Delta,T1=(Max-Start)/Delta;
+            if(T0>T1) Swap(T0,T1);
+            Enter=FMath::Max(Enter,T0); Leave=FMath::Min(Leave,T1); return Enter<Leave;
+        };
+        return Clip(A.X,B.X-A.X,L,R) && Clip(A.Y,B.Y-A.Y,T,Bottom);
+    }
+
+    // Shared endpoints and collinear runs are not crossings.
+    bool TidySegmentsCross(const FVector2D& P, const FVector2D& Q, const FVector2D& R, const FVector2D& S)
+    {
+        auto Cross=[](const FVector2D& U,const FVector2D& V){return U.X*V.Y-U.Y*V.X;};
+        const double C0=Cross(Q-P,R-P),C1=Cross(Q-P,S-P),C2=Cross(S-R,P-R),C3=Cross(S-R,Q-R);
+        return ((C0>0.001 && C1<-0.001)||(C0<-0.001 && C1>0.001))
+            && ((C2>0.001 && C3<-0.001)||(C2<-0.001 && C3>0.001));
+    }
+
     struct FStructuralQuality
     {
         int32 Overlaps=0;
@@ -240,9 +268,7 @@ namespace
                 for (const auto& Box : Plan.Boxes)
                 {
                     if (Mode == 0 && Box.bGenerated) continue;
-                    auto Contains = [&](const FTurboMCPGraphTidy::FNode& Node)
-                    { return Box.MemberKeys.Contains(Node.Key) || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())); };
-                    if (Contains(bCopiedSource?Target:Source) || Contains(Target)) continue;
+                    if (Box.HasMember(bCopiedSource?Target:Source) || Box.HasMember(Target)) continue;
                     const double X = Mode == 0 ? Box.X : Box.PlannedX, Y = Mode == 0 ? Box.Y : Box.PlannedY;
                     const double Width = Mode == 0 ? Box.Width : Box.PlannedWidth, Height = Mode == 0 ? Box.Height : Box.PlannedHeight;
                     // Slab clipping counts a passage through the interior, including
@@ -301,10 +327,9 @@ namespace
             {
                 const auto& Wire=Plan.Wires[WireIndex];
                 if (!Plan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !Plan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
-                auto Contains=[&](const auto& N){return Box.MemberKeys.Contains(N.Key)||(N.Node && Box.MemberKeys.Contains(N.Node->GetName()));};
                 bool Copied=false;
                 if (Mode!=0) for (const auto& Copy:Copies) if (Copy.OriginalValuePin==Wire.OutputPin && Copy.ConsumerPin==Wire.InputPin && (Mode!=2 || Copy.Copy)) { Copied=true; break; }
-                if (Contains(Plan.Nodes[Copied?Wire.TargetNodeIndex:Wire.SourceNodeIndex]) || Contains(Plan.Nodes[Wire.TargetNodeIndex])) Owned.Add(FString::FromInt(WireIndex));
+                if (Box.HasMember(Plan.Nodes[Copied?Wire.TargetNodeIndex:Wire.SourceNodeIndex]) || Box.HasMember(Plan.Nodes[Wire.TargetNodeIndex])) Owned.Add(FString::FromInt(WireIndex));
             }
             Text+=FString::Printf(TEXT("score box side=%s index=%d x=%.6f y=%.6f w=%.6f h=%.6f owned=%s\n"),Side,I,X,Y,W,H,*FString::Join(Owned,TEXT(",")));
         }
@@ -506,24 +531,30 @@ namespace
                         PendingValues.Add(Producer);
                     }
                 }
-                double BodyBottom = Position(Plan.Nodes[Controller]).Y + Plan.Nodes[Controller].Height;
-                for (int32 Member : Body)
-                    BodyBottom = FMath::Max(BodyBottom, Position(Plan.Nodes[Member]).Y + Plan.Nodes[Member].Height);
-                // Generated local readers have their own outlines and are not in
-                // Plan.Nodes. Include only copies actually present in this mode.
-                if (Mode != 0)
-                    for (const auto& Copy : Copies)
-                    {
-                        if ((Mode == 2 && !Copy.Copy) || !Copy.ConsumerPin) continue;
-                        for (int32 Member : Body)
-                            if (Plan.Nodes[Member].Node == Copy.ConsumerPin->GetOwningNode())
-                            {
-                                BodyBottom = FMath::Max(BodyBottom, CopyPosition(Copy).Y + Copy.Height);
-                                break;
-                            }
-                    }
+                // A continuation goes below the body nodes of its own columns. Other columns do not hold it down.
                 for (int32 Completed : CompletedStarts)
+                {
+                    const double Left = Position(Plan.Nodes[Completed]).X, Right = Left + Plan.Nodes[Completed].Width;
+                    double BodyBottom = Position(Plan.Nodes[Controller]).Y + Plan.Nodes[Controller].Height;
+                    for (int32 Member : Body)
+                        if (Position(Plan.Nodes[Member]).X < Right && Position(Plan.Nodes[Member]).X + Plan.Nodes[Member].Width > Left)
+                            BodyBottom = FMath::Max(BodyBottom, Position(Plan.Nodes[Member]).Y + Plan.Nodes[Member].Height);
+                    // Generated local readers have their own outlines and are not in
+                    // Plan.Nodes. Include only copies actually present in this mode.
+                    if (Mode != 0)
+                        for (const auto& Copy : Copies)
+                        {
+                            if ((Mode == 2 && !Copy.Copy) || !Copy.ConsumerPin
+                                || CopyPosition(Copy).X >= Right || CopyPosition(Copy).X + Copy.Width <= Left) continue;
+                            for (int32 Member : Body)
+                                if (Plan.Nodes[Member].Node == Copy.ConsumerPin->GetOwningNode())
+                                {
+                                    BodyBottom = FMath::Max(BodyBottom, CopyPosition(Copy).Y + Copy.Height);
+                                    break;
+                                }
+                        }
                     if (Position(Plan.Nodes[Completed]).Y <= BodyBottom) ++Q.CompletedAboveBody;
+                }
             }
         }
         // Distinct fan-out paths need separate bands. A shared immediate target
@@ -1068,6 +1099,22 @@ FVector2D FTurboMCPGraphTidy::AlignmentNodeSize(const UEdGraphNode* Node)
         if(const FVector2D* Size=CachedAlignmentNodeSizes.Find(Node)) return *Size;
     return Node?FVector2D(Node->NodeWidth,Node->NodeHeight):FVector2D::ZeroVector;
 }
+bool FTurboMCPGraphTidy::FBox::HasMember(const FNode& InNode) const
+{
+	return MemberKeys.Contains(InNode.Key) || (InNode.Node != nullptr && MemberKeys.Contains(InNode.Node->GetName()));
+}
+
+bool FTurboMCPGraphTidy::IsControlFeedbackInput(const UEdGraphPin* Pin)
+{
+    if (!Pin || Pin->Direction != EGPD_Input || Pin->PinType.PinCategory != TEXT("exec")) return false;
+    const UK2Node_MacroInstance* Macro = Cast<UK2Node_MacroInstance>(Pin->GetOwningNode());
+    const UEdGraph* Definition = Macro ? Macro->GetMacroGraph() : nullptr;
+    if (!Definition || Definition->GetOutermost()->GetName() != TEXT("/Engine/EditorBlueprintResources/StandardMacros")) return false;
+    const FString Name = Definition->GetName();
+    return (Pin->PinName == TEXT("Break") && (Name == TEXT("ForLoopWithBreak") || Name == TEXT("ForEachLoopWithBreak")))
+        || (Pin->PinName == TEXT("Reset") && Name == TEXT("DoOnce"));
+}
+
 FVector2D FTurboMCPGraphTidy::AlignmentPinPosition(const UEdGraphPin* Pin)
 {
     const UEdGraphNode* Node=Pin?Pin->GetOwningNodeUnchecked():nullptr;
@@ -1078,6 +1125,32 @@ FVector2D FTurboMCPGraphTidy::AlignmentPinPosition(const UEdGraphPin* Pin)
 
 bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName, bool bInForce,
 	bool bInMergeGetters, const TArray<FString>& InNodeIds, FPlan& OutPlan, FString& OutError, const FString& MainPath, double InHorizontalGap, double InVerticalGap, double InLanePitch, const FString& WrapAfter, const FString& LayoutMode, const FString& RouteWires, double ChannelWidth, bool bCreateBoxes)
+{
+    auto Layout=[&](FPlan& Result, FString& Error, bool bAllowColumns)
+    {
+        return PlanLayout(InAsset,InGraphName,bInForce,bInMergeGetters,InNodeIds,Result,Error,MainPath,InHorizontalGap,InVerticalGap,
+            InLanePitch,WrapAfter,LayoutMode,RouteWires,ChannelWidth,bCreateBoxes,bAllowColumns);
+    };
+    const bool bPlanned=Layout(OutPlan,OutError,true);
+    const bool bUsable=bPlanned && (OutPlan.bWouldApply || OutPlan.bAlreadyTidy);
+    if (!OutPlan.bPackedColumns || (bUsable && !bCreateBoxes)) return bPlanned;
+    // A graph that tidy can place in stacked rows must not fail because the packed columns do not fit.
+    FPlan Stacked; FString StackedError;
+    if (!Layout(Stacked,StackedError,false) || !(Stacked.bWouldApply || Stacked.bAlreadyTidy)) return bPlanned;
+    if (bUsable && !Stacked.bAlreadyTidy)
+    {
+        // Generated boxes move right after the rows are packed, so a wire can cross a box that a stacked row avoids.
+        const FStructuralQuality Columns=StructuralQuality(OutPlan,1), Rows=StructuralQuality(Stacked,1);
+        bool bWorse=false;
+        for (int32 Measure=0;Measure<3;++Measure) bWorse|=Columns.BlockMeasures[Measure]>Rows.BlockMeasures[Measure]+0.5;
+        if (!bWorse) return true;
+    }
+    OutPlan=MoveTemp(Stacked); OutError.Reset();
+    return true;
+}
+
+bool FTurboMCPGraphTidy::PlanLayout(const FString& InAsset, const FString& InGraphName, bool bInForce,
+	bool bInMergeGetters, const TArray<FString>& InNodeIds, FPlan& OutPlan, FString& OutError, const FString& MainPath, double InHorizontalGap, double InVerticalGap, double InLanePitch, const FString& WrapAfter, const FString& LayoutMode, const FString& RouteWires, double ChannelWidth, bool bCreateBoxes, bool bAllowColumns)
 {
     if(!FMath::IsFinite(InHorizontalGap) || !FMath::IsFinite(InVerticalGap) || !FMath::IsFinite(InLanePitch)
         || InHorizontalGap<40 || InHorizontalGap>2000 || InVerticalGap<40 || InVerticalGap>2000 || InLanePitch<100 || InLanePitch>10000)
@@ -1115,7 +1188,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	if (bInMergeGetters)
 	{
 		OutError = TEXT("merging variable getters is not implemented in this build. The spec makes it ")
-			TEXT("an option that is off by default, and it is refused rather than ignored so the answer is not mistaken for a merge that happened. Call again with merging off: getters that feed several consumers are still SPLIT, one per consumer.");
+			TEXT("an option that is off by default, and it is refused rather than ignored so the answer is not mistaken for a merge that happened. Call again with merging off: a value reader that feeds several consumers is still COPIED, one per consumer. A value reader is a local variable getter, a Self node or a function input; a member variable getter is never copied.");
 		return false;
 	}
 
@@ -1137,8 +1210,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 		return false;
 	}
 
-	// A plan moves nodes, so it must start from Slate-measured outlines. This actively opens and
-	// lays out the graph when needed, but only the postcondition below permits planning.
+	// Measures a transient copy of the graph. The authored graph does not change.
 	TMap<const UEdGraphNode*, FVector2D> MeasuredSizes;
 	if (!EnsureMeasuredNodeOutlines(Context.Blueprint, Graph, MeasuredSizes, OutError))
 	{
@@ -1398,11 +1470,8 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	OutPlan.WireCount = OutPlan.Wires.Num();
 
     TMap<int32,int32> MainPredecessor;
-    TArray<FString> WrapIds;
-    WrapAfter.ParseIntoArray(WrapIds,TEXT(","),true);
-    for(FString Id:WrapIds)
+    for(const FString& Id:TurboMCPNodeId::SplitList(WrapAfter))
     {
-        Id=Id.TrimStartAndEnd();
         const int32 Found=FindPlannedNodeIndex(Graph,IndexByNode,TEXT("WrapAfter"),Id,OutError);
         if(Found==INDEX_NONE) return false;
         if(OutPlan.Nodes[Found].bIsPure || OutPlan.Nodes[Found].bIsComment
@@ -1480,7 +1549,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         { OutError = TEXT("WrapAfter optional-action region contains a cycle. Unchanged."); return false; }
         for (int32 Parent : Incoming) OutPlan.WrapBoundaryEdges.Add(FPlan::WrapEdgeKey(Parent, Join));
     }
-    TArray<FString> MainIds; MainPath.ParseIntoArray(MainIds,TEXT(","),true);
+    TArray<FString> MainIds=TurboMCPNodeId::SplitList(MainPath);
     const bool bAutoMainPath = MainPath.TrimStartAndEnd().Equals(TEXT("auto"),ESearchCase::IgnoreCase);
     if(bAutoMainPath)
     {
@@ -1507,7 +1576,6 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         }
         for(int32 I:Longest) MainIds.Add(TurboMCPNodeId::MakeForNode(OutPlan.Nodes[I].Node));
     }
-    for(FString& Id:MainIds) Id=Id.TrimStartAndEnd();
     int32 Previous=INDEX_NONE; TSet<int32> MainSeen;
     for(const FString& Id:MainIds)
     {
@@ -1643,57 +1711,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	}
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 5: reachability. Unreachable nodes are EXCLUDED from the layout and left exactly where
-	// they are, and the count is reported so a caller is not surprised by nodes that did not move.
-	// `P/E-GRAPH-DEAD` owns their removal.
-	// -----------------------------------------------------------------------------------------
-	{
-		TSet<int32> Reached;
-		for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
-		{
-			// An entry point is a node with no incoming link that is not a comment. A comment is not
-			// flow and cannot make anything reachable.
-			if (!OutPlan.Nodes[Index].bIsComment && OutPlan.Nodes[Index].Column == 0)
-			{
-				Reached.Add(Index);
-			}
-		}
-
-		bool bGrew = true;
-		while (bGrew)
-		{
-			bGrew = false;
-			for (const FWire& Wire : OutPlan.Wires)
-			{
-				if (Wire.SourceNodeIndex == INDEX_NONE || Wire.TargetNodeIndex == INDEX_NONE)
-				{
-					continue;
-				}
-				if (Reached.Contains(Wire.SourceNodeIndex)
-					&& !Reached.Contains(Wire.TargetNodeIndex))
-				{
-					Reached.Add(Wire.TargetNodeIndex);
-					bGrew = true;
-				}
-			}
-		}
-
-		for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
-		{
-			if (OutPlan.Nodes[Index].bIsComment)
-			{
-				continue;
-			}
-			if (!Reached.Contains(Index))
-			{
-				OutPlan.Nodes[Index].bUnreachable = true;
-				++OutPlan.UnreachableCount;
-			}
-		}
-	}
-
-	// -----------------------------------------------------------------------------------------
-	// STEP 6: the layout.
+	// STEP 5: the layout.
 	//
 	// THE ORDER HERE IS THE PART MOST LIKELY TO BE WRONG, so it is stated once and followed exactly.
 	// Inside-out: a box at the greatest depth is arranged and FITTED first, and an outer box then sees
@@ -1724,7 +1742,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 				continue;
 			}
 			const int32 NodeIndex = *Found;
-			if (OutPlan.Nodes[NodeIndex].bIsComment || OutPlan.Nodes[NodeIndex].bUnreachable)
+			if (OutPlan.Nodes[NodeIndex].bIsComment)
 			{
 				continue;
 			}
@@ -1756,7 +1774,8 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	// Each box level adds a title bar and padding above its members, and padding below them.
 	// A row reserves that space from the number of boxes around its members.
 	const bool bFlowComments = OutPlan.bCompactBlocks && OutPlan.SelectedNodeKeys.IsEmpty();
-	auto ArrangeRows = [&OutPlan, &MainPredecessor, &OwnerOfNode, bFlowComments, bCreateBoxes, SpacingX, SpacingY, BlockBandGap, InLanePitch](const TArray<int32>& Free, double FreeStartX, double FreeStartY)
+	const bool bPackColumns = bFlowComments && bAllowColumns;
+	auto ArrangeRows = [&OutPlan, &MainPredecessor, &OwnerOfNode, &NodeIndexByKey, bFlowComments, bPackColumns, bCreateBoxes, SpacingX, SpacingY, BlockBandGap, InLanePitch](const TArray<int32>& Free, double FreeStartX, double FreeStartY)
 	{
 			// Execution components form separate rows; data sharing must not merge event chains.
 			TMap<int32, int32> RowOf;
@@ -1834,15 +1853,21 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             // Optimize all inter-row relationships; delegates carry extra weight.
             // Adjacent swaps reduce weighted distance without disturbing execution components.
             TMap<int32,int32> Rank;
+            // Each swap needs the cost again, so the rows of each wire are found one time.
+            struct FRowWire { int32 SourceRow; int32 TargetRow; int64 Weight; };
+            TArray<FRowWire> RowWires;
+            for(const FWire& W:OutPlan.Wires)
+            {
+                const int32* SourceRow=RowOf.Find(W.SourceNodeIndex);
+                const int32* TargetRow=RowOf.Find(W.TargetNodeIndex);
+                if(SourceRow && TargetRow && *SourceRow!=*TargetRow)
+                    RowWires.Add({*SourceRow,*TargetRow,W.OutputPin && W.OutputPin->PinType.PinCategory==TEXT("delegate")?8:1});
+            }
             auto Cost=[&]()
             {
-                Rank.Empty(); for(int32 I=0;I<Rows.Num();++I) Rank.Add(Rows[I],I);
+                Rank.Reset(); for(int32 I=0;I<Rows.Num();++I) Rank.Add(Rows[I],I);
                 int64 Sum=0;
-                for(const FWire& W:OutPlan.Wires) if(RowOf.Contains(W.SourceNodeIndex) && RowOf.Contains(W.TargetNodeIndex))
-                {
-                    const int32 Weight=W.OutputPin && W.OutputPin->PinType.PinCategory==TEXT("delegate")?8:1;
-                    Sum+=int64(Weight)*FMath::Abs(Rank[RowOf[W.SourceNodeIndex]]-Rank[RowOf[W.TargetNodeIndex]]);
-                }
+                for(const FRowWire& W:RowWires) Sum+=W.Weight*FMath::Abs(Rank[W.SourceRow]-Rank[W.TargetRow]);
                 return Sum;
             };
             int64 Best=Cost();
@@ -1982,7 +2007,8 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                         && LaneOf.Contains(Incoming->SourceNodeIndex) && LaneOf[Incoming->SourceNodeIndex] != Lane;
                     // A continuation block starts beneath its controller, rather than
                     // extending the width of the preceding body. Merges still honor all predecessors.
-                    if(!LaneCursor.Contains(Lane))
+                    const bool bStartsLane=!LaneCursor.Contains(Lane);
+                    if(bStartsLane)
                     {
                         const double Start=Incoming ? OutPlan.Nodes[Incoming->SourceNodeIndex].PlannedX
                             + (bCompactHandoff ? 0.0 : OutPlan.Nodes[Incoming->SourceNodeIndex].Width+SpacingX) : FreeStartX;
@@ -1999,6 +2025,30 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                             if (!bCompactHandoff) IncomingRight=FMath::Max(IncomingRight,Predecessor.PlannedX+Predecessor.Width+SpacingX);
                         }
                     CursorX=IncomingRight+PureSpace;
+                    // Keep the first node of a lower lane under its controller, with its inputs on the
+                    // left. A long expression otherwise moves that node away, and its wire crosses the
+                    // body. Stay right of the wire that an earlier controller of this row drops.
+                    if (bPackColumns && bCompactHandoff && bStartsLane)
+                    {
+                        const int32 Controller=Incoming->SourceNodeIndex, ControllerLane=LaneOf[Controller];
+                        double Limit=OutPlan.Nodes[Controller].PlannedX;
+                        TSet<int32> Visited;
+                        for (int32 Current=Controller; !Visited.Contains(Current); )
+                        {
+                            Visited.Add(Current);
+                            Limit=OutPlan.Nodes[Current].PlannedX;
+                            int32 Before=INDEX_NONE;
+                            for (const FWire& W:OutPlan.Wires)
+                                if (W.TargetNodeIndex==Current && W.OutputPin && !W.bControlFeedback && W.OutputPin->PinType.PinCategory==TEXT("exec")
+                                    && LaneOf.Contains(W.SourceNodeIndex) && LaneOf[W.SourceNodeIndex]==ControllerLane) { Before=W.SourceNodeIndex; break; }
+                            if (Before==INDEX_NONE) break;
+                            bool bDropsLane=false;
+                            for (const TPair<int32,int32>& Source:LaneSource) if (Source.Value==Before) { bDropsLane=true; break; }
+                            if (bDropsLane) { Limit=OutPlan.Nodes[Before].PlannedX+OutPlan.Nodes[Before].Width+SpacingX; break; }
+                            Current=Before;
+                        }
+                        CursorX=FMath::Min(CursorX,FMath::Max(OutPlan.Nodes[Controller].PlannedX,Limit+PureSpace));
+                    }
                     N.PlannedX = CursorX; N.PlannedY = RowY + Lane * LaneHeight;
 					if (Incoming && LaneOf[Incoming->SourceNodeIndex] == Lane)
 					{
@@ -2203,8 +2253,18 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                     }
                     double BestDistance=TNumericLimits<double>::Max();
                     double BestX=PreferredX,BestY=PreferredY;
+                    FVector2D ReaderTarget(PreferredX,PreferredY);
+                    if(Chosen)
+                    {
+                        const FNode& Consumer=OutPlan.Nodes[Chosen->TargetNodeIndex];
+                        ReaderTarget=AlignmentPinPosition(Chosen->InputPin)+FVector2D(Consumer.PlannedX-Consumer.X,Consumer.PlannedY-Consumer.Y);
+                    }
+                    const auto ReaderOutput=[&](const double X,const double Y)
+                    { return Chosen ? AlignmentPinPosition(Chosen->OutputPin)+FVector2D(X-N.X,Y-N.Y) : FVector2D(X,Y); };
                     for(double ReaderX:ReaderColumns)
                     {
+                        // The search moves a reader down only, so the horizontal distance is the best possible result.
+                        if(FMath::Abs(ReaderOutput(ReaderX,PreferredY).X-ReaderTarget.X)>=BestDistance) continue;
                         double ReaderY=PreferredY;
                         for(int32 Pass=0;Pass<=PlacedPure.Num();++Pass)
                         {
@@ -2219,14 +2279,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                             if(NextY==ReaderY) break;
                             ReaderY=NextY;
                         }
-                        double Distance=FVector2D::Distance(FVector2D(ReaderX,ReaderY),FVector2D(PreferredX,PreferredY));
-                        if(Chosen)
-                        {
-                            const FNode& Consumer=OutPlan.Nodes[Chosen->TargetNodeIndex];
-                            const FVector2D Input=AlignmentPinPosition(Chosen->InputPin)+FVector2D(Consumer.PlannedX-Consumer.X,Consumer.PlannedY-Consumer.Y);
-                            const FVector2D Output=AlignmentPinPosition(Chosen->OutputPin)+FVector2D(ReaderX-N.X,ReaderY-N.Y);
-                            Distance=FVector2D::Distance(Input,Output);
-                        }
+                        const double Distance=FVector2D::Distance(ReaderTarget,ReaderOutput(ReaderX,ReaderY));
                         if(FMath::IsFinite(Distance) && Distance<BestDistance)
                         { BestDistance=Distance;BestX=ReaderX;BestY=ReaderY; }
                     }
@@ -2237,32 +2290,197 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 // Provisional bands reserve enough space for any input stacking.
                 // Once input columns exist, pack by their actual union height rather
                 // than the sum of every reader's height (parallel columns overlap in Y).
-                double PackedBandTop=RowY;
-                for(int32 Lane:LaneOrder)
+                TMap<int32,TArray<int32>> MembersOfLane;
+                auto CollectMembers=[&]()
                 {
-                    TArray<int32> BandMembers;
-                    double BandMin=TNumericLimits<double>::Max();
-                    double BandMax=-TNumericLimits<double>::Max();
+                    MembersOfLane.Reset();
                     for(int32 I:Free)
                     {
                         if(RowOf[I]!=Row) continue;
-                        const bool InBand=OutPlan.Nodes[I].bIsPure
-                            ? PureLane.Contains(I) && PureLane[I]==Lane
-                            : LaneOf.Contains(I) && LaneOf[I]==Lane;
-                        if(!InBand) continue;
-                        BandMembers.Add(I);
-                        BandMin=FMath::Min(BandMin,OutPlan.Nodes[I].PlannedY);
-                        BandMax=FMath::Max(BandMax,OutPlan.Nodes[I].PlannedY+OutPlan.Nodes[I].Height);
+                        const int32* Lane=OutPlan.Nodes[I].bIsPure?PureLane.Find(I):LaneOf.Find(I);
+                        if(Lane) MembersOfLane.FindOrAdd(*Lane).Add(I);
                     }
-                    if(BandMembers.IsEmpty()) continue;
-                    // The smallest node index gives this band a plan-wide identity.
-                    // Retain it so scoped fitting can translate a complete branch lane.
-                    int32 PackingLane = BandMembers[0];
-                    for (int32 Member : BandMembers) PackingLane = FMath::Min(PackingLane, Member);
-                    for (int32 Member : BandMembers) OutPlan.Nodes[Member].PackingLane = PackingLane;
-                    const double BandShift=PackedBandTop-BandMin;
-                    for(int32 I:BandMembers) OutPlan.Nodes[I].PlannedY+=BandShift;
-                    PackedBandTop+=FMath::Max(InLanePitch,BandMax-BandMin+BlockBandGap);
+                };
+                // Half of the gap is enough between the columns of two lanes: readers move to their consumers later.
+                const double ColumnGap=SpacingX*0.5;
+                // Stacked: each lane goes below the full height of the lane before it.
+                // Columns: each lane goes below the placed nodes of its own columns only.
+                auto PackLanes=[&](bool bColumns)
+                {
+                    double PackedBandTop=RowY;
+                    TArray<int32> Placed;
+                    for(int32 Lane:LaneOrder)
+                    {
+                        const TArray<int32>* BandMembers=MembersOfLane.Find(Lane);
+                        if(!BandMembers) continue;
+                        double BandMin=TNumericLimits<double>::Max(),BandMax=-BandMin,BandLeft=BandMin,BandRight=-BandMin;
+                        // The smallest node index gives this band a plan-wide identity.
+                        // Retain it so scoped fitting can translate a complete branch lane.
+                        int32 PackingLane=MAX_int32;
+                        for(int32 I:*BandMembers)
+                        {
+                            const FNode& N=OutPlan.Nodes[I];
+                            BandMin=FMath::Min(BandMin,N.PlannedY); BandMax=FMath::Max(BandMax,N.PlannedY+N.Height);
+                            BandLeft=FMath::Min(BandLeft,N.PlannedX); BandRight=FMath::Max(BandRight,N.PlannedX+N.Width);
+                            PackingLane=FMath::Min(PackingLane,I);
+                        }
+                        double Top=PackedBandTop;
+                        if(bColumns && !Placed.IsEmpty())
+                        {
+                            Top=RowY;
+                            // The wire from the controller also needs its columns.
+                            if(const int32* Source=LaneSource.Find(Lane))
+                            {
+                                const FNode& N=OutPlan.Nodes[*Source];
+                                BandLeft=FMath::Min(BandLeft,N.PlannedX); BandRight=FMath::Max(BandRight,N.PlannedX+N.Width);
+                            }
+                            auto GoBelow=[&](double Left,double Right,double Lowest)
+                            { if(Left<BandRight+ColumnGap && Right+ColumnGap>BandLeft) Top=FMath::Max(Top,Lowest+BlockBandGap); };
+                            for(int32 I:Placed)
+                            { const FNode& N=OutPlan.Nodes[I]; GoBelow(N.PlannedX,N.PlannedX+N.Width,N.PlannedY+N.Height); }
+                            // A comment box is solid for a lane that has no node in it.
+                            for(const FBox& Box:OutPlan.Boxes)
+                            {
+                                double Left=TNumericLimits<double>::Max(),Right=-Left,Lowest=-Left; bool bOwnsMember=false;
+                                for(const FString& Key:Box.MemberKeys)
+                                {
+                                    const int32* Index=NodeIndexByKey.Find(Key);
+                                    if(!Index) continue;
+                                    if(BandMembers->Contains(*Index)) { bOwnsMember=true; break; }
+                                    if(!Placed.Contains(*Index)) continue;
+                                    const FNode& N=OutPlan.Nodes[*Index];
+                                    Left=FMath::Min(Left,N.PlannedX); Right=FMath::Max(Right,N.PlannedX+N.Width); Lowest=FMath::Max(Lowest,N.PlannedY+N.Height);
+                                }
+                                if(!bOwnsMember && Left<=Right) GoBelow(Left-FitPadding,Right+FitPadding,Lowest+FitPadding);
+                            }
+                        }
+                        const double BandShift=Top-BandMin;
+                        for(int32 I:*BandMembers) { OutPlan.Nodes[I].PackingLane=PackingLane; OutPlan.Nodes[I].PlannedY+=BandShift; }
+                        PackedBandTop+=FMath::Max(InLanePitch,BandMax-BandMin+BlockBandGap);
+                        Placed.Append(*BandMembers);
+                    }
+                };
+                CollectMembers();
+                PackLanes(false);
+                if(bPackColumns && MembersOfLane.Num()>1)
+                {
+                    // Count each node that an execution curve of this row passes without a link to it, and
+                    // each pair of execution wires that cross.
+                    auto CountCrossings=[&]()
+                    {
+                        int32 Count=0;
+                        TArray<TPair<FVector2D,FVector2D>> Chords;
+                        for(const FWire& W:OutPlan.Wires)
+                        {
+                            if(!W.OutputPin || !W.InputPin || W.bControlFeedback || W.OutputPin->PinType.PinCategory!=TEXT("exec")
+                                || !LaneOf.Contains(W.SourceNodeIndex) || !LaneOf.Contains(W.TargetNodeIndex)) continue;
+                            const FNode& S=OutPlan.Nodes[W.SourceNodeIndex]; const FNode& T=OutPlan.Nodes[W.TargetNodeIndex];
+                            const FVector2D Start=AlignmentPinPosition(W.OutputPin)+FVector2D(S.PlannedX-S.X,S.PlannedY-S.Y);
+                            const FVector2D End=AlignmentPinPosition(W.InputPin)+FVector2D(T.PlannedX-T.X,T.PlannedY-T.Y);
+                            for(const auto& Chord:Chords) if(TidySegmentsCross(Start,End,Chord.Key,Chord.Value)) ++Count;
+                            Chords.Emplace(Start,End);
+                            const auto Curve=TidySplineSegments(Start,End);
+                            for(int32 I:Free)
+                            {
+                                if(RowOf[I]!=Row || I==W.SourceNodeIndex || I==W.TargetNodeIndex) continue;
+                                const FNode& N=OutPlan.Nodes[I];
+                                for(const auto& Part:Curve)
+                                    if(TidySegmentEntersRect(Part.Key,Part.Value,N.PlannedX,N.PlannedY,N.PlannedX+N.Width,N.PlannedY+N.Height)) { ++Count; break; }
+                            }
+                        }
+                        return Count;
+                    };
+                    TArray<FVector2D> Saved; Saved.SetNumUninitialized(Free.Num());
+                    auto Save=[&]() { for(int32 K=0;K<Free.Num();++K) Saved[K]=FVector2D(OutPlan.Nodes[Free[K]].PlannedX,OutPlan.Nodes[Free[K]].PlannedY); };
+                    auto Restore=[&]() { for(int32 K=0;K<Free.Num();++K) { OutPlan.Nodes[Free[K]].PlannedX=Saved[K].X; OutPlan.Nodes[Free[K]].PlannedY=Saved[K].Y; } };
+                    int32 Crossings=CountCrossings();
+                    Save();
+                    PackLanes(true);
+                    const int32 Packed=CountCrossings();
+                    if(Packed>Crossings) Restore(); else Crossings=Packed;
+                    // The exit of a lower lane rises to a merge through the inputs that hang below the
+                    // merge row. Move the merge and the nodes after it down to that lane when this
+                    // removes crossings. A clear merge stays on its longest execution path.
+                    for(const TPair<int32,int32>& Merge:OutPlan.MergePredecessors)
+                    {
+                        if(Crossings==0) break;
+                        const int32 Joined=Merge.Key;
+                        if(!LaneOf.Contains(Joined) || !LaneOf.Contains(Merge.Value)) continue;
+                        const int32 UpperLane=LaneOf[Joined];
+                        const FWire* Exit=nullptr; int32 ExitOrder=LaneOrder.Find(UpperLane);
+                        for(const FWire& W:OutPlan.Wires)
+                            if(W.TargetNodeIndex==Joined && W.OutputPin && W.InputPin && !W.bControlFeedback && W.OutputPin->PinType.PinCategory==TEXT("exec")
+                                && LaneOf.Contains(W.SourceNodeIndex) && LaneOrder.Find(LaneOf[W.SourceNodeIndex])>ExitOrder)
+                            { Exit=&W; ExitOrder=LaneOrder.Find(LaneOf[W.SourceNodeIndex]); }
+                        if(!Exit) continue;
+                        const int32 LowerLane=LaneOf[Exit->SourceNodeIndex];
+                        TArray<int32> Tail{Joined}; bool bMovable=true;
+                        for(int32 Cursor=0;Cursor<Tail.Num() && bMovable;++Cursor)
+                            for(const FWire& W:OutPlan.Wires)
+                                if(W.SourceNodeIndex==Tail[Cursor] && W.OutputPin && !W.bControlFeedback && W.OutputPin->PinType.PinCategory==TEXT("exec"))
+                                {
+                                    const int32* NextLaneOf=LaneOf.Find(W.TargetNodeIndex);
+                                    if(!NextLaneOf || *NextLaneOf!=UpperLane) { bMovable=false; break; }
+                                    Tail.AddUnique(W.TargetNodeIndex);
+                                }
+                        if(!bMovable || Tail.Contains(Merge.Value)) continue;
+                        // Take the inputs that only the moved nodes read.
+                        for(bool bAdded=true;bAdded;)
+                        {
+                            bAdded=false;
+                            for(int32 I:MembersOfLane[UpperLane])
+                            {
+                                if(!OutPlan.Nodes[I].bIsPure || Tail.Contains(I)) continue;
+                                bool bOnlyTail=true;
+                                for(const FWire& W:OutPlan.Wires) if(W.SourceNodeIndex==I && !Tail.Contains(W.TargetNodeIndex)) { bOnlyTail=false; break; }
+                                if(bOnlyTail) { Tail.Add(I); bAdded=true; }
+                            }
+                        }
+                        double LowerRight=-TNumericLimits<double>::Max(),TailLeft=-LowerRight;
+                        for(int32 I:MembersOfLane[LowerLane]) LowerRight=FMath::Max(LowerRight,OutPlan.Nodes[I].PlannedX+OutPlan.Nodes[I].Width);
+                        for(int32 I:Tail) TailLeft=FMath::Min(TailLeft,OutPlan.Nodes[I].PlannedX);
+                        const FNode& S=OutPlan.Nodes[Exit->SourceNodeIndex]; const FNode& T=OutPlan.Nodes[Joined]; const FNode& Main=OutPlan.Nodes[Merge.Value];
+                        // The inputs of a lower merge fit under its main predecessor.
+                        const FVector2D Shift(FMath::Max(Main.PlannedX+Main.Width+SpacingX-T.PlannedX,LowerRight+SpacingX-TailLeft),
+                            AlignmentPinPosition(Exit->OutputPin).Y+S.PlannedY-S.Y-(AlignmentPinPosition(Exit->InputPin).Y+T.PlannedY-T.Y));
+                        Save();
+                        const TMap<int32,int32> SavedLanes=LaneOf, SavedPureLanes=PureLane;
+                        for(int32 I:Tail)
+                        {
+                            FNode& N=OutPlan.Nodes[I]; N.PlannedX+=Shift.X; N.PlannedY+=Shift.Y;
+                            (N.bIsPure?PureLane:LaneOf).Add(I,LowerLane);
+                        }
+                        CollectMembers();
+                        PackLanes(true);
+                        const int32 Lowered=CountCrossings();
+                        if(Lowered<Crossings)
+                        {
+                            Crossings=Lowered;
+                            // A last lane whose inputs reach the merge columns holds the whole lower row
+                            // down. Move that lane right of the merge, so that the row can move up.
+                            double TailRight=-TNumericLimits<double>::Max(); bool bMoved=false;
+                            for(int32 I:Tail) TailRight=FMath::Max(TailRight,OutPlan.Nodes[I].PlannedX+OutPlan.Nodes[I].Width);
+                            Save();
+                            for(int32 Lane:LaneOrder)
+                            {
+                                if(Lane==LowerLane || !LaneSource.Contains(Lane) || !MembersOfLane.Contains(Lane)) continue;
+                                bool bLast=true;
+                                for(const TPair<int32,int32>& Source:LaneSource) if(LaneOf.FindRef(Source.Value)==Lane) { bLast=false; break; }
+                                double Left=TNumericLimits<double>::Max();
+                                for(int32 I:MembersOfLane[Lane]) Left=FMath::Min(Left,OutPlan.Nodes[I].PlannedX);
+                                if(!bLast || Left<=Main.PlannedX || Left>=TailRight+ColumnGap) continue;
+                                for(int32 I:MembersOfLane[Lane]) OutPlan.Nodes[I].PlannedX+=TailRight+ColumnGap-Left;
+                                bMoved=true;
+                            }
+                            if(!bMoved) continue;
+                            PackLanes(true);
+                            const int32 Cleared=CountCrossings();
+                            if(Cleared>Crossings) Restore(); else Crossings=Cleared;
+                            continue;
+                        }
+                        Restore(); LaneOf=SavedLanes; PureLane=SavedPureLanes; CollectMembers();
+                    }
+                    OutPlan.bPackedColumns=true;
                 }
                 Bottom=RowY;PureBottom=RowY;
                 for(int32 I:Free) if(RowOf[I]==Row)
@@ -2402,6 +2620,44 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             }
 	};
 
+	// Finds the exclusive reroutes of a feedback wire, from the macro back to the loop body. Returns the body, or
+	// INDEX_NONE when the wire has no such chain of two or more reroutes in the scope.
+	const auto FindFeedbackChain = [&OutPlan](const FWire& Feedback, TArray<int32>& OutReverseChain)
+	{
+		OutReverseChain.Reset();
+		if (!Feedback.bControlFeedback) return static_cast<int32>(INDEX_NONE);
+		int32 Cursor = Feedback.SourceNodeIndex;
+		while (OutPlan.Nodes.IsValidIndex(Cursor) && OutPlan.Nodes[Cursor].bIsKnot)
+		{
+			const FNode& Knot = OutPlan.Nodes[Cursor];
+			if (OutReverseChain.Contains(Cursor)
+				|| (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key))) return static_cast<int32>(INDEX_NONE);
+			int32 IncomingCount = 0, OutgoingCount = 0, Predecessor = INDEX_NONE;
+			for (const FWire& Wire : OutPlan.Wires)
+			{
+				if (Wire.TargetNodeIndex == Cursor) { ++IncomingCount; Predecessor = Wire.SourceNodeIndex; }
+				if (Wire.SourceNodeIndex == Cursor) ++OutgoingCount;
+			}
+			if (IncomingCount != 1 || OutgoingCount != 1) return static_cast<int32>(INDEX_NONE);
+			OutReverseChain.Add(Cursor);
+			Cursor = Predecessor;
+		}
+		return OutReverseChain.Num() >= 2 && OutPlan.Nodes.IsValidIndex(Cursor) ? Cursor : static_cast<int32>(INDEX_NONE);
+	};
+	const auto IsBoxed = [&OwnerOfNode](const int32 Index) { return OwnerOfNode[Index] != INDEX_NONE; };
+
+	// Rows keep a chain with a boxed reroute in its place. The row planner has no order for a wire that goes back,
+	// so it would exchange the reroutes at each run.
+	TSet<int32> KeptReroutes;
+	TArray<int32> FeedbackChain;
+	if (!bFlowComments)
+	{
+		for (const FWire& Feedback : OutPlan.Wires)
+		{
+			if (FindFeedbackChain(Feedback, FeedbackChain) != INDEX_NONE && FeedbackChain.ContainsByPredicate(IsBoxed)) KeptReroutes.Append(FeedbackChain);
+		}
+	}
+
 	for (const int32 BoxIndex : BoxOrder)
 	{
         // Whole-graph compact mode plans connected nodes together, then fits
@@ -2430,7 +2686,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 		TArray<int32> Owned;
 		for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 		{
-			if (OwnerOfNode[NodeIndex] != BoxIndex || OutPlan.Nodes[NodeIndex].bIsComment)
+			if (OwnerOfNode[NodeIndex] != BoxIndex || OutPlan.Nodes[NodeIndex].bIsComment || KeptReroutes.Contains(NodeIndex))
 			{
 				continue;
 			}
@@ -2540,7 +2796,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 		for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 		{
 			const FNode& Candidate = OutPlan.Nodes[NodeIndex];
-			if (Candidate.bIsComment || Candidate.bUnreachable)
+			if (Candidate.bIsComment || KeptReroutes.Contains(NodeIndex))
 			{
 				continue;
 			}
@@ -2714,7 +2970,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     {
         TSet<int32> Pending;
         for (int32 I = 0; I < OutPlan.Nodes.Num(); ++I)
-            if (!OutPlan.Nodes[I].bIsComment && !OutPlan.Nodes[I].bUnreachable
+            if (!OutPlan.Nodes[I].bIsComment && !KeptReroutes.Contains(I)
                 && OwnerOfNode[I] == INDEX_NONE && OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[I].Key)) Pending.Add(I);
         while (!Pending.IsEmpty())
         {
@@ -2776,7 +3032,47 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                     AnchorPreferences.Add(0.0);
                 }
             }
-            if (Boundary.IsEmpty()) continue;
+            // OutLowerY gets the smallest vertical shift that is below each node in the way.
+            const auto IsClear = [&](const FVector2D& Shift, double* OutLowerY = nullptr)
+            {
+                bool bClear = true;
+                for (int32 I : Component)
+                {
+                    const FNode& Node = OutPlan.Nodes[I];
+                    const double X = Node.PlannedX + Shift.X, Y = Node.PlannedY + Shift.Y;
+                    for (int32 J = 0; J < OutPlan.Nodes.Num(); ++J)
+                    {
+                        if (Members.Contains(J)) continue;
+                        const FNode& Other = OutPlan.Nodes[J];
+                        if (X < Other.PlannedX + Other.Width + 16.0 && X + Node.Width + 16.0 > Other.PlannedX
+                            && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY)
+                        {
+                            if (!OutLowerY) return false;
+                            bClear = false;
+                            *OutLowerY = FMath::Max(*OutLowerY, FMath::CeilToDouble(Other.PlannedY + Other.Height + FMath::Max(SpacingY, 16.0) - Node.PlannedY));
+                        }
+                    }
+                }
+                return bClear;
+            };
+            if (Boundary.IsEmpty())
+            {
+                // No wire asks for another place, so the component keeps its corner. When the new shape does not fit
+                // there, the component goes down at the same X, because a position to the right of the graph is far away.
+                FVector2D Corner(TNumericLimits<double>::Max()), PlannedCorner(TNumericLimits<double>::Max());
+                for (int32 I : Component)
+                {
+                    const FNode& Node = OutPlan.Nodes[I];
+                    Corner = FVector2D::Min(Corner, FVector2D(Node.X, Node.Y));
+                    PlannedCorner = FVector2D::Min(PlannedCorner, FVector2D(Node.PlannedX, Node.PlannedY));
+                }
+                FVector2D Shift(FMath::RoundToDouble(Corner.X - PlannedCorner.X), FMath::RoundToDouble(Corner.Y - PlannedCorner.Y));
+                // Each step goes below at least one node, so the search ends.
+                for (double LowerY = Shift.Y; !IsClear(Shift, &LowerY); Shift.Y = LowerY) {}
+                for (int32 I : Component)
+                { OutPlan.Nodes[I].PlannedX += Shift.X; OutPlan.Nodes[I].PlannedY += Shift.Y; }
+                continue;
+            }
             // A selected component may already have a valid boundary position.
             // Include that anchor so improving another component need not displace it.
             const FNode& SeedNode = OutPlan.Nodes[Seed];
@@ -2790,22 +3086,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 {
                     const FVector2D& Base = Candidates[CandidateIndex];
                     const FVector2D Shift(FMath::RoundToDouble(Base.X), FMath::RoundToDouble(Base.Y + Row * SpacingY));
-                    bool Collision = false;
-                    for (int32 I : Component)
-                    {
-                        const FNode& Node = OutPlan.Nodes[I];
-                        const double X = Node.PlannedX + Shift.X, Y = Node.PlannedY + Shift.Y;
-                        for (int32 J = 0; J < OutPlan.Nodes.Num(); ++J)
-                        {
-                            if (Members.Contains(J)) continue;
-                            const FNode& Other = OutPlan.Nodes[J];
-                            if (X < Other.PlannedX + Other.Width + 16.0 && X + Node.Width + 16.0 > Other.PlannedX
-                                && Y < Other.PlannedY + Other.Height + 16.0 && Y + Node.Height + 16.0 > Other.PlannedY)
-                            { Collision = true; break; }
-                        }
-                        if (Collision) break;
-                    }
-                    if (Collision) continue;
+                    if (!IsClear(Shift)) continue;
                     double Cost = AnchorPreferences[CandidateIndex];
                     bool BoundarySafe = true;
                     int32 BackwardCount = 0;
@@ -2862,7 +3143,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
         {
             FNode& Moving = OutPlan.Nodes[NodeIndex];
-            if (Moving.bIsPure || Moving.bIsComment || OwnerOfNode[NodeIndex] != INDEX_NONE
+            if (Moving.bIsPure || Moving.bIsComment || KeptReroutes.Contains(NodeIndex) || OwnerOfNode[NodeIndex] != INDEX_NONE
                 || !OutPlan.SelectedNodeKeys.Contains(Moving.Key)) continue;
             const FWire* Incoming = nullptr;
             int32 IncomingCount = 0;
@@ -2920,7 +3201,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         for (int32 ReaderIndex = 0; ReaderIndex < OutPlan.Nodes.Num(); ++ReaderIndex)
         {
             FNode& Reader = OutPlan.Nodes[ReaderIndex];
-            if (!Reader.bIsGetter || !Reader.bIsPure || Reader.bUnreachable
+            if (!Reader.bIsGetter || !Reader.bIsPure
                 || OwnerOfNode[ReaderIndex] != INDEX_NONE || !OutPlan.SelectedNodeKeys.Contains(Reader.Key)) continue;
             const FWire* OnlyWire = nullptr;
             int32 WireCount = 0;
@@ -2974,13 +3255,16 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     if (OutPlan.bCompactBlocks && OutPlan.SelectedNodeKeys.IsEmpty())
         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
         {
-            FNode& Reader=OutPlan.Nodes[I]; if (!Reader.bIsGetter || !Reader.bIsPure || Reader.bUnreachable || OwnerOfNode[I]!=INDEX_NONE) continue;
+            FNode& Reader=OutPlan.Nodes[I]; if (!Reader.bIsGetter || !Reader.bIsPure || OwnerOfNode[I]!=INDEX_NONE) continue;
             const FWire* Only=nullptr; int32 Uses=0;
             for (const FWire& Wire:OutPlan.Wires) if (Wire.SourceNodeIndex==I) { Only=&Wire; ++Uses; }
             if (Uses!=1 || !Only || !OutPlan.Nodes.IsValidIndex(Only->TargetNodeIndex) || OwnerOfNode[Only->TargetNodeIndex]!=INDEX_NONE) continue;
             const FNode& Consumer=OutPlan.Nodes[Only->TargetNodeIndex];
             const double X=FMath::RoundToDouble(Consumer.PlannedX-Reader.Width-GetterClearance);
             if (X<=Reader.PlannedX) continue;
+            // A routed wire drops to a lowered merge beside the merge, so keep that corridor free of readers.
+            const int32* Before=Routing==TEXT("orthogonal")?OutPlan.MergePredecessors.Find(Only->TargetNodeIndex):nullptr;
+            if (Before && OutPlan.Nodes[*Before].PlannedY+OutPlan.Nodes[*Before].Height<Consumer.PlannedY) continue;
             bool Clear=true;
             for (int32 J=0;J<OutPlan.Nodes.Num();++J)
             {
@@ -3004,8 +3288,9 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     }
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 7: split variable getters that feed several consumers, BEFORE the measure, because a copy
-	// changes the graph's node set and therefore its wire set.
+	// STEP 6: copy the value readers that feed several consumers. This comes BEFORE the measure, because
+	// a copy changes the nodes and the wires of the graph. A value reader is a local variable getter, a Self
+	// node or a function input. A member variable getter has a hidden target pin, so `SplitValuePin` refuses it.
 	//
 	// This is one of the two irreversible steps and it is why the rollback exists as CODE rather than
 	// as a design property. What is created is recorded so `Apply` can destroy exactly it.
@@ -3020,7 +3305,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	for (int32 NodeIndex = 0; NodeIndex < OutPlan.Nodes.Num(); ++NodeIndex)
 	{
 		FNode& Entry = OutPlan.Nodes[NodeIndex];
-		if ((!Entry.bIsGetter && !(Entry.Node && Entry.Node->IsA<UK2Node_FunctionEntry>())) || Entry.bUnreachable || Entry.Node == nullptr
+		if ((!Entry.bIsGetter && !(Entry.Node && Entry.Node->IsA<UK2Node_FunctionEntry>())) || Entry.Node == nullptr
 			|| (OutPlan.SelectedNodeKeys.Num() > 0 && !OutPlan.SelectedNodeKeys.Contains(Entry.Key)))
 		{
 			continue;
@@ -3216,6 +3501,13 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             double BestCopyScore = TNumericLimits<double>::Max();
             for (double CopyX : CopyColumns)
             {
+                // The search moves a candidate down only, so the start of a column or a row gives its best possible score.
+                const auto BestPossibleScore = [&](const double TopY)
+                {
+                    const FVector2D Output = FVector2D(CopyX, TopY) + Planned.OutputOffset;
+                    return FVector2D::Distance(FVector2D(Output.X, FMath::Max(Output.Y, ConsumerInput.Y)), ConsumerInput);
+                };
+                if (BestPossibleScore(CopyFloor) >= BestCopyScore) continue;
                 TArray<double> CopyRows;
                 CopyRows.Add(FMath::Max(CopyFloor, FMath::Min(CopyCeiling, FMath::RoundToDouble(ConsumerInput.Y - Planned.OutputOffset.Y))));
                 // Try the free slot above an obstacle as well as below it. This
@@ -3227,6 +3519,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 }
                 for (double CopyY : CopyRows)
                 {
+                    if (BestPossibleScore(CopyY) >= BestCopyScore) continue;
                     for (int32 Pass = 0; Pass <= CopyObstacles.Num(); ++Pass)
                     {
                         double NextY = CopyY;
@@ -3275,7 +3568,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 for (int32 OtherIndex = 0; OtherIndex < OutPlan.Nodes.Num(); ++OtherIndex)
                 {
                     const FNode& Other = OutPlan.Nodes[OtherIndex];
-                    bool bMember = Container.MemberKeys.Contains(Other.Key);
+                    bool bMember = Container.HasMember(Other);
                     if (Other.bIsComment)
                         for (int32 Child = 0; Child < OutPlan.Boxes.Num(); ++Child)
                             if (OutPlan.Boxes[Child].Key == Other.Key)
@@ -3313,49 +3606,26 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     // retain their existing positions; this pass never expands selection ownership.
     for (const FWire& Feedback : OutPlan.Wires)
     {
-        if (!Feedback.bControlFeedback) continue;
-        TArray<int32> ReverseChain;
-        int32 Cursor = Feedback.SourceNodeIndex;
-        TSet<int32> Seen;
-        bool Supported = true;
-        while (OutPlan.Nodes.IsValidIndex(Cursor) && OutPlan.Nodes[Cursor].bIsKnot)
-        {
-            if (Seen.Contains(Cursor)) { Supported = false; break; }
-            Seen.Add(Cursor);
-            const FNode& Knot = OutPlan.Nodes[Cursor];
-            if (Knot.bUnreachable || (!OutPlan.SelectedNodeKeys.IsEmpty() && !OutPlan.SelectedNodeKeys.Contains(Knot.Key)))
-            { Supported = false; break; }
-            for (const FBox& Box : OutPlan.Boxes)
-                if (Box.MemberKeys.Contains(Knot.Key)) Supported = false;
-            int32 IncomingCount = 0, OutgoingCount = 0, Predecessor = INDEX_NONE;
-            for (const FWire& Wire : OutPlan.Wires)
-            {
-                if (Wire.TargetNodeIndex == Cursor) { ++IncomingCount; Predecessor = Wire.SourceNodeIndex; }
-                if (Wire.SourceNodeIndex == Cursor) ++OutgoingCount;
-            }
-            if (!Supported || IncomingCount != 1 || OutgoingCount != 1) { Supported = false; break; }
-            ReverseChain.Add(Cursor);
-            Cursor = Predecessor;
-        }
-        if (!Supported || ReverseChain.Num() < 2 || !OutPlan.Nodes.IsValidIndex(Cursor)) continue;
-        const FNode& Body = OutPlan.Nodes[Cursor];
+        const int32 BodyIndex = FindFeedbackChain(Feedback, FeedbackChain);
+        if (BodyIndex == INDEX_NONE || FeedbackChain.ContainsByPredicate(IsBoxed)) continue;
+        const FNode& Body = OutPlan.Nodes[BodyIndex];
         const FNode& Macro = OutPlan.Nodes[Feedback.TargetNodeIndex];
         double Below = FMath::Max(Body.PlannedY + Body.Height, Macro.PlannedY + Macro.Height);
         for (int32 Index = 0; Index < OutPlan.Nodes.Num(); ++Index)
-            if (!Seen.Contains(Index))
+            if (!FeedbackChain.Contains(Index))
                 Below = FMath::Max(Below, OutPlan.Nodes[Index].PlannedY + OutPlan.Nodes[Index].Height);
         for (const FBox& Box : OutPlan.Boxes) Below = FMath::Max(Below, Box.Y + Box.PlannedHeight);
         for (const FGetterCopy& Copy : OutPlan.GetterCopies) Below = FMath::Max(Below, Copy.PlannedY + Copy.Height);
         Below += VerticalNodeGap;
-        const double Left = Macro.PlannedX - HorizontalNodeGap - OutPlan.Nodes[ReverseChain[0]].Width;
+        const double Left = Macro.PlannedX - HorizontalNodeGap - OutPlan.Nodes[FeedbackChain[0]].Width;
         const double Right = Body.PlannedX + Body.Width + HorizontalNodeGap;
         if (!FMath::IsFinite(Left) || !FMath::IsFinite(Right) || !FMath::IsFinite(Below)
             || Left < MIN_int32 || Right > MAX_int32 || Below > MAX_int32)
         { OutError = TEXT("Feedback routing exceeds graph coordinate limits; no nodes moved."); return false; }
-        for (int32 Index = 0; Index < ReverseChain.Num(); ++Index)
+        for (int32 Index = 0; Index < FeedbackChain.Num(); ++Index)
         {
-            FNode& Knot = OutPlan.Nodes[ReverseChain[Index]];
-            Knot.PlannedX = FMath::Lerp(Left, Right, static_cast<double>(Index) / (ReverseChain.Num() - 1));
+            FNode& Knot = OutPlan.Nodes[FeedbackChain[Index]];
+            Knot.PlannedX = FMath::Lerp(Left, Right, static_cast<double>(Index) / (FeedbackChain.Num() - 1));
             Knot.PlannedY = Below;
         }
     }
@@ -3411,8 +3681,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             {
                 // MembersOf returns engine object names; FNode.Key is the public
                 // stable ID. Resolve the same identity convention used by fitting.
-                if (Node.bIsComment || Box.MemberKeys.Contains(Node.Key)
-                    || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName()))) continue;
+                if (Node.bIsComment || Box.HasMember(Node)) continue;
                 if (Node.PlannedX < Box.PlannedX + Box.PlannedWidth && Node.PlannedX + Node.Width > Box.PlannedX
                     && Node.PlannedY < Box.PlannedY + Box.PlannedHeight && Node.PlannedY + Node.Height > Box.PlannedY)
                 {
@@ -3452,7 +3721,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             for (int32 Member:ReachExec(Body)) if (!After.Contains(Member) && !OutPlan.Nodes[Member].bIsKnot) ++ExecCount;
             if (ExecCount==1) SimpleLoopBodies.Add(I);
         }
-        auto Active=[&](int32 I){return !OutPlan.Nodes[I].bIsComment && !OutPlan.Nodes[I].bUnreachable
+        auto Active=[&](int32 I){return !OutPlan.Nodes[I].bIsComment
             && (OutPlan.SelectedNodeKeys.IsEmpty() || OutPlan.SelectedNodeKeys.Contains(OutPlan.Nodes[I].Key));};
         TSet<int32> Execution;
         for (int32 I=0;I<OutPlan.Nodes.Num();++I)
@@ -3621,7 +3890,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
             for (int32 I=0;I<OutPlan.Nodes.Num();++I)
             {
                 const FNode& Node=OutPlan.Nodes[I];
-                if (Node.bIsComment || Node.bUnreachable || Node.BlockIndex!=Block) continue;
+                if (Node.bIsComment || Node.BlockIndex!=Block) continue;
                 Group.Members.Add(I);
             }
             bool Covered=false;
@@ -3630,11 +3899,8 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
         }
         // Fit smaller sets first so parent bounds include every child title.
         Groups.StableSort([](const FGroup& A,const FGroup& B){return A.Members.Num()<B.Members.Num();});
-        // A box that tidy packs later moves its members right. A wire that passes an earlier box
-        // can end at one of those members, so its curve moves after the pack of that box.
-        // Pack again from the moved positions. Each pass only moves boxes right.
-        // Stop when no box moves. The pass cap bounds the cost of a dense plan. A crossing that
-        // stays after the last pass is counted by the "unrelated box crossings" measure.
+        // Packing one box moves its members, so a wire that passed an earlier box can move again.
+        // Pack until no box moves. Boxes move right only, and the pass cap bounds a dense plan.
         const int32 FirstGenerated=OutPlan.Boxes.Num();
         const int32 MaxPasses=FMath::Min(Groups.Num(),16)+1;
         for (int32 Pass=0;Pass<MaxPasses;++Pass)
@@ -3686,10 +3952,10 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
                 // sibling's box. Pack the entire body to the right, retaining row
                 // alignment and all child offsets, rather than stretching every row.
                 // Each entry is a node whose wire passes the box left edge, and the left edge that the
-                // box needs. The required entries come first; the optional entries follow.
+                // box needs. The required entries come first. The optional entries follow.
                 TArray<TPair<int32,double>,TInlineAllocator<4>> Drops;
                 // PlanOrthogonalRoutes drops a wire at the pin plus Clearance, or 1 unit past its
-                // 8-unit node margin. The box edge goes right of the drop and its bulge; 2 units absorb rounding.
+                // 8-unit node margin. The box edge goes right of the drop and its bulge. The 2 units absorb the rounding.
                 auto AddDrop=[&](int32 SourceIndex,const UEdGraphPin* Pin)
                 {
                     const FNode& C=OutPlan.Nodes[SourceIndex];
@@ -3836,7 +4102,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
     }
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 8: the measure, on the PLANNED positions.
+	// STEP 7: the measure, on the PLANNED positions.
 	//
 	// The reader's `PinPosition` reads a node's STORED coordinates, so it cannot measure a layout that
 	// exists only as values. The SAME ARITHMETIC is applied to the planned numbers here, and the suite
@@ -3920,7 +4186,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	// How many nodes and boxes the plan would actually change.
 	for (const FNode& Entry : OutPlan.Nodes)
 	{
-		if (Entry.bIsComment || Entry.bUnreachable)
+		if (Entry.bIsComment)
 		{
 			continue;
 		}
@@ -3944,7 +4210,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	// the two capabilities are allowed to measure different things (`D-LAY-4`).
 
 	// -----------------------------------------------------------------------------------------
-	// STEP 9: better or not.
+	// STEP 8: better or not.
 	//
 	// Compare structural quality first; use wire length only when structural metrics tie.
 	OutPlan.bAlreadyTidy = OutPlan.NodesToMove == 0 && OutPlan.BoxesToFit == 0
@@ -3968,7 +4234,7 @@ bool FTurboMCPGraphTidy::Plan(const FString& InAsset, const FString& InGraphName
 	{
 		OutPlan.bWouldApply = false;
 		OutPlan.RollbackReason = TEXT("the graph is already tidy: no node would move, no box would ")
-			TEXT("change size, and no getter would be split.");
+			TEXT("change size, and no value reader would be copied.");
 		return true;
 	}
 
@@ -4141,11 +4407,8 @@ namespace
   if (!Blueprint) { Result=TEXT("Blueprint graph unavailable"); return false; }
   // Copy only graph objects into a transient Blueprint shell. Duplicating the entire
   // Blueprint would invoke PostDuplicateBlueprint and can compile/reinstance classes.
-  TStrongObjectPtr<UBlueprint> Scratch(NewObject<UBlueprint>(GetTransientPackage(),Blueprint->GetClass(),NAME_None,RF_Transient));
-  if (!Scratch.IsValid()) { Result=TEXT("could not create transient preview owner"); return false; }
-  Scratch->ParentClass=Blueprint->ParentClass;
-  Scratch->GeneratedClass=Blueprint->GeneratedClass;
-  Scratch->SkeletonGeneratedClass=Blueprint->SkeletonGeneratedClass;
+  const TStrongObjectPtr<UBlueprint> Scratch(TurboMCPGraphScratch::NewOwner(*Blueprint));
+  ON_SCOPE_EXIT { Scratch->MarkAsGarbage(); };
   Scratch->NewVariables=Blueprint->NewVariables;
   TMap<UObject*,UObject*> Created;
   FObjectDuplicationParameters Parameters(Original,Scratch.Get());
@@ -4176,6 +4439,7 @@ namespace
    return nullptr;
   };
   // The capture writer keeps the newest images within the MaxCaptureFiles setting.
+  TSet<FString> CallFiles;
   const FString Stem=FPaths::MakeValidFileName(Blueprint->GetName()+TEXT("_")+Original->GetName()+TEXT("_tidy"));
   Result=TEXT("Native graph previews (transient copy; no live asset changes):");
   for(int32 Side=0;Side<2;++Side)
@@ -4279,7 +4543,7 @@ namespace
     for(FColor& Pixel:Pixels) Pixel.A=255;
     TArray64<uint8> Png; FImageUtils::PNGCompressImageArray(2048,1536,Pixels,Png);
     FString Path,WriteError;
-    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
+    if(!TurboMCPCaptureFiles::Write(Png,Stem+Suffix,Path,WriteError,&CallFiles)) { Result+=TEXT("\nImage write failed: ")+WriteError+TEXT("."); return false; }
     Result+=TEXT("\n")+Suffix.RightChop(1)+TEXT(": ")+Path;
     return true;
    };
@@ -4356,7 +4620,7 @@ namespace
       if (!Side && Box.bGenerated) continue;
       int32 TitleBlock=MAX_int32;
       for (const auto& Node:Plan.Nodes)
-       if (Node.BlockIndex!=INDEX_NONE && (Box.MemberKeys.Contains(Node.Key)||(Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())))) TitleBlock=FMath::Min(TitleBlock,Node.BlockIndex);
+       if (Node.BlockIndex!=INDEX_NONE && Box.HasMember(Node)) TitleBlock=FMath::Min(TitleBlock,Node.BlockIndex);
       if (TitleBlock==Block)
       {
        const double X=Side?Box.PlannedX:Box.X,Y=Side?Box.PlannedY:Box.Y,W=Side?Box.PlannedWidth:Box.Width;
@@ -4425,7 +4689,7 @@ static void AddLongDataHandoffLines(const FTurboMCPGraphTidy::FPlan& InPlan, TAr
             || !InPlan.Nodes.IsValidIndex(Wire.SourceNodeIndex) || !InPlan.Nodes.IsValidIndex(Wire.TargetNodeIndex)) continue;
         const FTurboMCPGraphTidy::FNode& Source = InPlan.Nodes[Wire.SourceNodeIndex];
         const FTurboMCPGraphTidy::FNode& Target = InPlan.Nodes[Wire.TargetNodeIndex];
-        // Tidy already copies a getter beside each consumer, and a reroute is part of a route.
+        // A getter already reads a variable, so a local variable gives no gain. A reroute is part of a route.
         if (Source.bIsGetter || Source.bIsKnot || Target.bIsKnot || Source.BlockIndex == INDEX_NONE
             || Target.BlockIndex == INDEX_NONE || Source.BlockIndex == Target.BlockIndex) continue;
         if (InPlan.WireRoutes.ContainsByPredicate([WireIndex](const FTurboMCPGraphTidy::FWireRoute& Route)
@@ -4494,9 +4758,9 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 {
 	TArray<FString> Lines;
 	if (InPlan.bAlreadyTidy)
-		Lines.Add(TEXT("ALREADY TIDY: no node would move, no box would change size, and no getter would be split."));
+		Lines.Add(TEXT("ALREADY TIDY: no node would move, no box would change size, and no value reader would be copied."));
 	else if (InPlan.bWouldApply)
-		Lines.Add(FString::Printf(TEXT("WOULD APPLY: %d node(s) would move, %d box(es) would be fitted, %d getter(s) would be split."), InPlan.NodesToMove, InPlan.BoxesToFit, InPlan.GetterCopies.Num()));
+		Lines.Add(FString::Printf(TEXT("WOULD APPLY: %d node(s) would move, %d box(es) would be fitted, %d value reader copy(ies) would be created."), InPlan.NodesToMove, InPlan.BoxesToFit, InPlan.GetterCopies.Num()));
 	else
 	{
 		Lines.Add(FString::Printf(TEXT("WOULD ROLL BACK: %s"), *InPlan.RollbackReason));
@@ -4522,7 +4786,7 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
         Lines.Add(CompactMeasureSummary(QualityBefore, QualityAfter));
         Lines.Add(GeometryEvidencePage(InPlan, GeometryOffset, GeometryLimit));
     }
-    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom %d -> %d. These diagnostics supplement the seven-measure ranking."), QualityBefore.BodyRowDrift, QualityAfter.BodyRowDrift, QualityBefore.CompletedAboveBody, QualityAfter.CompletedAboveBody));
+    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), QualityBefore.BodyRowDrift, QualityAfter.BodyRowDrift, QualityBefore.CompletedAboveBody, QualityAfter.CompletedAboveBody));
     Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),QualityBefore.Overlaps,QualityAfter.Overlaps,QualityBefore.LinearExecDrift,QualityAfter.LinearExecDrift,QualityBefore.FanOutRowConflicts,QualityAfter.FanOutRowConflicts,QualityBefore.BackwardExec,QualityAfter.BackwardExec,QualityBefore.BackwardData,QualityAfter.BackwardData,QualityBefore.PureInputRowConflicts,QualityAfter.PureInputRowConflicts,QualityBefore.InputPinDrift,QualityAfter.InputPinDrift));
     if (InPlan.bCompactBlocks)
     {
@@ -4657,13 +4921,9 @@ FString FTurboMCPGraphTidy::RenderPreview(const FPlan& InPlan, int32 GeometryOff
 
 	if (InPlan.GetterCopies.Num() > 0)
 	{
-		Lines.Add(FString::Printf(TEXT("value readers: %d would be created beside consumers (shared getter copies or function-input getters)."), InPlan.GetterCopies.Num()));
+		Lines.Add(FString::Printf(TEXT("value readers: %d would be created beside consumers (copies of shared local variable getters and Self nodes, or getters of function inputs)."), InPlan.GetterCopies.Num()));
 	}
 
-	if (InPlan.UnreachableCount > 0)
-	{
-		Lines.Add(FString::Printf(TEXT("unreachable: %d node(s) are NOT moved, because disconnected groups are left where they are. R-GRAPH-DEAD removes them."), InPlan.UnreachableCount));
-	}
 
 	// `Plan` refuses before reaching this point unless the graph panel has measured every outline.
 	Lines.Add(TEXT("geometry: every node has a Slate-measured size; no estimate was used."));
@@ -4699,7 +4959,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 {
 
 	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact() || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: tidy requires an idle editor with undo available, outside PIE and active transactions"));
 	// A GRAPH IS NEEDED TO CREATE ANYTHING, and the plan carries the live nodes rather than the graph,
 	// so it is taken from the first node that has one.
 	UEdGraph* Graph = nullptr;
@@ -4717,24 +4977,17 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	FString PlannedHandoffReason;
 	if (!InPlan.bForce && FindScopedLoopBodyRegression(InPlan, 1, PlannedHandoffReason))
-		return TEXT("unchanged: ") + PlannedHandoffReason
-			+ TEXT(". No node moved and no link changed. Expand the selection and preview again, or use Force to accept this row tradeoff within the other safety limits.");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: ") + PlannedHandoffReason
+			+ TEXT(". No node moved and no link changed. Expand the selection and preview again, or use Force to accept this row tradeoff within the other safety limits."));
 
 	// -----------------------------------------------------------------------------------------
-	// NOTHING IS WRITTEN UNTIL THE MEASURE IS IN. The planned positions are VALUES in the plan, the
-	// wire length was measured on them in `Plan`, and this function only touches the graph when the
-	// result is shorter. THE ORDINARY ROLLBACK IS THEREFORE THAT NO WRITE EVER HAPPENED, which is the
-	// strongest form and the reason the plan carries values rather than pointers.
-	//
-	// The exceptions are the getter copies, which must exist before the measure because they change the
-	// wire set. They are created first, measured, and destroyed again if the result is not better - with
-	// the links they replaced restored.
+	// Writes the planned positions, measures the result, and rolls back when the result is not better.
 	// -----------------------------------------------------------------------------------------
 
     const auto CrossBoxBefore = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
 	if (InPlan.bAlreadyTidy)
 	{
-		return FString::Printf(TEXT("unchanged: %s in %s is already tidy (total wire length %.1f across %d wire(s)). No node moved, no box changed size and no getter was split."), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireCount) + FString::Printf(TEXT(" Cross-box estimated length %.1f -> %.1f across %d connections."), CrossBoxBefore.Length, CrossBoxBefore.Length, CrossBoxBefore.Count);
+		return FString::Printf(TEXT("unchanged: %s in %s is already tidy (total wire length %.1f across %d wire(s)). No node moved, no box changed size and no value reader was copied."), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, InPlan.WireCount) + FString::Printf(TEXT(" Cross-box estimated length %.1f -> %.1f across %d connections."), CrossBoxBefore.Length, CrossBoxBefore.Length, CrossBoxBefore.Count);
 	}
 
 	// THE PLAN IS READ-ONLY, so the copies this function makes are recorded in a LOCAL array. `Plan`
@@ -4748,12 +5001,12 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		if (!Copy.OriginalValuePin || !Graph->Nodes.Contains(Copy.Original) || !CanReadValuePin(Copy.Original, Copy.OriginalValuePin) || !bConsumerLive
 			|| !Copy.OriginalValuePin->LinkedTo.Contains(Copy.ConsumerPin)
 			|| !Copy.ConsumerPin->LinkedTo.Contains(Copy.OriginalValuePin))
-			return TEXT("unchanged: getter split plan is stale; preview again before applying");
+			return TurboMCPRefuse(ETurboMCPRefusal::StaleState, TEXT("unchanged: getter split plan is stale; preview again before applying"));
 	}
 	const bool bWasDirtyBefore = Graph->GetOutermost()->IsDirty();
 	const int32 NodesBefore = Graph->Nodes.Num();
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "GraphTidy", "TurboMCP tidy graph"), nullptr);
-    if (!Transaction.IsOutstanding()) return TEXT("unchanged: could not open tidy undo transaction");
+    if (!Transaction.IsOutstanding()) return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: could not open tidy undo transaction"));
     if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph)) Blueprint->Modify();
     Graph->Modify();
     // Capture both ends of rewired links as well as moved nodes and comments.
@@ -4817,7 +5070,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	for (const FNode& Entry : InPlan.Nodes)
 	{
 		if (!CopyFailure.IsEmpty()) break;
-		if (Entry.Node == nullptr || Entry.bIsComment || Entry.bUnreachable
+		if (Entry.Node == nullptr || Entry.bIsComment
 			|| (InPlan.SelectedNodeKeys.Num() > 0 && !InPlan.SelectedNodeKeys.Contains(Entry.Key)))
 		{
 			continue;
@@ -4987,7 +5240,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		if (bRollbackComplete && !bWasDirtyBefore) Graph->GetOutermost()->SetDirtyFlag(false);
         // Rebuild widgets from the restored graph, including removed reader copies.
         Graph->NotifyGraphChanged();
-		FString Out = FString::Printf(TEXT("%s: %s in %s did not complete an acceptable layout (total wire length %.1f -> %.1f), so rollback was attempted. Preview predicted %.1f; the post-write measurement was %.1f. %d node position(s) and %d getter copy(ies) were undone, and the rollback %s the original length (%.1f)."), bRollbackComplete ? TEXT("unchanged") : TEXT("partial"), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, MeasuredAfter, InPlan.WireLengthAfter, MeasuredAfter, OriginalPositions.Num(), Undone, bRestored ? TEXT("RESTORED") : TEXT("DID NOT RESTORE"), Restored);
+		FString Out = FString::Printf(TEXT("%s: %s in %s did not complete an acceptable layout (total wire length %.1f -> %.1f), so rollback was attempted. Preview predicted %.1f; the post-write measurement was %.1f. %d node position(s) and %d value reader copy(ies) were undone, and the rollback %s the original length (%.1f)."), bRollbackComplete ? TEXT("unchanged") : TEXT("partial"), *InPlan.GraphName, *InPlan.Asset, InPlan.WireLengthBefore, MeasuredAfter, InPlan.WireLengthAfter, MeasuredAfter, OriginalPositions.Num(), Undone, bRestored ? TEXT("RESTORED") : TEXT("DID NOT RESTORE"), Restored);
 		if (InPlan.SelectedNodeKeys.Num() > 0)
 		{
 			Out += FString::Printf(TEXT(" Scope was %d selected node(s); %d surrounding node(s) were fixed anchors. The plan allowed %d comment box(es) to be fitted; restoration status is reported above."), InPlan.SelectedNodeKeys.Num(), InPlan.AnchorCount, InPlan.BoxesToFit);
@@ -5010,7 +5263,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
         else if (CopyFailure.IsEmpty()) Out += TEXT(" ") + TidyRecoveryGuidance(InPlan.SelectedNodeKeys.Num() > 0);
         const auto CrossBoxRestored = FTurboMCPLayoutReport::MeasureCrossBox(Graph);
         Out += FString::Printf(TEXT(" Cross-box estimated length before %.1f; after rollback %.1f; connections %d -> %d."), CrossBoxBefore.Length, CrossBoxRestored.Length, CrossBoxBefore.Count, CrossBoxRestored.Count);
-		return Out;
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Out, bRollbackComplete ? ETurboMCPResultRollback::Complete : ETurboMCPResultRollback::Failed);
 	}
 
 	// -----------------------------------------------------------------------------------------
@@ -5052,6 +5305,9 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 
     // Routing, placement and reader copies share this transaction. Compilation remains separate.
 	Graph->MarkPackageDirty();
+	// The compiled class has no copy of a new node, so the Blueprint needs a compile.
+	if (Graph->Nodes.Num() != NodesBefore)
+		if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph)) FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
     // Direct position/size writes do not notify open graph panels. The default
     // action purges their visual representation and schedules a native rebuild;
     // do this once after all nodes, copies and comment sizes are final.
@@ -5071,7 +5327,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 		Lines.Add(FString::Printf(TEXT("control feedback: %d stock Break/Reset wire(s) preserved; excluded from forward ordering and alignment penalties, included in total wire length."), FeedbackCount));
 	Lines.Add(FString::Printf(TEXT("wire length: current plan predicted %.1f; post-edit measured %.1f (%s)."), InPlan.WireLengthAfter, MeasuredAfter, bScoreMatchesPlan ? TEXT("matches the current plan") : TEXT("differs from the current plan")));
     if (InPlan.bCompactBlocks) Lines.Add(CompactMeasureSummary(OriginalQuality, ActualQuality));
-    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom %d -> %d. These diagnostics supplement the seven-measure ranking."), OriginalQuality.BodyRowDrift, ActualQuality.BodyRowDrift, OriginalQuality.CompletedAboveBody, ActualQuality.CompletedAboveBody));
+    if (InPlan.bCompactBlocks) Lines.Add(FString::Printf(TEXT("compact diagnostics: Body row drift %.1f -> %.1f; Completed above body bottom in the same columns %d -> %d. These diagnostics supplement the seven-measure ranking."), OriginalQuality.BodyRowDrift, ActualQuality.BodyRowDrift, OriginalQuality.CompletedAboveBody, ActualQuality.CompletedAboveBody));
     Lines.Add(FString::Printf(TEXT("quality priority: overlaps %d -> %d; linear exec drift %.1f -> %.1f (16-unit tolerance); fan-out row conflicts %d -> %d; backward exec %d -> %d; backward data %d -> %d; pure input row conflicts %d -> %d; input pin drift %.1f -> %.1f (8-unit tolerance). Wire length breaks structural ties."),OriginalQuality.Overlaps,ActualQuality.Overlaps,OriginalQuality.LinearExecDrift,ActualQuality.LinearExecDrift,OriginalQuality.FanOutRowConflicts,ActualQuality.FanOutRowConflicts,OriginalQuality.BackwardExec,ActualQuality.BackwardExec,OriginalQuality.BackwardData,ActualQuality.BackwardData,OriginalQuality.PureInputRowConflicts,ActualQuality.PureInputRowConflicts,OriginalQuality.InputPinDrift,ActualQuality.InputPinDrift));
     if (InPlan.bCompactBlocks)
     {
@@ -5088,11 +5344,7 @@ FString FTurboMCPGraphTidy::Apply(const FPlan& InPlan)
 	}
 	if (GettersSplit > 0)
 	{
-		Lines.Add(FString::Printf(TEXT("split %d variable getter(s), one copy per extra consumer, placed beside the node that reads it."), GettersSplit));
-	}
-	if (InPlan.UnreachableCount > 0)
-	{
-		Lines.Add(FString::Printf(TEXT("left %d unreachable node(s) in place. Use PreviewTurboMCPGraphDead to inspect disconnected groups before deciding whether to remove them."), InPlan.UnreachableCount));
+		Lines.Add(FString::Printf(TEXT("created %d value reader(s) of local variables, Self nodes or function inputs, one for each extra consumer, placed beside the node that reads it. Member variable getters are not copied."), GettersSplit));
 	}
 	Lines.Add(TEXT("geometry: every node had a Slate-measured size; no estimate was used."));
 	if (RoutingKnots.IsEmpty()) Lines.Add(TEXT("No reroute nodes were added."));
@@ -5132,7 +5384,7 @@ bool FTurboMCPGraphTidy::TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, dou
         const bool InBox = Box.MemberKeys.Contains(Node.Key) || Box.MemberKeys.Contains(ObjectName);
         const bool InChild = ChildMembers.Contains(Node.Key) || ChildMembers.Contains(ObjectName);
         if (Node.bIsComment || !InBox || InChild) continue;
-        if (Node.bUnreachable || !InPlan.SelectedNodeKeys.Contains(Node.Key)) return false;
+        if (!InPlan.SelectedNodeKeys.Contains(Node.Key)) return false;
         Members.Add(Index);
         Group.Add(Index, Index);
     }
@@ -5326,9 +5578,42 @@ bool FTurboMCPGraphTidy::TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, dou
     return true;
 }
 
+namespace
+{
+	/** False with an error when a planned box contains a node or a box that it does not contain now. */
+	bool KeepsBoxMembers(const FTurboMCPGraphTidy::FPlan& InPlan, FString& OutError)
+	{
+		using FRect = FTurboMCPLayoutReport::FRect;
+		const auto Rect = [](const double X, const double Y, const double Width, const double Height) { return FRect{X, Y, X + Width, Y + Height}; };
+		for (const FTurboMCPGraphTidy::FBox& Box : InPlan.Boxes)
+		{
+			const FRect Before = Rect(Box.X, Box.Y, Box.Width, Box.Height);
+			const FRect After = Rect(Box.PlannedX, Box.PlannedY, Box.PlannedWidth, Box.PlannedHeight);
+			const auto Acquires = [&](const FRect& InBefore, const FRect& InAfter, const TCHAR* What, const FString& Key)
+			{
+				if (!Contains(After, InAfter) || Contains(Before, InBefore)) return false;
+				OutError = FString::Printf(TEXT("Comment %s would grow around unrelated %s %s. Nothing changed. Make room to the right of the comment, or use LayoutMode=blocks, which moves complete sections."), *Box.Key, What, *Key);
+				return true;
+			};
+			for (const FTurboMCPGraphTidy::FNode& Node : InPlan.Nodes)
+			{
+				if (!Node.bIsComment && !Box.HasMember(Node)
+					&& Acquires(Rect(Node.X, Node.Y, Node.Width, Node.Height), Rect(Node.PlannedX, Node.PlannedY, Node.Width, Node.Height), TEXT("node"), Node.Key)) return false;
+			}
+			for (const FTurboMCPGraphTidy::FBox& Other : InPlan.Boxes)
+			{
+				if (&Other != &Box && Acquires(Rect(Other.X, Other.Y, Other.Width, Other.Height),
+					Rect(Other.PlannedX, Other.PlannedY, Other.PlannedWidth, Other.PlannedHeight), TEXT("comment"), Other.Key)) return false;
+			}
+		}
+		return true;
+	}
+}
+
 bool FTurboMCPGraphTidy::ValidateScopedBoxGrowth(const FPlan& InPlan, FString& OutError)
 {
-    if (InPlan.SelectedNodeKeys.IsEmpty()) return true;
+    // Blocks mode fits every box of the graph with its own, stricter test.
+    if (InPlan.SelectedNodeKeys.IsEmpty()) return InPlan.bCompactBlocks || KeepsBoxMembers(InPlan, OutError);
     auto OverlapArea = [](double AX, double AY, double AW, double AH,
                           double BX, double BY, double BW, double BH)
     {
@@ -5371,8 +5656,7 @@ bool FTurboMCPGraphTidy::ValidateScopedBoxGrowth(const FPlan& InPlan, FString& O
         }
         for (const FNode& Node : InPlan.Nodes)
         {
-            if (Node.bIsComment || Box.MemberKeys.Contains(Node.Key)
-                || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName()))) continue;
+            if (Node.bIsComment || Box.HasMember(Node)) continue;
             if (AddsOverlap(Node.X, Node.Y, Node.Width, Node.Height,
                             Node.PlannedX, Node.PlannedY, Node.Width, Node.Height))
             {
@@ -5426,10 +5710,8 @@ bool FTurboMCPGraphTidy::MeasureRerouteGeometry(const FPlan& Plan, double Cleara
     { Error=TEXT("Route planning requires a Blueprint K2 graph."); return false; }
 
     TGuardValue<ITransaction*> SuppressUndo(GUndo,nullptr);
-    TStrongObjectPtr<UBlueprint> Scratch(NewObject<UBlueprint>(GetTransientPackage(),NAME_None,RF_Transient));
-    Scratch->ParentClass=Blueprint->ParentClass;
-    Scratch->GeneratedClass=Blueprint->GeneratedClass;
-    Scratch->SkeletonGeneratedClass=Blueprint->SkeletonGeneratedClass;
+    const TStrongObjectPtr<UBlueprint> Scratch(TurboMCPGraphScratch::NewOwner(*Blueprint));
+    ON_SCOPE_EXIT { Scratch->MarkAsGarbage(); };
     UEdGraph* ProbeGraph=NewObject<UEdGraph>(Scratch.Get(),NAME_None,RF_Transient);
     ProbeGraph->Schema=UEdGraphSchema_K2::StaticClass();
     Scratch->UbergraphPages.Add(ProbeGraph);
@@ -5450,8 +5732,7 @@ bool FTurboMCPGraphTidy::MeasureRerouteGeometry(const FPlan& Plan, double Cleara
     return true;
 }
 
-// Internal routing stage. Public Tidy still leaves routing disabled until these
-// plans are consumed by scratch preview, live apply, scoring and exact rollback.
+// Tidy calls this only with RouteWires=orthogonal. The preview, the edit and the score use these positions.
 bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& KnotSize,
     const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error)
 {
@@ -5466,17 +5747,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
     { Error=TEXT("Orthogonal routing requires measured knot geometry and clearance from 20 to 400."); return false; }
     struct FObstacle { double L,T,R,B; int32 NodeIndex; int32 BoxIndex=INDEX_NONE; int32 KnotWire=INDEX_NONE; };
     auto Crosses=[](const FVector2D& A,const FVector2D& B,const FObstacle& Rect)
-    {
-        double Enter=0,Leave=1;
-        auto Clip=[&](double Start,double Delta,double Min,double Max)
-        {
-            if(FMath::Abs(Delta)<0.000001) return Start>Min && Start<Max;
-            double T0=(Min-Start)/Delta,T1=(Max-Start)/Delta;
-            if(T0>T1) Swap(T0,T1);
-            Enter=FMath::Max(Enter,T0); Leave=FMath::Min(Leave,T1); return Enter<Leave;
-        };
-        return Clip(A.X,B.X-A.X,Rect.L,Rect.R) && Clip(A.Y,B.Y-A.Y,Rect.T,Rect.B);
-    };
+    { return TidySegmentEntersRect(A,B,Rect.L,Rect.T,Rect.R,Rect.B); };
     // Route lower fan-out destinations first. Their long drop belongs nearest
     // the source; upper destinations can then use an outer channel without
     // crossing the lower route. This changes planning order, never link order.
@@ -5504,7 +5775,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         Route.InputOffset=InputOffset; Route.OutputOffset=OutputOffset;
         if(!Plan.SelectedNodeKeys.IsEmpty() && (!Plan.SelectedNodeKeys.Contains(Source.Key) || !Plan.SelectedNodeKeys.Contains(Target.Key)))
         { Route.bSkipped=true; Route.Reason=TEXT("Fixed boundary link retained."); Plan.WireRoutes.Add(MoveTemp(Route)); continue; }
-        if(Source.bUnreachable || Target.bUnreachable || Source.bIsKnot || Target.bIsKnot)
+        if(Source.bIsKnot || Target.bIsKnot)
         { Route.bSkipped=true; Route.Reason=TEXT("Existing reroute or unreachable endpoint retained."); Plan.WireRoutes.Add(MoveTemp(Route)); continue; }
         FVector2D A=AlignmentPinPosition(Wire.OutputPin)+FVector2D(Source.PlannedX-Source.X,Source.PlannedY-Source.Y);
         const FVector2D B=AlignmentPinPosition(Wire.InputPin)+FVector2D(Target.PlannedX-Target.X,Target.PlannedY-Target.Y);
@@ -5538,8 +5809,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
         for(int32 BoxIndex=0;BoxIndex<Plan.Boxes.Num();++BoxIndex)
         {
             const FBox& Box=Plan.Boxes[BoxIndex];
-            auto Owns=[&](const FNode& Node) { return Box.MemberKeys.Contains(Node.Key) || (Node.Node && Box.MemberKeys.Contains(Node.Node->GetName())); };
-            if(!Owns(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Owns(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE,BoxIndex});
+            if(!Box.HasMember(SourceObstacleIndex>=Plan.Nodes.Num()?Target:Source) && !Box.HasMember(Target)) Obstacles.Add({Box.PlannedX,Box.PlannedY,Box.PlannedX+Box.PlannedWidth,Box.PlannedY+Box.PlannedHeight,INDEX_NONE,BoxIndex});
         }
         bool bBlocked=false;
         for(const FObstacle& Obstacle:Obstacles)
@@ -5597,27 +5867,8 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 }
         int32 BestCrossings=MAX_int32,BestSplineCrossings=MAX_int32;
         double BestLength=TNumericLimits<double>::Max();
-        auto ProperCrossing=[](const FVector2D& P,const FVector2D& Q,const FVector2D& R,const FVector2D& S)
-        {
-            auto Cross=[](const FVector2D& U,const FVector2D& V){return U.X*V.Y-U.Y*V.X;};
-            const double C0=Cross(Q-P,R-P),C1=Cross(Q-P,S-P),C2=Cross(S-R,P-R),C3=Cross(S-R,Q-R);
-            return ((C0>0.001 && C1<-0.001)||(C0<-0.001 && C1>0.001))
-                && ((C2>0.001 && C3<-0.001)||(C2<-0.001 && C3>0.001));
-        };
-        auto SplineSegments=[](const FVector2D& P,const FVector2D& Q)
-        {
-            TArray<TPair<FVector2D,FVector2D>> Segments;
-            const FVector2D Tangent(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(P,Q));
-            FVector2D Previous=P;
-            for (int32 Step=1;Step<=16;++Step)
-            {
-                const double T=Step/16.0,T2=T*T,T3=T2*T;
-                const FVector2D Next=P*(2*T3-3*T2+1)+Tangent*(T3-2*T2+T)+Q*(-2*T3+3*T2)+Tangent*(T3-T2);
-                Segments.Emplace(Previous,Next); Previous=Next;
-            }
-            return Segments;
-        };
-        TArray<TPair<FVector2D,FVector2D>> OtherSplines;
+        // The other execution wires do not change while this wire is planned, so read them once.
+        TArray<TPair<FVector2D,FVector2D>> OtherChords,OtherSplines;
         if (Wire.OutputPin->PinType.PinCategory==TEXT("exec"))
             for (int32 OtherIndex=0;OtherIndex<Plan.Wires.Num();++OtherIndex)
             {
@@ -5627,10 +5878,13 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                 const FNode& OS=Plan.Nodes[Other.SourceNodeIndex]; const FNode& OT=Plan.Nodes[Other.TargetNodeIndex];
                 const FVector2D OA=AlignmentPinPosition(Other.OutputPin)+FVector2D(OS.PlannedX-OS.X,OS.PlannedY-OS.Y);
                 const FVector2D OB=AlignmentPinPosition(Other.InputPin)+FVector2D(OT.PlannedX-OT.X,OT.PlannedY-OT.Y);
-                for (const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB)) OtherSplines.Append(SplineSegments(Segment.Key,Segment.Value));
+                for (const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB))
+                { OtherChords.Add(Segment); OtherSplines.Append(TidySplineSegments(Segment.Key,Segment.Value)); }
             }
         // The blocker of the candidate that got furthest is the reason a skipped route reports.
         int32 BlockedStep=-1; const TCHAR* BlockedKind=nullptr; FObstacle BlockedBy{0,0,0,0,INDEX_NONE};
+        // A half unit of rounding must not put the end of a drop below another wire of the same execution input.
+        const bool bDropsToMerge=B.Y>A.Y && Wire.InputPin->LinkedTo.Num()>1 && Wire.InputPin->PinType.PinCategory==TEXT("exec");
         for(TArray<FVector2D>& Candidate:Candidates)
         {
             const TCHAR* HitKind=nullptr; FObstacle HitBy{0,0,0,0,INDEX_NONE}; int32 HitStep=-1;
@@ -5647,17 +5901,17 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                     || Position.Y<MIN_int32 || Position.Y>MAX_int32)
                 { bRepresentable=false; break; }
                 Position.X=FMath::RoundToDouble(Position.X);
-                Position.Y=FMath::RoundToDouble(Position.Y);
+                Position.Y=bDropsToMerge?FMath::CeilToDouble(Position.Y-0.5):FMath::RoundToDouble(Position.Y);
             }
             if(!bRepresentable) continue;
-            bool bClear=true; int32 Crossings=0,SplineCrossings=0; double Length=0; FVector2D Previous=A;
+            bool bClear=true; double Length=0; FVector2D Previous=A;
             for(int32 I=0;I<=Candidate.Num() && bClear;++I)
             {
                 const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
                 // Unreal draws a spline, not the chord used by compact scoring.
                 // A vertical chord can clear a node while its horizontal tangent
-                // bends through it. Reuse these samples for clearance and ranking.
-                const auto CandidateSpline = SplineSegments(Previous, Next);
+                // bends through it. Check the clearance on these samples.
+                const auto CandidateSpline = TidySplineSegments(Previous, Next);
                 // Rounding can introduce at most one unit of pin-axis drift.
                 if ((I==0 && Next.X<A.X-1) || (I==Candidate.Num() && Previous.X>B.X+1)) { bClear=false; Fail(I,TEXT("a pin side"),nullptr); }
                 if(FMath::Abs(Next.X-Previous.X)>1 && FMath::Abs(Next.Y-Previous.Y)>1)
@@ -5680,29 +5934,7 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                         if (Crosses(Curve.Key, Curve.Value, Obstacle)) { bClear=false; Fail(I,TEXT("curve"),&Obstacle); break; }
                     if (!bClear) break;
                 }
-                // Only a clear candidate is ranked, so a blocked one skips the crossing counts.
                 if(!bClear) break;
-                // Prefer channels that do not cross other execution paths.
-                // Previously shortest-path selection could introduce a crossing
-                // while avoiding a node, especially on Sequence lower outputs.
-                if(Wire.OutputPin->PinType.PinCategory==TEXT("exec"))
-                    for(int32 OtherIndex=0;OtherIndex<Plan.Wires.Num();++OtherIndex)
-                    {
-                        if(OtherIndex==WireIndex) continue;
-                        const FWire& Other=Plan.Wires[OtherIndex];
-                        if(!Other.OutputPin || !Other.InputPin || Other.OutputPin->PinType.PinCategory!=TEXT("exec")
-                            || !Plan.Nodes.IsValidIndex(Other.SourceNodeIndex) || !Plan.Nodes.IsValidIndex(Other.TargetNodeIndex)) continue;
-                        const FNode& OS=Plan.Nodes[Other.SourceNodeIndex]; const FNode& OT=Plan.Nodes[Other.TargetNodeIndex];
-                        const FVector2D OA=AlignmentPinPosition(Other.OutputPin)+FVector2D(OS.PlannedX-OS.X,OS.PlannedY-OS.Y);
-                        const FVector2D OB=AlignmentPinPosition(Other.InputPin)+FVector2D(OT.PlannedX-OT.X,OT.PlannedY-OT.Y);
-                        for(const auto& Segment:TidyWireSegments(Plan,OtherIndex,1,OA,OB))
-                            if(ProperCrossing(Previous,Next,Segment.Key,Segment.Value)) ++Crossings;
-                    }
-                // Native reroute splines retain horizontal tangents on a vertical
-                // drop. Break straight-score ties using their sampled curves so
-                // adjacent clear channels do not still cross in the screenshot.
-                if (!OtherSplines.IsEmpty()) for (const auto& Curve:CandidateSpline)
-                    for (const auto& Other:OtherSplines) if (ProperCrossing(Curve.Key,Curve.Value,Other.Key,Other.Value)) ++SplineCrossings;
                 Length+=FVector2D::Distance(Previous,Next);
                 if(I<Candidate.Num())
                 {
@@ -5718,6 +5950,28 @@ bool FTurboMCPGraphTidy::PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& Knot
                         if(P.X<Obstacle.R && P.X+KnotSize.X>Obstacle.L && P.Y<Obstacle.B && P.Y+KnotSize.Y>Obstacle.T) { bClear=false; Fail(I,TEXT("reroute"),&Obstacle); break; }
                     Previous=P+OutputOffset;
                 }
+            }
+            // Count crossings only for a candidate that is clear on its whole length, and stop
+            // when it is worse than the best one. Most candidates are blocked by a later segment.
+            int32 Crossings=0,SplineCrossings=0;
+            // Prefer a channel that crosses no other execution path to a shorter one.
+            Previous=A;
+            for(int32 I=0;I<=Candidate.Num() && bClear && Crossings<=BestCrossings;++I)
+            {
+                const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
+                for(const auto& Other:OtherChords) if(TidySegmentsCross(Previous,Next,Other.Key,Other.Value)) ++Crossings;
+                if(I<Candidate.Num()) Previous=Candidate[I]+OutputOffset;
+            }
+            // The native spline keeps horizontal tangents on a vertical drop. Its sampled curve breaks
+            // a tie, so that adjacent clear channels do not cross on the screen.
+            Previous=A;
+            for(int32 I=0;I<=Candidate.Num() && bClear && !OtherSplines.IsEmpty()
+                && (Crossings<BestCrossings || (Crossings==BestCrossings && SplineCrossings<=BestSplineCrossings));++I)
+            {
+                const FVector2D Next=I<Candidate.Num()?Candidate[I]+InputOffset:B;
+                for(const auto& Curve:TidySplineSegments(Previous,Next))
+                    for(const auto& Other:OtherSplines) if(TidySegmentsCross(Curve.Key,Curve.Value,Other.Key,Other.Value)) ++SplineCrossings;
+                if(I<Candidate.Num()) Previous=Candidate[I]+OutputOffset;
             }
             if(bClear && (Crossings<BestCrossings || (Crossings==BestCrossings
                 && (SplineCrossings<BestSplineCrossings || (SplineCrossings==BestSplineCrossings && Length<BestLength)))))

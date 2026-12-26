@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "TurboMCPCapture.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -21,17 +21,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPCaptureSelectionTest,
 
 bool FTurboMCPCaptureSelectionTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/Selection_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("SelectionFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPSelectionTest"));
     if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Only this unsaved disposable fixture.
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("SelectionGraph"), RF_Transactional);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -70,7 +64,7 @@ bool FTurboMCPCaptureSelectionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Original membership restored"), Panel->GetSelectedNodes().Contains(Original));
     TestTrue(TEXT("Target membership restored"), Panel->GetSelectedNodes().Contains(Target));
 
-    // Issue #64: the probe uses the shared node rule, so an ambiguous key refuses with the shared text.
+    // The probe uses the shared node rule, so an ambiguous key refuses with the shared text.
     Original->NodeGuid = FGuid(0xabcdef11, 1, 2, 3);
     Target->NodeGuid = FGuid(0xabcdef22, 4, 5, 6);
     const TArray<UEdGraphNode*> Pair{Original, Target};

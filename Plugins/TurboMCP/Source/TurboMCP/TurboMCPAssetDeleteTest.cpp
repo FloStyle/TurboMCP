@@ -18,10 +18,14 @@
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TurboMCPAssetDeleteFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "BlueprintActionDatabase.h"
+#include "BlueprintNodeSignature.h"
+#include "BlueprintNodeSpawner.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/StrongObjectPtr.h"
@@ -29,6 +33,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAssetDeleteTest,
     "TurboMCP.DataAsset.CheckedDelete", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Use the same live-ancestor/token validation as the Python supervisor tools.
     // An environment flag alone is not sufficient admission for disk recovery.
     const FString Repo = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".."));
@@ -89,7 +94,8 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         || MultipleAssetsResult.Contains(TEXT("exactly one asset")));
     TestTrue(TEXT("multiple-asset refusal preserves file"), OriginalHash == FMD5Hash::HashFile(*Filename));
     UnregisteredAsset->ClearFlags(RF_Public | RF_Standalone);
-    UnregisteredAsset->MarkAsGarbage();
+    // The later checks need one asset in the package.
+    UnregisteredAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
     const FString HolderName = Name + TEXT("_References");
     const FString HolderPackageName = TEXT("/Game/Tests/") + HolderName;
     UPackage* HolderPackage = CreatePackage(*HolderPackageName);
@@ -166,18 +172,69 @@ bool FTurboMCPAssetDeleteTest::RunTest(const FString& Parameters)
         const UClass* GeneratedClass = BP->GeneratedClass.Get();
         TestTrue(TEXT("Blueprint package holds its generated class as an asset"),
             GeneratedClass && GeneratedClass->GetOutermost() == BPPackage && GeneratedClass->IsAsset());
+        // An open graph editor or a node search creates the node menu database, which then holds the Blueprint.
+        // Create it here, so this test does not depend on the tests before it.
+        FBlueprintActionDatabase& Actions = FBlueprintActionDatabase::Get();
+        Actions.RefreshAssetActions(BP);
+        const FObjectKey ActionKey(BP);
+        auto CountActions = [&]()
+        {
+            const FBlueprintActionDatabase::FActionList* const List = Actions.GetAllActions().Find(ActionKey);
+            return List ? List->Num() : 0;
+        };
+        const int32 ActionsBefore = CountActions();
+        TestTrue(TEXT("The node menu database holds the Blueprint"), ActionsBefore > 0);
         const FString BPPreview = UTurboMCPPreviewToolset::PreviewTurboMCPAssetDelete(BPPath);
+        TestEqual(TEXT("the preview keeps the node menu entries"), CountActions(), ActionsBefore);
         AddInfo(BPPreview);
         TestFalse(TEXT("generated classes do not count as another asset"), BPPreview.Contains(TEXT("Another loaded asset")));
         FString BPBefore, BPTail, BPToken;
         if (BPPreview.Split(TEXT("confirmation: "), &BPBefore, &BPTail))
         {
             BPTail.Split(TEXT("\n"), &BPToken, &BPBefore);
+            // G1: a refused delete of a loaded Blueprint must leave the node menu database as it was.
+            auto Entries = [&]()
+            {
+                TMap<FObjectKey, TArray<FString>> Out;
+                for (const TPair<FObjectKey, FBlueprintActionDatabase::FActionList>& Pair : Actions.GetAllActions())
+                {
+                    // The reference scan collects garbage, so an entry of a dead object can go away.
+                    if (!Pair.Key.ResolveObjectPtr()) continue;
+                    TArray<FString>& Names = Out.Add(Pair.Key);
+                    for (const UBlueprintNodeSpawner* Spawner : Pair.Value)
+                        Names.Add(Spawner ? Spawner->GetSpawnerSignature().ToString() : FString());
+                    Names.Sort();
+                }
+                return Out;
+            };
+            const TMap<FObjectKey, TArray<FString>> EntriesBefore = Entries();
+            TestTrue(TEXT("The node menu database has entries of other objects"), EntriesBefore.Num() > 1);
+            Holder->HardReference = BP;
+            const FString RefusedDelete = UTurboMCPEditToolset::EditTurboMCPAssetDelete(BPPath, BPToken);
+            Holder->HardReference = nullptr;
+            AddInfo(RefusedDelete);
+            // This text comes from the reference scan, which runs after the release of the node menu entries.
+            TestTrue(TEXT("A loaded reference refuses the Blueprint delete"), RefusedDelete.Contains(TEXT("refused:"))
+                && RefusedDelete.Contains(TEXT("Live, disk or undo references prevent deletion")));
+            TestTrue(TEXT("The refused delete keeps the Blueprint file"), FPaths::FileExists(BPFile));
+            const TMap<FObjectKey, TArray<FString>> EntriesAfter = Entries();
+            const TArray<FString>* const TargetEntries = EntriesAfter.Find(ActionKey);
+            TestTrue(TEXT("The refused delete keeps each node menu entry of the Blueprint"), TargetEntries && *TargetEntries == EntriesBefore.FindRef(ActionKey));
+            TestTrue(TEXT("The database still follows the changes of the Blueprint"),
+                BP->OnChanged().IsBoundToObject(&Actions) && BP->OnCompiled().IsBoundToObject(&Actions));
+            for (const TPair<FObjectKey, TArray<FString>>& Pair : EntriesBefore)
+            {
+                const UObject* const Owner = Pair.Key.ResolveObjectPtr();
+                const TArray<FString>* const After = EntriesAfter.Find(Pair.Key);
+                if (Owner && (!After || *After != Pair.Value))
+                    AddError(TEXT("The refused delete changed the node menu entries of ") + Owner->GetPathName());
+            }
             BP = nullptr; // The delete collects garbage; never dereference the fixture after it.
             const FString BPResult = UTurboMCPEditToolset::EditTurboMCPAssetDelete(BPPath, BPToken);
             AddInfo(BPResult);
             TestTrue(TEXT("Blueprint deletion verified"), BPResult.Contains(TEXT("Verified: registry entry and package file are absent")));
             TestFalse(TEXT("Blueprint file independently absent"), FPaths::FileExists(BPFile));
+            TestFalse(TEXT("The delete leaves no node menu entry"), Actions.GetAllActions().Contains(ActionKey));
         }
         else AddError(TEXT("No Blueprint delete confirmation: ") + BPPreview);
     }

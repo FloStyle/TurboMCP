@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPGraphLinks.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPNameLength.h"
+#include "TurboMCPPinLiteral.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "Editor.h"
-#include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -22,9 +26,10 @@ namespace
     {
         const FString DisplayValue = Pin.DefaultObject ? Pin.DefaultObject->GetPathName()
             : !Pin.DefaultTextValue.IsEmpty() ? Pin.DefaultTextValue.ToString() : Pin.DefaultValue;
+        const FString Note = TurboMCPPinLiteral::MissingAssetNote(Pin, Pin.DefaultValue);
         return FString::Printf(TEXT("\nnode: \"%s\"\npin: \"%s\"\nvalue: \"%s\""),
             *TurboMCPNodeId::MakeForNode(Pin.GetOwningNode(), true).ReplaceCharWithEscapedChar(),
-            *Pin.PinName.ToString().ReplaceCharWithEscapedChar(), *DisplayValue.ReplaceCharWithEscapedChar());
+            *Pin.PinName.ToString().ReplaceCharWithEscapedChar(), *DisplayValue.ReplaceCharWithEscapedChar()) + (Note.IsEmpty() ? Note : TEXT("\n") + Note);
     }
 }
 
@@ -32,21 +37,21 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
     const FString& GraphName, const FString& NodeId, const FString& PinName, const FString& Value)
 {
     if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
-        return TEXT("unchanged: refused; requires an idle editor outside an active transaction");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: refused; requires an idle editor outside an active transaction"));
     FTurboMCPAssetResolver::FResolved Resolved;
     const FString Error = FTurboMCPAssetResolver::Resolve(Asset, Resolved);
     if (!Error.IsEmpty()) return Error;
     UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Resolved.ObjectPath);
-    if (!Blueprint) return TEXT("unchanged: refused; Blueprint could not be loaded");
+    if (!Blueprint) return TurboMCPRefuse(ETurboMCPRefusal::NotFound, TEXT("unchanged: refused; Blueprint could not be loaded"));
     int32 GraphMatches = 0;
     UEdGraph* Graph = Blueprint ? TurboMCPNodeId::FindGraphByName(Blueprint, GraphName, GraphMatches) : nullptr;
-    if (!Graph || GraphMatches != 1) return TEXT("unchanged: refused; Blueprint/graph not found or ambiguous");
+    if (!Graph || GraphMatches != 1) return TurboMCPRefuse(GraphMatches > 1 ? ETurboMCPRefusal::AmbiguousId : ETurboMCPRefusal::NotFound, TEXT("unchanged: refused; graph not found or ambiguous; pass one exact graph name from ReadTurboMCPBlueprintLoad"));
     const UEdGraphSchema_K2* Schema = Cast<UEdGraphSchema_K2>(Graph->GetSchema());
-    if (!Schema) return TEXT("unchanged: refused; only K2 Blueprint graphs are supported");
+    if (!Schema) return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; only K2 Blueprint graphs are supported"));
     // The shared selection rule accepts the same IDs and bare keys as the other graph tools.
     FString NodeError;
     UEdGraphNode* Selected = TurboMCPNodeId::SelectNode(Graph, NodeId, NodeError);
-    if (!Selected) return TEXT("unchanged: refused; ") + NodeError;
+    if (!Selected) return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(NodeError), TEXT("unchanged: refused; ") + NodeError);
     UEdGraphPin* Pin = nullptr;
     if (UEdGraphNode* Node = Selected)
     {
@@ -55,35 +60,40 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
             if (Candidate && Candidate->Direction == EGPD_Input
                 && Candidate->PinName.ToString() == PinName)
             {
-                if (Pin) return TEXT("unchanged: refused; ambiguous pin identity");
+                if (Pin) return TurboMCPRefuse(ETurboMCPRefusal::AmbiguousId, TEXT("unchanged: refused; ambiguous pin identity"));
                 Pin = Candidate;
             }
         }
     }
     if (!Pin)
-        return FString::Printf(TEXT("unchanged: refused; input pin '%s' was not found on node '%s'; use the exact reader node ID and pin name, not a display label or numeric index"), *PinName, *NodeId);
+        return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(TEXT("unchanged: refused; input pin '%s' was not found on node '%s'; use the exact reader node ID and pin name, not a display label or numeric index"), *PinName, *NodeId));
     if (Pin->bOrphanedPin)
-        return TEXT("unchanged: refused; pin is orphaned; repair or reconstruct the node before setting its default");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; pin is orphaned; repair or reconstruct the node before setting its default"));
     if (Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-        return TEXT("unchanged: refused; execution pins accept connections, not literal defaults");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; execution pins accept connections, not literal defaults"));
     if (Pin->LinkedTo.Num())
-        return FString::Printf(TEXT("unchanged: refused; pin has %d connection(s); a literal default is inactive while connected"), Pin->LinkedTo.Num());
+        return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: refused; pin has %d connection(s); a literal default is inactive while connected"), Pin->LinkedTo.Num()));
     if (Pin->bDefaultValueIsReadOnly)
-        return TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection or the node's own editing operation");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node marks this pin's default read-only; use a supported connection or the node's own editing operation"));
     if (Pin->bDefaultValueIsIgnored)
-        return TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection");
-    FString Parsed;
-    TObjectPtr<UObject> Object = nullptr;
-    FText Text;
-    Schema->GetPinDefaultValuesFromString(Pin->PinType, Pin->GetOwningNode(), Value, Parsed, Object, Text, false);
-    const FString Invalid = Schema->IsPinDefaultValid(Pin, Parsed, Object, Text);
-    if (!Invalid.IsEmpty())
-        return FString::Printf(TEXT("unchanged: refused; pin '%s' (category=%s, subcategory=%s) rejected the literal: %s"),
-            *Pin->PinName.ToString(), *Pin->PinType.PinCategory.ToString(), *Pin->PinType.PinSubCategory.ToString(), *Invalid);
-    if (Pin->DefaultValue == Parsed && Pin->DefaultObject == Object && Pin->DefaultTextValue.EqualTo(Text))
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: refused; the node ignores this pin's default; supply its value through a supported connection"));
+    if (!TurboMCPNameLength::FitsPin(Pin->PinType, Value))
+        return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: refused; the literal is too long: ") + TurboMCPNameLength::Limit());
+    TurboMCPPinLiteral::FValue Parsed;
+    FString Invalid;
+    if (!TurboMCPPinLiteral::Parse(*Schema, *Pin, Value, Parsed, Invalid))
+        return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(TEXT("unchanged: refused; pin '%s' (category=%s, subcategory=%s) rejected the literal: %s"),
+            *Pin->PinName.ToString(), *Pin->PinType.PinCategory.ToString(), *Pin->PinType.PinSubCategory.ToString(), *Invalid));
+    if (Parsed.Matches(*Pin))
         return FString(TEXT("unchanged: pin already has the requested default; compile=not_run; save=not_requested")) + DescribePinDefault(*Pin);
     const FGuid EditedNodeGuid = Pin->GetOwningNode()->NodeGuid;
-    TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
+    // A new class can rebuild the pins of the node, and the engine then drops each link that no longer fits.
+    TArray<TurboMCPGraphLinks::FLink> LinksBefore;
+    for (const UEdGraphPin* NodePin : Pin->GetOwningNode()->Pins)
+        if (NodePin)
+            for (const UEdGraphPin* Other : NodePin->LinkedTo) LinksBefore.Emplace(NodePin, Other);
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "PinDefault", "TurboMCP pin default"), nullptr);
     Blueprint->Modify(); Graph->Modify(); Pin->GetOwningNode()->Modify();
     Schema->TrySetDefaultValue(*Pin, Value, true);
     FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
@@ -98,22 +108,18 @@ FString UTurboMCPEditToolset::EditTurboMCPPinDefault(const FString& Asset,
                 {
                     ++Matches;
                     ValueMatches = !Current->bOrphanedPin && Current->LinkedTo.IsEmpty()
-                        && Current->DefaultValue == Parsed && Current->DefaultObject == Object
-                        && Current->DefaultTextValue.EqualTo(Text);
+                        && Parsed.Matches(*Current);
                     if (ValueMatches) VerifiedDescription = DescribePinDefault(*Current);
                 }
     if (Matches == 1 && ValueMatches)
+    {
+        for (const TurboMCPGraphLinks::FLink& Link : LinksBefore)
+            if (!Link.Exists())
+                VerifiedDescription += FString::Printf(TEXT("\nwarning: the new value removed the link between %s:%s and %s:%s"),
+                    *TurboMCPNodeId::MakeForNode(Link.A.Node, true), *Link.A.Name.ToString(),
+                    *TurboMCPNodeId::MakeForNode(Link.B.Node, true), *Link.B.Name.ToString());
         return FString(TEXT("changed: pin default verified; undo=one; compile=not_run; save=not_requested")) + VerifiedDescription;
+    }
 
-    UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-    const FGuid OwnedId = Buffer && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
-        ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
-    Transaction.Reset(); // Finalize once, then undo only the record created by this edit.
-    const int32 Index = Buffer ? Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1 : -1;
-    const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-    const bool UndoSucceeded = OwnedId.IsValid() && Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-    if (!UndoSucceeded) TurboMCPTransactionGuard::NoteHostUndo();
-    return UndoSucceeded
-        ? TEXT("partial: pin default read-back failed; undo succeeded but restoration was not verified; inspect the Blueprint before saving or retrying; rollback=not_confirmed; save=not_requested")
-        : TEXT("partial: pin default read-back failed; rollback=not_confirmed; inspect before retrying; save=not_requested");
+    return TEXT("error: pin default read-back failed\n") + Snapshot.FailureStatus(FTurboMCPRollback::EndAndUndo());
 }

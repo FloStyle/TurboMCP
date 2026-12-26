@@ -37,8 +37,9 @@ controls for trusted code under one Windows account, not a hostile-code sandbox
 or a cross-machine scheduler.
 
 The entire TestProject/Content boundary is snapshotted before engine work.
-Recovery verifies all backup hashes before writing, restores deleted/changed
-files, removes newly generated files within that boundary and verifies the
+Recovery verifies all backup hashes before writing. It then copies each changed
+or new file to `<run>/displaced`, because it cannot tell a change of the run from
+later work. The plan lists these files. It then restores deleted/changed files, removes newly generated files within that boundary and verifies the
 result. Linked boundaries are refused. A pending/corrupt journal blocks another
 engine run. Recovery refuses a live owner, foreign lease, changed backup or a
 previously completed recovery; it cannot overwrite later work using an old run.

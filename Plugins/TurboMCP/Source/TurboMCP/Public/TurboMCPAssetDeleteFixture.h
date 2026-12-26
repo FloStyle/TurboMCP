@@ -4,7 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "TurboMCPAssetDeleteFixture.generated.h"
 /** Owned saved fixture for hard and soft registry dependency checks. */
-UCLASS()
+UCLASS(NotBlueprintable, HideDropDown)
 class UTurboMCPAssetDeleteFixture : public UDataAsset
 {
     GENERATED_BODY()

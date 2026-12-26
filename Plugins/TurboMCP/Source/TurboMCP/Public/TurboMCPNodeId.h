@@ -128,6 +128,16 @@ namespace TurboMCPNodeId
 	int32 FindNodesByKey(const UEdGraph* InGraph, const FString& InKey,
 		TArray<UEdGraphNode*>& OutMatches);
 
+	/** Removes the quotes that `Make` puts around a graph name. A name without quotes is returned unchanged. */
+	FString UnquoteName(const FString& InName);
+
+	/**
+	 * Splits a list of node IDs or graph names on `,` or `|` into trimmed, non-empty parts.
+	 *
+	 * A separator inside double quotes is part of the name. The parts keep their quotes.
+	 */
+	TArray<FString> SplitList(const FString& InRaw);
+
 	/**
 	 * The shortest key length that is unique for this node inside its graph.
 	 *
@@ -138,26 +148,18 @@ namespace TurboMCPNodeId
 	int32 UniqueKeyDigits(const UEdGraph* InGraph, const FGuid& InGuid);
 
 	/**
-	 * The graph inside a Blueprint whose name matches, case insensitively.
+	 * The one graph of a Blueprint with this name, case insensitively, or null.
 	 *
-	 * Blueprints hold several graph kinds: the event graph, function graphs,
-	 * macro graphs and the like. They are all searched, because an ID names a
-	 * graph and not a kind of graph.
+	 * All graph kinds are searched, also collapsed and interface graphs. Null means that no graph or that
+	 * more than one graph has the name. Use the overload with the count to tell these two cases apart.
 	 */
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName);
 
 	/**
-	 * The same resolution, and it also reports how many graphs matched.
+	 * The first graph with this name, and the number of graphs that have it.
 	 *
-	 * *** WHY THIS EXISTS: A NAME IS NOT AN IDENTITY. *** `FindGraphByName` returns the FIRST matching graph and
-	 * never counts the rest, and a node id is `...:GraphName:<hash>` - the graph NAME ONLY. So when a blueprint
-	 * holds two graphs of the same name in different arrays, a tool can resolve one while the reader shows the
-	 * other and the report names the same `name:hash` for either. That is the ARC06 family: identity that cannot
-	 * be verified across calls.
-	 *
-	 * `OutMatchCount > 1` means the name is AMBIGUOUS. A MUTATING caller must REFUSE and name the candidates
-	 * rather than guess; a READER should report the count and stay available. The returned graph is still the
-	 * first match, so this overload changes nothing by itself - it only makes the ambiguity observable.
+	 * A node ID holds only the graph name, so two graphs with one name make it ambiguous. A caller that
+	 * changes the asset MUST refuse when `OutMatchCount` is greater than 1.
 	 */
 	UEdGraph* FindGraphByName(const UBlueprint* InBlueprint, const FString& InGraphName, int32& OutMatchCount);
 
@@ -167,6 +169,7 @@ namespace TurboMCPNodeId
 	 * Format is `<category>|<title>` with every whitespace character removed from
 	 * both, for example `Development|PrintString` or `Math|Float|sin(degrees)`.
 	 * A custom event is special-cased to `AddEvent|Custom|<title>`.
+	 * A cast gets `@<owner path>` only while another loaded class has a cast with the same ID.
 	 *
 	 * This is deliberately the same rule the engine's own Blueprint toolset uses
 	 * in `EditorToolset/Content/Python/editor_toolset/toolsets/blueprint.py`,
@@ -232,23 +235,24 @@ namespace TurboMCPNodeId
     bool MatchesNode(const UEdGraphNode* Node, const FString& Id);
 
     /**
-     * The one node of a graph that an ID names, by the MatchesNode rule.
-     *
-     * The graph is the scope of a bare key. Returns null when the ID is not a
-     * node ID, names no node, or names more than one node. OutError then holds
-     * the shared refusal text with no status prefix, so every tool refuses one
-     * case with one text. The ambiguity text lists the full ID of each match.
-     *
-     * @param OutMatchCount  Optional. How many nodes matched, so a caller can
-     *                       tell "names no node" from "is ambiguous".
+     * The one node of InGraph that InId names. Null when InId is not valid, names no node or names several nodes.
+     * OutError then holds the refusal text without a status prefix.
+     * @param OutMatchCount Optional. The number of matches: 0 means no node, more than 1 means ambiguous.
      */
     UEdGraphNode* SelectNode(const UEdGraph* InGraph, const FString& InId, FString& OutError,
         int32* OutMatchCount = nullptr);
 
     /**
+     * SelectNode for a parameter that accepts only a comment box. When InId fits several nodes, only the
+     * comment boxes count. When it fits one ordinary node, returns that node: the caller MUST check the class.
+     */
+    UEdGraphNode* SelectCommentBox(const UEdGraph* InGraph, const FString& InId, FString& OutError);
+
+    /**
      * The shared refusal text for an ID that names more than one node.
      *
-     * Lists the long ID of each match, so the caller can send one of them again.
+     * Lists the long ID of each match, so the caller can send one of them again. When matches share one
+     * GUID, no ID can select one of them, and the text names the step in the Blueprint editor instead.
      */
     FString AmbiguousIdMessage(const FString& InId, TConstArrayView<UEdGraphNode*> InMatches);
 
@@ -261,12 +265,8 @@ namespace TurboMCPNodeId
     FString BareKeyWithoutScopeMessage(const FString& InId);
 
     /**
-     * The one member name rule: the index of the declaration whose name equals
-     * InName when letter case is ignored, as variable add and the readers do.
-     *
-     * Returns INDEX_NONE when no declaration matches. Returns INDEX_NONE and sets
-     * OutError when more than one declaration matches, for example two names
-     * that differ only in letter case. OutError lists their exact names.
+     * The index of the declaration named InName, without regard to letter case. INDEX_NONE when no name matches.
+     * INDEX_NONE and OutError when several names match.
      */
     int32 FindVariableByName(const TArray<FBPVariableDescription>& InVariables,
         const FString& InName, FString& OutError);

@@ -6,12 +6,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPVarsAdd.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPTransactionGuard.h"
-#include "KismetCompilerMisc.h"
-#include "Kismet2/CompilerResultsLog.h"
-#include "Serialization/ArchiveUObject.h"
-#include "Misc/OutputDevice.h"
-#include "Internationalization/Regex.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "ScopedTransaction.h"
+#include "TurboMCPResult.h"
 #include "UObject/UnrealType.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "TurboMCPTypeParser.h"
@@ -188,78 +188,6 @@ namespace
 			Loaded != nullptr ? *Loaded->GetClass()->GetName() : TEXT("missing object"));
 		return false;
 	}
-    struct FDefaultImportMessages : FOutputDevice
-    {
-        FString Text;
-        void Serialize(const TCHAR* Message, ELogVerbosity::Type, const FName&) override
-        {
-            if (!Text.IsEmpty()) Text += TEXT("; ");
-            Text += Message;
-        }
-    };
-
-    // Build an unlinked property in transient storage, then import the default into a
-    // temporary value. No target Blueprint or generated class is modified by validation.
-    FString ValidateVariableDefault(const FEdGraphPinType& Type, const FString& Default)
-    {
-        if (Default.IsEmpty()) return FString();
-        UScriptStruct* Scope = NewObject<UScriptStruct>(GetTransientPackage());
-        FCompilerResultsLog Messages;
-        TUniquePtr<FProperty> Property(FKismetCompilerUtilities::CreatePropertyOnScope(
-            Scope, TEXT("Value"), Type, nullptr, CPF_None, GetDefault<UEdGraphSchema_K2>(), Messages));
-        if (!Property || Messages.NumErrors > 0)
-            return TEXT("the declared type could not be represented as a variable property.");
-        // Integer import accepts globally registered enum names. Numeric variables
-        // require numeric text so an unrelated enum cannot silently choose their value.
-        if (const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get()))
-        {
-            if (!CastField<FByteProperty>(Property.Get()) || !CastField<FByteProperty>(Property.Get())->Enum)
-            {
-                const FString Pattern = Numeric->IsInteger()
-                    ? TEXT("^[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)$")
-                    : TEXT("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[fF]?$");
-                FRegexMatcher Matcher(FRegexPattern(Pattern), Default);
-                if (!Matcher.FindNext()) return TEXT("provide a numeric literal for this numeric variable, not an enum name or malformed number.");
-                if (Numeric->IsInteger())
-                {
-                    int32 Index = (Default[0] == TEXT('+') || Default[0] == TEXT('-')) ? 1 : 0;
-                    const bool Negative = Default[0] == TEXT('-');
-                    const bool Hex = Default.Mid(Index).StartsWith(TEXT("0x"), ESearchCase::IgnoreCase);
-                    if (Hex) Index += 2;
-                    const uint64 Base = Hex ? 16 : 10;
-                    uint64 Magnitude = 0;
-                    for (; Index < Default.Len(); ++Index)
-                    {
-                        const TCHAR C = FChar::ToLower(Default[Index]);
-                        const uint64 Digit = C >= TEXT('a') ? C - TEXT('a') + 10 : C - TEXT('0');
-                        if (Magnitude > (MAX_uint64 - Digit) / Base)
-                            return TEXT("integer default exceeds the supported numeric range.");
-                        Magnitude = Magnitude * Base + Digit;
-                    }
-                    if (Negative)
-                    {
-                        if (Magnitude > static_cast<uint64>(MAX_int64) + 1)
-                            return TEXT("integer default exceeds the supported numeric range.");
-                        const int64 Signed = Magnitude == static_cast<uint64>(MAX_int64) + 1 ? MIN_int64 : -static_cast<int64>(Magnitude);
-                        if (!Numeric->CanHoldValue(Signed)) return TEXT("integer default is outside the declared type's range.");
-                    }
-                    else if (!Numeric->CanHoldValue(Magnitude)) return TEXT("integer default is outside the declared type's range.");
-                }
-            }
-        }
-        FArchiveUObject Archive;
-        Property->LinkWithoutChangingOffset(Archive);
-        FDefaultConstructedPropertyElement Temporary(Property.Get());
-        FDefaultImportMessages ImportMessages;
-        const TCHAR* End = Property->ImportText_Direct(*Default, Temporary.GetObjAddress(), nullptr, PPF_None, &ImportMessages);
-        if (!End || !FString(End).TrimStartAndEnd().IsEmpty() || !ImportMessages.Text.IsEmpty())
-            return TEXT("provide complete Unreal property text with no trailing characters. ") + ImportMessages.Text;
-        if (const FNumericProperty* Numeric = CastField<FNumericProperty>(Property.Get()))
-            if (Numeric->IsFloatingPoint() && !FMath::IsFinite(Numeric->GetFloatingPointPropertyValue(Temporary.GetObjAddress())))
-                return TEXT("floating-point default must be finite and fit the declared type.");
-        return FString();
-    }
-
     FString ResolveVariableTypes(const FTurboMCPVarsAdd::FPlan& InPlan, TArray<FEdGraphPinType>& ResolvedTypes)
     {
 	const int32 Added = 0;
@@ -347,11 +275,6 @@ namespace
 			}
 			else if (UEnum* Enum = Cast<UEnum>(TypeObject))
 			{
-				// THERE IS NO `GetEnumType`. The engine's library carries basic, struct,
-				// class-reference and object-reference helpers and nothing for an enum, so
-				// an enum variable's pin type is assembled directly: its category is the
-				// byte category and the enum itself is the sub-category object, which is
-				// the shape `EdGraphSchema_K2` reads back.
 				PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
 				PinType.PinSubCategoryObject = Enum;
 			}
@@ -401,9 +324,6 @@ namespace
 			}
 		}
 
-        const FString DefaultError = ValidateVariableDefault(PinType, Variable.Default);
-        if (!DefaultError.IsEmpty())
-            return FString::Printf(TEXT("'%s' has an invalid default: %s"), *Variable.Name, *DefaultError);
         ResolvedTypes.Add(PinType);
     }
 
@@ -697,6 +617,13 @@ bool FTurboMCPVarsAdd::Plan(const FString& InAsset, const FString& InVariables,
 
     TArray<FEdGraphPinType> ResolvedTypes;
     OutError = ResolveVariableTypes(OutPlan, ResolvedTypes);
+    for (int32 Index = 0; OutError.IsEmpty() && Index < OutPlan.Variables.Num(); ++Index)
+    {
+        FVar& Variable = OutPlan.Variables[Index];
+        const FString DefaultError = FTurboMCPTypeParser::NormalizeDefault(ResolvedTypes[Index], Variable.Default);
+        if (!DefaultError.IsEmpty())
+            OutError = FString::Printf(TEXT("'%s' has an invalid default: %s"), *Variable.Name, *DefaultError);
+    }
     if (!OutError.IsEmpty()) { OutPlan.Variables.Reset(); return false; }
     return true;
 }
@@ -742,17 +669,16 @@ FString FTurboMCPVarsAdd::RenderPreview(const FPlan& InPlan)
 	}
 
 	Out += TEXT("\n; Preview validates declaration syntax and referenced types, not the target Blueprint or existing names. Defaults are checked by importing Unreal property text into temporary storage.");
-	Out += TEXT("\n; Edit checks names before adding variables, but an editor failure can leave a partial list. No automatic rollback is performed.");
+	Out += TEXT("\n; Edit checks names before adding variables. An editor failure undoes the whole list. One editor undo removes all variables of one edit.");
 	Out += TEXT("\n; Edit may regenerate the skeleton repeatedly and run editor callbacks; it does not perform a full compile or save.");
 	return Out;
 }
 
 FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 {
-    // Stock AddMemberVariable performs structural compilation; never put it inside rollback scope.
     if (!IsInGameThread() || !GEditor || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-        return TEXT("unchanged: variable creation requires an idle editor outside a transaction; structural compilation cannot be rolled back safely");
-    if (InPlan.Variables.IsEmpty()) return TEXT("unchanged: no variables requested");
+        return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: variable creation requires an idle editor outside PIE and active transactions"));
+    if (InPlan.Variables.IsEmpty()) return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, TEXT("unchanged: no variables requested"));
 
 	FTurboMCPAssetResolver::FResolved Resolved;
 	const FString ResolveError = FTurboMCPAssetResolver::Resolve(InPlan.Asset, Resolved);
@@ -801,9 +727,14 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 	if (Clashes.Num() > 0)
 	{
-		return FString::Printf(
+		return TurboMCPRefuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
 			TEXT("unchanged: %d name(s) are invalid or already used, so nothing was added: %s"),
-			Clashes.Num(), *FString::Join(Clashes, TEXT(", ")));
+			Clashes.Num(), *FString::Join(Clashes, TEXT(", "))));
+	}
+	const FString ChildRefusal = FTurboMCPChildNames::Refusal(*Blueprint, RequestedNames);
+	if (!ChildRefusal.IsEmpty())
+	{
+		return ChildRefusal;
 	}
 
     int32 Added = 0;
@@ -812,12 +743,14 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
     if (!TypeError.IsEmpty()) return TEXT("error: ") + TypeError + TEXT(" No variables were added.");
 
     // Type resolution above is read-only. Do not partially apply a list with an invalid later type.
+    const FTurboMCPSourceSnapshot Snapshot(Blueprint);
+    const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "VarsAdd", "TurboMCP add variables"), nullptr);
+    Blueprint->Modify();
     for (int32 Index = 0; Index < InPlan.Variables.Num(); ++Index)
     {
         const FVar& Variable = InPlan.Variables[Index];
         if (!FBlueprintEditorUtils::AddMemberVariable(Blueprint, FName(*Variable.Name), ResolvedTypes[Index], Variable.Default))
-            return FString::Printf(TEXT("%s: engine refused variable '%s'; added=%d; rollback=not_attempted; structural compilation may have run; inspect before retrying"),
-                Added ? TEXT("partial") : TEXT("unchanged"), *Variable.Name, Added);
+            return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, FString::Printf(TEXT("the engine refused variable '%s' after %d added variable(s)."), *Variable.Name, Added), FTurboMCPRollback::EndAndUndo());
         ++Added;
     }
 
@@ -834,7 +767,7 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 		if (Description == nullptr)
 		{
-			return FString::Printf(TEXT("partial: added %d variable(s), but metadata for %s could not be applied because its description is missing. Inspect the Blueprint before retrying; changes are not saved."), Added, *Variable.Name);
+			return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, FString::Printf(TEXT("the description of variable '%s' is missing after the add."), *Variable.Name), FTurboMCPRollback::EndAndUndo());
 		}
 
 		if (!Variable.Category.IsEmpty())
@@ -871,7 +804,9 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 
 		if (Variable.bExposeOnSpawn)
 		{
-			Description->PropertyFlags |= CPF_ExposeOnSpawn;
+			// The metadata is the source: the details panel reads it, and the compiler makes the property flag from it.
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(
+				Blueprint, Name, nullptr, FBlueprintMetadata::MD_ExposeOnSpawn, TEXT("true"));
 		}
 
 		// Blueprint private access uses metadata, not the Details-panel editability flag.
@@ -917,18 +852,17 @@ FString FTurboMCPVarsAdd::Apply(const FPlan& InPlan)
 		}
 	}
 
-	FString Out = FString::Printf(TEXT("%s: added %d variable(s) to %s"),
-		Missing.IsEmpty() ? TEXT("changed") : TEXT("partial"), Added, *Resolved.ObjectPath);
+	FString Failure;
+	if (!Missing.IsEmpty()) Failure = FString::Printf(TEXT("the Blueprint does not have these variables after the add: %s."), *FString::Join(Missing, TEXT(", ")));
+	if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+		return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
+
+	FString Out = FString::Printf(TEXT("changed: added %d variable(s) to %s"), Added, *Resolved.ObjectPath);
 	Out += FString::Printf(TEXT("\nread back from the Blueprint: %d of %d"),
 		Confirmed, InPlan.Variables.Num());
-
-	if (Missing.Num() > 0)
-	{
-		Out += FString::Printf(TEXT("\nNOT found after the add: %s"),
-			*FString::Join(Missing, TEXT(", ")));
-	}
+	Out += FTurboMCPChildNames::Limit();
 
 	Out += TEXT("\n; Changes are in memory and are not saved. Read-back checks names only, not defaults, flags or full compilation.");
-	Out += TEXT("\n; Review the variables, then use EditTurboMCPCompile and EditTurboMCPSave as needed. No automatic rollback or dedicated undo transaction is provided.");
+	Out += TEXT("\n; Review the variables, then use EditTurboMCPCompile and EditTurboMCPSave as needed. One editor undo removes all of them.");
 	return Out;
 }

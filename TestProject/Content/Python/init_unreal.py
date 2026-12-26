@@ -146,6 +146,29 @@ class FixtureIsolationToolset(unreal.ToolsetDefinition):
             raise RuntimeError("fixture assets unresolved after reload: " + ", ".join(unresolved))
         return {"reloaded": str(len(asset_paths)), "resolved": str(len(asset_paths))}
 
+    @tool_call
+    @staticmethod
+    def release_loaded(baseline_paths: list[str]) -> dict[str, str]:
+        """Unload each fixture package that a suite loaded, so that the next suite starts without it.
+
+        A play start compiles each loaded Blueprint, and a kit Blueprint has compile errors that other
+        suites need. A fixture that stays loaded makes the result depend on the suite order.
+        """
+        # Hold only the packages. A Python reference to an asset prevents its unload.
+        packages = [p for p in (unreal.find_package(path) for path in baseline_paths) if p is not None]
+        released = [p.get_name() for p in packages]
+        if packages:
+            unreal.EditorLoadingAndSavingUtils.unload_packages(packages)
+        # The editor can keep a data asset in use, for example an enum. Only a Blueprint is compiled.
+        kept = {path: unreal.find_object(None, path + "." + path.rsplit("/", 1)[-1]) for path in released}
+        blueprints = [path for path, asset in kept.items() if isinstance(asset, unreal.Blueprint)]
+        if blueprints:
+            raise RuntimeError("fixture Blueprints stay loaded: " + ", ".join(blueprints))
+        return {
+            "released": ",".join(path for path, asset in kept.items() if asset is None),
+            "kept": ",".join(path for path, asset in kept.items() if asset is not None),
+        }
+
 
 _registration = Registration([FixtureIsolationToolset])
 _registration.register()

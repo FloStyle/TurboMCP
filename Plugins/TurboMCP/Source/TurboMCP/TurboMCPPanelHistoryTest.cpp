@@ -18,11 +18,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SBorder.h"
-// The panel owns FTurboMCPPanelToolRunner by value, and that runner owns
-// TStrongObjectPtr<UToolCallAsyncResultString>. The defining UCLASS header must
-// be complete before the panel header is instantiated; the forward declaration
-// in TurboMCPPanelToolRunner.h is intentionally not enough for TStrongObjectPtr.
-#include "TurboMCPEngineCompat.h"
 #include "Panel/STurboMCPPanel.h"
 #include "Templates/UniquePtr.h"
 #include "TurboMCPCallLog.h"
@@ -43,6 +38,30 @@ struct FTurboMCPPanelHistoryTestAccess
 	static FText Summary(const STurboMCPPanel& Panel)
 	{
 		return Panel.GetCallLogSummary();
+	}
+
+	/** The state of a panel that was open before the engine registered its toolsets. */
+	static void ForgetToolLists(STurboMCPPanel& Panel)
+	{
+		Panel.ToolsetOptions.Reset();
+		Panel.OnToolsetChanged(nullptr, ESelectInfo::Direct);
+	}
+
+	static void PressRefresh(STurboMCPPanel& Panel) { Panel.OnRefreshClicked(); }
+	static const TArray<TSharedPtr<FString>>& Toolsets(const STurboMCPPanel& Panel) { return Panel.ToolsetOptions; }
+	static const TArray<TSharedPtr<FString>>& Tools(const STurboMCPPanel& Panel) { return Panel.ToolOptions; }
+	static void SelectToolset(STurboMCPPanel& Panel, const TSharedPtr<FString>& Item) { Panel.ToolsetComboBox->SetSelectedItem(Item); }
+	static void SelectTool(STurboMCPPanel& Panel, const TSharedPtr<FString>& Item) { Panel.ToolComboBox->SetSelectedItem(Item); }
+	static void TypeArguments(STurboMCPPanel& Panel, const TCHAR* Text) { Panel.OnArgumentsChanged(FText::FromString(Text)); }
+	static FString Arguments(const STurboMCPPanel& Panel) { return Panel.ArgumentsText.ToString(); }
+
+	/** The selected toolset and tool, or an empty text when a combo box and the panel disagree. */
+	static FString Selection(const STurboMCPPanel& Panel)
+	{
+		return Panel.SelectedToolset.IsValid() && Panel.SelectedTool.IsValid()
+			&& Panel.ToolsetComboBox->GetSelectedItem() == Panel.SelectedToolset
+			&& Panel.ToolComboBox->GetSelectedItem() == Panel.SelectedTool
+			? *Panel.SelectedToolset + TEXT("|") + *Panel.SelectedTool : FString();
 	}
 
 	static uint64 Rebuilds(const STurboMCPPanel& Panel)
@@ -318,6 +337,29 @@ bool FTurboMCPPanelHistoryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the view switches back to Monitor"),
 		FTurboMCPPanelHistoryTestAccess::View(*Panel) == STurboMCPPanel::ETurboMCPView::Monitor);
 
+	// Refresh reads the registry again, and it keeps the choice and the typed arguments of the user.
+	using FAccess = FTurboMCPPanelHistoryTestAccess;
+	FAccess::ForgetToolLists(*Panel);
+	TestTrue(TEXT("the fixture panel has no tool list"), FAccess::Toolsets(*Panel).IsEmpty() && FAccess::Tools(*Panel).IsEmpty());
+	FAccess::PressRefresh(*Panel);
+	TestTrue(TEXT("Refresh lists the toolsets"), FAccess::Toolsets(*Panel).Num() > 1);
+	TestTrue(TEXT("Refresh lists the tools of the selected toolset"), !FAccess::Tools(*Panel).IsEmpty());
+	TestFalse(TEXT("both combo boxes show the panel selection after Refresh"), FAccess::Selection(*Panel).IsEmpty());
+	const TSharedPtr<FString>* ReadToolset = FAccess::Toolsets(*Panel).FindByPredicate(
+		[](const TSharedPtr<FString>& Option) { return Option->EndsWith(TEXT("TurboMCPReadToolset")); });
+	if (TestTrue(TEXT("the read toolset is listed"), ReadToolset != nullptr))
+	{
+		FAccess::SelectToolset(*Panel, TSharedPtr<FString>(*ReadToolset));
+		TestTrue(TEXT("a toolset change lists its tools"), FAccess::Tools(*Panel).Num() > 1);
+		FAccess::SelectTool(*Panel, TSharedPtr<FString>(FAccess::Tools(*Panel)[1]));
+		FAccess::TypeArguments(*Panel, TEXT("{\"typed\":true}"));
+		const FString Before = FAccess::Selection(*Panel);
+		TestFalse(TEXT("the combo boxes follow a choice"), Before.IsEmpty());
+		FAccess::PressRefresh(*Panel);
+		TestEqual(TEXT("Refresh keeps the selected toolset and tool"), FAccess::Selection(*Panel), Before);
+		TestEqual(TEXT("Refresh keeps the typed arguments"), FAccess::Arguments(*Panel), FString(TEXT("{\"typed\":true}")));
+	}
+
 	// Actual Slate prepass/arrangement at the two requested window sizes. This checks visible
 	// controls and horizontal bounds; it is not a screenshot or a painter test.
 	CheckPanelLayout(*this, *Panel, STurboMCPPanel::ETurboMCPView::Monitor, FVector2D(400.0f, 650.0f));
@@ -500,6 +542,9 @@ bool FTurboMCPPanelHistoryTest::RunTest(const FString& Parameters)
 
 	// A disabled write changes neither entries nor revision.
 	Log->SetEnabled(false);
+	TestTrue(TEXT("a recording switch refreshes the summary"), FTurboMCPPanelHistoryTestAccess::Refresh(*Panel));
+	TestTrue(TEXT("the summary shows that recording is off"),
+		FTurboMCPPanelHistoryTestAccess::Summary(*Panel).ToString().StartsWith(TEXT("off")));
 	const uint64 DisabledRevision = Log->GetRevision();
 	const int32 DisabledEntries = Log->NumEntries();
 	AddCall(*Log, TEXT("disabled"), TEXT("end"), TEXT("plugin"), 1, 1);

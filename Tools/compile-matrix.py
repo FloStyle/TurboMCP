@@ -10,13 +10,14 @@ A single compiler hid the 1.0.0 C4702 break. This gate runs three legs on the
 current HEAD and writes one report:
 
 * A: MSVC 14.50 through the supervised build profile, the normal UnrealBuildTool
-  build;
+  build, then through compile-with-msvc.py, because an up-to-date build compiles
+  nothing;
 * B: MSVC 14.44 through compile-with-msvc.py, the preferred second family;
 * C: clang-cl 19 or newer, syntax only, with unreachable code as an error.
 
 It refuses a dirty tree, records the HEAD commit, and passes only when every leg
 has zero errors and zero warnings in TurboMCP sources. The report lists each
-TurboMCP diagnostic once, in the MSVC or the clang-cl format; legs B and C read
+TurboMCP diagnostic once, in the MSVC or the clang-cl format; the legs read
 the per-file compiler logs of the wrapper. A missing 14.44 toolset or
 a missing or old clang-cl fails its leg; none is skipped.
 
@@ -47,7 +48,6 @@ DIAGNOSTIC = re.compile(r'^(?:.*?[\\/])?(Plugins[\\/]TurboMCP[\\/][^(]+)\((\d+)\
 CLANG_DIAGNOSTIC = re.compile(
     r'^(?:.*?[\\/])?(Plugins[\\/]TurboMCP[\\/][^(:]+)(?:\((\d+),\d+\)|:(\d+):\d+):\s*'
     r'(?:fatal\s+)?(error|warning):.*?(?:\[(?:-Werror,)?(-W[^\],]+)[^\]]*\])?\s*$')
-MSVC_144_ROOT = re.compile(r'^14\.44\.\d+$')
 CLANG = re.compile(r'clang version (\d+)\.(\d+)\.(\d+)')
 VERSIONS = pathlib.Path(r'C:\Program Files\Microsoft Visual Studio')
 LLVM_PATHS = [
@@ -185,13 +185,15 @@ def build_report(commit, dirty, legs):
             'generated': datetime.datetime.now().isoformat(timespec='seconds')}
 
 
-def find_msvc_144(roots):
+def find_msvc(roots, family):
+    """Return the newest installed toolset folder of one family, for example '14.44', or None."""
+    pattern = re.compile(r'^%s\.\d+$' % re.escape(family))
     newest = None
     for root in roots:
         if not pathlib.Path(root).is_dir():
             continue
         for child in pathlib.Path(root).iterdir():
-            if not child.is_dir() or not MSVC_144_ROOT.match(child.name):
+            if not child.is_dir() or not pattern.match(child.name):
                 continue
             version = tuple(int(part) for part in child.name.split('.'))
             if newest is None or version > newest[0]:
@@ -252,7 +254,31 @@ def build_text(runner_text):
     return '\n'.join(read_log(path) for path in sorted(run.glob('*.log')))
 
 
+def compile_msvc(repo, log, toolset, scratch):
+    """Compile every plugin source file with one MSVC toolset. Returns (diagnostics, failure reason or None)."""
+    with log.open('w', encoding='utf-8') as handle:
+        process = subprocess.run([sys.executable, 'Tools/compile-with-msvc.py', '--msvc', str(toolset),
+                                  '--scratch', str(scratch)], cwd=str(repo), stdout=handle,
+                                 stderr=subprocess.STDOUT)
+    reason = None if process.returncode == 0 else 'compile exited %d' % process.returncode
+    return parse_diagnostics(leg_text(log, scratch)), reason
+
+
+def msvc_version(toolset):
+    """The version that cl.exe of the toolset reports, or None."""
+    cl = toolset / 'bin/Hostx64/x64/cl.exe'
+    if not cl.is_file():
+        return None
+    probe = subprocess.run([str(cl)], capture_output=True, text=True)
+    return compiler_version(probe.stdout + probe.stderr, MSVC_VERSION)
+
+
 def leg_a(repo, out):
+    """The UnrealBuildTool build, then a direct compile of each file with the same toolset.
+
+    The build proves the link and writes the response files. An incremental build compiles nothing when
+    the target is up to date, so its log alone cannot prove that the compiler gives no warning.
+    """
     log = out / 'leg-a.log'
     with log.open('w', encoding='utf-8') as handle:
         process = subprocess.run([sys.executable, 'Tools/execute-tests.py', '--profile', 'build',
@@ -261,38 +287,42 @@ def leg_a(repo, out):
     text = log.read_text(encoding='utf-8', errors='replace')
     build_log = out / 'leg-a-build.log'
     build_log.write_text(build_text(text), encoding='utf-8')
-    text += '\n' + build_log.read_text(encoding='utf-8')
-    version = family = None
+    diagnostics = parse_diagnostics(text + '\n' + build_log.read_text(encoding='utf-8'))
+    if process.returncode:
+        return run_leg('A', 'MSVC 14.50', None, None, None, log, out, diagnostics,
+                       'build exited %d' % process.returncode)
+    toolset = find_msvc(msvc_roots(), '14.50')
+    if toolset is None:
+        return run_leg('A', 'MSVC 14.50', None, None, None, log, out, diagnostics, '14.50 toolset missing')
     try:
-        version, family = load_toolchain().toolchain_from_file(build_log)
+        _version, family = load_toolchain().toolchain_from_file(build_log)
     except (OSError, ValueError):
-        pass
-    diagnostics = parse_diagnostics(text)
-    reason = None if process.returncode == 0 else 'build exited %d' % process.returncode
-    return run_leg('A', 'MSVC 14.50', None, version, family, log, out, diagnostics, reason)
+        family = toolset.name  # An up-to-date build names no toolchain.
+    if family != toolset.name:
+        return run_leg('A', 'MSVC 14.50', None, None, family, log, out, diagnostics,
+                       'UnrealBuildTool used %s, not %s' % (family, toolset.name))
+    scratch = out / 'leg-a-scratch'
+    compiled, reason = compile_msvc(repo, out / 'leg-a-compile.log', toolset, scratch)
+    diagnostics += [item for item in compiled if item not in diagnostics]
+    version = msvc_version(toolset)
+    return run_leg('A', 'MSVC 14.50', toolset / 'bin/Hostx64/x64/cl.exe', version, family,
+                   out / 'leg-a-compile.log', scratch, diagnostics,
+                   reason or (None if version else 'the compiler reports no version'))
 
 
 def leg_b(repo, out):
     log = out / 'leg-b.log'
-    toolset = find_msvc_144(msvc_roots())
+    toolset = find_msvc(msvc_roots(), '14.44')
     if toolset is None:
         return run_leg('B', 'MSVC 14.44', None, None, None, log, out, [],
                        '14.44 toolset missing')
     cl = toolset / 'bin/Hostx64/x64/cl.exe'
-    version = None
-    if cl.is_file():
-        probe = subprocess.run([str(cl)], capture_output=True, text=True)
-        version = compiler_version(probe.stdout + probe.stderr, MSVC_VERSION)
+    version = msvc_version(toolset)
     if not version or version < '14.44.35211':
         return run_leg('B', 'MSVC 14.44', cl, version, toolset.name, log, out, [],
                        '14.44 toolset older than 14.44.35211')
     scratch = out / 'leg-b-scratch'
-    with log.open('w', encoding='utf-8') as handle:
-        process = subprocess.run([sys.executable, 'Tools/compile-with-msvc.py', '--msvc', str(toolset),
-                                  '--scratch', str(scratch)], cwd=str(repo), stdout=handle,
-                                 stderr=subprocess.STDOUT)
-    diagnostics = parse_diagnostics(leg_text(log, scratch))
-    reason = None if process.returncode == 0 else 'compile exited %d' % process.returncode
+    diagnostics, reason = compile_msvc(repo, log, toolset, scratch)
     return run_leg('B', 'MSVC 14.44', cl, version, toolset.name, log, out, diagnostics, reason)
 
 

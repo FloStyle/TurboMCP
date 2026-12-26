@@ -581,6 +581,105 @@ def independently_score_geometry(text, context):
     return result
 
 
+def wires_through_nodes(geometry, side):
+    """List each wire whose drawn curve enters the box of a node that the wire does not connect to.
+
+    The compact score uses straight chords. The editor draws a Hermite spline, so sample that curve.
+    """
+    rows = {'rect': [], 'box': [], 'segment': []}
+    for kind, fields in re.findall(r'^score (rect|box|segment) (.+)$', geometry, re.M):
+        values = dict(field.split('=', 1) for field in fields.split())
+        if values['side'] == side:
+            rows[kind].append(values)
+    def rect(row):
+        return tuple(float(row[key]) for key in 'xywh')
+    boxes = {rect(row) for row in rows['box']}
+    nodes = [rect(row) for row in rows['rect'] if rect(row) not in boxes]
+    def curve(a, b, steps=32):
+        dx, dy = b[0] - a[0], abs(b[1] - a[1])
+        # The default spline settings of the graph editor.
+        tangent = min(dx, 1000) + min(dy, 1000) if dx >= 0 else 2 * min(-dx, 200) + 1.5 * min(dy, 200)
+        points = []
+        for i in range(steps + 1):
+            t = i / steps
+            blend = 3 * t * t - 2 * t * t * t
+            points.append((a[0] + dx * blend + tangent * (t - 3 * t * t + 2 * t * t * t), a[1] + (b[1] - a[1]) * blend))
+        return points
+    def enters(a, b, node):
+        low, high = 0., 1.
+        for axis in (0, 1):
+            minimum, maximum = node[axis] + .001, node[axis] + node[axis + 2] - .001
+            delta = b[axis] - a[axis]
+            if abs(delta) < 1e-6:
+                if not minimum < a[axis] < maximum:
+                    return False
+                continue
+            first, last = sorted(((minimum - a[axis]) / delta, (maximum - a[axis]) / delta))
+            low, high = max(low, first), min(high, last)
+            if low >= high:
+                return False
+        return True
+    wires = {}
+    for row in rows['segment']:
+        ends = [(float(row['ax']), float(row['ay'])), (float(row['bx']), float(row['by']))]
+        wires.setdefault((int(row['wire']), int(row['exec'])), []).append(ends)
+    def holds(node, point):
+        return node[0] - 6 <= point[0] <= node[0] + node[2] + 6 and node[1] <= point[1] <= node[1] + node[3]
+    # A reroute holds the end of one segment and the start of the next segment of the same wire.
+    reroutes = {node for segments in wires.values() for one, two in zip(segments, segments[1:])
+                for node in nodes if holds(node, one[1]) and holds(node, two[0])}
+    found = []
+    for (wire, execution), segments in wires.items():
+        # A pin lies on or just inside the outline of its own node or reroute.
+        joints = [point for segment in segments for point in segment]
+        parts = [part for a, b in segments for points in [curve(a, b)] for part in zip(points, points[1:])]
+        for node in nodes:
+            if not any(holds(node, joint) for joint in joints) and any(enters(a, b, node) for a, b in parts):
+                found.append(dict(wire=wire, exec=bool(execution), reroute=node in reroutes, node=node))
+    return found
+
+
+def record_wire_checks(evidence, name, geometry, positions=None, row_gap=None):
+    """Record the wire and row defects of one planned layout. run() fails on them after all evidence exists.
+
+    Without row_gap the row distances are only recorded. A wire that enters a reroute of another wire
+    is only recorded too.
+    """
+    row = evidence.setdefault('wire_checks', {})[name] = {}
+    problems = evidence.setdefault('wire_problems', [])
+    for side in ('before', 'after'):
+        row[side] = wires_through_nodes(geometry, side)
+    execution = [item for item in row['after'] if item['exec'] and not item['reroute']]
+    if execution:
+        problems.append(f'{name}: an execution wire crosses a node: {execution}')
+    # Tidy has no data routing model. It must not add crossings of data wires.
+    data = {side: sum(not item['exec'] for item in row[side]) for side in ('before', 'after')}
+    if data['after'] > data['before']:
+        problems.append(f"{name}: data wires cross {data['after']} nodes, {data['before']} before")
+    if positions is None:
+        return
+    # Each continuation row: the distance to the lowest node above it in the same columns.
+    labels = {identity: label for label, identity in evidence['label_ids'].items()}
+    blocks = {label: block['name'] for block in evidence['blocks'] for label in block['labels']}
+    labelled = {labels[identity]: rect for identity, rect in positions.items() if identity in labels}
+    # The return node and its input join the row of one of their predecessors.
+    merged = 'X' if abs(labelled['N80']['y'] - labelled['N88']['y']) < 100 else 'E'
+    blocks.update(N80=merged, N81=merged)
+    # The return node stays near the last call before it.
+    row['return_distance'] = labelled['N80']['y'] - labelled['N71']['y'] - labelled['N71']['height']
+    if row_gap is not None and row['return_distance'] > 800:
+        problems.append(f"{name}: the return node is {row['return_distance']} units below its predecessor, limit 800")
+    row['row_gaps'] = {}
+    for block, parts in (('R', ('R', 'L2', 'L2B', 'L3B')), ('F', ('F',)), ('E', ('E',)), ('X', ('X',))):
+        members = [rect for label, rect in labelled.items() if blocks.get(label) in parts]
+        left, right = min(r['x'] for r in members), max(r['x'] + r['width'] for r in members)
+        top = min(r['y'] for r in members)
+        above = [r['y'] + r['height'] for r in labelled.values() if r['x'] < right + 60 and r['x'] + r['width'] > left - 60 and r['y'] + r['height'] <= top]
+        gap = row['row_gaps'][block] = top - max(above, default=top)
+        if row_gap is not None and gap > row_gap:
+            problems.append(f'{name}: row {block} is {gap} units below the content of its columns, limit {row_gap}')
+
+
 def read_compact_measures(text, context, geometry_text=None):
     """Read the documented score table; absent or invalid values are failures."""
     names = ('unrelated box crossings', 'execution segment crossings',
@@ -841,6 +940,12 @@ def record_routing_candidate(call, evidence, persist, case='J2'):
         raise RuntimeError('Routing undo preview returned no confirmation')
     row['undo'] = call('EditTurboMCPAssetUndo', asset=asset, confirm=confirm.group(1))
     row['undo_restored'] = read_positions(call, asset, graph) == row['before_positions'] and read_complete_graph(call, asset, graph) == row['before_graph']
+    record_wire_checks(evidence, 'routing ' + case, row['preview_geometry'],
+                       row['after_positions'] if case == 'cascade' else None, 300)
+    if case == 'cascade':
+        for measure in ('unrelated box crossings', 'execution segment crossings', 'diagonal execution length'):
+            if row['edit_measures'][measure]['after'] != 0:
+                evidence['wire_problems'].append(f"routing cascade: {measure} is {row['edit_measures'][measure]['after']}, not 0")
     persist()
     if not row['undo_restored']:
         raise RuntimeError('Routing undo did not restore original graph and coordinates')
@@ -993,6 +1098,9 @@ def record_generated_comments(call, evidence, persist, case='J2'):
     else:
         raise RuntimeError(case + ': comment pagination exceeded its bound')
     row['comments'] = '\n'.join(row['comment_pages'])
+    # Tidy keeps the stacked rows when a generated box would otherwise be crossed, so the row distance has no limit here.
+    record_wire_checks(evidence, 'boxes ' + case, row['preview_geometry'],
+                       row['after_positions'] if case == 'cascade' else None)
     for plan in row['plans']:
         if plan['title'] not in row['comments']:
             raise RuntimeError(case + ': created comment title is missing')
@@ -1072,6 +1180,11 @@ def record_visual_review(call, evidence, persist):
         call('EditTurboMCPAssetUndo', asset=item['asset'], confirm=confirm.group(1))
 
 
+def edit_agrees(preview, edit):
+    """The edit uses the options of the preview, so it changes the graph exactly when the preview would apply."""
+    return edit.startswith('changed:') == ('WOULD APPLY:' in preview)
+
+
 def record_compact_candidates(call, evidence, persist, comments_only=False):
     """Retain failures and verify read-back/undo; visual acceptance is separate."""
     cases = [('cascade', evidence['asset'], 'LoopCascade', []),
@@ -1097,9 +1210,20 @@ def record_compact_candidates(call, evidence, persist, comments_only=False):
         if row['after_preview_positions'] != row['before_positions'] or row['after_preview_graph'] != row['before_graph']:
             raise RuntimeError(name+': compact preview changed the graph')
         row['edit']=call('EditTurboMCPGraphTidy',**args)
+        if not edit_agrees(row['preview'], row['edit']):
+            raise RuntimeError(name + ': the preview and the edit do not agree: '
+                               + row['preview'].splitlines()[0] + ' / ' + row['edit'].splitlines()[0])
         row['after_graph']=read_complete_graph(call,asset,graph)
         row['after_positions']=read_positions(call,asset,graph)
         row['reader_equal']=row['after_graph']==row['before_graph']
+        if not selection:
+            if row['compact_measures']['execution segment crossings']['after'] != 0:
+                evidence.setdefault('wire_problems', []).append(name + ': execution wires cross')
+            record_wire_checks(evidence, name, row['preview_geometry'],
+                               row['after_positions'] if graph == 'LoopCascade' else None, 300)
+            row['second_preview'] = call('PreviewTurboMCPGraphTidy', **args).splitlines()[:3]
+            if row['edit'].startswith('changed:') and not any(line.startswith('ALREADY TIDY') for line in row['second_preview']):
+                evidence['wire_problems'].append(name + ': a second tidy changes the graph: ' + str(row['second_preview'][:1]))
         if name == 'cascade':
             branch = row['after_positions'][evidence['label_ids']['N30']]
             setter = row['after_positions'][evidence['label_ids']['N33']]
@@ -1202,6 +1326,12 @@ def record_compact_candidates(call, evidence, persist, comments_only=False):
         persist()
 
 
+def blocked(scope):
+    """End a focused run whose checks passed. It is no pass, because the suite did not run."""
+    print('RESULT: BLOCKED (focused run: ' + scope + ')', flush=True)
+    return 3
+
+
 def run():
     root = Path(__file__).resolve().parents[1]
     context = json.loads(Path(os.environ['TURBOMCP_EXECUTION_CONTEXT']).read_text(encoding='utf-8'))
@@ -1226,8 +1356,7 @@ def run():
         print(answer, flush=True)
         if entry['state'] != 'Success' or entry['errors']:
             raise RuntimeError('Focused Tidy feedback regression failed')
-        print('RESULT: PASS (focused Tidy feedback only; not cascade acceptance)', flush=True)
-        return
+        return blocked('Tidy feedback only; not cascade acceptance')
     # A tracked selection survives the supervisor's deliberate environment filter.
     scenario = json.loads((root / 'Tests' / 'tidy-loop-cascade.json').read_text(encoding='utf-8'))
     subset = os.environ.get('TURBOMCP_TIDY_BASELINE_SUBSET', scenario.get('run_subset', 'all'))
@@ -1289,8 +1418,7 @@ def run():
             evidence['stage'] = 'focused_routing_checks_passed_visual_acceptance_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (focused J2 routing only; full cascade and visual acceptance remain pending)')
-            return
+            return blocked('J2 routing only; full cascade and visual acceptance remain pending')
         if subset == 'preview':
             # Narrow native rendering check, not a substitute for cascade acceptance.
             record_event_regressions(call, evidence, persist, only_case='J2')
@@ -1311,15 +1439,13 @@ def run():
             evidence['stage'] = 'detail_preview_immutability_passed_image_review_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (focused J2 preview only; screenshot inspection and cascade acceptance remain pending)')
-            return
+            return blocked('J2 preview only; screenshot inspection and cascade acceptance remain pending')
         if subset == 'events':
             record_event_regressions(call, evidence, persist)
             evidence['stage'] = 'event_baselines_recorded_acceptance_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (J1/J2/J6 baseline checkpoint only; full fixture and acceptance not run)')
-            return
+            return blocked('J1/J2/J6 baseline checkpoint only; full fixture and acceptance not run')
         asset = '/Game/Tests/TidyFixture_LoopCascade_' + uuid.uuid4().hex
         evidence['asset'] = asset
         call('PreviewTurboMCPFunctionLibraryCreate', packagePath=asset)
@@ -1386,22 +1512,19 @@ def run():
             evidence['stage'] = 'focused_cascade_routing_passed_visual_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (cascade routing only; visual review pending)', flush=True)
-            return
+            return blocked('cascade routing only; visual review pending')
         record_baseline(call, evidence, persist)
         if os.environ.get('TMCP_TIDY_CASCADE_VISUAL') == '1':
             record_loop_locals(call, evidence, persist, keep_for_layout=True)
             record_visual_review(call, evidence, persist)
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (cascade visual capture only; review the images)', flush=True)
-            return
+            return blocked('cascade visual capture only; review the images')
         record_scoped_loop_boundary(call, evidence, persist)
         if subset == 'boundary':
             evidence['stage'] = 'scoped_loop_boundary_passed_full_cascade_pending'
             persist()
             print('Evidence: ' + str(directory), flush=True)
-            print('RESULT: PASS (focused J5 boundary only; full cascade and visual acceptance remain pending)')
-            return
+            return blocked('J5 boundary only; full cascade and visual acceptance remain pending')
         record_loop_locals(call, evidence, persist)
         record_scoped_regression(call, evidence, persist)
         record_break_regression(call, evidence, persist)
@@ -1424,10 +1547,13 @@ def run():
         record_comment_regression(call, evidence, persist)
         record_compact_candidates(call, evidence, persist, comments_only=True)
         record_routing_candidate(call, evidence, persist)
+        if evidence['wire_problems']:
+            raise RuntimeError('; '.join(evidence['wire_problems']))
         evidence['stage'] = 'workflow_checks_passed_visual_acceptance_pending'
         persist()
         print('Evidence: ' + str(directory), flush=True)
         print('RESULT: PASS (baseline evidence checkpoint only; layout acceptance remains false)')
+        return 0
     except Exception as error:
         evidence['failure'] = str(error)
         evidence['stage'] = 'failed'

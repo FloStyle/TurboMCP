@@ -3,6 +3,8 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPDataAssetValues.h"
+#include "TurboMCPResult.h"
+#include "TurboMCPNameLength.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -39,7 +41,8 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
         return Refuse(TEXT("An idle editor game thread outside PIE and active transactions is required."));
     if (AddToSourceControl && !Save)
         return Refuse(TEXT("AddToSourceControl requires Save=true. No asset was created."));
-    UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+    // A name or a path that is too long stops the editor when the engine makes an FName from it.
+    UClass* Class = TurboMCPNameLength::Fits(ClassPath) ? FindObject<UClass>(nullptr, *ClassPath) : nullptr;
     if (!IsValid(Class) || Class->GetPathName() != ClassPath || !Class->IsChildOf(UDataAsset::StaticClass()) ||
         Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Transient) ||
         Class->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
@@ -51,7 +54,7 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
         return Refuse(TEXT("The class default object is not initialized. Initialize the class explicitly before creating an asset."));
     TStrongObjectPtr<UClass> HeldClass(Class);
     FText Reason;
-    if (!PackagePath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(PackagePath, false, &Reason))
+    if (!TurboMCPNameLength::Fits(PackagePath) || !PackagePath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(PackagePath, false, &Reason))
         return Refuse(TEXT("PackagePath must be a new /Game package path without an object suffix or extension. ") + Reason.ToString());
     FString Filename;
     if (!FPackageName::TryConvertLongPackageNameToFilename(PackagePath, Filename, FPackageName::GetAssetPackageExtension()))
@@ -69,15 +72,18 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     if (Input.Len() > 65536 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Input), FieldsJSON) || !FieldsJSON)
         return Refuse(TEXT("InitialFieldsJSON must be a JSON object, at most 65536 characters, with reflected field names and Unreal property-text string values."));
     TArray<FInitialField> Fields;
+    TArray<FString> Notes;
     for (const auto& Item : FieldsJSON->Values)
     {
-        FProperty* Property = FindFProperty<FProperty>(Class, *Item.Key);
+        FProperty* Property = TurboMCPNameLength::Fits(FString(*Item.Key)) ? FindFProperty<FProperty>(Class, *Item.Key) : nullptr;
         FString Value, Error;
         if (!Property || Property->ArrayDim != 1 || !Property->HasAnyPropertyFlags(CPF_Edit) ||
             Property->HasAnyPropertyFlags(CPF_EditConst | CPF_Transient | CPF_Deprecated | CPF_DisableEditOnTemplate) ||
             !Item.Value->TryGetString(Value))
             return Refuse(TEXT("Each initial field must be editable and have a string value: ") + FString(*Item.Key));
-        FInitialField Planned{Property, MakeUnique<TurboMCPDataAssetValues::FValue>(Property), TStrongObjectPtr<UObject>()};
+        // A partial struct value must keep the members that the class sets, so start from the class default.
+        FInitialField Planned{Property, MakeUnique<TurboMCPDataAssetValues::FValue>(Property,
+            Property->ContainerPtrToValuePtr<void>(Class->GetDefaultObject(false))), TStrongObjectPtr<UObject>()};
         if (CastField<FObjectPropertyBase>(Property))
         {
             // A new asset cannot yet own an instanced reference. Never import external
@@ -88,16 +94,18 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
                 Planned.Value->Get(), Planned.Reference, Error))
                 return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
         }
-        else if (!TurboMCPDataAssetValues::ParseValue(Property, Value, Planned.Value->Get(), Error))
+        else if (!TurboMCPDataAssetValues::ParseValue(Property, Value, Planned.Value->Get(), Error, &Notes))
             return Refuse(FString(*Item.Key) + TEXT(": ") + Error);
         Fields.Add(MoveTemp(Planned));
     }
+    FString NoteText;
+    for (const FString& Note : Notes) NoteText += TEXT("\nnote: ") + Note;
     const FString Name = FPackageName::GetLongPackageAssetName(PackagePath);
     const FString ObjectPath = PackagePath + TEXT(".") + Name;
     if (!Apply)
         return TEXT("unchanged\npreview: create ") + ObjectPath + TEXT("\nclass: ") + ClassPath +
             FString::Printf(TEXT("\ninitial_fields: %d\nsave_requested: %s\nsource_control_add_requested: %s"),
-                Fields.Num(), Save ? TEXT("yes") : TEXT("no"), AddToSourceControl ? TEXT("yes") : TEXT("no")) +
+                Fields.Num(), Save ? TEXT("yes") : TEXT("no"), AddToSourceControl ? TEXT("yes") : TEXT("no")) + NoteText +
             TEXT("\nNo package, asset or constructor was created or invoked. Disk permissions and source-control availability are not guaranteed by preview.");
     if (Occupied()) return Refuse(TEXT("The destination became occupied during preflight."));
     UPackage* Package = nullptr;
@@ -129,10 +137,10 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     {
         return TEXT("changed\nasset: ") + ObjectPath + TEXT("\nclass: ") + Asset->GetClass()->GetPathName() +
             TEXT("\nrevision: ") + TurboMCPDataAssetValues::Revision(Asset) +
-            TEXT("\nunsaved_changes: ") + (Package->IsDirty() ? TEXT("yes") : TEXT("no"));
+            TEXT("\nunsaved_changes: ") + (Package->IsDirty() ? TEXT("yes") : TEXT("no")) + NoteText;
     };
     for (const FInitialField& Field : Fields)
-        if (!Field.Property->Identical(Field.Property->ContainerPtrToValuePtr<void>(Asset), Field.Value->Get(), PPF_None))
+        if (!TurboMCPDataAssetValues::SameValue(Field.Property, Field.Property->ContainerPtrToValuePtr<void>(Asset), Field.Value->Get()))
             return Result() + TEXT("\nerror: initial field readback failed. Nothing was saved. Inspect the created asset; do not retry creation.");
     if (!Save)
         return Result() + TEXT("\nsave: not requested\nsource_control_add: not requested\nThe asset exists in editor memory only. Inspect it before saving.");
@@ -160,13 +168,13 @@ FString CreateDataAsset(bool Apply, const FString& ClassPath, const FString& Pac
     if (!AddToSourceControl) return Output + TEXT("\nsource_control_add: not requested");
     ISourceControlModule& SourceControl = ISourceControlModule::Get();
     if (!SourceControl.IsEnabled() || !SourceControl.GetProvider().IsAvailable())
-        return Output + TEXT("\nsource_control_add: not attempted (provider unavailable)\npartial: the asset was created and saved, but not added to source control.");
+        return TurboMCPPartial(ETurboMCPRefusal::UnsafeScope, Output + TEXT("\nsource_control_add: not attempted (provider unavailable)\npartial: the asset was created and saved, but not added to source control."), /*bChanged=*/true);
     ISourceControlProvider& Provider = SourceControl.GetProvider();
     const TSharedRef<FMarkForAdd, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FMarkForAdd>();
     const ECommandResult::Type AddResult = Provider.Execute(Operation, Filename);
     const FSourceControlStatePtr State = Provider.GetState(Filename, EStateCacheUsage::ForceUpdate);
     if (AddResult != ECommandResult::Succeeded || !State.IsValid() || !State->IsAdded())
-        return Output + TEXT("\nsource_control_add: failed or unverified\npartial: the saved asset is preserved. Check the provider state; no checkout or submit was requested.");
+        return TurboMCPPartial(ETurboMCPRefusal::VerifyFailed, Output + TEXT("\nsource_control_add: failed or unverified\npartial: the saved asset is preserved. Check the provider state; no checkout or submit was requested."), /*bChanged=*/true);
     return Output + TEXT("\nsource_control_add: verified open for add\nNo checkout or submit was requested.");
 }
 }

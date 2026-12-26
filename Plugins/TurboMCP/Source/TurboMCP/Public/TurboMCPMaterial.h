@@ -125,6 +125,68 @@ public:
 	static bool Plan(const FString& InAsset, ERead InKind, const FString& InOutputProperty,
 		bool bInIncludeInstanceOverrides, FPlan& OutPlan, FString& OutError);
 
+	/**
+	 * Compiles the unedited material and returns its errors, for a comparison after the edit. Call it before the
+	 * edit transaction: the compile marks the package dirty, and a clean package is clean again on return.
+	 */
+	static TArray<FString> BaselineCompileErrors(UMaterial* InMaterial);
+
+	/**
+	 * Why an edit of this material or material instance must not start while its asset editor is open.
+	 *
+	 * The editor holds its own copy and writes that copy over the asset later, so the edit would be lost
+	 * without a message. Empty when no editor has the asset open.
+	 */
+	static FString OpenEditorRefusal(const UObject* InAsset);
+
+	/**
+	 * Why the graph edits must not run on this material: it has a collapsed graph. Empty when it has none.
+	 *
+	 * The collapsed node shares its inputs with hidden reroutes. An edit counts one such input two times and can
+	 * delete a reroute that the node needs. New nodes would also go to the wrong graph.
+	 */
+	static FString CollapsedGraphRefusal(const FPlan& InPlan);
+
+	/** One exact value: the expression, its output and its mask. Two outputs of one expression are two values. */
+	static FString ConnectionKey(const FExpressionInput& InInput);
+
+	/**
+	 * Everything that an edit of the graph depends on, as sorted text: a different text means a stale plan.
+	 *
+	 * Without the layout, the text has only what the compiler reads, so it also proves that a layout edit
+	 * left the wiring alone. The plan is mutable because the engine property lookup is not const.
+	 */
+	static FString ConnectionSnapshot(FPlan& InPlan, bool bIncludeLayout = true);
+
+	/**
+	 * The inputs and material outputs that point to an expression outside the collection of the asset.
+	 *
+	 * The compiler accepts such a link, and the next garbage collection or save clears it without a message.
+	 */
+	static TArray<FString> DetachedInputs(const FPlan& InPlan);
+
+	/**
+	 * Undoes the open transaction of a failed graph edit, then reads the material again and compares it.
+	 *
+	 * Returns the line for the answer: what the undo did, and whether the graph is the same as before the edit.
+	 * InSnapshotBefore is a `ConnectionSnapshot` with the layout. Parameter values are not in it.
+	 */
+	static FString UndoFailedEdit(const FString& InAsset, const FString& InSnapshotBefore);
+
+	/** A caption as a label name. Each other character becomes an underscore, so `A + B` stays readable. */
+	static FString LabelNameFrom(const FString& InCaption);
+
+	/** The labels that a new label must not repeat. The engine compares label names as `FName`. */
+	static TSet<FName> LabelNamesInUse(const FPlan& InPlan);
+
+	/**
+	 * Gives a name that is not in use, and adds it to the names in use.
+	 *
+	 * The engine renames a repeated label to `Name_1`, which reads as output 1 of `Name`. The added text also
+	 * has no underscore before the number, so an `FName` keeps the number as text.
+	 */
+	static FString UniqueLabelName(const FString& InName, TSet<FName>& InOutNamesInUse);
+
 	/** `R-MAT-LABELS`. */
 	static FString RenderLabels(const FPlan& InPlan);
 
@@ -273,6 +335,16 @@ private:
 	 * cannot pass a plan to one of them and not the other.
 	 */
 	static TArray<FString> AllOutputProperties(FPlan& InPlan);
+
+	/** The input that feeds a material or function output, or null for an unknown output. */
+	static const FExpressionInput* OutputInput(FPlan& InPlan, const FString& InProperty);
+
+	/**
+	 * Which part of its source a link reads, as `:Name[Channels]`. Empty for the full first output.
+	 *
+	 * Without this text, the RGB link and the R link of one texture sample look like one value.
+	 */
+	static FString LinkPart(const FExpressionInput& InInput);
 
 	/** The label a usage node refers to, resolved through its declaration when the pointer is valid. */
 	static FString LabelOfUsage(const UMaterialExpressionNamedRerouteUsage* InUsage);

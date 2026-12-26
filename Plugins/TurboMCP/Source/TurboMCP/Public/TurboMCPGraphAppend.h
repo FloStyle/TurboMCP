@@ -186,6 +186,13 @@ public:
 		/** Live placement inputs captured after scratch measurement; checked before apply. */
 		FString PlacementSourceState;
 
+		/**
+		 * The report of the scratch run that `Plan` made. The run uses the positions from before the measurement. Empty
+		 * when another run is necessary: an insertion moves existing nodes after the measurement.
+		 * `PlacementSourceState` proves that the graph is still the one that the run copied.
+		 */
+		FString ScratchReport;
+
 		/** One entry per created form, in input order. Empty when placement was not requested. */
 		TArray<FPlannedPosition> PlannedPositions;
 
@@ -264,8 +271,7 @@ public:
 	 *
 	 * @param OutError  Why it could not be applied at all. Empty when a report was produced.
 	 */
-	// Internal composition only: the caller owns the sole active transaction and handles early failures.
-	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError, bool bJoinCallerTransaction = false);
+	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError);
 
 	/** Renders a plan for a Preview, which prints the same refusals an Edit would act on. */
 	static FString RenderPreview(const FPlan& InPlan);
@@ -279,8 +285,9 @@ private:
     friend class FTurboMCPGraphAppendPlacementTest;
     friend class FTurboMCPDelegateAppendTest;
     friend class FTurboMCPHostCaptureTest;
+    friend class FTurboMCPPreviewIsolationTest;
 #endif
     static bool ExecuteGraph(const FPlan& InPlan, UBlueprint* Blueprint, UEdGraph* Graph,
-        FString& OutReport, FString& OutError, bool bScratch, bool bJoinCallerTransaction, TArray<UEdGraphNode*>* OutCreatedByForm = nullptr);
+        FString& OutReport, FString& OutError, bool bScratch, TArray<UEdGraphNode*>* OutCreatedByForm = nullptr);
 
 };

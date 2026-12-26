@@ -69,7 +69,7 @@ def main():
             error, _ = json.JSONDecoder().raw_decode(refusal[start:])
             message = str(error)
             check("JSON refusal names requested detail: " + detail, "detail '" + detail + "'" in message, message)
-            check("JSON refusal provides budget recovery: " + detail, "Raise TokenBudget" in message and "does not enforce a hard response limit" in message, message)
+            check("JSON refusal provides budget recovery: " + detail, "Raise TokenBudget" in message and "request manifest detail" in message and "Format=read" not in message, message)
         check("JSON budget refusal does not count as a read: " + detail, "read: 0 of 1" in refusal, refusal[:100])
 
     # Filter a real fixture graph and compare both renderings against the unfiltered inventory.

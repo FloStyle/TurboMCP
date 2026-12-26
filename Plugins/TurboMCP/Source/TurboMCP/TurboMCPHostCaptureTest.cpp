@@ -1,13 +1,13 @@
 // Copyright (c) 2026 FloStyle
 // SPDX-License-Identifier: MPL-2.0
-#include "TurboMCPEngineCompat.h"
 
-// S1 of docs/audit/ue59-safety-and-overlap-review.md. Only Unreal 5.9 has the host undo capture.
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && TURBOMCP_UE59_OR_LATER
+// S1 of docs/audit/ue59-safety-and-overlap-review.md.
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "EdGraph/EdGraph.h"
@@ -19,6 +19,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/DataTable.h"
+#include "Engine/UserDefinedEnum.h"
 #include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
@@ -30,23 +31,34 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/StructureEditorUtils.h"
+#include "Misc/PackageName.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "ScopedTransaction.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/UndoCaptureParticipant.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectArray.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPGraphAppend.h"
 #include "TurboMCPGraphPatch.h"
 #include "TurboMCPGraphReplace.h"
 #include "TurboMCPKitRow.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPValueFixture.h"
+#include "UserDefinedStructure/UserDefinedStructEditorData.h"
+#include "WidgetBlueprint.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPHostCaptureTest,
 	"TurboMCP.HostCapture.UndoCapture",
@@ -164,7 +176,7 @@ namespace TurboMCPHostCaptureTest
 		return Buffer->Undo(false);
 	}
 
-	/** A disposable, unsaved Blueprint fixture. DisposeAsset removes it. */
+	/** A disposable, unsaved Blueprint fixture. */
 	UBlueprint* MakeBlueprint(const TCHAR* Name)
 	{
 		UPackage* Package = CreatePackage(*(FString(TEXT("/Game/Tests/")) + Name + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -175,20 +187,6 @@ namespace TurboMCPHostCaptureTest
 			FAssetRegistryModule::AssetCreated(Blueprint);
 		}
 		return Blueprint;
-	}
-
-	void DisposeAsset(UObject* Asset)
-	{
-		if (Asset == nullptr)
-		{
-			return;
-		}
-		FAssetRegistryModule::AssetDeleted(Asset);
-		Asset->ClearFlags(RF_Public | RF_Standalone);
-		Asset->MarkAsGarbage();
-		UPackage* Package = Asset->GetOutermost();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
 	}
 
 	UK2Node_CallFunction* AddCall(UEdGraph* Graph, UClass* Library, const TCHAR* Function, int32 X, int32 Y)
@@ -271,6 +269,7 @@ namespace TurboMCPHostCaptureTest
 
 bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 {
+	const FTurboMCPTestAssets TestAssets;
 	using namespace TurboMCPHostCaptureTest;
 	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
 	UTransBuffer* EditorBuffer = Cast<UTransBuffer>(GEditor->Trans);
@@ -283,14 +282,6 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPHostCaptureTest"));
 	if (!TestNotNull(TEXT("Blueprint factory succeeds"), Blueprint)) return false;
 	FAssetRegistryModule::AssetCreated(Blueprint);
-	ON_SCOPE_EXIT
-	{
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
-	};
 
 	UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, TEXT("HostCaptureGraph"), RF_Transactional);
 	Graph->Schema = UEdGraphSchema_K2::StaticClass();
@@ -408,7 +399,8 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 				TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("graphName"), GraphName}, {TEXT("text"), Text}}, Capture.Get());
 			FTurboMCPGraphReplace::bFailNextApplyForTest = false;
 			AddInfo(TEXT("a3: ") + Out.Text.Left(600));
-			TestTrue(TEXT("a3: the replace fails after its change"), Out.bReady && Out.Text.Contains(TEXT("partial: injected post-removal regression failure")));
+			TestTrue(TEXT("a3: the replace fails after its change"), Out.bReady && Out.Text.Contains(TEXT("partial: rollback=not_confirmed"))
+				&& Out.Text.Contains(TEXT("injected post-removal regression failure")));
 			// The answer comes in the engine envelope, where a line break is escaped.
 			TestTrue(TEXT("a3: the recorder adds the host undo line to the answer"),
 				Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
@@ -436,7 +428,8 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("graphName"), GraphName}, {TEXT("text"), Text}}, Capture.Get());
 		FTurboMCPGraphPatch::bFailNextApplyBeforeLinksForTest = false;
 		AddInfo(TEXT("a4: ") + Out.Text.Left(600));
-		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: injected failure after the literals and before the links")));
+		TestTrue(TEXT("a4: the patch fails after its literal"), Out.bReady && Out.Text.Contains(TEXT("partial: rollback=not_confirmed"))
+			&& Out.Text.Contains(TEXT("injected failure after the literals and before the links")));
 		TestTrue(TEXT("a4: the recorder adds the host undo line to the answer"),
 			Out.Text.Contains(FString(TEXT("\\n")) + TurboMCPTransactionGuard::HostUndoNote));
 		TestEqual(TEXT("a4: the failed patch left its literal for the host"), Source->FindPinChecked(TEXT("InString"))->DefaultValue, FString(TEXT("patch-failed")));
@@ -491,9 +484,13 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("b2: the guard accepts the host capture"),
 					TurboMCPTransactionGuard::IsInsideHostCapture() && !TurboMCPTransactionGuard::IsForeignTransactionActive());
 				FString Report, Error;
-				TestFalse(TEXT("b2: the append core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false, false));
+				TestFalse(TEXT("b2: the append core fails"), FTurboMCPGraphAppend::ExecuteGraph(Plan, Blueprint, Graph, Report, Error, false));
 				AddInfo(TEXT("b2: ") + Error);
-				TestTrue(TEXT("b2: the failure says that its rollback failed"), Error.Contains(TEXT("rollback failed")));
+				TestTrue(TEXT("b2: the failure keeps its cause and its line number"),
+					Error.StartsWith(TEXT("line 2: ")) && Error.Contains(TEXT("has no pin named 'MissingPinForHostCaptureTest'")));
+				TestTrue(TEXT("b2: the failure says that its rollback did not run"), Error.Contains(TEXT("\npartial: rollback=not_confirmed; ")));
+				TestTrue(TEXT("b2: the last line is the result line"),
+					Error.Contains(TEXT("\n; tmcp-result-v1:")) && Error.Contains(TEXT("\"rollback\": \"not_supported\"")));
 				TestFalse(TEXT("b2: the failure does not claim an unchanged graph"), Error.StartsWith(TEXT("unchanged")));
 				TestTrue(TEXT("b2: the host capture is still installed"), GEditor->Trans == Capture.Get());
 				TestEqual(TEXT("b2: only the host capture transaction is open"), Capture->ActiveCount, 1);
@@ -594,13 +591,7 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 	UBlueprint* Delegates = MakeBlueprint(TEXT("HostCaptureDelegate"));
 	UBlueprint* Locals = MakeBlueprint(TEXT("HostCaptureLocals"));
 	UDataTable* Table = nullptr;
-	ON_SCOPE_EXIT
-	{
-		DisposeAsset(Paths);
-		DisposeAsset(Delegates);
-		DisposeAsset(Locals);
-		DisposeAsset(Table);
-	};
+	UDataTable* CorrectedTable = nullptr;
 
 	// (d1) The graph refactor tools, the reader repoint, the batch edit, the call swap and the graph copy.
 	if (TestNotNull(TEXT("d1: the path fixture exists"), Paths))
@@ -737,7 +728,248 @@ bool FTurboMCPHostCaptureTest::RunTest(const FString& Parameters)
 			TEXT("written: 1 row(s) set"), NoPreparation, [&]() { return Table->GetTableAsString(); });
 	}
 
+	// (d5) A DataTable row edit that fails its read-back, because a callback of the table corrects the value.
+	{
+		UPackage* TablePackage = CreatePackage(*(TEXT("/Game/Tests/HostCaptureCorrected_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		CorrectedTable = NewObject<UDataTable>(TablePackage, TEXT("HostCaptureCorrected"), RF_Public | RF_Standalone | RF_Transactional);
+		CorrectedTable->RowStruct = FTurboMCPCorrectedRow::StaticStruct();
+		CorrectedTable->OnDataTableChanged().AddLambda([Rows = CorrectedTable]
+		{
+			for (const TPair<FName, uint8*>& Row : Rows->GetRowMap())
+			{
+				int32& Count = reinterpret_cast<FTurboMCPCorrectedRow*>(Row.Value)->Count;
+				Count = FMath::Min(Count, 100);
+			}
+		});
+		for (const TPair<const TCHAR*, int32>& Row : {TPair<const TCHAR*, int32>(TEXT("Small"), 3), TPair<const TCHAR*, int32>(TEXT("Full"), 100)})
+		{
+			FTurboMCPCorrectedRow Seed;
+			Seed.Count = Row.Value;
+			CorrectedTable->AddRow(Row.Key, reinterpret_cast<const uint8*>(&Seed), CorrectedTable->RowStruct);
+		}
+		FAssetRegistryModule::AssetCreated(CorrectedTable);
+		TablePackage->SetDirtyFlag(false);
+		const FString Before = CorrectedTable->GetTableAsString();
+		const int32 Queue = EditorBuffer->GetQueueLength();
+		auto EditRow = [&](const TCHAR* Row, UTransactor* Capture)
+		{
+			const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPDataTableRows"), TArray<FArgument>{
+				{TEXT("asset"), CorrectedTable->GetPathName()}, ArrayArgument(TEXT("rows"), {Row})}, Capture);
+			AddInfo(TEXT("d5: ") + Out.Text.Left(900));
+			TestTrue(TEXT("d5: the answer names the field that differs"), Out.Text.Contains(TEXT("field 'Count' differs after the write (requested 500, read back 100)")));
+			return Out.Text;
+		};
+
+		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+		const FString Captured = EditRow(TEXT("Small = Count=500"), Capture.Get());
+		TestTrue(TEXT("d5: the owned undo is not supported in the capture"), Captured.Contains(TEXT("\"rollback\": \"not_supported\"")) || Captured.Contains(TEXT("\\\"rollback\\\": \\\"not_supported\\\"")));
+		TestTrue(TEXT("d5: the answer names the undo of the host"), Captured.Contains(TurboMCPTransactionGuard::HostUndoNote)
+			&& Captured.Contains(FTurboMCPRollback::Describe(ETurboMCPUndo::LeftToHost)));
+		TestFalse(TEXT("d5: the answer does not claim a failed rollback"), Captured.Contains(TEXT("rollback=failed")));
+		CheckEditorUntouched(TEXT("d5"));
+		TestTrue(TEXT("d5: one host undo runs"), HostUndo(Capture.Get()));
+		TestEqual(TEXT("d5: the host undo restores the rows"), CorrectedTable->GetTableAsString(), Before);
+
+		// The second row gets its old value back from the callback, so the engine records no change.
+		for (const TCHAR* Row : {TEXT("Small = Count=500"), TEXT("Full = Count=500")})
+		{
+			TablePackage->SetDirtyFlag(false);
+			const FString Answer = EditRow(Row, nullptr);
+			TestTrue(TEXT("d5: the rollback is complete without a capture"), Answer.Contains(TEXT("rollback=complete")) && !Answer.Contains(TEXT("host_undo:")));
+			TestTrue(TEXT("d5: the answer tells what the undo did"), Answer.Contains(FTurboMCPRollback::Describe(
+				FCString::Strncmp(Row, TEXT("Full"), 4) == 0 ? ETurboMCPUndo::NothingToUndo : ETurboMCPUndo::Undone)));
+			TestEqual(TEXT("d5: the rows are as before"), CorrectedTable->GetTableAsString(), Before);
+			TestFalse(TEXT("d5: the package stays clean"), TablePackage->IsDirty());
+			TestEqual(TEXT("d5: no undo step remains"), EditorBuffer->GetQueueLength(), Queue);
+		}
+	}
+
+	// (e) A reload would reset the capture buffer, so a revert is refused before it reads the confirmation.
+	{
+		const TStrongObjectPtr<UTransBuffer> Capture = MakeCaptureBuffer();
+		const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPAssetRevert"),
+			TArray<FArgument>{{TEXT("asset"), Asset}, {TEXT("confirm"), TEXT("DISCARD")}}, Capture.Get());
+		AddInfo(TEXT("e: ") + Out.Text.Left(400));
+		TestTrue(TEXT("e: the revert is refused in the host capture"), Out.Text.Contains(TEXT("inside the undo capture of the host"))
+			&& Out.Text.Contains(TEXT("no reload was attempted")));
+		TestTrue(TEXT("e: the asset is not reloaded"), FindObject<UBlueprint>(nullptr, *Asset) == Blueprint);
+		CheckEditorUntouched(TEXT("e"));
+	}
+
 	CheckEditorUntouched(TEXT("end"));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPAgentUndoQueueTest,
+	"TurboMCP.HostCapture.AgentUndoQueue",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+namespace TurboMCPHostCaptureTest
+{
+	/**
+	 * Simulates how the undo queue of the 5.9 AI Assistant treats new objects, because its classes are private.
+	 * It finds them with an object listener, and asks the public participants when it closes the call. A reject would
+	 * destroy each other object. This class only lists these objects. It does not simulate the property records,
+	 * the treatment of actors and the reject itself.
+	 */
+	class FAgentHost final : public FUObjectArray::FUObjectCreateListener
+	{
+	public:
+		FAgentHost() : Buffer(MakeCaptureBuffer()) { GUObjectArray.AddUObjectCreateListener(this); }
+		virtual ~FAgentHost() override { Close(); }
+		UE_NONCOPYABLE(FAgentHost);
+
+		UTransBuffer* GetBuffer() const { return Buffer.Get(); }
+
+		virtual void NotifyUObjectCreated(const UObjectBase* Object, int32) override
+		{
+			if (IsInGameThread() && GEditor->Trans == Buffer.Get())
+			{
+				Created.Add(const_cast<UObject*>(static_cast<const UObject*>(Object)));
+			}
+		}
+		virtual void OnUObjectArrayShutdown() override { GUObjectArray.RemoveUObjectCreateListener(this); }
+
+		/** Ends the tool call and lists the objects that a reject would destroy. */
+		void Close()
+		{
+			if (!Buffer.IsValid()) return;
+			GUObjectArray.RemoveUObjectCreateListener(this);
+			for (const TWeakObjectPtr<UObject>& Weak : Created)
+			{
+				UObject* const Object = Weak.Get();
+				if (Object != nullptr && Object->HasAnyFlags(RF_Transactional)
+					&& !Object->HasAnyFlags(RF_Transient | RF_WasLoaded | RF_ClassDefaultObject | RF_ArchetypeObject)
+					&& !UE::ToolsetRegistry::IsDerivedEditorState(*Object))
+				{
+					Marked.Emplace(Object);
+				}
+			}
+			// The AI Assistant marks its buffer as garbage here. A collection has the same effect for a weak pointer.
+			Buffer.Reset();
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
+
+		/** True when a reject would destroy an object that is `Outer` or is in it. */
+		bool WouldDestroyIn(const UObject* Outer) const
+		{
+			return Marked.ContainsByPredicate([Outer](const TStrongObjectPtr<UObject>& Object) { return Object.Get() == Outer || Object->IsIn(Outer); });
+		}
+
+		FString Describe() const
+		{
+			FString Out = FString::Printf(TEXT("%d object(s) for a reject"), Marked.Num());
+			for (const TStrongObjectPtr<UObject>& Object : Marked) Out += TEXT("; ") + Object->GetFullName();
+			return Out.Left(900);
+		}
+
+	private:
+		TStrongObjectPtr<UTransBuffer> Buffer;
+		TArray<TWeakObjectPtr<UObject>> Created;
+		TArray<TStrongObjectPtr<UObject>> Marked;
+	};
+}
+
+bool FTurboMCPAgentUndoQueueTest::RunTest(const FString& Parameters)
+{
+	const FTurboMCPTestAssets TestAssets;
+	using namespace TurboMCPHostCaptureTest;
+	if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
+	auto NewPath = [](const TCHAR* Name) { return FString(TEXT("/Game/Tests/")) + Name + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits); };
+	auto ObjectPath = [](const FString& Path) { return Path + TEXT(".") + FPackageName::GetLongPackageAssetName(Path); };
+	auto BlueprintIsComplete = [](const UObject* Asset)
+	{
+		const UBlueprint* const Blueprint = Cast<UBlueprint>(Asset);
+		return Blueprint != nullptr && IsValid(Blueprint->GeneratedClass) && Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint;
+	};
+	UBlueprint* const Source = MakeBlueprint(TEXT("AgentUndoSource"));
+	if (!TestNotNull(TEXT("Source Blueprint"), Source)) return false;
+
+	// Without a tool, the host lists a new Blueprint. This proves that the other cases can fail.
+	{
+		FAgentHost Host;
+		UBlueprint* Control = nullptr;
+		{
+			// The creation can collect garbage, and the editor keeps only the installed buffer alive.
+			const TStrongObjectPtr<UTransactor> EditorBuffer(GEditor->Trans.Get());
+			TGuardValue<TObjectPtr<UTransactor>> Installed(GEditor->Trans, Host.GetBuffer());
+			TGuardValue<ITransaction*> NoRecord(GUndo, nullptr);
+			Control = MakeBlueprint(TEXT("AgentUndoControl"));
+		}
+		Host.Close();
+		AddInfo(TEXT("Control, engine creation with a null GUndo: ") + Host.Describe());
+		TestTrue(TEXT("Control: a reject would destroy a Blueprint that the engine made"), Control != nullptr && Host.WouldDestroyIn(Control));
+	}
+
+	auto CheckCreation = [&](const TCHAR* Tool, const FString& Path, const TArray<FArgument>& Arguments, TFunctionRef<bool(const UObject*)> IsComplete) -> UObject*
+	{
+		const FString Label = FString(Tool) + TEXT(" ") + Path;
+		FAgentHost Host;
+		const FCallOutcome Out = CallEditTool(Tool, Arguments, Host.GetBuffer());
+		UObject* const Asset = FindObject<UObject>(nullptr, *ObjectPath(Path));
+		if (!TestTrue(Label + TEXT(": the tool makes the asset"), !Out.bError && Asset != nullptr))
+		{
+			AddInfo(Out.Text);
+			return nullptr;
+		}
+		TestTrue(Label + TEXT(": the host leaves the new asset out while the call is open"), UE::ToolsetRegistry::IsDerivedEditorState(*Asset));
+		TestFalse(Label + TEXT(": the host records another asset in the same call"), UE::ToolsetRegistry::IsDerivedEditorState(*Source));
+		Host.Close();
+		AddInfo(Label + TEXT(": ") + Host.Describe());
+		TestFalse(Label + TEXT(": a reject destroys nothing of the asset"), Host.WouldDestroyIn(Asset->GetPackage()));
+		TestFalse(Label + TEXT(": the host records a later edit of the asset"), UE::ToolsetRegistry::IsDerivedEditorState(*Asset));
+		TestTrue(Label + TEXT(": the asset is complete after a collection"), IsComplete(Asset));
+		return Asset;
+	};
+	const FString BlueprintPath = NewPath(TEXT("BP_Agent"));
+	UObject* const Created = CheckCreation(TEXT("EditTurboMCPBlueprintCreate"), BlueprintPath,
+		{{TEXT("parentClass"), TEXT("/Script/Engine.Actor")}, {TEXT("packagePath"), BlueprintPath}}, BlueprintIsComplete);
+	const FString WidgetPath = NewPath(TEXT("WBP_Agent"));
+	UWidgetBlueprint* const Widget = Cast<UWidgetBlueprint>(CheckCreation(TEXT("EditTurboMCPBlueprintCreate"), WidgetPath,
+		{{TEXT("parentClass"), TEXT("/Script/UMG.UserWidget")}, {TEXT("packagePath"), WidgetPath}}, BlueprintIsComplete));
+	const FString LibraryPath = NewPath(TEXT("BFL_Agent"));
+	CheckCreation(TEXT("EditTurboMCPFunctionLibraryCreate"), LibraryPath, {{TEXT("packagePath"), LibraryPath}}, BlueprintIsComplete);
+	const FString CopyPath = NewPath(TEXT("BP_AgentCopy"));
+	CheckCreation(TEXT("EditTurboMCPAssetDuplicate"), CopyPath, {{TEXT("sourceAsset"), Source->GetPathName()}, {TEXT("packagePath"), CopyPath}}, BlueprintIsComplete);
+	const FString StructPath = NewPath(TEXT("S_Agent"));
+	CheckCreation(TEXT("EditTurboMCPStructNew"), StructPath, {{TEXT("path"), StructPath}, {TEXT("fields"), TEXT("Count: int, default=3")}}, [](const UObject* Asset)
+	{
+		const UUserDefinedStruct* const Struct = Cast<UUserDefinedStruct>(Asset);
+		return Struct != nullptr && IsValid(Struct->EditorData) && FStructureEditorUtils::GetVarDesc(Struct).Num() == 1;
+	});
+	const FString EnumPath = NewPath(TEXT("E_Agent"));
+	CheckCreation(TEXT("EditTurboMCPEnumAdd"), EnumPath, {{TEXT("path"), EnumPath}, {TEXT("values"), TEXT("Red, Green")}}, [](const UObject* Asset)
+	{
+		const UUserDefinedEnum* const Enum = Cast<UUserDefinedEnum>(Asset);
+		return Enum != nullptr && Enum->NumEnums() == 3;
+	});
+	if (Created == nullptr || !TestNotNull(TEXT("Widget Blueprint"), Widget)) return false;
+
+	// A later call edits the new Blueprint. The host must list the new node, or a reject keeps the edit.
+	{
+		FAgentHost Host;
+		const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPCustomEventAdd"),
+			{{TEXT("asset"), Created->GetPathName()}, {TEXT("graphName"), TEXT("EventGraph")}, {TEXT("name"), TEXT("AgentEvent")}, {TEXT("inputs"), TEXT("")}}, Host.GetBuffer());
+		Host.Close();
+		AddInfo(TEXT("Later edit: ") + Out.Text.Left(200) + TEXT("; ") + Host.Describe());
+		TestTrue(TEXT("Later edit: a reject would destroy the new node"), !Out.bError && Host.WouldDestroyIn(Created));
+	}
+
+	// A compile puts a copy of the widget tree in the class.
+	{
+		// The designer sets this flag at the first drop of a widget.
+		Widget->WidgetTree->SetFlags(RF_Transactional);
+		FAgentHost Host;
+		const FCallOutcome Out = CallEditTool(TEXT("EditTurboMCPCompile"), {{TEXT("assets"), Widget->GetPathName()}}, Host.GetBuffer());
+		const UWidgetBlueprintGeneratedClass* const Class = Cast<UWidgetBlueprintGeneratedClass>(Widget->GeneratedClass);
+		const UWidgetTree* const Tree = Class != nullptr ? Class->GetWidgetTreeArchetype() : nullptr;
+		if (!TestTrue(TEXT("The compile gives the class a widget tree"), !Out.bError && Tree != nullptr)) return false;
+		TestTrue(TEXT("The host leaves the compiled widget tree out"), UE::ToolsetRegistry::IsDerivedEditorState(*Tree));
+		TestFalse(TEXT("The host records the widget tree of the Blueprint"), UE::ToolsetRegistry::IsDerivedEditorState(*Widget->WidgetTree));
+		Host.Close();
+		AddInfo(FString::Printf(TEXT("Compile: tree transactional=%d; "), Tree->HasAnyFlags(RF_Transactional)) + Host.Describe());
+		TestFalse(TEXT("A reject keeps the compiled widget tree"), Host.WouldDestroyIn(Tree));
+	}
 	return !HasAnyErrors();
 }
 #endif

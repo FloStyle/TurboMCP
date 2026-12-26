@@ -408,5 +408,7 @@ if ([IO.Path]::GetDirectoryName($destinationPath) -ne $artifactBoundary -or
     throw 'Package delivery leaves the owned artifact directory'
 }
 [IO.Directory]::Move($deliveryPath, $destinationPath)
-Write-Output "PASS: development preview $destination"
+# The stage holds a full copy of the plugin and its build. A failed run keeps it for the investigation.
+Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction Continue
+Write-Output "PASS: package $destination"
 Write-Output "SHA-256: $zipHash"

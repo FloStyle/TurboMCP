@@ -7,7 +7,6 @@
 
 #include "TurboMCPMaterialBlocks.h"
 
-#include "TurboMCPRollback.h"
 #include "TurboMCPTransactionGuard.h"
 #include "Logging.h"
 #include "Public/TurboMCPMaterial.h"
@@ -23,6 +22,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Misc/Guid.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
@@ -40,24 +40,6 @@ namespace
 	{
 		FString Ignored;
 		return FTurboMCPMaterial::IsLabelUsage(InExpression, Ignored);
-	}
-
-	FString NameFromCaption(const FString& InCaption)
-	{
-		FString Out;
-		for (const TCHAR Character : InCaption)
-		{
-			// Anything that is not a letter or a digit becomes an underscore rather than being dropped,
-			// so `A + B` reads as `A_B` instead of `AB` - a name the caller can still recognise.
-			Out.AppendChar(FChar::IsAlnum(Character) ? Character : TEXT('_'));
-		}
-
-		if (Out.IsEmpty() || FChar::IsDigit(Out[0]))
-		{
-			Out = FString(TEXT("Value_")) + Out;
-		}
-
-		return Out;
 	}
 
 	/** The input's own name where the engine exposes one, so a report names a pin rather than an index. */
@@ -116,41 +98,6 @@ namespace
             Input = Reroute->Input;
         }
         return Input;
-    }
-
-    FString ConnectionKey(const FExpressionInput& Input)
-    {
-        return FString::Printf(TEXT("%s:%d:%d:%d:%d:%d:%d"),
-            *FTurboMCPMaterial::KeyOf(Input.Expression), Input.OutputIndex,
-            Input.Mask, Input.MaskR, Input.MaskG, Input.MaskB, Input.MaskA);
-    }
-
-    FString ConnectionSnapshot(FTurboMCPMaterial::FPlan& Read)
-    {
-        TArray<FString> Entries;
-        for (UMaterialExpression* Expression : Read.Expressions)
-        {
-            if (!Expression) continue;
-            const FString Key = FTurboMCPMaterial::KeyOf(Expression);
-            Entries.Add(FString::Printf(TEXT("%s:%s:%d:%d"), *Key,
-                *Expression->GetClass()->GetName(), Expression->MaterialExpressionEditorX,
-                Expression->MaterialExpressionEditorY));
-            for (FExpressionInputIterator It{ Expression }; It; ++It)
-                if (It.Input) Entries.Add(FString::Printf(TEXT("%s#%d=%s"), *Key, It.Index, *ConnectionKey(*It.Input)));
-            if (const auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
-                Entries.Add(Key + TEXT("@") + Usage->DeclarationGuid.ToString());
-        }
-        if (Read.Material)
-        {
-            for (int32 Index = 0; Index < MP_MAX; ++Index)
-                if (FExpressionInput* Input = Read.Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Index)))
-                    Entries.Add(FString::Printf(TEXT("output%d=%s"), Index, *ConnectionKey(*Input)));
-            for (const UMaterialExpressionComment* Box : Read.Material->GetExpressionCollection().EditorComments)
-                if (Box) Entries.Add(FString::Printf(TEXT("box:%d:%d:%d:%d:%s"),
-                    Box->MaterialExpressionEditorX, Box->MaterialExpressionEditorY, Box->SizeX, Box->SizeY, *Box->Text));
-        }
-        Entries.Sort();
-        return FString::Join(Entries, TEXT("\n"));
     }
 
 	/** Every input of every expression in the plan, resolved through plain reroutes. */
@@ -224,7 +171,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 	OutPlan.Function = Read.Function;
 	OutPlan.ParentPath = Read.ParentPath;
 	OutPlan.BlockCount = FTurboMCPMaterial::BlockCount(Read);
-	OutPlan.ConnectionSnapshot = ConnectionSnapshot(Read);
+	OutPlan.ConnectionSnapshot = FTurboMCPMaterial::ConnectionSnapshot(Read);
 
     if (OutPlan.Function != nullptr)
     {
@@ -239,6 +186,11 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			: FString::Printf(TEXT("this is a Material Instance, whose graph lives in its parent %s. ")
 				TEXT("Change blocks on the parent instead, because editing through an instance would change ")
 				TEXT("an asset the caller did not name."), *OutPlan.ParentPath);
+		return false;
+	}
+
+	if (OutError = FTurboMCPMaterial::CollapsedGraphRefusal(Read); !OutError.IsEmpty())
+	{
 		return false;
 	}
 
@@ -278,7 +230,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		OutPlan.Refusals.Add(FString::Printf(
 			TEXT("%s has no comment box, so it is ONE block and D-17 has no boundary to enforce. Nothing ")
 			TEXT("here crosses a block, no label is declared and read in the same place under different ")
-			TEXT("boxes, and no reroute is in a block of its own. Run P/E-MAT-TIDY first if the blocks ")
+			TEXT("boxes, and no reroute is in a block of its own. Run PreviewTurboMCPMaterialTidy first if the blocks ")
 			TEXT("should exist."), *OutPlan.Asset));
 		return true;
 	}
@@ -292,7 +244,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		const UMaterialExpressionNamedRerouteDeclaration* Declaration = Pair.Value;
 		if (Declaration != nullptr && Declaration->Input.Expression != nullptr)
 		{
-			DeclaredSourceKeys.Add(ConnectionKey(TracePlainInput(Declaration->Input)));
+			DeclaredSourceKeys.Add(FTurboMCPMaterial::ConnectionKey(TracePlainInput(Declaration->Input)));
 		}
 	}
 
@@ -309,9 +261,10 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			continue;
 		}
 
-		LinksBySource.FindOrAdd(ConnectionKey(Link.SourceConnection)).Add(&Link);
+		LinksBySource.FindOrAdd(FTurboMCPMaterial::ConnectionKey(Link.SourceConnection)).Add(&Link);
 	}
 
+    TSet<FName> NamesInUse = FTurboMCPMaterial::LabelNamesInUse(Read);
     TArray<FString> Sources;
     LinksBySource.GetKeys(Sources);
     Sources.Sort();
@@ -320,6 +273,8 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
         if (DeclaredSourceKeys.Contains(ValueKey)) continue;
         const TArray<const FLink*>& SourceLinks = LinksBySource[ValueKey];
         const UMaterialExpression* Source = SourceLinks[0]->Source;
+        // This value already has a label. A second label would read the usage node, and a merge below can delete it.
+        if (IsDeclaration(Source) || IsUsage(Source)) continue;
         const FString SourceKey = FTurboMCPMaterial::KeyOf(Source);
 
 		TSet<int32> Blocks;
@@ -342,14 +297,15 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		Crossing.SourceKey = SourceKey;
 		Crossing.SourceConnection = SourceLinks[0]->SourceConnection;
 		Crossing.SourceCaption = FTurboMCPMaterial::CaptionOf(Source);
-		Crossing.ProposedName = NameFromCaption(Source->HasAParameterName() ? Source->GetParameterName().ToString() : Crossing.SourceCaption);
+		Crossing.ProposedName = FTurboMCPMaterial::LabelNameFrom(Source->HasAParameterName() ? Source->GetParameterName().ToString() : Crossing.SourceCaption);
         const auto& Outputs = Crossing.Source->GetOutputs();
         if (Outputs.IsValidIndex(Crossing.SourceConnection.OutputIndex))
         {
             const FName OutputName = Outputs[Crossing.SourceConnection.OutputIndex].OutputName;
             Crossing.ProposedName += TEXT("_") + (OutputName.IsNone()
-                ? FString::FromInt(Crossing.SourceConnection.OutputIndex) : NameFromCaption(OutputName.ToString()));
+                ? FString::FromInt(Crossing.SourceConnection.OutputIndex) : FTurboMCPMaterial::LabelNameFrom(OutputName.ToString()));
         }
+        Crossing.ProposedName = FTurboMCPMaterial::UniqueLabelName(Crossing.ProposedName, NamesInUse);
 
 		TArray<int32> SortedBlocks = Blocks.Array();
 		SortedBlocks.Sort([](int32 A, int32 B) { return A < B; });
@@ -368,6 +324,8 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		OutPlan.Crossings.Add(MoveTemp(Crossing));
 	}
 
+	// A merge deletes a usage node before the reroute removals run, so a removal must read the kept node.
+	TMap<FString, UMaterialExpression*> KeptUsageByRemovedKey;
 	TMap<FString, TMap<FString, UMaterialExpressionNamedRerouteUsage*>> UsagesByLabel;
 	GatherUsagesByLabel(Read, UsagesByLabel);
 
@@ -415,6 +373,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 			for (int32 Index = 1; Index < Keys.Num(); ++Index)
 			{
 				Merge.RemoveKeys.Add(Keys[Index]);
+				KeptUsageByRemovedKey.Add(Keys[Index], Usages[Keys[0]]);
 			}
 
 			// EVERY READER POINTING AT A REMOVED USAGE MOVES TO THE KEPT ONE, so the value is unchanged
@@ -461,6 +420,13 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 	{
 		return FTurboMCPMaterial::KeyOf(&A) < FTurboMCPMaterial::KeyOf(&B);
 	});
+
+	// A crossing moves these inputs to a new usage node, so no reroute removal may move them again.
+	TSet<FString> CrossingRefs;
+	for (const FCrossing& Crossing : OutPlan.Crossings)
+	{
+		CrossingRefs.Append(Crossing.ConsumerRefs);
+	}
 
 	TSet<UMaterialExpression*> MaterialOutputSources;
 	for (const FString& Output : FTurboMCPMaterial::ConnectedOutputs(Read))
@@ -522,14 +488,18 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 		Removal.Reroute = Reroute;
 		Removal.RerouteKey = FTurboMCPMaterial::KeyOf(Reroute);
 		Removal.RerouteClass = Reroute->GetClass()->GetName();
-		Removal.Source = Source;
+		Removal.Source = KeptUsageByRemovedKey.FindRef(FTurboMCPMaterial::KeyOf(Source), Source);
 		Removal.SourceConnection = TracePlainInput(AsReroute->Input);
-		Removal.SourceKey = FTurboMCPMaterial::KeyOf(Source);
+		Removal.SourceKey = FTurboMCPMaterial::KeyOf(Removal.Source);
 		Removal.BlockIndex = RerouteBlock;
 		for (const FLink* Link : *Readers)
 		{
-			++Removal.InputsToRetarget;
-			Removal.ConsumerRefs.Add(ConsumerRef(Link->ReaderKey, Link->InputIndex));
+			FString Ref = ConsumerRef(Link->ReaderKey, Link->InputIndex);
+			if (!CrossingRefs.Contains(Ref))
+			{
+				++Removal.InputsToRetarget;
+				Removal.ConsumerRefs.Add(MoveTemp(Ref));
+			}
 		}
 
 		OutPlan.InBlockReroutes.Add(MoveTemp(Removal));
@@ -610,13 +580,25 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 
 	if (OutPlan.bNothingToChange)
 	{
+		// The rule needs two reader blocks, so a value that one other block reads keeps its wire. The blocks reader
+		// lists these wires, and this answer must not deny them.
+		for (const FLink& Link : Links)
+		{
+			const int32 Block = BlockOf(Read, Link.Reader);
+			if (Block != INDEX_NONE && Link.Source && !IsDeclaration(Link.Source) && !IsUsage(Link.Source)
+				&& BlockOf(Read, Link.Source) != Block)
+			{
+				++OutPlan.RawWiresLeft;
+			}
+		}
 		// `P1`: never return nothing, and say WHY. This is the answer the capability exists to give on a
 		// material that already follows the block rules, and it is a different answer from a failed read.
 		OutPlan.Refusals.Add(FString::Printf(
-			TEXT("%s already follows the block rules across its %d block(s): no value crosses a block without a ")
-			TEXT("label, no label is read through two usage nodes in one block, and no plain reroute stands ")
-			TEXT("for a value inside a single block. %d expression(s) were examined, %d of them in no block."),
-			*OutPlan.Asset, OutPlan.BlockCount, OutPlan.KeysBefore.Num(), OutPlan.UnboxedExpressions));
+			TEXT("%s already follows the block rules across its %d block(s): no value without a label is read ")
+			TEXT("from two or more blocks, no label is read through two usage nodes in one block, and no plain reroute stands ")
+			TEXT("for a value inside a single block. %d expression(s) were examined, %d of them in no block. ")
+			TEXT("%d unlabelled wire(s) still enter a block; the rules allow them."),
+			*OutPlan.Asset, OutPlan.BlockCount, OutPlan.KeysBefore.Num(), OutPlan.UnboxedExpressions, OutPlan.RawWiresLeft));
 	}
 
 	return true;
@@ -625,7 +607,7 @@ bool FTurboMCPMaterialBlocks::Plan(const FString& InAsset, FPlan& OutPlan, FStri
 FString FTurboMCPMaterialBlocks::RenderPreview(const FPlan& InPlan)
 {
 	FString Out = FString::Printf(TEXT("preview: blocks in %s"), *InPlan.Asset);
-	Out += TEXT("\n; Preview recompiles materials for baseline errors and may run editor callbacks; it does not apply graph changes or save.");
+	Out += TEXT("\n; Preview loads the material but does not compile, apply graph changes or save.");
 	Out += FString::Printf(TEXT("\nblocks: %d comment box(es), %d expression(s), %d of them in no block"),
 		InPlan.BlockCount, InPlan.KeysBefore.Num(), InPlan.UnboxedExpressions);
 	Out += FString::Printf(TEXT("\nitems the edit would change: %d"), InPlan.ItemCount());
@@ -706,8 +688,12 @@ FString FTurboMCPMaterialBlocks::RenderPreview(const FPlan& InPlan)
 	Out += FString::Printf(
 		TEXT("\n\nthis edit ADDS %d label(s), MERGES %d usage group(s) and REMOVES %d reroute(s). It changes ")
 		TEXT("the listed graph elements; expression identities and compile errors are checked afterwards. ")
-		TEXT("Failure requests undo; full restoration is not verified."),
+		TEXT("A failed edit is undone, and the answer says if the graph is the same as before."),
 		InPlan.Crossings.Num(), InPlan.Merges.Num(), InPlan.InBlockReroutes.Num());
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		Out += TEXT("\n; The edit is refused at this time: ") + Open;
+	}
 
 	return Out;
 }
@@ -768,121 +754,6 @@ namespace
 		return !OutReaderKey.IsEmpty()
 			&& FDefaultValueHelper::ParseInt(InRef.Mid(Hash + 1), OutInputIndex);
 	}
-
-	struct FRollbackMeasurement
-	{
-		FRollbackMeasurement(const FTurboMCPMaterialBlocks::FPlan& InPlan, FString* InOutNote,
-			bool bInMaterialRegistered, const bool& bInRolledBack)
-			: Plan(InPlan), OutNote(InOutNote),
-			  bMaterialRegistered(bInMaterialRegistered), bRolledBack(bInRolledBack)
-		{
-		}
-
-		~FRollbackMeasurement()
-		{
-			// NOTHING TO DO ON A SUCCESSFUL PASS: the material is then MEANT to hold the new state.
-			if (OutNote == nullptr || !bRolledBack)
-			{
-				return;
-			}
-
-			FTurboMCPRollback::EndAndUndoActiveTransaction();
-
-			FTurboMCPMaterial::FPlan Reread;
-			FString RereadError;
-			if (!FTurboMCPMaterial::Plan(Plan.Asset, FTurboMCPMaterial::ERead::Blocks, FString(),
-					/*bInIncludeInstanceOverrides=*/false, Reread, RereadError))
-			{
-				// AN UNVERIFIED ROLLBACK IS SAID TO BE UNVERIFIED. Reporting success here would be the
-				// nineteen-claims-with-nothing-behind-them defect this measurement exists to remove.
-				*OutNote = FString::Printf(
-					TEXT("\nROLLBACK NOT VERIFIED: the material could not be re-read after the cancel (%s), so ")
-					TEXT("nothing here says whether it came back."), *RereadError);
-				return;
-			}
-
-			TSet<FString> Now;
-			for (const UMaterialExpression* Expression : Reread.Expressions)
-			{
-				if (Expression != nullptr)
-				{
-					Now.Add(FTurboMCPMaterial::KeyOf(Expression));
-				}
-			}
-
-			TArray<FString> Missing;
-			for (const FString& Key : Plan.KeysBefore)
-			{
-				if (!Now.Contains(Key))
-				{
-					Missing.Add(Key);
-				}
-			}
-			TArray<FString> Extra;
-			for (const FString& Key : Now)
-			{
-				if (!Plan.KeysBefore.Contains(Key))
-				{
-					Extra.Add(Key);
-				}
-			}
-
-			if (Missing.Num() == 0 && Extra.Num() == 0)
-			{
-				*OutNote = FString::Printf(
-					TEXT("\nROLLBACK IDENTITY CHECK: the material holds the %d expression(s) the plan read. ")
-					TEXT("Links, values, layout and other state were not verified; inspect before saving or retrying."), Plan.KeysBefore.Num());
-				return;
-			}
-
-			int32 RawLength = 0;
-			int32 RawLive = 0;
-			int32 RawHoldsMissing = 0;
-			if (Plan.Material != nullptr)
-			{
-				const auto& RawExpressions = Plan.Material->GetExpressionCollection().Expressions;
-				RawLength = RawExpressions.Num();
-				for (const UMaterialExpression* Expression : RawExpressions)
-				{
-					if (Expression == nullptr)
-					{
-						continue;
-					}
-					++RawLive;
-					if (Missing.Num() > 0 && FTurboMCPMaterial::KeyOf(Expression) == Missing[0])
-					{
-						++RawHoldsMissing;
-					}
-				}
-			}
-
-			*OutNote = FString::Printf(
-				TEXT("\n*** THE ROLLBACK DID NOT RESTORE THE MATERIAL: %d of the %d expression(s) the plan ")
-				TEXT("read are gone, and %d are present that it did not read. THIS IS A DEFECT IN THIS TOOL ")
-				TEXT("AND NOT A CLEAN ROLLBACK. First named: %s")
-				TEXT("\n    THE RAW COLLECTION IS %d ENTRIES LONG, OF WHICH %d ARE LIVE, AND IT %s THE FIRST ")
-				TEXT("MISSING KEY. %s")
-				TEXT("\n    AND THE MATERIAL'S OWN `Modify()` ANSWERED %s BEFORE ANY MUTATION, so the ")
-				TEXT("collection was %sTHE TRANSACTION'S BUFFER."),
-				Missing.Num(), Plan.KeysBefore.Num(), Extra.Num(),
-				Missing.Num() > 0 ? *Missing[0] : *Extra[0],
-				RawLength, RawLive, RawHoldsMissing > 0 ? TEXT("holds") : TEXT("does not hold"),
-				RawHoldsMissing > 0
-					? TEXT("So the array came back WITH the node, and something is hiding it from the reader - look for state that is not a serialized property.")
-					: (RawLength > RawLive
-						? TEXT("So the array came back and the slot is EMPTY: the node was removed from the collection AND destroyed, and a destroyed object is not something a property snapshot can put back.")
-						: TEXT("So the array itself did not come back: the removal was never in the transaction's buffer.")),
-				bMaterialRegistered ? TEXT("YES") : TEXT("NO"),
-				bMaterialRegistered ? TEXT("") : TEXT("NEVER IN "));
-		}
-
-		const FTurboMCPMaterialBlocks::FPlan& Plan;
-		FString* OutNote;
-		bool bMaterialRegistered;
-		/** SET BY THE FAILING PATH BEFORE IT RETURNS. The transaction is no longer the signal: nothing cancels
-		 * it any more, because `Cancel()` is what made the "rollback" a no-op. */
-		const bool& bRolledBack;
-	};
 }
 
 FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollbackNote)
@@ -895,15 +766,15 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	FString CurrentError;
 	if (!FTurboMCPMaterial::Plan(InPlan.Asset, FTurboMCPMaterial::ERead::Blocks, FString(), false, Current, CurrentError))
 		return FString::Printf(TEXT("error: cannot recheck the material before editing: %s"), *CurrentError);
-	if (ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
+	if (FTurboMCPMaterial::ConnectionSnapshot(Current) != InPlan.ConnectionSnapshot)
 		return TEXT("error: material connections or layout changed after planning. Nothing was edited. Request a new preview.");
 
 	if (InPlan.bNothingToChange)
 	{
 		return FString::Printf(
 			TEXT("unchanged: %s already follows the block rules across its %d block(s), so there is nothing to change. ")
-			TEXT("%d expression(s) were examined."),
-			*InPlan.Asset, InPlan.BlockCount, InPlan.KeysBefore.Num());
+			TEXT("%d expression(s) were examined. %d unlabelled wire(s) still enter a block; the rules allow them."),
+			*InPlan.Asset, InPlan.BlockCount, InPlan.KeysBefore.Num(), InPlan.RawWiresLeft);
 	}
 
 	if (InPlan.Material == nullptr)
@@ -911,21 +782,34 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		return FString::Printf(TEXT("error: %s has no material to change blocks in"), *InPlan.Asset);
 	}
 
+	if (const FString Open = FTurboMCPMaterial::OpenEditorRefusal(InPlan.Material); !Open.IsEmpty())
+	{
+		return TEXT("error: ") + Open + TEXT(" Nothing was changed.");
+	}
+
 	// Capture compile diagnostics only for an edit that has work to apply.
 	// Compilation can invoke editor callbacks; preview and no-op edits must avoid it.
 	const FGuid StateIdBefore = InPlan.Material->StateId;
+	const TArray<FString> DetachedBefore = FTurboMCPMaterial::DetachedInputs(Current);
 	const TArray<FString> CompileErrorsBefore =
-		UMaterialEditingLibrary::RecompileMaterial(InPlan.Material);
+		FTurboMCPMaterial::BaselineCompileErrors(InPlan.Material);
 
-	// Group graph changes in one transaction; rollback checks expression identities only.
+	// Group graph changes in one transaction; a failed edit is undone and compared.
 	FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "MaterialBlocks",
 		"TurboMCP: make labels follow blocks"), nullptr);
 
 	UMaterial* const Material = InPlan.Material;
 
-	const bool bMaterialRegistered = Material->Modify();
+	Material->Modify();
 
-	FRollbackMeasurement Rollback(InPlan, &OutRollbackNote, bMaterialRegistered, bOutRolledBack);
+	// This scope ends before the transaction does, so the undo finds the transaction open.
+	ON_SCOPE_EXIT
+	{
+		if (bOutRolledBack)
+		{
+			OutRollbackNote = FTurboMCPMaterial::UndoFailedEdit(InPlan.Asset, InPlan.ConnectionSnapshot);
+		}
+	};
 
 	// THE MATERIAL IS RE-READ BEFORE ANYTHING IS TOUCHED, which is what makes this an edit of the CURRENT
 	// graph rather than of the one the plan was built from.
@@ -943,6 +827,28 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 	TMap<FString, UMaterialExpression*> ByKey;
 	IndexByKey(Read, ByKey);
 
+	// The engine delete clears links and destroys the node without a record of the node. Undo then restores a link
+	// to a destroyed object, and garbage collection clears that link. Each node needs a record before the first
+	// delete, because a delete also clears the input of the next reroute of a chain.
+	auto RecordRemovedNode = [&ByKey](const FString& InKey)
+	{
+		if (UMaterialExpression* const Doomed = ByKey.FindRef(InKey))
+		{
+			Doomed->Modify();
+		}
+	};
+	for (const FMerge& Merge : InPlan.Merges)
+	{
+		for (const FString& Key : Merge.RemoveKeys)
+		{
+			RecordRemovedNode(Key);
+		}
+	}
+	for (const FInBlockReroute& Removal : InPlan.InBlockReroutes)
+	{
+		RecordRemovedNode(Removal.RerouteKey);
+	}
+
 	int32 LabelsAdded = 0;
 	int32 UsagesCreated = 0;
 	int32 UsagesRemoved = 0;
@@ -951,6 +857,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 
 	TArray<FString> PlannedAdds;
 	TArray<FString> PlannedRemovals;
+	FString LabelLines;
 
 	for (const FCrossing& Crossing : InPlan.Crossings)
 	{
@@ -987,6 +894,8 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		{
 			Declaration->SetEditableName(Crossing.ProposedName);
 		}
+		LabelLines += FString::Printf(TEXT("\n@%s <- %s (read from %d block(s))"),
+			*Declaration->GetEditableName(), *Crossing.SourceKey, Crossing.ReaderBlocks.Num());
 
 		// THE DECLARATION READS THE VALUE IT NAMES. Without this the node forwards nothing, so every
 		// reader retargeted to it would compile to an unconnected input - a silently wrong material.
@@ -1220,8 +1129,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		++ReroutesRemoved;
 	}
 
-	Material->PostEditChange();
-
+	// This call also runs PostEditChange. A separate PostEditChange compiles the material one more time.
 	TArray<FString> const CompileErrorsAfter = UMaterialEditingLibrary::RecompileMaterial(Material);
 
 	FTurboMCPMaterial::FPlan ReadAfter;
@@ -1300,6 +1208,16 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
         }
     }
 
+	for (const FString& Ref : FTurboMCPMaterial::DetachedInputs(ReadAfter))
+	{
+		if (!DetachedBefore.Contains(Ref))
+		{
+			bOutRolledBack = true;
+			return FString::Printf(TEXT("FAILED: after the edit, %s points to an expression that is not in the material, ")
+				TEXT("so the edit was submitted for undo; see the rollback check below."), *Ref);
+		}
+	}
+
 	if (NewErrors.Num() > 0)
 	{
 		bOutRolledBack = true;
@@ -1333,11 +1251,7 @@ FString FTurboMCPMaterialBlocks::Apply(const FPlan& InPlan, FString& OutRollback
 		TEXT("removed, %d input(s) retargeted"),
 		LabelsAdded, UsagesCreated, UsagesRemoved, ReroutesRemoved, InputsRetargeted);
 
-	for (const FCrossing& Crossing : InPlan.Crossings)
-	{
-		Out += FString::Printf(TEXT("\n@%s <- %s (read from %d block(s))"),
-			*Crossing.ProposedName, *Crossing.SourceKey, Crossing.ReaderBlocks.Num());
-	}
+	Out += LabelLines;
 	for (const FMerge& Merge : InPlan.Merges)
 	{
 		Out += FString::Printf(TEXT("\n@%s: %d usage node(s) merged in block %d"),

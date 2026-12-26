@@ -7,6 +7,8 @@
 
 class FScopedTransaction;
 class FTransaction;
+class UBlueprint;
+class UObject;
 class UTransactor;
 
 /**
@@ -25,7 +27,7 @@ class UTransactor;
  * docs/audit/ue59-safety-and-overlap-review.md (S1). When Epic adds a public query for an
  * installed capture, use it here.
  *
- * Without a mark (5.8.4, MCP clients, calls outside the recorder) every function keeps the
+ * Without a mark (MCP clients, calls outside the recorder) every function keeps the
  * strict behavior.
  */
 namespace TurboMCPTransactionGuard
@@ -62,7 +64,7 @@ namespace TurboMCPTransactionGuard
 
 	/**
 	 * True when the current call runs inside the host capture and the capture transaction is
-	 * the only open transaction. Always false on 5.8.4.
+	 * the only open transaction.
 	 */
 	bool IsInsideHostCapture();
 
@@ -100,6 +102,21 @@ namespace TurboMCPTransactionGuard
 	 * in a capture names the undo of the host. Does nothing outside a capture.
 	 */
 	void NoteHostUndo();
+
+	/**
+	 * Keeps `Root` and each object in it out of the undo of the host, until the host closes the capture of this call.
+	 * The undo queue of the AI Assistant finds a new object with a listener and does not read `GUndo`, so a null
+	 * `GUndo` alone does not keep a new asset. The host records later edits of the same asset in their own capture.
+	 * Use it only for an object that the current call made. Does nothing outside a host capture or for a null `Root`.
+	 */
+	void KeepOutOfHostUndo(const UObject* Root);
+
+	/** Does the same for the widget tree that a full compile puts in the generated class. Other Blueprints have no such object. */
+	void KeepCompileOutOfHostUndo(const UBlueprint& Blueprint);
+
+	/** Connects `KeepOutOfHostUndo` to the hosts. The module calls these two functions at its start and at its end. */
+	void RegisterHostUndoParticipant();
+	void UnregisterHostUndoParticipant();
 
 	/** The line that the call recorder adds to the answer after `NoteHostUndo`. */
 	inline constexpr TCHAR HostUndoNote[] =
