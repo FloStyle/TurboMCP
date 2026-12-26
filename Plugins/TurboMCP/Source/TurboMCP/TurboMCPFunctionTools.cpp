@@ -20,7 +20,7 @@ FString UTurboMCPEditToolset::EditTurboMCPFunctionAdd(
 }
 
 FString UTurboMCPEditToolset::EditTurboMCPFunctionRemove(
-	const FString& Asset, const FString& Name)
+	const FString& Asset, const FString& Name, bool AcceptCallers)
 {
-	return FTurboMCPFunction::Remove(Asset, Name);
+	return FTurboMCPFunction::Remove(Asset, Name, AcceptCallers);
 }
