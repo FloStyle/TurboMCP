@@ -198,6 +198,8 @@ FString Run(const FString& AssetPath, const FString& WidgetName, const TArray<FS
 		Item.BeforeText = Export(Property, Item.Before->Get(), Target);
 		Item.RequestedText = Export(Property, Item.Requested->Get(), Target);
 		Item.bUnchanged = TurboMCPDataAssetValues::SameValue(Property, Live, Item.Requested->Get());
+		const FString CaseNote = TurboMCPDataAssetValues::LetterCaseNote(Property, Live, Item.Requested->Get());
+		if (!CaseNote.IsEmpty()) Notes.Add(Property->GetName() + TEXT(": ") + CaseNote);
 		Planned.Add(MoveTemp(Item));
 	}
 	if (!Unknown.IsEmpty())

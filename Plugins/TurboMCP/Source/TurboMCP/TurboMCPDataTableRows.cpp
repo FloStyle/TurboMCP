@@ -168,7 +168,12 @@ namespace
 	/** True when both rows are equal. The text comparison finds a change of letter case, which the engine comparison ignores. */
 	bool SameRow(const UScriptStruct* Struct, const uint8* A, const FString& TextA, const uint8* B, const FString& TextB)
 	{
-		return TextA.Equals(TextB, ESearchCase::CaseSensitive) && Struct->CompareScriptStruct(A, B, PPF_None);
+		if (!Struct->CompareScriptStruct(A, B, PPF_None)) return false;
+		if (TextA.Equals(TextB, ESearchCase::CaseSensitive)) return true;
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+				if (!TurboMCPDataAssetValues::SameValue(*It, It->ContainerPtrToValuePtr<void>(A, Index), It->ContainerPtrToValuePtr<void>(B, Index))) return false;
+		return true;
 	}
 
 	/** Every row name, for a refusal that names them. */
@@ -392,6 +397,22 @@ namespace
 					Change.bUnchanged = TurboMCPDataAssetValues::SameValue(Property, Before.Get(), Value);
 				}
 				else Change.OldText = bAdds ? TEXT("(new row)") : TEXT("(struct default)");
+			}
+		}
+
+		// The undo cannot restore the letter case of a name, so a row that stays keeps its spelling.
+		for (FSequenceRow& Row : OutRows)
+		{
+			if (!Row.bExists || !Row.bExistedBefore || Row.bRemoved || !Row.Values) continue;
+			const uint8* Current = Rows.FindChecked(Row.Name);
+			for (const FProperty* Property : Row.Named)
+			{
+				const void* Old = Property->ContainerPtrToValuePtr<void>(Current);
+				void* New = Property->ContainerPtrToValuePtr<void>(Row.Values->GetStructMemory());
+				const FString CaseNote = TurboMCPDataAssetValues::LetterCaseNote(Property, Old, New);
+				if (CaseNote.IsEmpty()) continue;
+				Property->CopyCompleteValue(New, Old);
+				if (OutNotes != nullptr) OutNotes->Add(FString::Printf(TEXT("row '%s', field '%s' keeps its value. %s"), *Row.Spelling, *Property->GetName(), *CaseNote));
 			}
 		}
 	}
