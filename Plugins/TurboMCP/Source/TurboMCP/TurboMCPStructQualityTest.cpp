@@ -425,7 +425,7 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     {
         FString Out;
         const FProperty* Property = Member(Friendly);
-        Property->ExportText_InContainer(0, Out, Value, nullptr, nullptr, PPF_None);
+        Property->ExportText_InContainer(0, Out, Value, Value, nullptr, PPF_None);
         return Out;
     };
     const FString Stored = FString::Printf(TEXT("(%s=7,%s=5.500000,%s=9,%s=8)"), *Member(TEXT("Whole"))->GetName(), *Member(TEXT("Part"))->GetName(),
@@ -453,6 +453,7 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
         TEXT("BP_Instanced"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     StructType.PinSubCategoryObject = FInstancedStruct::StaticStruct();
     FBlueprintEditorUtils::AddMemberVariable(Instanced, TEXT("Slot"), StructType);
+    FBlueprintEditorUtils::AddMemberVariable(Instanced, TEXT("Follower"), StructType);
     StructType.PinSubCategoryObject = FInstancedPropertyBag::StaticStruct();
     FBlueprintEditorUtils::AddMemberVariable(Instanced, TEXT("Bag"), StructType);
     FKismetEditorUtilities::CompileBlueprint(Instanced);
@@ -465,6 +466,14 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     Slot.InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Own")));
     Bag.AddProperty(TEXT("Held"), EPropertyBagPropertyType::Struct, Struct);
     Bag.SetValueStruct(TEXT("Held"), FConstStructView(Struct, Table->FindRowUnchecked(TEXT("Own"))));
+    // A value of zero is the same as an empty value, so it follows the new default in a second instanced struct.
+    const FStructProperty* FollowerProperty = FindFProperty<FStructProperty>(Holder->GetClass(), TEXT("Follower"));
+    if (!TestNotNull(TEXT("Second instanced struct variable"), FollowerProperty)) return false;
+    FollowerProperty->ContainerPtrToValuePtr<FInstancedStruct>(Holder)->InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Zero")));
+    // The class of this object has another value, so the object stores its zero and keeps it.
+    UObject* Placed = NewObject<UObject>(CreatePackage(*(Path + TEXT("_Placed"))), Holder->GetClass(), TEXT("Placed"), RF_Public | RF_Standalone | RF_Transactional);
+    FInstancedStruct& PlacedSlot = *SlotProperty->ContainerPtrToValuePtr<FInstancedStruct>(Placed);
+    PlacedSlot.InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Zero")));
     auto OuterState = [Outer]()
     {
         FString Out;
@@ -472,7 +481,8 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
         return FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue + TEXT(" | ") + Out;
     };
     const FString OuterBefore = OuterState();
-    UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Blueprint->GetPackage(), Table->GetPackage(), Instanced->GetPackage()};
+    UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Blueprint->GetPackage(), Table->GetPackage(), Instanced->GetPackage(),
+        Placed->GetPackage()};
     ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
     for (UPackage* Package : Packages) Package->SetDirtyFlag(false);
 
@@ -522,6 +532,11 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
     // The compile converts a value in an instanced struct or a property bag without a record, so no undo restores it.
     TestTrue(TEXT("The answer names the instanced struct"), Preview.Contains(TEXT(" Slot.Mark: '9' is lost")));
     TestTrue(TEXT("The answer names the property bag"), Preview.Contains(TEXT("Bag.Value.Held.Mark: '9' is lost")));
+    TestTrue(TEXT("The answer names the zero that the new default replaces"), Preview.Contains(TEXT("Follower.Level: '0' is replaced by the new default")));
+    auto LevelOf = [&Field](const FInstancedStruct& Value) { return Field(Value.GetMemory(), TEXT("Level")); };
+    TestEqual(TEXT("The new default replaces the zero"), LevelOf(*FollowerProperty->ContainerPtrToValuePtr<FInstancedStruct>(Holder)), FString(TEXT("6.000000")));
+    TestFalse(TEXT("The answer does not name a zero that stays"), Preview.Contains(TEXT("Placed Slot.Level")));
+    TestEqual(TEXT("A zero stays when the class has another value"), LevelOf(PlacedSlot), FString(TEXT("0.000000")));
 
     // The undo gives the stored defaults of the outer struct back each time, and the redo converts them again.
     for (int32 Round = 0; Round < 2; ++Round)

@@ -14,9 +14,10 @@ struct FTurboMCPStructStoredValues
     /**
      * Visits each value of the struct in an instanced struct or a property bag of a loaded object. A compile converts
      * these values without an undo record. `Path` starts with the object path. `Layout` is the struct of the value.
+     * `Default` is the value that the object stores nothing for.
      */
     static void VisitInstanced(const UUserDefinedStruct* Struct,
-        TFunctionRef<void(const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value)> Visit);
+        TFunctionRef<void(const UObject* Holder, const FString& Path, const UUserDefinedStruct* Layout, const uint8* Value, const uint8* Default)> Visit);
 
     /**
      * Converts copies of the stored values with the conversion that the engine uses for each kind of asset.
