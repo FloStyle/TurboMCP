@@ -1241,6 +1241,13 @@
       "acceptance": "not_mapped"
     },
     {
+      "id": "test-garbage-marks",
+      "path": "Tools/test-garbage-marks.py",
+      "tier": "offline",
+      "timeout_seconds": 60,
+      "acceptance": "not_mapped"
+    },
+    {
       "id": "test-engine-target",
       "path": "Tools/test-engine-target.py",
       "tier": "offline",

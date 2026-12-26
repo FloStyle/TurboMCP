@@ -107,60 +107,6 @@ namespace
 		FString AssetPath;
 	};
 
-	/**
-	 * Retires only this fixture's objects, on every return path.
-	 *
-	 * The package keeps its /Game name so the resolver can address a loaded object by it, and it is marked
-	 * transient so the editor never treats it as a save candidate. `MarkAsGarbage` is the engine's package
-	 * cleanup pattern; no global collection is requested, and `IsRooted` guards the engine's own check.
-	 */
-	struct FScopedFixtureCleanup
-	{
-		explicit FScopedFixtureCleanup(FFixture& InFixture) : Fixture(InFixture) {}
-
-		~FScopedFixtureCleanup()
-		{
-			auto Retire = [](UObject* Object)
-			{
-				if (Object != nullptr && !Object->IsRooted())
-				{
-					Object->MarkAsGarbage();
-				}
-			};
-
-			auto RetireGraph = [&Retire](UEdGraph* Graph)
-			{
-				if (Graph == nullptr)
-				{
-					return;
-				}
-				for (UEdGraphNode* Node : Graph->Nodes)
-				{
-					Retire(Node);
-				}
-				Retire(Graph);
-			};
-
-			if (Fixture.Blueprint != nullptr)
-			{
-				Retire(Fixture.Blueprint->GeneratedClass.Get());
-				Retire(Fixture.Blueprint->SkeletonGeneratedClass.Get());
-				Retire(Fixture.Blueprint);
-			}
-			RetireGraph(Fixture.Forward);
-			RetireGraph(Fixture.Reverse);
-			RetireGraph(Fixture.Unique);
-			RetireGraph(Fixture.Returns);
-			if (Fixture.Package != nullptr)
-			{
-				Fixture.Package->SetDirtyFlag(false);
-				Retire(Fixture.Package);
-			}
-		}
-
-		FFixture& Fixture;
-	};
-
 	struct FPlanResult
 	{
 		bool bPlanned = false;
@@ -557,7 +503,6 @@ bool FTurboMCPGraphAppendAliasTest::RunTest(const FString& Parameters)
 
 	FFixture Fixture;
 	// CLEANUP IS SCOPED, NOT A SUCCESS-ONLY TAIL: every return below, including a partial fixture, runs it.
-	FScopedFixtureCleanup Cleanup(Fixture);
 	FString FixtureError;
 	if (!BuildFixture(Fixture, FixtureError))
 	{

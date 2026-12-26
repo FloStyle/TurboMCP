@@ -3,6 +3,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -24,7 +25,6 @@
 #include "K2Node_Event.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
@@ -69,28 +69,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetInventoryTest, "TurboMCP.Widget.
 
 bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Folder = TEXT("/Game/Tests/TMCPWidgetInventory_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     TArray<UPackage*> Packages;
     TArray<UWidgetBlueprint*> Widgets;
-    TArray<UObject*> ReferenceAssets;
-    ON_SCOPE_EXIT
-    {
-        for (UWidgetBlueprint* Widget : Widgets)
-        {
-            FAssetRegistryModule::AssetDeleted(Widget);
-            Widget->ClearFlags(RF_Public | RF_Standalone);
-            Widget->MarkAsGarbage();
-        }
-        for (UObject* Asset : ReferenceAssets)
-        {
-            Asset->ClearFlags(RF_Public | RF_Standalone);
-            Asset->MarkAsGarbage();
-        }
-        for (UPackage* Package : Packages)
-        {
-            Package->SetDirtyFlag(false); // Retirement of unique never-saved fixture packages.
-        }
-    };
     auto MakePackage = [&](const FString& Path)
     {
         UPackage* Package = CreatePackage(*Path);
@@ -121,7 +103,6 @@ bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
     Root->AddChildToCanvas(Hero);
     UTexture2D* Texture = NewObject<UTexture2D>(MakePackage(Folder + TEXT("/Icons/T_Icon")),
         TEXT("T_Icon"), RF_Public | RF_Standalone);
-    ReferenceAssets.Add(Texture);
     Hero->SetBrushFromTexture(Texture);
 
     UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Menu, TEXT("InventoryEvents"),
@@ -161,8 +142,6 @@ bool FTurboMCPWidgetInventoryTest::RunTest(const FString& Parameters)
     // A table without a row struct logs an engine error when garbage collection empties it, and that
     // error then lands in whichever automation test runs at that moment.
     Table->RowStruct = FTableRowBase::StaticStruct();
-    ReferenceAssets.Add(Input);
-    ReferenceAssets.Add(Table);
     Enhanced->SetObjectPropertyValue(Enhanced->ContainerPtrToValuePtr<void>(Action), Input);
     FScriptArrayHelper RowValues(Rows, Rows->ContainerPtrToValuePtr<void>(Action));
     auto& Row = *reinterpret_cast<FDataTableRowHandle*>(RowValues.GetRawPtr(RowValues.AddValue()));

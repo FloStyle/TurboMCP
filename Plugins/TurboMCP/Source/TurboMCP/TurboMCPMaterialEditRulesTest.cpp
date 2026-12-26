@@ -39,13 +39,6 @@ namespace TurboMCPMaterialEditRulesTest
             Material->MaterialDomain = MD_UI;
         }
 
-        ~FFixture()
-        {
-            Material->ClearFlags(RF_Public | RF_Standalone);
-            Material->MarkAsGarbage();
-            Package->SetDirtyFlag(false);
-            Package->MarkAsGarbage();
-        }
 
         template <typename ExpressionType>
         ExpressionType* Add(int32 X, int32 Y)
@@ -111,10 +104,6 @@ bool FTurboMCPMaterialReaderTextTest::RunTest(const FString& Parameters)
         AddInfo(Blocks);
         TestTrue(TEXT("Each box of the function counts one time"), Blocks.Contains(TEXT("blocks: 2 comment box(es), 2 expression(s)")));
         TestTrue(TEXT("The boxes have their expressions"), Blocks.Contains(TEXT("Function box 0")) && !Blocks.Contains(TEXT("contains no expressions")));
-        Function->ClearFlags(RF_Public | RF_Standalone);
-        Function->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
     }
 
     // Three links that read different parts of one texture sample. One link passes a reroute.

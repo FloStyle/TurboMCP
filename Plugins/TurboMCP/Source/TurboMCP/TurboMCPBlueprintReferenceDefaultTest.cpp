@@ -29,7 +29,6 @@ bool FTurboMCPBlueprintReferenceDefaultTest::RunTest(const FString& Parameters)
     UPackage* Package = CreatePackage(*(TEXT("/Temp/TurboMCP/ReferenceDefault_")
         + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     Package->SetFlags(RF_Transient);
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); Package->MarkAsGarbage(); };
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(),
         Package, TEXT("BP_ReferenceDefault"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());

@@ -242,9 +242,6 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
             Invalid.Contains(TEXT("engine save message:")) && Invalid.Contains(TEXT("private object")));
         TestFalse(TEXT("Failed validation writes no file"), FPaths::FileExists(HolderFile));
         Holder->HardReference = nullptr;
-        Holder->ClearFlags(RF_Public | RF_Standalone);
-        Holder->MarkAsGarbage();
-        PrivateObject->MarkAsGarbage();
     }
     return !HasAnyErrors();
 }

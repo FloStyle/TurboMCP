@@ -3,13 +3,11 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "ScopedTransaction.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "TurboMCPEnumAdd.h"
 #include "TurboMCPTestAssets.h"
 #include "Tools/TurboMCPToolsets.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -26,18 +24,6 @@ bool FTurboMCPEnumCreationTest::RunTest(const FString& Parameters)
     const FString ObjectPath = Path + TEXT(".") + Leaf;
     if (!TestFalse(TEXT("Unique path is not on disk"), FPackageName::DoesPackageExist(Path))) return false;
     UUserDefinedEnum* Created = nullptr;
-    ON_SCOPE_EXIT
-    {
-        if (Created)
-        {
-            FAssetRegistryModule::AssetDeleted(Created);
-            UPackage* Package = Created->GetOutermost();
-            Created->ClearFlags(RF_Standalone | RF_Public);
-            Created->MarkAsGarbage();
-            Package->SetDirtyFlag(false);
-            Package->MarkAsGarbage();
-        }
-    };
     // Refused requests must not create a package or consume the requested name.
     const FString GuardPath=Path+TEXT("_Guard");
     {

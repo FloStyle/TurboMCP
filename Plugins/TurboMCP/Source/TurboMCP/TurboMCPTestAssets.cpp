@@ -27,9 +27,10 @@ namespace
 		TArray<UObject*> Result;
 		ForEachObjectWithPackage(Package, [&Result](UObject* Object)
 		{
-			// The play start also compiles a Blueprint without the asset flags. The class of a released Blueprint stays an
-			// asset until the next collection, but nothing compiles it.
-			if (IsValid(Object) && !Object->IsA<UClass>() && (Object->IsAsset() || Object->IsA<UBlueprint>()))
+			// The play start also compiles a Blueprint without the asset flags, but not an up-to-date one. The class of a
+			// released Blueprint stays an asset until the next collection, but nothing compiles it.
+			const UBlueprint* const Blueprint = Cast<UBlueprint>(Object);
+			if (IsValid(Object) && !Object->IsA<UClass>() && (Object->IsAsset() || (Blueprint != nullptr && !Blueprint->IsUpToDate())))
 			{
 				Result.Add(Object);
 			}
@@ -112,8 +113,7 @@ TArray<UPackage*> FTurboMCPTestAssets::NewPackages() const
 
 FTurboMCPTestAssets::~FTurboMCPTestAssets()
 {
-	// The undo buffer keeps the nodes of a released Blueprint alive. The engine stops on such a Create Event node when the
-	// collector has cleared the owner of its skeleton class. An empty list still resets, for a test that releases its own assets.
+	// The undo buffer keeps a released asset in memory. An empty list still resets, for a test that releases its own assets.
 	if (GEditor != nullptr && !GEditor->IsTransactionActive())
 	{
 		GEditor->ResetTransaction(NSLOCTEXT("TurboMCP", "ReleaseTestAssets", "Release the assets of a test"));
@@ -134,12 +134,11 @@ FTurboMCPTestAssets::~FTurboMCPTestAssets()
 				FAssetRegistryModule::AssetDeleted(Asset);
 			}
 			Asset->ClearFlags(RF_Public | RF_Standalone);
-			// The play start skips garbage. Every other asset goes with the next collection, because a property can
-			// still use a struct as its type, and a level needs its own teardown.
-			if (Asset->IsA<UBlueprint>())
+			// The next collection removes the asset. Do not mark it as garbage: the collector reads the Blueprint of each class
+			// on two threads, and the editor stops when one of them clears that reference for a class that is still in use.
+			if (UBlueprint* const Blueprint = Cast<UBlueprint>(Asset))
 			{
-				Asset->MarkAsGarbage();
-				Package->MarkAsGarbage();
+				Blueprint->Status = BS_UpToDate; // The play start skips it until the collection.
 			}
 		}
 		Package->SetDirtyFlag(false); // A disposable fixture.

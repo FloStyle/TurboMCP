@@ -62,16 +62,6 @@ bool FTurboMCPPropertyValuesTest::RunTest(const FString& Parameters)
     UUserWidget* Inheriting = NewObject<UUserWidget>(GetTransientPackage(), Class);
     UUserWidget* Overriding = NewObject<UUserWidget>(GetTransientPackage(), Class);
     CountProperty->SetPropertyValue_InContainer(Overriding, 99);
-    ON_SCOPE_EXIT
-    {
-        Inheriting->MarkAsGarbage();
-        Overriding->MarkAsGarbage();
-        // A dirty fixture stays loaded, and the next play session compiles it.
-        BP->ClearFlags(RF_Public | RF_Standalone);
-        BP->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Only the unique, never-saved fixture package.
-        Package->MarkAsGarbage();
-    };
     auto Points = [PointsProperty](UObject* Object) { return *PointsProperty->ContainerPtrToValuePtr<TArray<FTransform>>(Object); };
     auto Count = [CountProperty](UObject* Object) { return CountProperty->GetPropertyValue_InContainer(Object); };
 
