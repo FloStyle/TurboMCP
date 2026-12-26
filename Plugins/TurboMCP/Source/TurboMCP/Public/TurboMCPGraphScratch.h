@@ -25,6 +25,23 @@ inline UEdGraphNode* Find(UEdGraph* Graph,const FString& Id)
     FString Unused;
     return Find(Graph,Id,Unused);
 }
+/**
+ * Makes a transient Blueprint that owns probe graphs and borrows the classes of a live Blueprint.
+ * The caller MUST call `MarkAsGarbage` on the result after use, because the start of a play session compiles each live
+ * Blueprint that is not up to date. The mark is safe only here: `ClassGeneratedBy` of the borrowed classes refers to
+ * the live Blueprint. See docs/architecture.md, ARC10.
+ */
+inline UBlueprint* NewOwner(const UBlueprint& Source)
+{
+    UBlueprint* Owner=NewObject<UBlueprint>(GetTransientPackage(),Source.GetClass(),NAME_None,RF_Transient);
+    Owner->ParentClass=Source.ParentClass;
+    Owner->GeneratedClass=Source.GeneratedClass;
+    Owner->SkeletonGeneratedClass=Source.SkeletonGeneratedClass;
+    // A node callback can mark its Blueprint as structurally modified. That rebuilds the skeleton class, which
+    // this owner shares with the live Blueprint. The engine skips the rebuild in this state.
+    Owner->Status=BS_BeingCreated;
+    return Owner;
+}
 struct FCopy
 {
     TStrongObjectPtr<UBlueprint> Owner;
@@ -40,9 +57,8 @@ struct FCopy
     }
     bool Init(UBlueprint* Blueprint,UEdGraph* Original)
     {
-        Owner.Reset(NewObject<UBlueprint>(GetTransientPackage(),Blueprint->GetClass(),NAME_None,RF_Transient));
-        Owner->ParentClass=Blueprint->ParentClass; Owner->GeneratedClass=Blueprint->GeneratedClass;
-        Owner->SkeletonGeneratedClass=Blueprint->SkeletonGeneratedClass; Owner->NewVariables=Blueprint->NewVariables;
+        Owner.Reset(NewOwner(*Blueprint));
+        Owner->NewVariables=Blueprint->NewVariables;
         FObjectDuplicationParameters Params(Original,Owner.Get());
         Params.ApplyFlags=RF_Transient; Params.FlagMask &= ~(RF_Public|RF_Standalone|RF_Transactional);
         Params.bAssignExternalPackages=false; Params.DuplicationSeed.Add(Blueprint,Owner.Get());

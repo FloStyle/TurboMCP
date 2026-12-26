@@ -30,7 +30,6 @@
 
 #include "Factories/DataTableFactory.h"
 #include "GameFramework/Actor.h"
-#include "HAL/PlatformFileManager.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_FunctionEntry.h"
@@ -47,9 +46,9 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "TurboMCPComment.h"
+#include "TurboMCPFixturePackage.h"
 #include "TurboMCPModule.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
 // The widget half. `FWidgetBlueprintOperationUtils` is what the engine's OWN factory calls, and it is
@@ -310,8 +309,7 @@ namespace
 		 * would then total duplicated lines rather than assets. `Save` records the entry; this method
 		 * writes the file and refuses to touch `Results`.
 		 */
-		bool WritePackage(UObject* InObject, const FString& InId, const FString& InName,
-			FString& OutWhy)
+		bool WritePackage(UObject* InObject, const FString& InId, FString& OutWhy)
 		{
 			OutWhy.Reset();
 			if (InObject == nullptr)
@@ -320,54 +318,28 @@ namespace
 				return false;
 			}
 
-			const FString PackagePath = FString::Printf(TEXT("%s/%s"), KitFolder, *InName);
-
-			// THE OLD FILE IS DELETED BEFORE THE SAVE, WHICH IS WHAT MAKES THIS RE-RUNNABLE.
-			//
-			// MEASURED THREE TIMES in the acceptance commandlet: building into a package that still
-			// holds an object of the same name makes `SavePackage` answer "could not save" while the
-			// content builds fine. `MarkAsGarbage` does NOT settle it, and neither does moving the old
-			// object to the transient package. Deleting the FILE is what settles it.
-			//
-			// THE ABSOLUTE PATH IS BUILT BY HAND because `FPackageName::LongPackageNameToFilename`
-			// goes RELATIVE TO THE ENGINE DIRECTORY in a commandlet, and the save then fails. The
-			// engine remaps `/Game` onto the PROJECT content directory.
-			const FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-			const FString FileName = ContentDir
-				+ PackagePath.RightChop(FCString::Strlen(TEXT("/Game")))
-				+ FPackageName::GetAssetPackageExtension();
-
+			FString FileName;
+			if (!TurboMCPFixturePackage::Save(*InObject->GetOutermost(), InObject, FileName, OutWhy))
 			{
-				IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-				if (PlatformFile.FileExists(*FileName) && !PlatformFile.DeleteFile(*FileName))
-				{
-					OutWhy = FString::Printf(
-						TEXT("the existing file at %s could not be deleted, so the save would collide"),
-						*FileName);
-					return false;
-				}
-			}
-
-			UPackage* Package = InObject->GetOutermost();
-			if (Package == nullptr)
-			{
-				OutWhy = TEXT("the object has no outer package");
-				return false;
-			}
-			Package->MarkPackageDirty();
-
-			FSavePackageArgs SaveArgs;
-			SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-			SaveArgs.SaveFlags = SAVE_NoError;
-			if (!UPackage::SavePackage(Package, InObject, *FileName, SaveArgs))
-			{
-				OutWhy = FString::Printf(TEXT("could not save %s"), *FileName);
 				return false;
 			}
 
 			FAssetRegistryModule::AssetCreated(InObject);
 			UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: kit %s wrote %s"), *InId, *FileName);
 			return true;
+		}
+
+		/** Records an asset that the engine did not create, so that the run fails. */
+		void AddCreateFailure(const FString& InId, const FString& InName)
+		{
+			FKitResult Failure;
+			Failure.Id = InId;
+			Failure.Name = InName;
+			// Only an entry with `bBuilt` can count as short. `missing` means a known engine limit.
+			Failure.bBuilt = true;
+			Failure.Detail = TEXT("the engine did not create the asset");
+			Failure.Findings.Add(Failure.Detail);
+			Results.Add(Failure);
 		}
 
 		/** Saves one object and records the outcome as its own entry. */
@@ -381,7 +353,7 @@ namespace
 			Result.bBuilt = InObject != nullptr;
 
 			FString Why;
-			const bool bWrote = WritePackage(InObject, InId, InName, Why);
+			const bool bWrote = WritePackage(InObject, InId, Why);
 			Result.bMeasured = bWrote;
 			Result.Why = Why;
 			Results.Add(Result);
@@ -398,7 +370,7 @@ namespace
 		bool SaveContainer(UObject* InObject, const FString& InId, const FString& InName)
 		{
 			FString Why;
-			const bool bWrote = WritePackage(InObject, InId, InName, Why);
+			const bool bWrote = WritePackage(InObject, InId, Why);
 			if (!bWrote)
 			{
 				// A container that could not be written IS a finding, because every entry inside it is
@@ -756,6 +728,10 @@ UTurboMCPKitCommandlet::UTurboMCPKitCommandlet()
 
 int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
 	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: building the acceptance kit TA-1..TA-13"));
 
 	// THE THIRTEEN ARE DECLARED HERE AND BUILT ONE BY ONE, so a failure is reported per asset rather
@@ -1423,6 +1399,10 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Builder.Results.Add(Ta11);
 			Builder.Save(Enum, TEXT("TA-11"), Name, Ta11.Detail);
 		}
+		else
+		{
+			Builder.AddCreateFailure(TEXT("TA-11"), Name);
+		}
 	}
 
 	// TA-10: a data table with a user struct. NOT BUILT, AND THIS IS A MEASURED ENGINE LIMIT RATHER
@@ -1469,6 +1449,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			UBlueprint* Pair = Builder.MakeKitBlueprint(Name);
 			if (Pair == nullptr)
 			{
+				Builder.AddCreateFailure(TEXT("TA-12"), Name);
 				continue;
 			}
 			UK2Node_FunctionEntry* Entry = nullptr;
@@ -1537,17 +1518,21 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Builder.Results.Add(Ta13);
 			Builder.Save(Path, TEXT("TA-13"), AssetPath, Ta13.Detail);
 		}
+		else
+		{
+			Builder.AddCreateFailure(TEXT("TA-13"), Name);
+		}
 	}
 
 	// ---------------------------------------------------------------------------------------------
 	// TA-7 and TA-8: the WIDGET Blueprints.
 	//
-	// THE ENGINE'S OWN HELPER IS USED, NOT A HANDMADE ONE. `CreateWidgetBlueprint` (through
-	// `TurboMCPWidgetOps.h`: the helper on 5.8.4, the subsystem on 5.9) is what `WidgetBlueprintFactory`
+	// THE ENGINE'S OWN HELPER IS USED, NOT A HANDMADE ONE. `UWidgetBlueprintEditorSubsystem::
+	// CreateWidgetBlueprint` is what `WidgetBlueprintFactory`
 	// itself calls, and it is the only route
 	// that INSTALLS the `WidgetTree` and the generated class - a bare `FKismetEditorUtilities::
 	// CreateBlueprint` gives a Blueprint with no widget tree and every `AddWidget` then fails. Read
-	// from `WidgetBlueprintOperationUtils.h:41` and `WidgetBlueprintFactory.cpp:186`.
+	// from `WidgetBlueprintEditorSubsystem.h` and `WidgetBlueprintFactory.cpp`.
 	// ---------------------------------------------------------------------------------------------
 	{
 		// TA-7, the "card": a text, an image, a button with a bound click event, a hidden text with
@@ -1556,7 +1541,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		const FString CardName = TEXT("TA07_Card");
 		const FString CardPath = FString::Printf(TEXT("%s/%s"), KitFolder, *CardName);
 		UPackage* CardPackage = CreatePackage(*CardPath);
-		UWidgetBlueprint* Card = TurboMCPWidgetOps::CreateWidgetBlueprint(
+		UWidgetBlueprint* Card = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 			CardPackage, *CardName, BPTYPE_Normal, UUserWidget::StaticClass(),
 			UCanvasPanel::StaticClass(), TEXT("TurboMCPKitCommandlet"),
 			/*bRegisterAndCompile=*/false);
@@ -1582,19 +1567,19 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			if (Title != nullptr && Root != nullptr)
 			{
 				Title->SetText(FText::FromString(TEXT("Card")));
-				TurboMCPWidgetOps::AddWidget(Card, Title, Root, 0, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Title, Root, 0, Error);
 			}
 			if (Picture != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, Picture, Root, 1, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Picture, Root, 1, Error);
 			}
 			if (Action != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, Action, Root, 2, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Action, Root, 2, Error);
 			}
 			if (Hidden != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, Hidden, Root, 3, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, Hidden, Root, 3, Error);
 				Hidden->SetVisibility(ESlateVisibility::Collapsed);
 				// THE SLOT PADDING IS NOT SET HERE, AND THAT IS A MEASURED LIMIT RATHER THAN AN
 				// OMISSION. `UPanelSlot` (`Runtime/UMG/Public/Components/PanelSlot.h`) declares ONLY
@@ -1607,7 +1592,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			}
 			if (InnerSpacer != nullptr && Root != nullptr)
 			{
-				TurboMCPWidgetOps::AddWidget(Card, InnerSpacer, Root, 4, Error);
+				UWidgetBlueprintEditorSubsystem::AddWidget(Card, InnerSpacer, Root, 4, Error);
 			}
 
 			// EVERY WIDGET GETS A GUID, AND THAT IS NOT OPTIONAL. MEASURED, and it is what produced
@@ -1706,7 +1691,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Ta7.bBuilt = true;
 			const int32 WidgetCount = All.Num();
 			Ta7.Detail = FString::Printf(
-				TEXT("card: widgets=%d (needs 6) variables=%d (needs 2) hiddenPadding=yes"),
+				TEXT("card: widgets=%d (needs 6) variables=%d (needs 2)"),
 				WidgetCount, Card->WidgetVariableNameToGuidMap.Num());
 			if (WidgetCount < 6)
 			{
@@ -1724,7 +1709,7 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 			Ta7.Name = CardName;
 			Ta7.bBuilt = false;
 			Ta7.Detail = TEXT("NOT BUILT: the widget Blueprint or its tree could not be created");
-			Ta7.Why = TEXT("TurboMCPWidgetOps::CreateWidgetBlueprint returned no tree");
+			Ta7.Why = TEXT("CreateWidgetBlueprint returned no tree");
 			Ta7.bMeasured = true;
 			Builder.Results.Add(Ta7);
 		}
@@ -2080,33 +2065,14 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		}
 	}
 
-	// TA-18: AN ANIMATION BLUEPRINT WITH A STATE MACHINE AND AN ANIM SEQUENCE. NOT BUILT, AND THE
-	// REASON IS A MODULE DEPENDENCY - WHICH IS A QUESTION FOR THE OWNER OF `TurboMCP.Build.cs` RATHER
-	// THAN A LIMIT OF THE COMMANDLET.
+	// TA-18: an Animation Blueprint with a state machine, and an Anim Sequence. Not built.
 	//
-	// THE ROW ASKS FOR TWO THINGS, AND EACH HAS ITS OWN DECIDING LINE:
+	// The state machine is possible: TurboMCP.Build.cs lists `AnimGraph`, but no code here makes the graph.
+	// The sequence is not possible: its 3 keys need a skeleton with a bone. `USkeleton` gives its reference
+	// skeleton as const, each engine function that adds a bone takes a `USkinnedAsset`, and this project has no
+	// skeletal mesh. `FEditableSkeleton` is private to the SkeletonEditor module.
 	//
-	//   "A state machine with two states and one transition" IS NOT AN ENGINE OBJECT. The state
-	//   machine of an Animation Blueprint is authored with `UAnimGraphNode_StateMachine`
-	//   (`Engine/Source/Editor/AnimGraph/Public/AnimGraphNode_StateMachine.h`) and
-	//   `UAnimStateTransitionNode` (`Engine/Source/Editor/AnimGraph/Public/AnimStateTransitionNode.h`),
-	//   and BOTH live in the `AnimGraph` module. `Source/TurboMCP/TurboMCP.Build.cs` lists `AnimGraph`
-	//   nowhere, so those headers are not on this module include path and no state machine can be
-	//   referenced, let alone saved.
-	//
-	//   "A sequence of 1 second with 3 keys on one bone" NEEDS A SKELETON THAT HAS A BONE, AND THERE IS
-	//   NO REACHABLE WAY TO GIVE ONE A BONE. `USkeleton::GetReferenceSkeleton` returns a CONST
-	//   reference and says so - *"Accessor to Reference Skeleton to make data read only"*
-	//   (`Engine/Source/Runtime/Engine/Classes/Animation/Skeleton.h:365-369`) - while `ReferenceSkeleton`
-	//   itself is `protected` (`:301`, `:317`). Every engine function that adds bones takes a
-	//   `USkinnedAsset` (`:797` `MergeBonesToBoneTree`, `:809` `MergeAllBonesToBoneTree`, `:820`
-	//   `RecreateBoneTree`), and this project holds NO skeletal mesh at all. The one remaining route is
-	//   `FEditableSkeleton`, whose header is `Engine/Source/Editor/SkeletonEditor/Private/EditableSkeleton.h`
-	//   - a PRIVATE header of a module that is not a dependency, so it is not even on an include path.
-	//
-	// SO IT IS REPORTED MISSING RATHER THAN APPROXIMATED. A skeletonless sequence can carry a track
-	// NAME, and that name would be a bone no skeleton declares - which is a fixture that does not
-	// answer its row, the one outcome this kit exists to prevent.
+	// A sequence without a skeleton would name a bone that no skeleton declares, so the row stays missing.
 	{
 		FKitResult Ta18;
 		Ta18.Id = TEXT("TA-18");
@@ -2117,30 +2083,14 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		Ta18.bMeasured = true;
 		Ta18.Detail = TEXT("NOT BUILT: needs a state machine with two states and a sequence with 3 keys "
 			"on one bone");
-		Ta18.Why = TEXT("ONE BLOCKER REMAINS, AND IT IS NAMED. (1) *** THE AnimGraph MODULE IS LINKED - "
-			"TurboMCP.Build.cs lists `AnimGraph` - SO THE STATE MACHINE IS NOT BLOCKED BY A "
-			"DEPENDENCY; what remains for it is AUTHORING, not a permission. (2) *** The 3 keys on ONE BONE need a USkeleton with "
-			"a bone: Skeleton.h:365-369 returns the reference skeleton as CONST on purpose, "
-			"ReferenceSkeleton is protected at :301/:317, the bone-adding engine functions at :797/:809/"
-			":820 all take a USkinnedAsset and this project has no skeletal mesh, and the only other "
-			"route is FEditableSkeleton, a PRIVATE header of the SkeletonEditor module. *** THE FIRST "
-			"IS RESOLVED, SO THIS REFUSAL NAMES ONE REAL BLOCKER, NOT TWO. ***");
+		Ta18.Why = TEXT("The sequence needs a skeleton with a bone. USkeleton gives its reference skeleton as const, "
+			"each engine function that adds a bone takes a USkinnedAsset, and this project has no skeletal mesh. "
+			"The state machine needs only authoring code, because TurboMCP.Build.cs lists the AnimGraph module.");
 		Builder.Results.Add(Ta18);
 	}
 
-	// TA-19: A NIAGARA SYSTEM WITH ONE EMITTER. NOT BUILT, AND THIS ONE IS A `TurboMCP.Build.cs`
-	// QUESTION RATHER THAN A LIMIT OF THE COMMANDLET.
-	//
-	// `UNiagaraSystem` is `Engine/Plugins/FX/Niagara/Source/Niagara/Classes/NiagaraSystem.h:237`, a
-	// PLUGIN module. `Source/TurboMCP/TurboMCP.Build.cs` lists `Niagara` NOWHERE, so no Niagara header
-	// is on the include path and no Niagara object can be named in this module. The plugin itself IS
-	// enabled - `Engine/Plugins/FX/Niagara/Niagara.uplugin:13` is `"EnabledByDefault" : true` - so the
-	// gap is the module dependency and NOT the plugin, which is the distinction `WORKING_PLAN.md:89`
-	// records and `TurboMCPCaptureAsset.cpp:242-250` had to correct in the other direction.
-	//
-	// AND AUTHORING IS A SECOND MODULE: the editor creates one through `UNiagaraSystemFactoryNew`
-	// (`Engine/Plugins/FX/Niagara/Source/NiagaraEditor/Public/NiagaraSystemFactoryNew.h:16`), so
-	// `NiagaraEditor` would be needed as well.
+	// TA-19: a Niagara system with one emitter. Not built: no code here makes one. The modules are not the cause,
+	// because TurboMCP.Build.cs lists `Niagara` and `NiagaraEditor`. `UNiagaraSystemFactoryNew` is the engine route.
 	{
 		FKitResult Ta19;
 		Ta19.Id = TEXT("TA-19");
@@ -2148,13 +2098,8 @@ int32 UTurboMCPKitCommandlet::Main(const FString& Params)
 		Ta19.bBuilt = false;
 		Ta19.bMeasured = true;
 		Ta19.Detail = TEXT("NOT BUILT: needs one emitter and a NiagaraSystem object");
-		Ta19.Why = TEXT("UNiagaraSystem is a plugin class "
-			"(Engine/Plugins/FX/Niagara/Source/Niagara/Classes/NiagaraSystem.h:237) and TurboMCP.Build.cs "
-			"lists the Niagara module nowhere, so its header is not on the include path. The plugin is "
-			"enabled (Niagara.uplugin:13, EnabledByDefault true), so the missing piece is the module "
-			"dependency, and authoring one would need NiagaraEditor too "
-			"(NiagaraEditor/Public/NiagaraSystemFactoryNew.h:16). TurboMCP.Build.cs is not mine to edit, "
-			"so the question is recorded instead of answered by a change to a shared build file.");
+		Ta19.Why = TEXT("No code makes the asset yet. TurboMCP.Build.cs lists the Niagara and NiagaraEditor modules, so "
+			"UNiagaraSystemFactoryNew can make the system and one emitter.");
 		Builder.Results.Add(Ta19);
 	}
 

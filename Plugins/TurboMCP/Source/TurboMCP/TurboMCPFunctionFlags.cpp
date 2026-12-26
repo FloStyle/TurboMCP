@@ -3,6 +3,8 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPResult.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPFunctionDependencyScan.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -13,6 +15,7 @@
 #include "K2Node_MacroInstance.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CreateDelegate.h"
+#include "K2Node_Event.h"
 #include "UObject/UObjectIterator.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
@@ -105,7 +108,8 @@ FString InspectCallers(FPlan& Plan)
     {
         UBlueprint* Blueprint = *It;
         if (!IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_ClassDefaultObject)) continue;
-        if (Blueprint != Plan.Blueprint && DerivesFrom(Blueprint->ParentClass, Plan.Blueprint))
+        const bool bChild = Blueprint != Plan.Blueprint && DerivesFrom(Blueprint->ParentClass, Plan.Blueprint);
+        if (bChild)
             for (UEdGraph* Graph : Blueprint->FunctionGraphs)
                 if (Graph && Graph->GetFName() == Plan.Graph->GetFName())
                     return TEXT("error: A child Blueprint overrides this function: ") + Blueprint->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
@@ -116,6 +120,9 @@ FString InspectCallers(FPlan& Plan)
             if (!Graph) continue;
             for (UEdGraphNode* Node : Graph->Nodes)
             {
+                if (const UK2Node_Event* Event = bChild ? Cast<UK2Node_Event>(Node) : nullptr;
+                    Event && Event->bOverrideFunction && Event->GetFunctionName() == Plan.Graph->GetFName())
+                    return TEXT("error: A child Blueprint overrides this function with an event node: ") + Event->GetPathName() + TEXT(". Change the inheritance contract in the editor. Nothing changed.");
                 if (UK2Node_CreateDelegate* Delegate = Cast<UK2Node_CreateDelegate>(Node))
                     if (Delegate->GetFunctionName() == Plan.Graph->GetFName() && DerivesFrom(Delegate->GetScopeClass(), Plan.Blueprint))
                         return TEXT("error: A delegate references this function: ") + Delegate->GetPathName() + TEXT(". Delegate-contract conversion is not supported. Nothing changed.");
@@ -156,7 +163,10 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
         return TEXT("error: Compile the defining Blueprint successfully before changing flags. Nothing changed.") + Summary;
     // Const restricts writes through this receiver. External-object effects are
     // not a promise this tool can infer from a function's name or pure flag.
-    for (UEdGraphNode* Node : Plan.Graph->Nodes)
+    // A collapsed graph is part of the body, so its nodes have the same limits.
+    TArray<UEdGraph*> Body{Plan.Graph};
+    Plan.Graph->GetAllChildrenGraphs(Body);
+    for (UEdGraph* BodyGraph : Body) if (BodyGraph) for (UEdGraphNode* Node : BodyGraph->Nodes)
     {
         if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
         {
@@ -213,6 +223,7 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
             }
         }
     }
+    const FTurboMCPSourceSnapshot Snapshot(Plan.Affected);
     FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "FunctionFlags", "Change Blueprint function flags"), nullptr);
     for (UBlueprint* Blueprint : Plan.Affected) Blueprint->Modify();
     Plan.Graph->Modify();
@@ -224,11 +235,15 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
     // Use the editor's signature propagation, rather than changing only the
     // generated UFunction and leaving serialized entry flags inconsistent.
     GetDefault<UEdGraphSchema_K2>()->HandleParameterDefaultValueChanged(Plan.Entry);
-    auto Partial = [&]() { return TEXT("error: Flags were changed, but preservation checks failed. Partial changes may remain; nothing saved. Inspect affected assets or undo before continuing.") + Details; };
+    FString Failure = TEXT("Preservation checks failed after the flag change.");
+    auto RollBack = [&]() -> FString
+    {
+        return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure + Details, FTurboMCPRollback::EndAndUndo());
+    };
     if (((Plan.Entry->GetFunctionFlags() & FUNC_BlueprintPure) != 0) != Plan.Pure ||
-        ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) != Plan.Const) return Partial();
+        ((Plan.Entry->GetFunctionFlags() & FUNC_Const) != 0) != Plan.Const) return RollBack();
     for (const auto& Pair : Positions)
-        if (!IsValid(Pair.Key) || Pair.Key->NodePosX != Pair.Value.X || Pair.Key->NodePosY != Pair.Value.Y) return Partial();
+        if (!IsValid(Pair.Key) || Pair.Key->NodePosX != Pair.Value.X || Pair.Key->NodePosY != Pair.Value.Y) return RollBack();
     for (const FPinState& State : Pins)
     {
         UEdGraphPin* Pin = IsValid(State.Node) ? State.Node->FindPin(State.Name, State.Direction) : nullptr;
@@ -236,15 +251,16 @@ FString Change(const FString& Asset, const FString& Function, const FString& Pur
         {
             // Disconnected execution pins are the intentional purity delta.
             if (State.Exec && State.Links.IsEmpty() && Plan.Calls.Contains(Cast<UK2Node_CallFunction>(State.Node)) && Plan.Pure) continue;
-            return Partial();
+            return RollBack();
         }
-        if (Pin->DefaultValue != State.Default || Pin->DefaultObject != State.Object || !Pin->DefaultTextValue.EqualTo(State.Text) || Pin->LinkedTo.Num() != State.Links.Num()) return Partial();
+        if (Pin->DefaultValue != State.Default || Pin->DefaultObject != State.Object || !Pin->DefaultTextValue.EqualTo(State.Text) || Pin->LinkedTo.Num() != State.Links.Num()) return RollBack();
         for (const auto& Link : State.Links)
         {
             UEdGraphPin* Other = IsValid(Link.Key) ? Link.Key->FindPin(Link.Value, State.Direction == EGPD_Input ? EGPD_Output : EGPD_Input) : nullptr;
-            if (!Other || !Pin->LinkedTo.Contains(Other) || !Other->LinkedTo.Contains(Pin)) return Partial();
+            if (!Other || !Pin->LinkedTo.Contains(Other) || !Other->LinkedTo.Contains(Pin)) return RollBack();
         }
     }
+    if (FTurboMCPSourceSnapshot::TakeTestFailure(Failure)) return RollBack();
     return TEXT("edited: Function flags changed in memory; existing links, defaults and positions were preserved. Nothing saved.") + Details + Limits;
 }
 

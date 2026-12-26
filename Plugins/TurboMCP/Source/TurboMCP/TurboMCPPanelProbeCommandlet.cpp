@@ -12,25 +12,9 @@
 
 #include "TurboMCPPanelToolRunner.h"
 
-// THE COMPLETE TYPE IS REQUIRED, NOT JUST THE FORWARD DECLARATION THE RUNNER'S HEADER CARRIES.
-//
-// MEASURED: without this include the build fails in the engine's own templates rather than here:
-//
-//     PointerIsConvertibleFromTo.h(19,3): error C2027: use of undefined type
-//         'UToolCallAsyncResultString'
-//     PointerIsConvertibleFromTo.h(19,3): error C2338: static assertion failed:
-//         'TPointerIsConvertibleFromTo must not be instantiated with incomplete types'
-//     StrongObjectPtrTemplates.h(54,82): error C2338: static assertion failed:
-//         'TStrongObjectPtr can only be constructed with UObject types'
-//
-// The cause is that `FTurboMCPPanelToolRunner` HOLDS a `TStrongObjectPtr<UToolCallAsyncResultString>`
-// as a member, so constructing the runner by value needs the complete type - a forward declaration is
-// enough to declare a pointer but not to instantiate the owning class. The error surfaces three levels
-// down in Core, which is why the three messages name templates rather than this file.
-#include "TurboMCPEngineCompat.h"
-
 #include "Logging.h"
 #include "TurboMCPCallTimeline.h"
+#include "TurboMCPFixturePackage.h"
 
 // THE PANEL ITSELF, so the probe can build the window rather than only the logic behind it.
 #include "Framework/Application/SlateApplication.h"
@@ -85,6 +69,10 @@ UTurboMCPPanelProbeCommandlet::UTurboMCPPanelProbeCommandlet()
 
 int32 UTurboMCPPanelProbeCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
 	Line(TEXT("probing the panel's tool runner"));
 	Line(FString::Printf(TEXT("  project: %s"), *FPaths::GetProjectFilePath()));
 

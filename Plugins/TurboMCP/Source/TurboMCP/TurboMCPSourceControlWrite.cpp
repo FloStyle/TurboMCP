@@ -315,6 +315,7 @@ FTurboMCPWriteCheckoutPlan FTurboMCPSourceControlWrite::Plan(const TArray<FStrin
 		WriteRow.bCheckedOut = Row.bCheckedOut;
 		WriteRow.bAdded = Row.bAdded;
 		WriteRow.bModified = Row.bModified;
+		WriteRow.bCurrent = Row.bCurrent;
 
 		// -----------------------------------------------------------------------------------------
 		// THE DECISION, AND IT IS MADE HERE RATHER THAN IN EnsureCheckedOut, so the Preview and the
@@ -388,6 +389,21 @@ FString FTurboMCPSourceControlWrite::Render(const FTurboMCPWriteCheckoutPlan& In
 	return FString::Join(Lines, TEXT("\n"));
 }
 
+FString FTurboMCPSourceControlWrite::OutOfDateWarning(const FTurboMCPWriteCheckoutPlan& InPlan)
+{
+	FString Out;
+	for (const FTurboMCPWriteCheckoutAsset& Row : InPlan.Assets)
+	{
+		// An added file has no revision on the server.
+		if (Row.bStateRead && Row.bSourceControlled && !Row.bAdded && !Row.bCurrent)
+		{
+			Out += FString::Printf(TEXT("\nwarning: the local file of %s is not the latest revision in source control. ")
+				TEXT("A submit of this version can conflict with the newer revision."), *Row.PackagePath);
+		}
+	}
+	return Out;
+}
+
 FString FTurboMCPSourceControlWrite::EnsureCheckedOut(const FTurboMCPWriteCheckoutPlan& InPlan,
 	const FString& InWriteTool)
 {
@@ -398,8 +414,7 @@ FString FTurboMCPSourceControlWrite::EnsureCheckedOut(const FTurboMCPWriteChecko
 
 	if (InPlan.Assets.Num() == 0)
 	{
-		Lines.Add(TEXT("NO ASSET WAS NAMED, so there is nothing to check out and nothing was asked of"));
-		Lines.Add(TEXT("any provider."));
+		Lines.Add(TEXT("NO ASSET NEEDS A CHECKOUT, so nothing was asked of any provider."));
 		AddClosingLines(Lines, /*bActing=*/true);
 		return FString::Join(Lines, TEXT("\n"));
 	}

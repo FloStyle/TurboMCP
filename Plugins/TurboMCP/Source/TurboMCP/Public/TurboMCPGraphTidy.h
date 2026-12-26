@@ -85,10 +85,6 @@ public:
 		bool bIsKnot = false;
 		bool bIsPure = false;
 		bool bIsGetter = false;
-
-		/** True when no entry point can reach it. Excluded from the layout, never moved. */
-		bool bUnreachable = false;
-
 	};
 
     /** A semantic execution block; spatial rows may contain several blocks. */
@@ -120,6 +116,9 @@ public:
 		/** Keys of the NON-COMMENT nodes geometrically inside, from `MembersOf`. */
 		TArray<FString> MemberKeys;
 
+		/** True for a member. A box of the graph holds object names, and a generated box holds node keys. */
+		bool HasMember(const FNode& InNode) const;
+
 		/** The rectangle used for membership and for fitting. */
 		double X = 0.0;
 		double Y = 0.0;
@@ -150,7 +149,7 @@ public:
 		int32 TargetNodeIndex = INDEX_NONE;
 	};
 
-	/** A variable getter or self reference copied for one consumer, with what is needed to undo it. */
+	/** A copied variable getter or self reference, or a new getter of a function input, for one consumer. It has the data to undo it. */
 	struct FGetterCopy
 	{
 		/** Made by `Apply`, and null until then: `Plan` records WHERE a copy would go, not the copy. */
@@ -173,16 +172,6 @@ public:
         double Height = 0.0;
         FVector2D OutputOffset = FVector2D::ZeroVector;
 
-	};
-
-	/** A knot placed before the measure, with what is needed to undo it. */
-	struct FKnotAdded
-	{
-		UK2Node_Knot* Knot = nullptr;
-
-		/** The two pins the wire joined BEFORE the knot was inserted. */
-		UEdGraphPin* UpstreamPin = nullptr;
-		UEdGraphPin* DownstreamPin = nullptr;
 	};
 
     /** A planned replacement for one existing wire. No live knot is created by planning. */
@@ -221,6 +210,8 @@ public:
         TArray<FBlock> Blocks;
         /** Primary incoming source for a compact merge; other exits route back to this row. */
         TMap<int32,int32> MergePredecessors;
+        /** True when the planner used the free columns of a lower lane. Plan then has a stacked fallback. */
+        bool bPackedColumns = false;
 
 		/** Empty means the whole graph; otherwise only these nodes may move. */
 		TSet<FString> SelectedNodeKeys;
@@ -240,9 +231,6 @@ public:
 		int32 WireCount = 0;
 
 
-		/** Nodes no entry point reaches. Reported, and left exactly where they are. */
-		int32 UnreachableCount = 0;
-
 		/** Nodes whose planned position differs from the current one. */
 		int32 NodesToMove = 0;
 
@@ -252,9 +240,8 @@ public:
 		/** Boxes whose planned size differs from the current one. */
 		int32 BoxesToFit = 0;
 
-		/** Getter copies and knots, created before the measure because they change the node set. */
+		/** Getter copies, created before the measure because they change the node set. */
 		TArray<FGetterCopy> GetterCopies;
-		TArray<FKnotAdded> KnotsAdded;
         /** Explicit orthogonal route candidates shared by preview and apply. */
         TArray<FWireRoute> WireRoutes;
 
@@ -286,6 +273,8 @@ public:
 
     /** Acquire native node/pin geometry when a graphical editor is available. */
     static bool PrepareAlignment(UBlueprint* Blueprint, UEdGraph* Graph, FString& Error);
+    /** True for `Break` of a stock loop and `Reset` of a stock DoOnce. A wire to such a pin runs from right to left. */
+    static bool IsControlFeedbackInput(const UEdGraphPin* Pin);
     static FVector2D AlignmentPinPosition(const UEdGraphPin* Pin);
     static FVector2D AlignmentNodeSize(const UEdGraphNode* Node);
 
@@ -295,16 +284,13 @@ public:
     /** Refuse the first moved non-comment pair with intersecting planned rectangles. Unmoved overlaps are preserved. Does not mutate the plan or graph. */
     static bool ValidatePlannedNodeOverlaps(const FPlan& InPlan, FString& OutError);
 
-    /** Scoped box fitting must not acquire unrelated nodes or overlap unrelated sections. Existing overlap may not increase. */
+    /** Scoped box fitting must not acquire unrelated nodes or overlap unrelated sections. Existing overlap may not increase.
+     * A whole-graph rows plan may increase an overlap, but no box may acquire a node or a box. */
     static bool ValidateScopedBoxGrowth(const FPlan& InPlan, FString& OutError);
 
     /** Try a rightward arrangement of independent section components. Retains the original plan on failure. */
     static bool TryPackScopedSection(FPlan& InPlan, int32 BoxIndex, double Gap, double VerticalGap = 100.0);
 
-    /** Build bounded orthogonal route candidates from measured knot geometry.
-     * This only fills WireRoutes; it does not change live links or authorize an edit.
-     * Preview/apply integration must consume exactly these positions before enabling it.
-     */
     /** Measure a transient knot, restore source geometry, then plan routes. No live edits. */
     static bool PrepareOrthogonalRoutes(FPlan& Plan, double Clearance, FString& Error);
 
@@ -313,9 +299,19 @@ public:
     static bool MeasureRerouteGeometry(const FPlan& Plan, double Clearance, FVector2D& OutKnotSize,
         FVector2D& OutInputOffset, FVector2D& OutOutputOffset, FString& Error);
 
+    /** Fills WireRoutes with bounded orthogonal route candidates for a measured knot. It does not change live links.
+     * The preview and the edit must use these positions. Returns false with Error when no route can be planned. */
     static bool PlanOrthogonalRoutes(FPlan& Plan, const FVector2D& KnotSize,
         const FVector2D& InputOffset, const FVector2D& OutputOffset, double Clearance, FString& Error);
 
+private:
+    /** One layout pass of Plan. With bAllowColumns, a compact lane moves up into columns that are free. */
+    static bool PlanLayout(const FString& InAsset, const FString& InGraphName, bool bInForce, bool bInMergeGetters,
+        const TArray<FString>& InNodeIds, FPlan& OutPlan, FString& OutError, const FString& MainPath,
+        double InHorizontalGap, double InVerticalGap, double InLanePitch, const FString& WrapAfter, const FString& LayoutMode,
+        const FString& RouteWires, double ChannelWidth, bool bCreateBoxes, bool bAllowColumns);
+
+public:
 	/** Moves the nodes, fits the boxes, and rolls back what it created when the result is not better. */
 	static FString Apply(const FPlan& InPlan);
 };

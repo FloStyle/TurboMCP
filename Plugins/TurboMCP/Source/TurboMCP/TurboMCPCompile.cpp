@@ -7,22 +7,30 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 #include "TurboMCPCallRecorder.h"
+#include "TurboMCPCompileBaseline.h"
 
+#include "Algo/StableSort.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorAssetLibrary.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "HAL/FileManager.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
@@ -83,33 +91,40 @@ namespace
 	}
 
 	/**
-	 * One line per compiler message, tied to the node that caused it where the
-	 * engine gives one.
-	 *
-	 * `E-COMPILE` asks for each warning and error tied to the ID of the node that
-	 * caused it. The node GUID is the same value `04_FORMATS.md` section 3 builds
-	 * a node ID from, so printing it is what lets a later call act on the error.
+	 * One line per compiler message, with the reader ID of the node that caused it where the engine
+	 * gives one. New diagnostics come first, so the message limit cannot hide them behind existing ones.
 	 */
-	FString DescribeCompileMessages(const FCompilerResultsLog& InLog, int32 InMaxMessages)
+	FString DescribeCompileMessages(const FCompilerResultsLog& InLog,
+		const TurboMCPCompileBaseline::FComparison& InComparison, int32 InMaxMessages)
 	{
-		FString Lines;
-		int32 Shown = 0;
-
-		for (const TSharedRef<FTokenizedMessage>& Message : InLog.Messages)
+		TArray<int32> Order;
+		Order.Reserve(InLog.Messages.Num());
+		for (int32 Index = 0; Index < InLog.Messages.Num(); ++Index)
 		{
-			if (Shown >= InMaxMessages)
-			{
-				break;
-			}
+			Order.Add(Index);
+		}
+		Algo::StableSortBy(Order, [&InLog, &InComparison](const int32 Index)
+		{
+			return InComparison.bIsNew[Index] ? 0
+				: InLog.Messages[Index]->GetSeverity() != EMessageSeverity::Info ? 1 : 2;
+		});
 
-			const EMessageSeverity::Type Severity = Message->GetSeverity();
+		FString Lines;
+		const int32 Shown = FMath::Min(Order.Num(), InMaxMessages);
+		for (int32 Position = 0; Position < Shown; ++Position)
+		{
+			const int32 Index = Order[Position];
+			const FTokenizedMessage& Message = *InLog.Messages[Index];
+			const EMessageSeverity::Type Severity = Message.GetSeverity();
 			const TCHAR* SeverityText =
 				Severity == EMessageSeverity::Error ? TEXT("error")
 				: Severity == EMessageSeverity::PerformanceWarning ? TEXT("warning")
 				: Severity == EMessageSeverity::Warning ? TEXT("warning")
 				: TEXT("note");
+			// Only a new diagnostic has a mark, so the line of an existing one stays equal between two compiles.
+			const TCHAR* AgeText = InComparison.bIsNew[Index] ? TEXT("new ") : TEXT("");
 
-			FString Text = Message->ToText().ToString();
+			FString Text = Message.ToText().ToString();
 			Text.TrimStartAndEndInline();
 			int32 Newline = INDEX_NONE;
 			if (Text.FindChar(TEXT('\n'), Newline))
@@ -117,12 +132,14 @@ namespace
 				Text = Text.Left(Newline).TrimEnd();
 			}
 
-			// The message text already names the node or property that caused it,
-			// because the engine builds it that way. No message token is read
-			// here: the object token type the engine uses internally is not part
-			// of its public headers, so reaching for it does not compile.
-			Lines += FString::Printf(TEXT("\n    %s: %s"), SeverityText, *Text);
-			++Shown;
+			Lines += FString::Printf(TEXT("\n    %s%s: %s"), AgeText, SeverityText, *Text);
+
+			// The compiler expands nodes into transient graphs. The ID of such a node does not resolve later.
+			const UEdGraphNode* Node = TurboMCPCompileBaseline::FindNode(Message);
+			if (Node != nullptr && Node->GetGraph() != nullptr && !Node->GetGraph()->HasAnyFlags(RF_Transient))
+			{
+				Lines += FString::Printf(TEXT("  [%s]"), *TurboMCPNodeId::MakeForNode(Node));
+			}
 		}
 
 		if (InLog.Messages.Num() > Shown)
@@ -134,11 +151,58 @@ namespace
 		return Lines;
 	}
 
+	/** One line that separates the diagnostics of this compile from the earlier ones, or empty when there are none. */
+	FString DescribeBaseline(const TurboMCPCompileBaseline::FComparison& InComparison, bool bHasDiagnostics, bool bHasErrors)
+	{
+		if (!InComparison.bHasBaseline)
+		{
+			return bHasDiagnostics
+				? TEXT("\n    diagnostics: no earlier compile to compare with, so new and existing ones cannot be separated; the next compile compares with this one")
+				: FString();
+		}
+		if (!bHasDiagnostics && InComparison.NotReported == 0)
+		{
+			return FString();
+		}
+		return FString::Printf(TEXT("\n    diagnostics since the earlier compile: %d new, %d existing, %d no longer reported%s"),
+			InComparison.New, InComparison.Existing, InComparison.NotReported,
+			bHasErrors && InComparison.NotReported > 0
+				? TEXT("; an error can stop the compiler before it reports them, so they stay in the baseline") : TEXT(""));
+	}
+
 	/** True when the package holding this object still has unsaved changes. */
 	bool HasUnsavedChanges(const FString& InPackagePath)
 	{
 		const UPackage* Package = FindPackage(nullptr, *InPackagePath);
 		return Package != nullptr && Package->IsDirty();
+	}
+
+	/**
+	 * Why a save refuses this object before its checkout and its write, or empty. `OutCode` is set only with a reason.
+	 * A null object gives no reason, because only a loaded object can show that it is not an asset.
+	 */
+	FString SaveTargetRefusal(const FTurboMCPAssetResolver::FResolved& Target, UObject* Asset, bool bWithoutThumbnail,
+		ETurboMCPRefusal& OutCode)
+	{
+		UPackage* const Package = Asset != nullptr ? Asset->GetPackage() : nullptr;
+		// A direct package save writes a level to a `.uasset` file beside its `.umap` file and clears the dirty flag.
+		// The level changes are then lost without a message. The editor save selects the correct file.
+		if (bWithoutThumbnail
+			&& (Target.AssetClass == UWorld::StaticClass()->GetPathName()
+				|| (Package != nullptr && (Package->ContainsMap() || UWorld::FindWorldInPackage(Package) != nullptr
+					|| UWorld::FollowWorldRedirectorInPackage(Package) != nullptr))))
+		{
+			OutCode = ETurboMCPRefusal::UnsupportedKind;
+			return TEXT("its package holds a level, and this tool cannot write a level. Save it with EditTurboMCPSave.");
+		}
+		// The save sets the public and standalone flags on its object. An inner object must not get these flags.
+		if (Asset != nullptr && (Asset->HasAnyFlags(RF_ClassDefaultObject)
+			|| (Asset->GetOuter() != Package && Asset->GetExternalPackage() == nullptr)))
+		{
+			OutCode = ETurboMCPRefusal::InvalidArgument;
+			return FString::Printf(TEXT("it is an object inside an asset, not an asset. Save its asset %s."), *Package->GetName());
+		}
+		return FString();
 	}
 }
 
@@ -234,8 +298,17 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 
 		FCompilerResultsLog CompileLog;
 		CompileLog.bLogInfoOnly = false;
-		// Saving is a separate tool action, regardless of the editor preference.
-		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
+		{
+			// The undo of a host capture would remove the replaced actors from their level. The engine library has the same guard.
+			TGuardValue<ITransaction*> SuppressCompileUndo(GUndo, nullptr);
+			// Saving is a separate tool action, regardless of the editor preference.
+			FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &CompileLog);
+		}
+		TurboMCPTransactionGuard::KeepCompileOutOfHostUndo(*Blueprint);
+		const TurboMCPCompileBaseline::FComparison Comparison = TurboMCPCompileBaseline::CompareAndRefresh(
+			Blueprint->GetPathName(), Blueprint->GetBlueprintGuid(), CompileLog.Messages);
+		// The compiler messages are reported from CompileLog below.
+		Capture.RemoveCompilerMessages(CompileMark, CompileErrorMark, CompileLog.Messages);
 
 		const bool bHasErrors = CompileLog.NumErrors > 0;
 		// *** THE SENTENCE BELOW WAS DECIDED BY `CompileLog` ALONE, AND `FCompilerResultsLog` CARRIES ONLY WHAT THE
@@ -310,13 +383,18 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
         TSet<const UEdGraph*> SeenGraphs;
         int32 UnreachableExecNodes = 0;
         int32 ShownExecNodes = 0;
+        int32 UnexaminedGraphs = 0;
         FString ReachabilityDetails;
         for (const UEdGraph* Graph : Graphs)
         {
-            if (!Graph || SeenGraphs.Contains(Graph) || !Cast<UEdGraphSchema_K2>(Graph->GetSchema())) continue;
+            if (!Graph || SeenGraphs.Contains(Graph)) continue;
             SeenGraphs.Add(Graph);
             TSet<const UEdGraphNode*> Reachable;
-            TurboMCPGraphReachability::MarkReachable(Graph, Reachable);
+            if (!TurboMCPGraphReachability::MarkReachable(Graph, Reachable))
+            {
+                ++UnexaminedGraphs;
+                continue;
+            }
             for (const UEdGraphNode* Node : Graph->Nodes)
             {
                 if (!Node || Reachable.Contains(Node)) continue;
@@ -335,12 +413,15 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
         Lines += ReachabilityDetails;
         if (UnreachableExecNodes > 20)
             Lines += FString::Printf(TEXT("\n  %d more; use ReadTurboMCPGraphLoad for graph detail"), UnreachableExecNodes - 20);
+        if (UnexaminedGraphs > 0)
+            Lines += FString::Printf(TEXT("\n  %d graph(s) not examined for reachability: not an event, function or macro graph"), UnexaminedGraphs);
 
 		// THE COMPILER'S OWN MESSAGES ARE TIED TO THEIR NODE IDS; THE ENGINE'S ARE TIED TO THEIR SPAN.
 		// Both are listed, because a count with no text cannot be acted on and `T04` asks for each one.
+		Lines += DescribeBaseline(Comparison, CompileLog.NumErrors + CompileLog.NumWarnings > 0, bHasErrors);
 		if (bHasErrors || bHasWarnings)
 		{
-			Lines += DescribeCompileMessages(CompileLog, /*InMaxMessages=*/6);
+			Lines += DescribeCompileMessages(CompileLog, Comparison, /*InMaxMessages=*/6);
 		}
 
 		if (CapturedWarnings > 0)
@@ -413,6 +494,11 @@ FString UTurboMCPEditToolset::EditTurboMCPCompile(const FString& Assets)
 
 	Result += Errors;
 
+	if (CompiledCount == 0)
+	{
+		// The first refusal gives the code: every entry of Errors starts with `error:`.
+		return TurboMCPRefuse(TurboMCPRefusal::FromToolAnswer(Errors.Mid(1), false), Result);
+	}
 	return Result;
 }
 
@@ -435,7 +521,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	const FString Refusal = WriteRefusalReason();
 	if (!Refusal.IsEmpty())
 	{
-		return FString::Printf(TEXT("unchanged: %s."), *Refusal);
+		return TurboMCPRefuse(TurboMCPRefusal::FromRefusalText(Refusal), FString::Printf(TEXT("unchanged: %s."), *Refusal));
 	}
 	if (TurboMCPTransactionGuard::IsForeignTransactionActive())
 	{
@@ -446,8 +532,17 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 
     // Report checkout separately from persistence. Providers may not support
     // locking, and a checkout result alone proves neither a write nor a lock.
-	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(
-		FTurboMCPSourceControlWrite::Plan(Parts),
+	// A refused target gets no checkout. An unloaded target is refused here only when the registry knows its class.
+	TArray<FString> CheckoutParts = Parts;
+	CheckoutParts.RemoveAll([bWithoutThumbnail](const FString& Part)
+	{
+		FTurboMCPAssetResolver::FResolved Target;
+		ETurboMCPRefusal Code = ETurboMCPRefusal::None;
+		return FTurboMCPAssetResolver::Resolve(Part, Target).IsEmpty()
+			&& !SaveTargetRefusal(Target, FindObject<UObject>(nullptr, *Target.ObjectPath), bWithoutThumbnail, Code).IsEmpty();
+	});
+	const FTurboMCPWriteCheckoutPlan CheckoutPlan = FTurboMCPSourceControlWrite::Plan(CheckoutParts);
+	const FString CheckoutReport = FTurboMCPSourceControlWrite::EnsureCheckedOut(CheckoutPlan,
 		bWithoutThumbnail ? TEXT("EditTurboMCPSaveWithoutThumbnail") : TEXT("EditTurboMCPSave"));
 
 	// Warnings raised during the saves are counted and attributed, never pasted.
@@ -459,8 +554,15 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	int32 FailedCount = 0;
 	// An asset refused before its write is not a failed save: its file is known to be unchanged.
 	int32 RefusedCount = 0;
+	ETurboMCPRefusal FirstRefusal = ETurboMCPRefusal::None;
 	FString Lines;
 	FString Errors;
+	auto Refuse = [&RefusedCount, &FirstRefusal, &Errors](ETurboMCPRefusal Code, const FString& Line)
+	{
+		Errors += TEXT("\n") + Line;
+		FirstRefusal = FirstRefusal == ETurboMCPRefusal::None ? Code : FirstRefusal;
+		++RefusedCount;
+	};
 
 	// The default save error device is GError on Unreal 5.8. On Windows, any message to GError stops
 	// the editor, so a failed save validation would lose all unsaved work (issue #60). This device
@@ -474,8 +576,7 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 		const FString ResolveError = FTurboMCPAssetResolver::Resolve(Part, Resolved);
 		if (!ResolveError.IsEmpty())
 		{
-			Errors += TEXT("\n") + ResolveError;
-			++FailedCount;
+			Refuse(TurboMCPRefusal::FromToolAnswer(ResolveError, false), ResolveError);
 			continue;
 		}
 
@@ -487,15 +588,23 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 		// The asset object is needed for the save call, so it is loaded when it
 		// is not already in memory. Asset loading may run engine load callbacks.
 		UObject* AssetObject = FindObject<UObject>(nullptr, *Resolved.ObjectPath);
-		if (AssetObject == nullptr)
+		ETurboMCPRefusal TargetRefusal = ETurboMCPRefusal::None;
+		FString TargetReason = SaveTargetRefusal(Resolved, AssetObject, bWithoutThumbnail, TargetRefusal);
+		if (AssetObject == nullptr && TargetReason.IsEmpty())
 		{
 			AssetObject = LoadObject<UObject>(nullptr, *Resolved.ObjectPath);
+			if (AssetObject == nullptr)
+			{
+				Refuse(ETurboMCPRefusal::NotFound, FString::Printf(
+					TEXT("error: %s could not be loaded for saving."), *Resolved.ObjectPath));
+				continue;
+			}
+			TargetReason = SaveTargetRefusal(Resolved, AssetObject, bWithoutThumbnail, TargetRefusal);
 		}
-		if (AssetObject == nullptr)
+		if (!TargetReason.IsEmpty())
 		{
-			Errors += FString::Printf(
-				TEXT("\nerror: %s could not be loaded for saving."), *Resolved.ObjectPath);
-			++FailedCount;
+			Refuse(TargetRefusal, FString::Printf(TEXT("error: %s was not saved: %s The save was not attempted, so no file changed."),
+				*Resolved.ObjectPath, *TargetReason));
 			continue;
 		}
 
@@ -504,8 +613,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
         UPackage* Package = AssetObject->GetOutermost();
         if (!Package || Package->GetName() != Resolved.PackagePath)
         {
-            Errors += FString::Printf(TEXT("\nerror: %s resolved to an unexpected package; save not attempted."), *Resolved.ObjectPath);
-            ++FailedCount;
+            Refuse(ETurboMCPRefusal::InvalidArgument, FString::Printf(
+                TEXT("error: %s resolved to an unexpected package; save not attempted."), *Resolved.ObjectPath));
             continue;
         }
 
@@ -517,13 +626,12 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
         if (FPackageName::DoesPackageExist(Package->GetName(), &ExistingPackageFile)
             && IFileManager::Get().IsReadOnly(*ExistingPackageFile))
         {
-            Errors += FString::Printf(
-                TEXT("\nerror: %s was not saved: its package file %s is read-only. ")
+            Refuse(ETurboMCPRefusal::ReadOnlyFile, FString::Printf(
+                TEXT("error: %s was not saved: its package file %s is read-only. ")
                 TEXT("The save was not attempted, so the file is unchanged. ")
                 TEXT("Check out the asset with EditTurboMCPVcsCheckout, then save again. ")
                 TEXT("For a file outside source control, clear its read-only attribute."),
-                *Resolved.ObjectPath, *FPaths::ConvertRelativePathToFull(ExistingPackageFile));
-            ++RefusedCount;
+                *Resolved.ObjectPath, *FPaths::ConvertRelativePathToFull(ExistingPackageFile)));
             continue;
         }
 
@@ -545,13 +653,30 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
                 if (!FPackageName::TryConvertLongPackageNameToFilename(SavePackageName, WithoutThumbnailFileName,
                     FPackageName::GetAssetPackageExtension()))
                 {
-                    Errors += FString::Printf(TEXT("\nerror: cannot resolve mounted filename for %s; save not attempted"), *SavePackageName);
-                    ++FailedCount;
+                    Refuse(ETurboMCPRefusal::UnsupportedKind, FString::Printf(
+                        TEXT("error: cannot resolve mounted filename for %s; save not attempted"), *SavePackageName));
                     continue;
                 }
                 WithoutThumbnailFileName = FPaths::ConvertRelativePathToFull(WithoutThumbnailFileName);
             }
         }
+
+		// The engine adds a new file to source control only in its editor save, which the direct save below skips.
+		// The check needs the state before the write, because it accepts only a file that does not exist yet.
+		const bool bMarkForAdd = bSkipThumbnail && GEditor != nullptr
+			&& GEditor->IsPackageValidForAutoAdding(Package, WithoutThumbnailFileName);
+
+		// The save of a level also writes its changed external packages.
+		TArray<FString> OtherPackages;
+		const FDelegateHandle PackageSaved = UPackage::PackageSavedWithContextEvent.AddLambda(
+			[&OtherPackages, Package](const FString&, UPackage* Written, FObjectPostSaveContext)
+			{
+				if (Written != nullptr && Written != Package)
+				{
+					OtherPackages.AddUnique(Written->GetName());
+				}
+			});
+		ON_SCOPE_EXIT { UPackage::PackageSavedWithContextEvent.Remove(PackageSaved); };
 
 		bool bSaved = false;
 		if (AssetObject != nullptr)
@@ -600,6 +725,12 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 			Lines += bSkipThumbnail
 				? TEXT("\n    thumbnail drawing: skipped; package save callbacks still run")
 				: TEXT("\n    save path: editor asset save; thumbnail and save callbacks may run");
+			if (bMarkForAdd)
+			{
+				GEditor->AddDeferredMarkForAddFiles(MakeArrayView(&WithoutThumbnailFileName, 1));
+				GEditor->RunDeferredMarkForAddFiles();
+				Lines += TEXT("\n    source control: an add of the new file was requested");
+			}
 		}
 		else
 		{
@@ -633,6 +764,19 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
             ++FailedCount;
         }
 
+		if (!OtherPackages.IsEmpty())
+		{
+			constexpr int32 MaxOtherPackages = 20;
+			OtherPackages.Sort();
+			const int32 Shown = FMath::Min(OtherPackages.Num(), MaxOtherPackages);
+			Lines += FString::Printf(TEXT("\n    the save of %s also wrote %d other package(s): %s"), *Resolved.ObjectPath,
+				OtherPackages.Num(), *FString::Join(MakeArrayView(OtherPackages.GetData(), Shown), TEXT(", ")));
+			if (OtherPackages.Num() > Shown)
+			{
+				Lines += FString::Printf(TEXT(" and %d more"), OtherPackages.Num() - Shown);
+			}
+		}
+
 		if (WarningsHere > 0)
 		{
 			// P6: the count and the owning asset, never the log text.
@@ -660,6 +804,8 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 			SavedCount, Parts.Num());
 	}
 
+	// Before the details: a binary asset cannot be merged, so the user must see this before more work.
+	Result += FTurboMCPSourceControlWrite::OutOfDateWarning(CheckoutPlan);
 	Result += FString::Printf(TEXT("\n%d saved, %d failed"),
 		SavedCount, FailedCount);
 	if (RefusedCount > 0)
@@ -679,6 +825,15 @@ static FString SaveTurboMCPAssets(const FString& Assets, bool bWithoutThumbnail)
 	Result += TEXT("\n\n");
 	Result += CheckoutReport;
 
+	if (SavedCount == 0 && FailedCount == 0)
+	{
+		return TurboMCPRefuse(FirstRefusal, Result);
+	}
+	if (SavedCount == 0)
+	{
+		// No write is confirmed, but a failed save can still have changed the file.
+		return TurboMCPFail(ETurboMCPRefusal::VerifyFailed, Result, ETurboMCPResultRollback::NotSupported);
+	}
 	return Result;
 }
 

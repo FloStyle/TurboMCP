@@ -165,8 +165,9 @@ bool FTurboMCPTelemetryEmitter::ToCall(const FTurboMCPCallLog::FEntry& InEntry, 
 	}
 	else if (InEntry.Source.Equals(TEXT("engine"), ESearchCase::CaseSensitive))
 	{
-		// The plugin record of the same call already counts a TurboMCP toolset.
-		if (TurboMCPTelemetry::BareName(InEntry.Toolset).StartsWith(TEXT("TurboMCP"), ESearchCase::CaseSensitive))
+		// The plugin record of the same call already counts a TurboMCP toolset, and the record of the
+		// tool that ran counts a dispatch. A counted dispatcher would also shorten the friction bounds.
+		if (InEntry.IsDispatcher() || TurboMCPTelemetry::BareName(InEntry.Toolset).StartsWith(TEXT("TurboMCP"), ESearchCase::CaseSensitive))
 		{
 			return false;
 		}

@@ -11,6 +11,7 @@
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPDataTableRows.h"
 #include "TurboMCPKitRow.h"
+#include "TurboMCPTestAssets.h"
 #include "TurboMCPTransactionGuard.h"
 
 // Acceptance cases F01 and F02: mixed DataTable operations on one row apply in the given order.
@@ -20,6 +21,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableOrderTest,
 
 bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     using namespace FTurboMCPDataTableRows;
     if (!TestNotNull(TEXT("Editor"), GEditor)) return false;
     UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
@@ -33,14 +35,6 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
     UDataTable* Table = NewObject<UDataTable>(Package, TEXT("OrderedRows"), RF_Public | RF_Standalone | RF_Transactional);
     Table->RowStruct = FTurboMCPKitRow::StaticStruct();
     FAssetRegistryModule::AssetCreated(Table);
-    ON_SCOPE_EXIT
-    {
-        FAssetRegistryModule::AssetDeleted(Table);
-        Table->ClearFlags(RF_Public | RF_Standalone);
-        Table->MarkAsGarbage();
-        Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-        Package->MarkAsGarbage();
-    };
     const FString Asset = Table->GetPathName();
 
     auto Seed = [&]()
@@ -105,10 +99,45 @@ bool FTurboMCPDataTableOrderTest::RunTest(const FString& Parameters)
         const FRowFinal* Final = FinalOf(Planned, TEXT("N"));
         TestTrue(TEXT("F01 new: the final state of N is absent"), Final != nullptr && Final->State == ERowFinal::Absent);
         TestTrue(TEXT("F01 new: the plan adds and removes nothing"), Planned.Additions.IsEmpty() && Planned.Removals.IsEmpty());
+        const int32 Queue = UndoCount();
         const FString Edited = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, Request);
         AddInfo(Edited);
-        TestTrue(TEXT("F01 new: the edit completes"), Edited.StartsWith(TEXT("written:")));
+        TestTrue(TEXT("F01 new: the edit is unchanged"), Edited.StartsWith(TEXT("unchanged:")));
         TestEqual(TEXT("F01 new: the table rows are the same"), Table->GetTableAsString(), Before);
+        TestFalse(TEXT("F01 new: the package stays clean"), Package->IsDirty());
+        TestEqual(TEXT("F01 new: no undo step"), UndoCount(), Queue);
+    }
+
+    // A request that gives each row its current values writes nothing: no undo step, no dirty package, no broadcast.
+    {
+        int32 Broadcasts = 0;
+        const FDelegateHandle Handle = Table->OnDataTableChanged().AddLambda([&Broadcasts]() { ++Broadcasts; });
+        ON_SCOPE_EXIT { Table->OnDataTableChanged().Remove(Handle); };
+        const FString Same = TEXT("R = Count=3, Weight=2.5, Label=Preserve, Nested=(Amount=4.0)");
+        for (const TArray<FString>& Request : {TArray<FString>{TEXT("R = Count=3")}, TArray<FString>{TEXT("R = Count=8"), TEXT("R = Count=3")},
+            TArray<FString>{TEXT("- R"), Same}})
+        {
+            Seed();
+            Broadcasts = 0;
+            const FString Before = Table->GetTableAsString();
+            const int32 Queue = UndoCount();
+            const FString Preview = UTurboMCPPreviewToolset::PreviewTurboMCPDataTableRows(Asset, Request);
+            const FString Edited = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, Request);
+            AddInfo(Preview + TEXT("\n---\n") + Edited);
+            TestTrue(TEXT("Equal: the preview lists the row as unchanged"), Preview.Contains(TEXT("\n  R: unchanged")));
+            TestTrue(TEXT("Equal: the edit is unchanged"), Edited.StartsWith(TEXT("unchanged:")));
+            TestEqual(TEXT("Equal: the table rows are the same"), Table->GetTableAsString(), Before);
+            TestFalse(TEXT("Equal: the package stays clean"), Package->IsDirty());
+            TestEqual(TEXT("Equal: no undo step"), UndoCount(), Queue);
+            TestEqual(TEXT("Equal: no change broadcast"), Broadcasts, 0);
+        }
+
+        // One equal row and one changed row: only the changed row is written.
+        Seed();
+        const FString Mixed = UTurboMCPEditToolset::EditTurboMCPDataTableRows(Asset, {TEXT("R = Count=3"), TEXT("Other = Count=4")});
+        AddInfo(Mixed);
+        TestTrue(TEXT("Mixed: one row is written"), Mixed.StartsWith(TEXT("written: 1 row(s) set, 0 removed")));
+        TestTrue(TEXT("Mixed: the changed row has its value"), Find(TEXT("Other")) != nullptr && Find(TEXT("Other"))->Count == 4);
     }
 
     // F02: remove R, then set R, then repeated partial sets. A field that no later set names gets its default,

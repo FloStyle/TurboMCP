@@ -369,6 +369,7 @@ def main():
     print("    panel-widget: %s" % (state or "(no line)"))
     check("the probe reported whether it could build the window", bool(widget))
     if state.startswith("SKIPPED"):
+        print("  SKIP the contents of the built window (no Slate in this process)")
         check("and said WHY it could not, rather than skipping quietly",
               "Slate" in state or "slate" in state, state)
     elif state.startswith("BUILT"):

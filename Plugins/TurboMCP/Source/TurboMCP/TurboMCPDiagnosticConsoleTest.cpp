@@ -76,6 +76,39 @@ bool FTurboMCPDiagnosticConsoleTest::RunTest(const FString&)
     TestTrue(TEXT("Foreign change is reported"), PlayEnd.Contains(TEXT("not restored: CVar TurboMCP.ConsoleFixture changed after TurboMCP set it (now 20")));
     TestEqual(TEXT("Foreign value stays"), Variable->GetInt(), 20);
     TestEqual(TEXT("Records are cleared after the report"), TurboMCPDiagnosticConsole::RecordedCount(), 0);
+
+    // A foreign value between two TurboMCP changes becomes the value to restore.
+    auto Set = [&](const TCHAR* Value)
+    {
+        const FString Change = FString(Name) + TEXT(" ") + Value;
+        TestTrue(FString::Printf(TEXT("Set %s is confirmed"), Value), Edit(Change, ConsoleToken(Preview(Change))).Contains(FString(TEXT("Actual value: ")) + Value));
+    };
+    Variable->Set(8, ECVF_SetByConsole);
+    Set(TEXT("12"));
+    Variable->Set(20, ECVF_SetByConsole);
+    Set(TEXT("13"));
+    TestTrue(TEXT("Foreign value replaces the first original"), Preview(TEXT("restore")).Contains(TEXT("original 20, TurboMCP set 13")));
+    const FString ForeignRestore = TurboMCPDiagnosticConsole::RestoreRecorded();
+    AddInfo(ForeignRestore);
+    TestTrue(TEXT("Restore reports the foreign value"), ForeignRestore.Contains(TEXT("restored: CVar TurboMCP.ConsoleFixture 13 -> 20")));
+    TestEqual(TEXT("Restore returns the foreign value"), Variable->GetInt(), 20);
+    Set(TEXT("12"));
+    Variable->Set(8, ECVF_SetByConsole);
+    Set(TEXT("13"));
+    Set(TEXT("8"));
+    TestEqual(TEXT("A change back to the foreign value drops the record"), TurboMCPDiagnosticConsole::RecordedCount(), 0);
+
+    // A restore gives the priority back too, so a later write of the project is not ignored.
+    Variable->Unset(ECVF_SetByConsole);
+    Variable->Set(5, ECVF_SetByProjectSetting);
+    Set(TEXT("12"));
+    const FString PriorityRestore = TurboMCPDiagnosticConsole::RestoreRecorded();
+    AddInfo(PriorityRestore);
+    TestTrue(TEXT("Restore reports the project value"), PriorityRestore.Contains(TEXT("restored: CVar TurboMCP.ConsoleFixture 12 -> 5; actual 5")));
+    TestFalse(TEXT("Restore leaves no Console priority"), PriorityRestore.Contains(TEXT("priority stays Console")));
+    TestEqual(TEXT("Restore gives the priority back"), static_cast<uint32>(Variable->GetFlags() & ECVF_SetByMask), static_cast<uint32>(ECVF_SetByProjectSetting));
+    Variable->Set(6, ECVF_SetByProjectSetting);
+    TestEqual(TEXT("A project write works after the restore"), Variable->GetInt(), 6);
     Variable->SetFlags(ECVF_ReadOnly);
     TestTrue(TEXT("Read-only assignment refused"), Preview(Command).StartsWith(TEXT("REFUSED:")));
     Variable->ClearFlags(ECVF_ReadOnly);

@@ -11,9 +11,9 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphKnots"), (EDIT_TOOL
     for phrase in ("graphName", "empty, missing or ambiguous", "no", "save"):
         if phrase not in help_text:
             raise RuntimeError(f"{tool} help lacks {phrase}: {help_text}")
-name = "TurboMCP.Graph.KnotsReview"
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-support["parse_run_tests_report"](raw, name)
+for name in ("TurboMCP.Graph.KnotsReview", "TurboMCP.Graph.KnotsMacro"):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 print("RESULT: PASS")

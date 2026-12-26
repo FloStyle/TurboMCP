@@ -3,9 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeExit.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPKitRow.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/CompositeDataTable.h"
 #include "Engine/DataTable.h"
 #include "UObject/Package.h"
@@ -18,6 +18,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPDataTableCompositeTest,
 
 bool FTurboMCPDataTableCompositeTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Temp/TurboMCP/DTC_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     Package->SetFlags(RF_Transient);
     auto MakeTable = [Package](const TCHAR* Name)
@@ -30,14 +31,6 @@ bool FTurboMCPDataTableCompositeTest::RunTest(const FString& Parameters)
     UDataTable* SourceB = MakeTable(TEXT("SourceB"));
     UCompositeDataTable* Composite = NewObject<UCompositeDataTable>(Package, TEXT("Composite"), RF_Transient | RF_Transactional);
     Composite->RowStruct = FTurboMCPKitRow::StaticStruct();
-    ON_SCOPE_EXIT
-    {
-        Composite->MarkAsGarbage();
-        SourceA->MarkAsGarbage();
-        SourceB->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
 
     FTurboMCPKitRow Seed;
     Seed.Count = 1; SourceA->AddRow(TEXT("Shared"), Seed);
@@ -84,6 +77,39 @@ bool FTurboMCPDataTableCompositeTest::RunTest(const FString& Parameters)
     const FString TwoRows = Edit(PathA, {TEXT("Added = Count=4"), TEXT("Shared = Count=8")});
     TestEqual(TEXT("Composite follows a write of several rows"), CompositeCount(TEXT("Added")), 4);
     TestTrue(TEXT("Report counts every requested row"), TwoRows.Contains(TEXT("current for the 2 requested row(s)")));
+
+    // G1 finding 2: a composite table has no rows of its own, so the preview and the edit refuse it and name the parent of each row.
+    UCompositeDataTable* Outer = NewObject<UCompositeDataTable>(Package, TEXT("Outer"), RF_Transient | RF_Transactional);
+    Outer->RowStruct = FTurboMCPKitRow::StaticStruct();
+    Outer->AppendParentTables({Composite});
+    for (UCompositeDataTable* Target : {Composite, Outer})
+    {
+        Package->SetDirtyFlag(false);
+        const FString Before = Target->GetTableAsString();
+        const TArray<FString> Request = {TEXT("Shared = Count=99"), TEXT("- Added"), TEXT("Absent = Count=1")};
+        for (const FString& Refused : {UTurboMCPPreviewToolset::PreviewTurboMCPDataTableRows(Target->GetPathName(), Request),
+            UTurboMCPEditToolset::EditTurboMCPDataTableRows(Target->GetPathName(), Request)})
+        {
+            AddInfo(Refused);
+            TestTrue(TEXT("The composite table is refused"), Refused.StartsWith(TEXT("error:")) && Refused.Contains(TEXT("is a composite data table"))
+                && Refused.Contains(TEXT("\"refusal\": \"unsupported_kind\"")));
+            TestTrue(TEXT("The refusal names the table of a row that two parents have"), Refused.Contains(TEXT("\n  Shared: ") + PathB));
+            TestTrue(TEXT("The refusal names the table of a removed row"), Refused.Contains(TEXT("\n  Added: ") + PathA));
+            TestTrue(TEXT("The refusal tells that no parent has a row"), Refused.Contains(TEXT("\n  Absent: no parent table has this row")));
+        }
+        TestEqual(TEXT("The composite table keeps its rows"), Target->GetTableAsString(), Before);
+        TestFalse(TEXT("The package stays clean"), Package->IsDirty());
+    }
+    Edit(PathB, {TEXT("Shared = Count=12")});
+    TestEqual(TEXT("The edit of the named parent reaches the composite table"), CompositeCount(TEXT("Shared")), 12);
+    const FTurboMCPKitRow* OuterRow = Outer->FindRow<FTurboMCPKitRow>(TEXT("Shared"), TEXT("composite test"), false);
+    TestTrue(TEXT("The edit also reaches a composite table of a composite table"), OuterRow != nullptr && OuterRow->Count == 12);
+
+    const FString Sources = UTurboMCPReadToolset::ReadTurboMCPDataTable(Outer->GetPathName(), TEXT("rows"), TEXT("none"));
+    AddInfo(Sources);
+    TestTrue(TEXT("The reader names the direct parent table"), Sources.Contains(TEXT("\ncomposite table: ")) && Sources.Contains(TEXT("\n  ") + Composite->GetPathName() + TEXT(" (also a composite table)")));
+    TestTrue(TEXT("The reader names the table of each row"), Sources.Contains(TEXT("\n  ") + PathA + TEXT(": Added")) && Sources.Contains(TEXT("\n  ") + PathB + TEXT(": OnlyB, Shared")));
+    TestFalse(TEXT("The reader gives no parent for another table"), UTurboMCPReadToolset::ReadTurboMCPDataTable(PathA, TEXT("rows"), TEXT("none")).Contains(TEXT("composite table")));
 
     // DEC19-DT23: rows only, without the field list and without the reader section.
     const FString RowsOnly = UTurboMCPReadToolset::ReadTurboMCPDataTable(Composite->GetPathName(), TEXT("rows"), TEXT("Count"), TEXT("lossless"), 0, 60, TEXT("Added"));

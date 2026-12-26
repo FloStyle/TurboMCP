@@ -3,6 +3,7 @@ import runpy
 import time
 import re
 from pathlib import Path
+from engine_network_warnings import check_play_reports, unexpected_warnings
 from tmcp import Session, READ_TOOLSET, LOOK_TOOLSET
 root = Path(__file__).resolve().parents[1]
 support = runpy.run_path(str(Path(__file__).with_name('test-widget-roundtrip.py')))
@@ -11,6 +12,10 @@ before = set(folder.glob('*/vision-review.txt'))
 s = Session(); s.connect()
 # A focused review must not rerun unrelated mutation/PIE scenarios.
 import os
+def focused_run():
+    """End a focused run whose checks passed. It is no pass, because the main case of the suite did not run."""
+    print('RESULT: BLOCKED (focused run; its checks passed, and the suite did not run)')
+    raise SystemExit(3)
 if os.environ.get('TMCP_SLATE_VISIBILITY_ONLY') == '1':
     name = 'TurboMCP.Workflow.SlateVisibility'
     evidence = folder / 'slate-visibility.txt'
@@ -22,8 +27,7 @@ if os.environ.get('TMCP_SLATE_VISIBILITY_ONLY') == '1':
     if evidence.exists(): print(evidence.read_text(encoding='utf-8-sig'))
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh visibility evidence missing')
-    print('RESULT: PASS reproduction; stock visibility mismatch remains unresolved')
-    raise SystemExit(0)
+    focused_run()
 
 if os.environ.get('TMCP_PIE_STOP_ONLY') == '1':
     name = 'TurboMCP.Workflow.PIEStop'
@@ -39,8 +43,7 @@ if os.environ.get('TMCP_PIE_STOP_ONLY') == '1':
         raise RuntimeError('Teardown script error replaced the outer RunTests result: ' + result)
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh PIE stop evidence missing')
-    print('RESULT: PASS; the stock stop result and the outer report keep their values after a teardown script error')
-    raise SystemExit(0)
+    focused_run()
 
 if os.environ.get('TMCP_RENAME_HELP_ONLY') == '1':
     evidence = []
@@ -58,8 +61,7 @@ if os.environ.get('TMCP_RENAME_HELP_ONLY') == '1':
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'function-rename-help.txt').write_text('\n\n'.join(evidence), encoding='utf-8')
     print('\n\n'.join(evidence))
-    print('RESULT: PASS focused function rename live help; no mutation or PIE scenarios run')
-    raise SystemExit(0)
+    focused_run()
 
 # Audit the live registered help, not just C++ comments or generated docs.
 help_specs = {
@@ -102,11 +104,17 @@ def common_play():
     if evidence.exists(): print(evidence.read_text(encoding='utf-8-sig'))
     support['parse_run_tests_report'](result, name)
     if not evidence.exists(): raise RuntimeError('Fresh CommonUI evidence missing')
-    print('RESULT: PASS CommonUI controller workflow')
+    print('IGNORED TELEMETRY WARNINGS:', check_play_reports(evidence.read_text(encoding='utf-8-sig')))
+    print('CommonUI controller workflow passed')
 import os
 if os.environ.get('TURBOMCP_VISION_SCENARIO') == 'commonui' or os.environ.get('TMCP_COMMON_PLAY_ONLY') == '1':
     common_play()
-    raise SystemExit(0)
+    focused_run()
+
+name = 'TurboMCP.Workflow.WidgetReferenceProperty'
+raw = s.call(support['AUTO_TOOLSET'], 'RunTests', {'testNames':[name]})
+print(raw)
+support['parse_run_tests_report'](raw, name)
 
 raw = s.call(support['AUTO_TOOLSET'], 'RunTests', {'testNames':['TurboMCP.Workflow.Vision']})
 print(raw)
@@ -115,11 +123,11 @@ for p in sorted(created):
     print('WORKFLOW TRANSCRIPT:', p); print(p.read_text(encoding='utf-8-sig'))
 entry, _ = support['parse_run_tests_report'](raw, 'TurboMCP.Workflow.Vision')
 # Opening the stock UMG editor registers this known conflicting shortcut.
-# Preserve it in evidence; every other native warning still fails this workflow.
+# Preserve it in evidence. The only other accepted warnings are those of a failed Epic telemetry request.
 known = "LogSlate: The command 'UMGEditor.OpenAnimDrawer' has the same default chord as 'EditorViewport.Next' [Ctrl+Shift+Space Bar]"
-unexpected = [warning for warning in entry['warnings'] if warning != known]
+unexpected = unexpected_warnings([warning for warning in entry['warnings'] if warning != known])
 if unexpected: raise RuntimeError(repr(unexpected))
-if entry['warnings']: print('KNOWN ENGINE SHORTCUT WARNING:', entry['warnings'])
+if entry['warnings']: print('KNOWN ENGINE WARNINGS:', entry['warnings'])
 if len(created) != 1: raise RuntimeError('Expected one fresh transcript')
 # Return control to the editor between captures so asynchronous shader work can finish.
 transcript = next(iter(created))
@@ -163,6 +171,7 @@ print(result)
 print(menu_text)
 support['parse_run_tests_report'](result, name)
 if not menu_evidence.exists(): raise RuntimeError('Fresh menu workflow evidence missing')
+print('IGNORED TELEMETRY WARNINGS:', check_play_reports(menu_text))
 print('RESULT: PASS')
 
 common_play()

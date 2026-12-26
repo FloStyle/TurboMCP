@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "Tools/TurboMCPToolsets.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Modules/ModuleManager.h"
 namespace TurboMCPVariableRemoval { FString ReferenceLoadBlocker(IAssetRegistry& Registry, FName Seed); }
-#include "Misc/ScopeExit.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "WidgetBlueprint.h"
@@ -24,6 +24,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableRemoveTest,
     "TurboMCP.GraphAppend.VariableRemove", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
     TestTrue(TEXT("Unknown package refuses reference loading"),
         TurboMCPVariableRemoval::ReferenceLoadBlocker(Registry, FName(TEXT("/Game/TurboMCP_NoSuchReferencePackage_47B84"))).Contains(TEXT("metadata unavailable")));
@@ -31,7 +32,6 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
         TurboMCPVariableRemoval::ReferenceLoadBlocker(Registry, FName(TEXT("/Game/Tests/TurboMCPTestMap"))).Contains(TEXT("map or redirector")));
 
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/VariableRemove_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(UUserWidget::StaticClass(), Package, TEXT("WBP_Remove"), BPTYPE_Normal, UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
     if (BP == nullptr) { AddError(TEXT("Widget fixture creation failed.")); return false; }
     FEdGraphPinType Type; Type.PinCategory = UEdGraphSchema_K2::PC_Int;
@@ -153,6 +153,9 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
     RenameInput->DefaultValue = TEXT("17");
     const FGuid OutputId = RenameOutput->PinId, InputId = RenameInput->PinId;
     auto RenamePreview = [&]() { return UTurboMCPPreviewToolset::PreviewTurboMCPLocalVariableRename(Asset, TEXT("LocalScope"), TEXT("KeepValue"), TEXT("RenamedLocal")); };
+    // Unreal would rename the variable of the child at its next compile.
+    TestTrue(TEXT("Local rename to the name of a child variable refuses"), RenamePreview().Contains(TEXT("child conflict: RenamedLocal")));
+    FBlueprintEditorUtils::RemoveMemberVariable(Child, TEXT("RenamedLocal"));
     const FString FirstRename = RenamePreview();
     AddInfo(FirstRename);
     TestTrue(TEXT("Local rename preview succeeds"), FirstRename.StartsWith(TEXT("preview:")));
@@ -168,7 +171,6 @@ bool FTurboMCPVariableRemoveTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Local setter renamed"), RenameSet->VariableReference.GetMemberName(), FName(TEXT("RenamedLocal")));
     TestEqual(TEXT("Same-name member getter untouched"), MemberGet->VariableReference.GetMemberName(), Local.VarName);
     TestEqual(TEXT("Other function local untouched"), OtherEntries[0]->LocalVariables[0].VarName, Local.VarName);
-    TestEqual(TEXT("Child member untouched"), Child->NewVariables[0].VarName, FName(TEXT("RenamedLocal")));
     UEdGraphPin* RenamedOutput = RenameGet->FindPin(TEXT("RenamedLocal"), EGPD_Output);
     UEdGraphPin* RenamedInput = RenameSet->FindPin(TEXT("RenamedLocal"), EGPD_Input);
     TestTrue(TEXT("Renamed pins preserve identities, connection and literal"),
@@ -190,8 +192,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameTest,
     "TurboMCP.Variables.MemberRename", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberRenameTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/MemberRename_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* Owner = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Owner"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!Owner) { AddError(TEXT("Owner fixture creation failed.")); return false; }
@@ -368,8 +370,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVariableDispatcherRefusalTest,
     "TurboMCP.Variables.DispatcherRefusal", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPVariableDispatcherRefusalTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/DispatcherRefusal_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-    ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
     UBlueprint* Owner = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Dispatcher"), BPTYPE_Normal,
         UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
     if (!Owner) { AddError(TEXT("Dispatcher fixture creation failed.")); return false; }
@@ -493,14 +495,15 @@ bool FTurboMCPVariableRemoveScanBoundsTest::RunTest(const FString& Parameters)
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "TurboMCPFunctionDependencyScan.h"
+#include "TurboMCPTestAssets.h"
 namespace TurboMCPVariableRemoval::MemberRename
 {
 FString ScanPackages(const TArray<FName>& ClassPackages, TFunctionRef<bool(FName, TArray<FName>&)> GetReferencers,
     TFunctionRef<bool(FName)> IsUnsaved, TFunctionRef<bool(FName, FString&)> InspectCandidate, TArray<FName>& OutPackages);
 }
-// Issue #69: the member rename uses the scan of the member remove. A long chain of transitive referencers
+// The member rename uses the scan of the member remove. A long chain of transitive referencers
 // is not inspected, and a reader in a referencer of a child Blueprint is. A synthetic registry stands
-// in for the 300 disk packages that the old 256-package limit refused.
+// in for 300 disk packages.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPMemberRenameScanBoundsTest,
     "TurboMCP.Variables.RenameScanBounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPMemberRenameScanBoundsTest::RunTest(const FString& Parameters)

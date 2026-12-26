@@ -59,12 +59,14 @@
 #include "TurboMCPGraphScratch.h"
 #include "TurboMCPSettings.h"
 #include "TurboMCPModule.h"
+#include "TurboMCPTestAssets.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 // Fixture authoring is setup, not evidence that graph editing tools created it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPVisionWorkflowTest,"TurboMCP.Workflow.Vision",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
 {
+ const FTurboMCPTestAssets TestAssets;
  // FT-112: preferences are personal; disabled activation must not touch active registries.
  {
   UTurboMCPSettings* Preferences = UTurboMCPSettings::GetMutable();
@@ -545,7 +547,8 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  }
  const FString Refusal=Record(TEXT("Viewport requires explicit target"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("viewport"),TEXT(""),TEXT("")));TestTrue(TEXT("Missing PIE target refuses"),Refusal.StartsWith(TEXT("error:")));
  ImageCheck(Record(TEXT("Editor screen"),UTurboMCPLookToolset::LookTurboMCPCapture(TEXT(""),TEXT(""),TEXT("screen"),TEXT(""),TEXT(""))));
- UWidgetBlueprint* WB=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
+ UWidgetBlueprint* WB=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Vision"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Vision"),false);
+ if(!TestNotNull(TEXT("Widget source"),WB))return false;
  auto* Subtree=WB->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("PurchasePanel"));
  WB->WidgetVariableNameToGuidMap.Add(Subtree->GetFName(),FGuid::NewGuid());
  auto* SubtreeSlot=CastChecked<UCanvasPanel>(WB->WidgetTree->RootWidget)->AddChildToCanvas(Subtree);SubtreeSlot->SetPosition(FVector2D(20,30));SubtreeSlot->SetSize(FVector2D(620,420));
@@ -553,7 +556,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  auto* Label=WB->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("StatusLabel"));Label->SetText(FText::FromString(TEXT("Vision fixture: READY 0123456789")));WB->WidgetVariableNameToGuidMap.Add(Label->GetFName(),FGuid::NewGuid());
  auto* Slot=Subtree->AddChildToCanvas(Label);Slot->SetPosition(FVector2D(40,40));Slot->SetSize(FVector2D(560,80));
 
- UWidgetBlueprint* WidgetTarget=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_MergeTarget"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Target"),false);
+ UWidgetBlueprint* WidgetTarget=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_MergeTarget"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("Target"),false);
  if(!TestNotNull(TEXT("Widget target"),WidgetTarget))return false;
  const FString ParentName=WidgetTarget->WidgetTree->RootWidget->GetName();
  const FText OriginalText=Label->GetText();
@@ -561,8 +564,9 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  TestNull(TEXT("Subtree preview does not add widgets"),WidgetTarget->WidgetTree->FindWidget(Label->GetFName()));
  TestTrue(TEXT("Subtree edit"),Record(TEXT("Subtree edit"),UTurboMCPEditToolset::EditTurboMCPWidgetSubtreeCopy(WB->GetPathName(),Subtree->GetName(),WidgetTarget->GetPathName(),ParentName)).StartsWith(TEXT("edited:")));
  auto* CopiedPanel=Cast<UCanvasPanel>(WidgetTarget->WidgetTree->FindWidget(Subtree->GetFName()));
- if(CopiedPanel){TestEqual(TEXT("All ten child widgets copied"),CopiedPanel->GetChildrenCount(),10);auto* RootSlot=Cast<UCanvasPanelSlot>(CopiedPanel->Slot);if(RootSlot){TestEqual(TEXT("Subtree root position preserved"),RootSlot->GetPosition(),SubtreeSlot->GetPosition());TestEqual(TEXT("Subtree root size preserved"),RootSlot->GetSize(),SubtreeSlot->GetSize());}}
- TestNotNull(TEXT("Subtree panel exists"),CopiedPanel);
+ if(!TestNotNull(TEXT("Subtree panel exists"),CopiedPanel))return false;
+ TestEqual(TEXT("All ten child widgets copied"),CopiedPanel->GetChildrenCount(),10);auto* RootSlot=Cast<UCanvasPanelSlot>(CopiedPanel->Slot);if(RootSlot){TestEqual(TEXT("Subtree root position preserved"),RootSlot->GetPosition(),SubtreeSlot->GetPosition());TestEqual(TEXT("Subtree root size preserved"),RootSlot->GetSize(),SubtreeSlot->GetSize());}
+ WidgetTarget->WidgetTree->ForEachWidget([&](UWidget* W){TestTrue(TEXT("Copied tree keeps a variable GUID for ")+W->GetName(),WidgetTarget->WidgetVariableNameToGuidMap.Contains(W->GetFName()));});
  auto* CopiedLabel=Cast<UTextBlock>(WidgetTarget->WidgetTree->FindWidget(Label->GetFName()));
  if(TestNotNull(TEXT("Copied label"),CopiedLabel)){
   TestTrue(TEXT("Copied root belongs to target tree"),CopiedLabel->GetOuter()==WidgetTarget->WidgetTree);
@@ -685,6 +689,7 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  const FString PropertyList=Record(TEXT("Widget property list"),UTurboMCPReadToolset::ReadTurboMCPWidgetProperty(WidgetTarget->GetPathName(),TEXT("AddedNativeText"),TEXT("widget"),TEXT("")));
  TestTrue(TEXT("Property reader exposes visibility"),PropertyList.Contains(TEXT("Visibility")));
  UWidget* PropertyWidget=WidgetTarget->WidgetTree->FindWidget(TEXT("AddedNativeText"));
+ if(!TestNotNull(TEXT("Native child found"),PropertyWidget))return false;
  const ESlateVisibility OldVisibility=PropertyWidget->GetVisibility();
  TestTrue(TEXT("Property preview accepted"),Record(TEXT("Property preview"),UTurboMCPPreviewToolset::PreviewTurboMCPWidgetProperty(WidgetTarget->GetPathName(),TEXT("AddedNativeText"),TEXT("widget"),TEXT("Visibility"),TEXT("Hidden"))).StartsWith(TEXT("preview:")));
  TestEqual(TEXT("Property preview preserves value"),PropertyWidget->GetVisibility(),OldVisibility);
@@ -709,7 +714,10 @@ bool FTurboMCPVisionWorkflowTest::RunTest(const FString& Parameters)
  if(TestNotNull(TEXT("SizeBox exists"),PropertySizeBox))TestEqual(TEXT("Width readback"),PropertySizeBox->GetWidthOverride(),240.f);
  Record(TEXT("Compile property edits"),UTurboMCPEditToolset::EditTurboMCPCompile(WidgetTarget->GetPathName()));TestTrue(TEXT("Property edits compile"),WidgetTarget->Status!=BS_Error);
  for(const FString& Size:{FString(TEXT("640x240")),FString(TEXT("1920x720"))})ImageCheck(Record(TEXT("Widget preview ")+Size,UTurboMCPLookToolset::LookTurboMCPWidgetPreview(WB->GetPathName(),TEXT(""),TEXT(""),Size,TEXT("allow"))));
- UMaterial* Material=NewObject<UMaterial>(Package,TEXT("M_Vision"),RF_Public|RF_Standalone);
+ // test-vision-workflow.py opens this material after the test, so its package is outside the test path that is released.
+ UPackage* MaterialPackage=CreatePackage(*(TEXT("/Game/TurboMCPVision_")+Suffix));
+ ON_SCOPE_EXIT { MaterialPackage->SetDirtyFlag(false); };
+ UMaterial* Material=NewObject<UMaterial>(MaterialPackage,TEXT("M_Vision"),RF_Public|RF_Standalone);
  auto* Color=NewObject<UMaterialExpressionConstant3Vector>(Material);Color->Constant=FLinearColor(0.1f,0.6f,0.2f);Material->GetExpressionCollection().AddExpression(Color);Material->GetEditorOnlyData()->BaseColor.Expression=Color;Color->MaterialExpressionEditorX=-900; Color->MaterialExpressionEditorY=400; Material->EditorX=300; Material->EditorY=0; Material->PostEditChange();
  const FString MaterialFit=Record(TEXT("Material editor fit"),UTurboMCPLookToolset::LookTurboMCPCapture(Material->GetPathName(),TEXT(""),TEXT("asset-editor"),TEXT("fit"),TEXT("")));
  ImageCheck(MaterialFit);
@@ -731,10 +739,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetReferencePropertyTest,
  "TurboMCP.Workflow.WidgetReferenceProperty", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
 {
+ const FTurboMCPTestAssets TestAssets;
  const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
  UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/WidgetReference_") + Suffix));
- ON_SCOPE_EXIT { Package->SetDirtyFlag(false); };
- UWidgetBlueprint* BP = TurboMCPWidgetOps::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
+ UWidgetBlueprint* BP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, TEXT("WBP_Reference"),
   BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), TEXT("Reference"), false);
  if (!TestNotNull(TEXT("Disposable Widget Blueprint"), BP)) return false;
  UCanvasPanel* Root = Cast<UCanvasPanel>(BP->WidgetTree->RootWidget);
@@ -742,6 +750,7 @@ bool FTurboMCPWidgetReferencePropertyTest::RunTest(const FString& Parameters)
  UImage* Image = BP->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ReferenceImage"));
  UDynamicEntryBox* Entries = BP->WidgetTree->ConstructWidget<UDynamicEntryBox>(UDynamicEntryBox::StaticClass(), TEXT("ReferenceEntries"));
  Root->AddChild(Image); Root->AddChild(Entries);
+ for (const UWidget* Widget : {static_cast<UWidget*>(Image), static_cast<UWidget*>(Entries)}) BP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
  UTexture2D* Texture = NewObject<UTexture2D>(Package, TEXT("T_Reference"), RF_Public | RF_Standalone);
  FAssetRegistryModule::AssetCreated(Texture);
  const FString Asset = BP->GetPathName();

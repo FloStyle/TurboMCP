@@ -85,7 +85,7 @@ public:
 	 */
 	struct FMissingMember
 	{
-		/** `variable`, `function` or `event`. */
+		/** `variable`, `event dispatcher`, `function` or `event`. */
 		FString Kind;
 
 		/** The member's name as the source node refers to it. */
@@ -136,6 +136,9 @@ public:
 		/** Every way the request cannot be applied, as a sentence. */
 		TArray<FString> Refusals;
 
+		/** Changes of behavior that do not refuse a collapse. The preview and the edit print them. */
+		TArray<FString> Warnings;
+
 		/** Node count in the target graph before, so the report can state the change. */
 		int32 TargetNodeCountBefore = 0;
 
@@ -172,6 +175,11 @@ public:
 	 * Failure diagnostics distinguish refusal from potentially partial changes.
 	 */
 	static bool Apply(const FPlan& InPlan, FString& OutReport, FString& OutError);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Makes the next collapse fail after its last write, so that a test can examine the rollback. Game thread only. */
+	static bool bFailNextCollapseForTest;
+#endif
 
 	/** Renders a plan for a Preview, which prints the same refusals an Edit would act on. */
 	static FString RenderPreview(const FPlan& InPlan);

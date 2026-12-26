@@ -10,6 +10,7 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "TurboMCPAssetDeleteFixture.h"
+#include "TurboMCPTestAssets.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -26,6 +27,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPSaveUndoWorkflowTest,
     "TurboMCP.Workflow.SaveUndo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     // Use the same live-ancestor/token validation as the Python supervisor tools.
     // An environment flag alone is not sufficient admission for disk recovery.
     const FString Repo = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".."));
@@ -180,7 +182,7 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
     const FString Partial = UTurboMCPEditToolset::EditTurboMCPSaveWithoutThumbnail(Asset + TEXT("|/Game/Tests/DefinitelyMissingSaveUndoAsset"));
     AddInfo(Partial);
     TestTrue(TEXT("Mixed batch reports successful item"),Partial.Contains(TEXT("saved 1 of 2")));
-    TestTrue(TEXT("Mixed batch reports failed item"),Partial.Contains(TEXT("1 failed")));
+    TestTrue(TEXT("Mixed batch reports the unknown name as refused"),Partial.Contains(TEXT(", 1 refused")) && !Partial.Contains(TEXT("1 failed")));
     TestEqual(TEXT("Mixed batch preserves unrelated memory"),Control->BlueprintDescription,FString(TEXT("control unsaved")));
     TestTrue(TEXT("Mixed batch preserves unrelated disk"),ControlHash == FMD5Hash::HashFile(*ControlFile));
     FAssetRegistryModule::AssetCreated(BP);
@@ -240,9 +242,6 @@ bool FTurboMCPSaveUndoWorkflowTest::RunTest(const FString& Parameters)
             Invalid.Contains(TEXT("engine save message:")) && Invalid.Contains(TEXT("private object")));
         TestFalse(TEXT("Failed validation writes no file"), FPaths::FileExists(HolderFile));
         Holder->HardReference = nullptr;
-        Holder->ClearFlags(RF_Public | RF_Standalone);
-        Holder->MarkAsGarbage();
-        PrivateObject->MarkAsGarbage();
     }
     return !HasAnyErrors();
 }

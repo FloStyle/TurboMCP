@@ -38,6 +38,28 @@ namespace
 		return Value >= 0xdc00 && Value <= 0xdfff;
 	}
 
+	/**
+	 * The start of a text, for a record. A graph dump or a batch request can be hundreds of kilobytes, and
+	 * memory holds 1000 records. The measured size, the token estimate and the hash read the full text.
+	 */
+	FString CapRecordText(const FString& Text)
+	{
+		constexpr int32 MaxChars = 4000;
+		if (Text.Len() <= MaxChars)
+		{
+			return Text;
+		}
+		int32 Retained = MaxChars;
+		if constexpr (sizeof(TCHAR) == 2)
+		{
+			if (IsHighSurrogate(Text[Retained - 1]) && IsLowSurrogate(Text[Retained]))
+			{
+				--Retained;
+			}
+		}
+		return Text.Left(Retained) + FString::Printf(TEXT("\n... [%d more characters]"), Text.Len() - Retained);
+	}
+
 	// Keep a prefix within the escaped UTF-8 byte budget. Count omitted bytes of the
 	// input value, without JSON escaping. Invalid units are replaced with U+FFFD.
 	int64 AppendJsonValue(FString& Out, const FString& In, int32 ByteBudget)
@@ -616,7 +638,7 @@ FTurboMCPCallLog::FScopedCall::FScopedCall(
 	Entry.Source = TEXT("plugin");
 	Entry.Toolset = Toolset;
 	Entry.Tool = Tool;
-	Entry.Arguments = Arguments;
+	Entry.Arguments = CapRecordText(Arguments);
 	FTurboMCPCallLog::Get().Write(Entry);
 }
 
@@ -634,27 +656,8 @@ void FTurboMCPCallLog::FScopedCall::Finish(const FString& InResult, bool bInErro
 	Entry.Source = TEXT("plugin");
 	Entry.Toolset = Toolset;
 	Entry.Tool = Tool;
-	Entry.Arguments = Arguments;
-	// The result is CAPPED in the log: a graph dump can be hundreds of kilobytes, and a log that
-	// grows without bound is one nobody keeps switched on. The size and the estimate are always
-	// the FULL figures, so the cap never hides how big the answer really was.
-	if (InResult.Len() > 4000)
-	{
-		int32 Retained = 4000;
-		if constexpr (sizeof(TCHAR) == 2)
-		{
-			if (IsHighSurrogate(InResult[Retained - 1]) && IsLowSurrogate(InResult[Retained]))
-			{
-				--Retained;
-			}
-		}
-		Entry.Result = InResult.Left(Retained)
-			+ FString::Printf(TEXT("\n... [%d more characters]"), InResult.Len() - Retained);
-	}
-	else
-	{
-		Entry.Result = InResult;
-	}
+	Entry.Arguments = CapRecordText(Arguments);
+	Entry.Result = CapRecordText(InResult);
 	Entry.DurationMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 	Entry.ResultChars = InResult.Len();
 	Entry.TokenEstimate = TurboMCPTokenEstimate(InResult);

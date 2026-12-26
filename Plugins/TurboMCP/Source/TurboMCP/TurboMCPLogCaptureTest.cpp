@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLogCapture.h"
+#include "TurboMCPTestAssets.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Async/Async.h"
@@ -43,6 +44,8 @@ namespace
 		{
 			TArray<FString> Categories = FAutomationTestBase::GetSuppressedLogCategories();
 			Categories.AddUnique(TEXT("LogTurboMCPLogCaptureFixture"));
+			// The compiler message fixture must use the category of the Blueprint compiler.
+			Categories.AddUnique(TEXT("LogBlueprint"));
 			return Categories;
 		}
 	};
@@ -119,6 +122,26 @@ bool FTurboMCPLogCaptureTest::RunTest(const FString&)
 	TestEqual(TEXT("the ensure total covers every ensure"), Capture.EnsureCount(), 3);
 
 	AddInfo(Capture.SummariseErrorsSince(0, 10));
+
+	// The log copy of a compiler message is removed once for each message, also when the capture cut the line.
+	const int32 CompilerWarningMark = Capture.Mark();
+	const int32 CompilerErrorMark = Capture.ErrorMark();
+	const FString LongText = TEXT("log-capture-long ") + FString::ChrN(400, TEXT('x'));
+	for (const TCHAR* Text : { TEXT("log-capture-same"), TEXT("log-capture-same"), *LongText })
+	{
+		UE_LOG(LogBlueprint, Warning, TEXT("[AssetLog] /Game/BP_Fixture: [Compiler] %s"), Text);
+	}
+	UE_LOG(LogBlueprint, Error, TEXT("[AssetLog] /Game/BP_Fixture: [Compiler] log-capture-same"));
+	const auto Message = [](EMessageSeverity::Type Severity, const FString& Text)
+	{
+		return FTokenizedMessage::Create(Severity, FText::FromString(Text));
+	};
+	Capture.RemoveCompilerMessages(CompilerWarningMark, CompilerErrorMark, {Message(EMessageSeverity::Warning, TEXT("log-capture-same")),
+		Message(EMessageSeverity::Warning, LongText), Message(EMessageSeverity::Info, TEXT("log-capture-same"))});
+	TestEqual(TEXT("a second equal line of another compile stays"), Capture.WarningCountSince(CompilerWarningMark), 1);
+	TestEqual(TEXT("an error line does not match a warning"), Capture.ErrorCountSince(CompilerErrorMark), 1);
+	Capture.RemoveCompilerMessages(CompilerWarningMark, CompilerErrorMark, {Message(EMessageSeverity::Error, TEXT("log-capture-same"))});
+	TestEqual(TEXT("the error message removes its line"), Capture.ErrorCountSince(CompilerErrorMark), 0);
 	return true;
 }
 
@@ -128,6 +151,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FTurboMCPCompileLogCaptureTest, FTurboMC
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
 {
+	const FTurboMCPTestAssets TestAssets;
 	if (!TestNotNull(TEXT("the editor engine exists"), GEditor))
 	{
 		return false;
@@ -161,11 +185,6 @@ bool FTurboMCPCompileLogCaptureTest::RunTest(const FString&)
 	ON_SCOPE_EXIT
 	{
 		GEditor->OnBlueprintPreCompile().Remove(Hook);
-		FAssetRegistryModule::AssetDeleted(Blueprint);
-		Blueprint->ClearFlags(RF_Public | RF_Standalone);
-		Blueprint->MarkAsGarbage();
-		Package->SetDirtyFlag(false); // Disposable, unsaved fixture only.
-		Package->MarkAsGarbage();
 	};
 
 	bLogFromHook = true;

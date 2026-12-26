@@ -24,14 +24,16 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "TurboMCPNodeId.h"
+#include "TurboMCPTestAssets.h"
 
 // Disposable designer setup is a prerequisite, not widget-authoring tool evidence.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPWidgetVariableWorkflowTest,
     "TurboMCP.Workflow.WidgetVariable", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPWidgetVariableWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     const FString Suffix=FGuid::NewGuid().ToString(EGuidFormats::Digits);
     UPackage* Package=CreatePackage(*(TEXT("/Game/Tests/WidgetVariable_")+Suffix));
     FString Transcript;
@@ -42,7 +44,7 @@ bool FTurboMCPWidgetVariableWorkflowTest::RunTest(const FString& Parameters)
         Package->SetDirtyFlag(false);
     };
     auto Record=[&](const TCHAR* Name,const FString& Value){Transcript+=FString::Printf(TEXT("\n=== %s ===\n%s\n"),Name,*Value);return Value;};
-    UWidgetBlueprint* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Variable"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetVariableReview"),false);
+    UWidgetBlueprint* BP=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Variable"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("WidgetVariableReview"),false);
     if(!BP)return false;
     UTextBlock* Label=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("PurchaseLabel"));
     UTextBlock* Other=BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("OtherLabel"));

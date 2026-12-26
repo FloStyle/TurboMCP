@@ -29,20 +29,51 @@ private:
     void* Data;
 };
 
-/** Parse only scalar/value-struct text. Object references use ResolveReference instead.
+/** Property text. ImportValue with the same PortFlags reads it over another value and gives a value that SameValue accepts.
+ * Not exact: a number has the precision of the engine text, and an unbound delegate, a transient and a deprecated member have no text.
+ * An array element or a map value can omit a member that is equal to its struct default. Other structs name each member, also a zero.
+ * In a struct, a set optional with an empty container has a text that ImportValue refuses.
+ */
+FString ExportValue(const FProperty* Property, const void* Value, UObject* Owner, int32 PortFlags = 0);
+FString ExportValue(const UScriptStruct* Struct, const void* Value, UObject* Owner, int32 PortFlags = 0);
+
+/** ImportValue for a scalar or a value struct only. Object references use ResolveReference instead.
  * Refusal may alter temporary storage, but never touches live property memory.
  */
-bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error);
+bool ParseValue(const FProperty* Property, const FString& Text, void* Temporary, FString& Error, TArray<FString>* Notes = nullptr);
 
 /** Import property text of any value shape, containers included, into temporary storage.
- * Refuses before the import when a struct value names a field that its struct does not have.
- * The engine skips such a field without a message, so the import alone cannot detect it.
- * A struct with a native text importer is not checked for unknown fields.
- * Refuses after the import on any importer message, trailing text, a non-finite number,
- * or a container whose element count differs from the text (an empty element or a duplicate key).
- * Error names the unknown fields and the valid fields. Never touches live property memory.
+ * A struct field that the text does not name keeps the value that Temporary has.
+ * The engine importer reports no message for a bad struct member or an unresolved reference. So the
+ * function checks each leaf value separately, before the import and against the imported value.
+ * Refuses an unknown field, a value that does not parse, trailing text and a non-finite number.
+ * Also refuses an unknown enum value, an empty element, a duplicate key and an unresolved object or
+ * class path. The text None, () or an empty text clears a reference.
+ * A soft path to a missing asset is legal. Notes then receives one line that names the asset.
+ * The engine makes a random key for a text with the package ID of another package, or without a key. Notes
+ * then receives one line, and a text that Temporary already has keeps its key. Two imports give two keys, so
+ * import one time and write this value.
+ * Error names each refused part. Refusal may alter Temporary, but never touches live property memory.
+ * PortFlags needs PPF_Delimited when the text comes from a field list: a string then needs quotes.
  */
-bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error);
+bool ImportValue(const FProperty* Property, const FString& Text, void* Temporary, UObject* Owner, FString& Error,
+    int32 PortFlags = 0, TArray<FString>* Notes = nullptr);
+
+/** Empty when the engine importer can read Text without an engine name that is too long, otherwise the reason.
+ * Call it before each engine function that imports client text into Property. A short text is always safe.
+ * A string has no limit. Any other long value must pass ImportValue, because only the import of each part alone shows
+ * what becomes a name. So a long value with another error is refused too, and a named object can load.
+ */
+FString LongTextIssue(const FProperty* Property, const FString& Text, UObject* Owner);
+
+/** True when a write of B over A changes nothing, or changes only what the undo cannot revert.
+ * FProperty::Identical ignores the letter case of FString and FName. Another letter case of a string is a change.
+ * Another letter case of a name is not a change, because the undo record of the editor cannot hold it.
+ */
+bool SameValue(const FProperty* Property, const void* A, const void* B);
+
+/** One sentence for the answer when SameValue ignores another letter case. Empty in each other case. */
+FString LetterCaseNote(const FProperty* Property, const void* A, const void* B);
 
 /** Resolve an exact object path without loading or constructing anything. Keys are external
  * references; values marked instanced must already belong to Owner. The retained reference

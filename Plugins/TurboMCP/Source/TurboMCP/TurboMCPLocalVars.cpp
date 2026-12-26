@@ -6,7 +6,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "TurboMCPLocalVars.h"
+#include "TurboMCPGraphLinks.h"
+#include "TurboMCPSourceSnapshot.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPResult.h"
 
 #include "Containers/Set.h"
 #include "Dom/JsonObject.h"
@@ -43,6 +46,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPChildNames.h"
 #include "TurboMCPNodeId.h"
 
 namespace
@@ -248,8 +252,15 @@ namespace
         // By-value parameters can still be assigned inside a function or passed to
         // a reference input. Reject both: an entry-time capture would observe an older value.
         for (UEdGraphNode* Node : Graph->Nodes)
+        {
             if (const UK2Node_VariableSet* Set = Cast<UK2Node_VariableSet>(Node))
                 if (Parameters.Contains(Set->GetVarName())) return false;
+            // A getter of a parameter reads the same storage, so a reference input on the getter also changes it.
+            if (const UK2Node_VariableGet* Getter = Cast<UK2Node_VariableGet>(Node))
+                if (Getter->VariableReference.IsLocalScope() && Parameters.Contains(Getter->GetVarName()))
+                    for (UEdGraphPin* Pin : Getter->Pins)
+                        if (Pin && Pin->Direction == EGPD_Output && IsDataPin(Pin)) Pending.Add(Pin);
+        }
         TSet<UEdGraphPin*> Visited;
         while (!Pending.IsEmpty())
         {
@@ -484,33 +495,28 @@ bool FTurboMCPLocalVars::Plan(const FString& InAsset, const FString& InGraphName
 	}
 
 	UEdGraph* Graph = nullptr;
-	if (OutPlan.GraphName.IsEmpty())
+	for (UEdGraph* Candidate : FunctionGraphs)
 	{
-		// A default rather than a refusal, named in the answer so a caller who omitted the name
-		// knows which function was examined.
-		Graph = FunctionGraphs[0];
-	}
-	else
-	{
-		for (UEdGraph* Candidate : FunctionGraphs)
+		if (NameMatches(Candidate->GetFName(), OutPlan.GraphName))
 		{
-			if (NameMatches(Candidate->GetFName(), OutPlan.GraphName))
-			{
-				Graph = Candidate;
-				break;
-			}
+			Graph = Candidate;
+			break;
 		}
-		if (Graph == nullptr)
-		{
-			TArray<FString> Names;
-			for (UEdGraph* Candidate : FunctionGraphs) { Names.Add(Candidate->GetName()); }
-			Names.Sort();
-			OutError = FString::Printf(
+	}
+	if (Graph == nullptr)
+	{
+		TArray<FString> Names;
+		for (UEdGraph* Candidate : FunctionGraphs) { Names.Add(Candidate->GetName()); }
+		Names.Sort();
+		// An empty name is refused, because a silent choice of a graph can edit the wrong function.
+		OutError = OutPlan.GraphName.IsEmpty()
+			? FString::Printf(TEXT("graph_name_required: GraphName is empty. The functions of %s are: %s."),
+				*Resolved.ObjectPath, *FString::Join(Names, TEXT(", ")))
+			: FString::Printf(
 				TEXT("'%s' is not a function graph of this Blueprint. Its functions are: %s. ")
 				TEXT("An event graph has no local variables."),
 				*OutPlan.GraphName, *FString::Join(Names, TEXT(", ")));
-			return false;
-		}
+		return false;
 	}
 
 	OutPlan.GraphName = Graph->GetName();
@@ -701,6 +707,11 @@ bool FTurboMCPLocalVars::Plan(const FString& InAsset, const FString& InGraphName
         }
         UsedNames.Add(Name);
     }
+    if (const auto Changed = FTurboMCPChildNames::FindChanged(*Blueprint, UsedNames, FTurboMCPChildNames::ECause::Local); !Changed.IsEmpty())
+    {
+        OutError = FString::Printf(TEXT("The child Blueprint %s has a variable with the local name %s. Unreal would rename the variable of the child at its next compile. Choose another local name."), *Changed[0].Value->GetPathName(), *Changed[0].Key.ToString());
+        return false;
+    }
     return true;
 }
 
@@ -835,56 +846,56 @@ namespace
     // The failure injection is private to this translation unit and used only by the native regression.
     FString ApplyLocalPlan(const FTurboMCPLocalVars::FPlan& Requested, bool bFailAfterRewire = false)
     {
-        auto Refuse = [](const FString& Why)
+        auto Refuse = [](ETurboMCPRefusal Code, const FString& Why)
         {
-            return TEXT("unchanged: ") + Why + TEXT("; no graph changes were made; compile=not_run; save=not_requested");
+            return TurboMCPRefuse(Code, TEXT("unchanged: ") + Why + TEXT("; no graph changes were made; compile=not_run; save=not_requested"));
         };
         if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
             || TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress() || IsEngineExitRequested())
-            return Refuse(TEXT("local promotion requires an idle editor outside PIE, shutdown and active transactions"));
+            return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("local promotion requires an idle editor outside PIE, shutdown and active transactions"));
         FTurboMCPLocalVars::FPlan Plan;
         FString Error;
-        if (!FTurboMCPLocalVars::Plan(Requested.Asset, Requested.GraphName, Plan, Error, Requested.Names)) return Refuse(Error);
+        if (!FTurboMCPLocalVars::Plan(Requested.Asset, Requested.GraphName, Plan, Error, Requested.Names)) return Refuse(TurboMCPRefusal::FromRefusalText(Error), Error);
         if (!Plan.bExplicitSelection) for (const auto& Candidate:Plan.Candidates) if (Candidate.bEntryArrayCount)
-            return Refuse(TEXT("array counts require explicit output selection in Names; automatic entry-arithmetic behavior is unchanged"));
-        if (Plan.Candidates.IsEmpty()) return Refuse(TEXT("no value was promoted; the preview has no repeatedly consumed output values"));
+            return Refuse(ETurboMCPRefusal::InvalidArgument, TEXT("array counts require explicit output selection in Names; automatic entry-arithmetic behavior is unchanged"));
+        if (Plan.Candidates.IsEmpty()) return TEXT("unchanged: no value was promoted; the preview has no repeatedly consumed output values; no graph changes were made; compile=not_run; save=not_requested");
         UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *Plan.Asset);
         if (!Blueprint || Blueprint->bBeingCompiled || Blueprint->Status != BS_UpToDate)
-            return Refuse(TEXT("compile the Blueprint successfully without warnings before requesting promotion"));
+            return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("compile the Blueprint successfully without warnings before requesting promotion"));
         UEdGraph* Graph = nullptr;
         for (UEdGraph* Found : Blueprint->FunctionGraphs)
             if (Found && Found->GetName() == Plan.GraphName)
             {
-                if (Graph) return Refuse(TEXT("the function graph name is ambiguous"));
+                if (Graph) return Refuse(ETurboMCPRefusal::AmbiguousId, TEXT("the function graph name is ambiguous"));
                 Graph = Found;
             }
-        if (!Graph || !Graph->GetSchema()) return Refuse(TEXT("the function graph is unavailable"));
+        if (!Graph || !Graph->GetSchema()) return Refuse(ETurboMCPRefusal::NotFound, TEXT("the function graph is unavailable"));
         TArray<UK2Node_FunctionEntry*> Entries;
         Graph->GetNodesOfClass(Entries);
-        if (Entries.Num() != 1) return Refuse(TEXT("the function must have exactly one entry"));
+        if (Entries.Num() != 1) return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("the function must have exactly one entry"));
         UK2Node_FunctionEntry* Entry = Entries[0];
         UEdGraphPin* EntryExec = ExactPin(Entry, UEdGraphSchema_K2::PN_Then, EGPD_Output);
         if (!EntryExec || EntryExec->LinkedTo.Num() != 1 || !EntryExec->LinkedTo[0])
-            return Refuse(TEXT("the function entry must have exactly one connected execution successor"));
+            return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("the function entry must have exactly one connected execution successor"));
         TArray<FLocalCapture> Captures;
         for (const FTurboMCPLocalVars::FCandidate& Candidate : Plan.Candidates)
         {
             if (!Candidate.bSelected) continue;
-            if (!Candidate.bSafe) return Refuse(Candidate.Key + TEXT(": ") + Candidate.UnsafeReason);
+            if (!Candidate.bSafe) return Refuse(ETurboMCPRefusal::UnsupportedKind, Candidate.Key + TEXT(": ") + Candidate.UnsafeReason);
             UEdGraphNode* Source = ExactNode(Graph, Candidate.NodeGuid);
             UEdGraphPin* Output = ExactPin(Source, Candidate.OutputPinName, EGPD_Output);
             if (!Output || Output->PinType.IsContainer() || Output->PinType.bIsReference
                 || (Output->PinType.PinCategory != UEdGraphSchema_K2::PC_Int
                     && Output->PinType.PinCategory != UEdGraphSchema_K2::PC_Int64
                     && Output->PinType.PinCategory != UEdGraphSchema_K2::PC_Real))
-                return Refuse(TEXT("the output must be one unambiguous scalar arithmetic value"));
+                return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("the output must be one unambiguous scalar arithmetic value"));
             FLocalCapture Capture;
             Capture.Source = Candidate.NodeGuid;
             Capture.Output = Candidate.OutputPinName;
             Capture.Depth = Candidate.bBodyScoped ? 0 : CalculationDepth(Source);
             Capture.Anchor = Candidate.AnchorGuid; Capture.AnchorPin = Candidate.AnchorPinName;
             UEdGraphPin* Anchor = ExactPin(ExactNode(Graph, Capture.Anchor), Capture.AnchorPin, EGPD_Output);
-            if (!Anchor || Anchor->LinkedTo.Num() != 1 || !Anchor->LinkedTo[0]) return Refuse(TEXT("assignment anchor requires exactly one connected execution successor"));
+            if (!Anchor || Anchor->LinkedTo.Num() != 1 || !Anchor->LinkedTo[0]) return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("assignment anchor requires exactly one connected execution successor"));
             Capture.Successor = Anchor->LinkedTo[0]->GetOwningNode()->NodeGuid;
             Capture.SuccessorPin = Anchor->LinkedTo[0]->PinName;
             Capture.Variable.VarName = FBlueprintEditorUtils::FindUniqueKismetName(Blueprint, Candidate.ProposedName);
@@ -900,30 +911,26 @@ namespace
                 if (!Consumer || Consumer->Direction != EGPD_Input || Consumer->GetOwningNode()->GetGraph() != Graph
                     || ExactPin(ExactNode(Graph, Consumer->GetOwningNode()->NodeGuid), Consumer->PinName, EGPD_Input) != Consumer
                     || Consumer->LinkedTo.Num() != 1 || Consumer->LinkedTo[0] != Output)
-                    return Refuse(TEXT("an output has a broken, duplicate, ambiguous or cross-graph consumer link"));
+                    return Refuse(ETurboMCPRefusal::UnsupportedKind, TEXT("an output has a broken, duplicate, ambiguous or cross-graph consumer link"));
                 Capture.Consumers.Emplace(Consumer->GetOwningNode()->NodeGuid, Consumer->PinName);
             }
             Captures.Add(MoveTemp(Capture));
         }
-        if (Captures.IsEmpty()) return Refuse(TEXT("no outputs selected; select exact output IDs using Names"));
+        if (Captures.IsEmpty()) return Refuse(ETurboMCPRefusal::InvalidArgument, TEXT("no outputs selected; select exact output IDs using Names"));
         Captures.Sort([](const FLocalCapture& A, const FLocalCapture& B) { return A.Depth < B.Depth; });
         UTransBuffer* Buffer = Cast<UTransBuffer>(GEditor->Trans);
-        if (!Buffer) return Refuse(TEXT("editor undo is unavailable"));
+        if (!Buffer) return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("editor undo is unavailable"));
+        FTurboMCPSourceSnapshot Snapshot(Blueprint, Graph);
         TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "LocalPromotion", "TurboMCP promote calculated values"), nullptr);
         // Inside a host undo capture the capture transaction is the outer one, so this one is a level deeper.
         const FGuid OwnedId = Transaction->IsOutstanding() && Buffer->ActiveCount == TurboMCPTransactionGuard::OwnedTransactionDepth() && !Buffer->UndoBuffer.IsEmpty()
             ? Buffer->UndoBuffer.Last()->GetId() : FGuid();
-        if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(TEXT("could not acquire an owned undo record")); }
+        if (!OwnedId.IsValid()) { Transaction.Reset(); return Refuse(ETurboMCPRefusal::UnsafeScope, TEXT("could not acquire an owned undo record")); }
         auto Fail = [&](const FString& Why)
         {
             Transaction.Reset();
-            const int32 Index = Buffer->GetQueueLength() - Buffer->GetUndoCount() - 1;
-            const FTransaction* Record = Index >= 0 ? Buffer->GetTransaction(Index) : nullptr;
-            const bool bUndone = Record && Record->GetId() == OwnedId && GEditor->UndoTransaction(false);
-            if (!bUndone) TurboMCPTransactionGuard::NoteHostUndo();
-            return TEXT("error: local promotion failed: ") + Why
-                + (bUndone ? TEXT("; owned undo applied; restoration is unverified") : TEXT("; owned undo could not be applied"))
-                + TEXT("; changes may remain; inspect the Blueprint before retrying; compilation may have run; save=not_requested");
+            return Snapshot.FailureAnswer(ETurboMCPRefusal::EngineError, TEXT("local promotion failed: ") + Why,
+                FTurboMCPRollback::UndoEndedTransaction(OwnedId));
         };
         Blueprint->Modify(); Graph->Modify();
         for (UEdGraphNode* Node : Graph->Nodes) if (Node) Node->Modify();
@@ -937,15 +944,21 @@ namespace
             FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
         }
         if (Blueprint->Status == BS_Error) return Fail(TEXT("registering the local variables failed compilation"));
-        TMap<FString, UEdGraphPin*> Tails;
+        // One call makes all links, because a macro or Enum to String consumer rebuilds its pins when it loses a link.
+        // A tail is the last execution output behind its anchor.
+        using FAnchorKey = TPair<FGuid, FName>;
+        TMap<FAnchorKey, TurboMCPGraphLinks::FPinRef> AnchorTails;
+        TArray<TurboMCPGraphLinks::FLink> OldLinks;
+        TArray<TurboMCPGraphLinks::FLink> NewLinks;
         for (const FLocalCapture& Capture : Captures)
         {
-            const FString Key = Capture.Anchor.ToString() + Capture.AnchorPin.ToString();
-            if (Tails.Contains(Key)) continue;
+            const FAnchorKey Key(Capture.Anchor, Capture.AnchorPin);
+            if (AnchorTails.Contains(Key)) continue;
             UEdGraphPin* Anchor = ExactPin(ExactNode(Graph, Capture.Anchor), Capture.AnchorPin, EGPD_Output);
             UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
             if (!Anchor || !Successor || !Anchor->LinkedTo.Contains(Successor)) return Fail(TEXT("assignment anchor changed during local registration"));
-            Anchor->BreakLinkTo(Successor); Tails.Add(Key, Anchor);
+            OldLinks.Emplace(Anchor, Successor);
+            AnchorTails.Emplace(Key, Anchor);
         }
         for (FLocalCapture& Capture : Captures)
         {
@@ -976,29 +989,38 @@ namespace
             {
                 UEdGraphPin* Consumer = ExactPin(ExactNode(Graph, Reader.Key), Reader.Value, EGPD_Input);
                 if (!Consumer || !Consumer->LinkedTo.Contains(Output)) return Fail(TEXT("a planned consumer link changed"));
-                Output->BreakLinkTo(Consumer);
-                if (!Graph->GetSchema()->TryCreateConnection(ValueOut, Consumer)) return Fail(TEXT("the schema refused a local getter connection"));
+                OldLinks.Emplace(Output, Consumer);
+                NewLinks.Emplace(ValueOut, Consumer);
             }
-            if (!Graph->GetSchema()->TryCreateConnection(Output, ValueIn)
-                || !Graph->GetSchema()->TryCreateConnection(Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()], ExecIn)) return Fail(TEXT("the schema refused a local assignment connection"));
-            Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()] = ExecOut;
+            NewLinks.Emplace(Output, ValueIn);
+            TurboMCPGraphLinks::FPinRef& Tail = AnchorTails.FindChecked(FAnchorKey(Capture.Anchor, Capture.AnchorPin));
+            TurboMCPGraphLinks::FLink& Assignment = NewLinks.AddDefaulted_GetRef();
+            Assignment.A = Tail;
+            Assignment.B = TurboMCPGraphLinks::FPinRef(ExecIn);
+            Tail = TurboMCPGraphLinks::FPinRef(ExecOut);
         }
         for (const FLocalCapture& Capture : Captures)
         {
-            UEdGraphPin* Tail = Tails[Capture.Anchor.ToString() + Capture.AnchorPin.ToString()];
-            UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
-            if (!Tail->LinkedTo.Contains(Successor) && !Graph->GetSchema()->TryCreateConnection(Tail, Successor)) return Fail(TEXT("the schema refused the original execution continuation"));
+            // Captures with one anchor share one continuation, so the first capture takes the tail.
+            TurboMCPGraphLinks::FLink Continuation;
+            if (!AnchorTails.RemoveAndCopyValue(FAnchorKey(Capture.Anchor, Capture.AnchorPin), Continuation.A)) continue;
+            Continuation.B = TurboMCPGraphLinks::FPinRef(ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input));
+            NewLinks.Add(Continuation);
         }
+        FString LinkError;
+        if (!TurboMCPGraphLinks::Relink(*Graph->GetSchema(), OldLinks, NewLinks, LinkError))
+            return Fail(TEXT("the local variable links could not be made: ") + LinkError);
         if (bFailAfterRewire) return Fail(TEXT("injected post-rewire regression failure"));
         FCompilerResultsLog CompileLog;
         {
             TGuardValue<ITransaction*> SuppressCompilerUndo(GUndo,nullptr);
+            Snapshot.bCompileRan = true;
             FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::None, &CompileLog);
         }
         if (CompileLog.NumErrors || CompileLog.NumWarnings || Blueprint->Status != BS_UpToDate)
             return Fail(TEXT("the promoted function did not compile without diagnostics"));
         // Compilation may reconstruct nodes. Read back by full identities, never old pins.
-        Tails.Reset();
+        TMap<FString, UEdGraphPin*> Tails;
         for (const FLocalCapture& Capture : Captures)
         {
             const FString Key = Capture.Anchor.ToString() + Capture.AnchorPin.ToString();
@@ -1015,7 +1037,7 @@ namespace
             for (const TPair<FGuid, FName>& Reader : Capture.Consumers)
             {
                 UEdGraphPin* Consumer = ExactPin(ExactNode(Graph, Reader.Key), Reader.Value, EGPD_Input);
-                if (!Consumer || !Consumer->LinkedTo.Contains(ValueOut) || !ValueOut->LinkedTo.Contains(Consumer))
+                if (!Consumer || Consumer->LinkedTo.Num() != 1 || Consumer->LinkedTo[0] != ValueOut || !ValueOut->LinkedTo.Contains(Consumer))
                     return Fail(TEXT("post-compile consumer verification failed"));
             }
             Tails.Add(Key, ExactPin(Setter, UEdGraphSchema_K2::PN_Then, EGPD_Output));
@@ -1026,6 +1048,8 @@ namespace
             UEdGraphPin* Successor = ExactPin(ExactNode(Graph, Capture.Successor), Capture.SuccessorPin, EGPD_Input);
             if (!Tail || !Successor || !Tail->LinkedTo.Contains(Successor) || !Successor->LinkedTo.Contains(Tail)) return Fail(TEXT("post-compile execution continuation verification failed"));
         }
+        FString TestCause;
+        if (FTurboMCPSourceSnapshot::TakeTestFailure(TestCause)) return Fail(TestCause);
         Blueprint->MarkPackageDirty();
         Transaction.Reset();
         return FString::Printf(TEXT("changed: assigned %d selected value(s) at validated entry/body anchors and replaced their consumers with local getters; original calculations and existing node positions were preserved; compile=passed; save=not_requested"), Captures.Num());
@@ -1038,6 +1062,7 @@ FString FTurboMCPLocalVars::Apply(const FPlan& InPlan)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "TurboMCPTestAssets.h"
 #include "Misc/AutomationTest.h"
 #include "Tools/TurboMCPToolsets.h"
 #include "Misc/ScopeExit.h"
@@ -1051,17 +1076,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLocalAncestryTest,
 
 bool FTurboMCPLocalAncestryTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/LocalAnalysis_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("LocalFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPLocalTest"));
     if (!TestNotNull(TEXT("Blueprint fixture created"), Blueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint, NAME_None, RF_Transient);
     Graph->Schema = UEdGraphSchema_K2::StaticClass();
     Blueprint->UbergraphPages.Add(Graph);
@@ -1145,7 +1164,6 @@ bool FTurboMCPLocalAncestryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Reused candidates reset"), Reused.Candidates.Num(), 0);
     TestEqual(TEXT("Reused node count reset"), Reused.NodeCountBefore, 0);
     TestFalse(TEXT("Reused support flag reset"), Reused.bSupportsLocals);
-    Graph->MarkAsGarbage();
     return !HasAnyErrors();
 }
 #include "BlueprintEditorLibrary.h"
@@ -1158,17 +1176,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPLocalPromotionTest,
 
 bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     UPackage* Package = CreatePackage(*(TEXT("/Game/Tests/LocalPromotion_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
     UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("LocalFixture"),
         BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), TEXT("TurboMCPLocalTest"));
     if (!TestNotNull(TEXT("Blueprint fixture created"), Blueprint)) return false;
-    ON_SCOPE_EXIT
-    {
-        Blueprint->ClearFlags(RF_Public | RF_Standalone);
-        Blueprint->MarkAsGarbage();
-        Package->SetDirtyFlag(false);
-        Package->MarkAsGarbage();
-    };
     UEdGraph* Graph = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, TEXT("ComputeTwice"));
     if (!TestNotNull(TEXT("Function created"), Graph)) return false;
     TArray<UK2Node_FunctionEntry*> Entries;
@@ -1260,6 +1272,21 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("By-value parameter passed by reference refused"), MutableRefusal.StartsWith(TEXT("unchanged:"))
         && MutableRefusal.Contains(TEXT("inputs can be assigned or passed by reference")));
     ArithmeticInput->PinType.bIsReference = false;
+    // A getter of the parameter gives a second path to the same storage.
+    UK2Node_VariableGet* Getter = NewObject<UK2Node_VariableGet>(Graph, NAME_None, RF_Transactional);
+    Getter->VariableReference.SetLocalMember(TEXT("Number"), Graph->GetName(), FGuid());
+    Getter->CreateNewGuid(); Graph->AddNode(Getter, false, false); Getter->AllocateDefaultPins();
+    UK2Node_CallFunction* Mutator = NewObject<UK2Node_CallFunction>(Graph, NAME_None, RF_Transactional);
+    Mutator->SetFromFunction(UKismetMathLibrary::StaticClass()->FindFunctionByName(TEXT("Add_IntInt")));
+    Mutator->CreateNewGuid(); Graph->AddNode(Mutator, false, false); Mutator->AllocateDefaultPins();
+    UEdGraphPin* GetterValue = Getter->FindPin(TEXT("Number"), EGPD_Output);
+    if (!TestNotNull(TEXT("Parameter getter has a value"), GetterValue)) return false;
+    GetterValue->MakeLinkTo(Mutator->FindPinChecked(TEXT("A")));
+    Mutator->FindPinChecked(TEXT("A"))->PinType.bIsReference = true;
+    const FString GetterRefusal = FTurboMCPLocalVars::Apply(Plan);
+    TestTrue(TEXT("A getter passed by reference is refused"), GetterRefusal.StartsWith(TEXT("unchanged:"))
+        && GetterRefusal.Contains(TEXT("inputs can be assigned or passed by reference")));
+    Mutator->DestroyNode(); Getter->DestroyNode();
     UEdGraphPin* Start = ExactPin(CurrentEntries[0], UEdGraphSchema_K2::PN_Then, EGPD_Output);
     if (!TestTrue(TEXT("Fixture has one execution successor"), Start && Start->LinkedTo.Num() == 1)) return false;
     UEdGraphPin* Continuation = Start->LinkedTo[0];
@@ -1269,10 +1296,29 @@ bool FTurboMCPLocalPromotionTest::RunTest(const FString& Parameters)
         && ExecutionRefusal.Contains(TEXT("exactly one connected execution successor")));
     TestEqual(TEXT("Entry refusal creates no locals"), CurrentEntries[0]->LocalVariables.Num(), 0);
     Start->MakeLinkTo(Continuation);
-    const FString Failure = ApplyLocalPlan(Plan, true);
-    AddInfo(Failure);
-    TestTrue(TEXT("Post-rewire failure reports unverified restoration"), Failure.Contains(TEXT("owned undo applied; restoration is unverified")));
-    TestFalse(TEXT("Owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
+    // One failure before the full compile and one after it. The undo must give the exact source state back each time.
+    ON_SCOPE_EXIT { FTurboMCPSourceSnapshot::bFailNextEditForTest = false; };
+    for (const bool bAfterCompile : { false, true })
+    {
+        const FString Label = bAfterCompile ? TEXT("Failure after the compile: ") : TEXT("Failure before the compile: ");
+        // The promotion refuses a Blueprint that is not compiled, and the undo of the first failure leaves it so.
+        if (!Compile()) return false;
+        const bool bDirty = bAfterCompile;
+        Blueprint->GetOutermost()->SetDirtyFlag(bDirty);
+        const FTurboMCPSourceSnapshot BeforeFailure(Blueprint);
+        FTurboMCPSourceSnapshot::bFailNextEditForTest = bAfterCompile;
+        const FString Failure = ApplyLocalPlan(Plan, !bAfterCompile);
+        AddInfo(Failure);
+        TestFalse(Label + TEXT("the edit reached the forced failure"), FTurboMCPSourceSnapshot::bFailNextEditForTest);
+        TestTrue(Label + TEXT("the answer proves the restoration"), Failure.StartsWith(TEXT("unchanged\nerror: local promotion failed: "))
+            && Failure.Contains(TEXT("\nunchanged: rollback=complete; ")) && Failure.Contains(TEXT("\"rollback\": \"complete\"")));
+        TestTrue(Label + TEXT("the answer states the compile"), Failure.Contains(bAfterCompile ? TEXT("compile=run_before_the_undo") : TEXT("compile=not_run")));
+        FString Difference;
+        const bool bEqual = BeforeFailure.Matches(Difference);
+        TestTrue(Label + TEXT("the full Blueprint is equal. ") + Difference, bEqual);
+        TestEqual(Label + TEXT("the dirty flag is equal"), Blueprint->GetOutermost()->IsDirty(), bDirty);
+        TestFalse(Label + TEXT("the owned transaction ended"), TurboMCPTransactionGuard::IsForeignTransactionActive());
+    }
     TestEqual(TEXT("Failure restores node count"), Graph->Nodes.Num(), OriginalCount);
     TArray<UK2Node_FunctionEntry*> RestoredEntries;
     Graph->GetNodesOfClass(RestoredEntries);

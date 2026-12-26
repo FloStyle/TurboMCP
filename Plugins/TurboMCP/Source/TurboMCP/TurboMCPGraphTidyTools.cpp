@@ -64,6 +64,7 @@ FString UTurboMCPEditToolset::EditTurboMCPGraphTidy(const FString& Asset,
 #include "EdGraph/EdGraphNode.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
 FString UTurboMCPEditToolset::EditTurboMCPGraphPositions(const FString& Asset, const FString& GraphName, const FString& Positions)
@@ -136,11 +137,25 @@ namespace
 		if (!Transaction || !TurboMCPTransactionGuard::IsTurboMCPTransaction(*Transaction))
 			return TEXT("error: latest undo entry is not TurboMCP; no unrelated edit was undone");
 		TArray<UObject*> Objects; Transaction->GetTransactionObjects(Objects); bool Found=false;
+		// An edit can move an object from the asset to the transient package, for example a removed widget.
+		// The undo moves it back, so such an object belongs to the asset.
+		TSet<FName> MovedOut;
+		if (Objects.ContainsByPredicate([](const UObject* Object) { return Object && Object->GetOutermost() == GetTransientPackage(); }))
+			for (const TPair<FName, TSharedPtr<FTransactionObjectEvent>>& Change : Transaction->GenerateDiff().DiffMap)
+				if (Change.Value && Change.Value->GetOriginalObjectPackageName() == BP->GetOutermost()->GetFName()) MovedOut.Add(Change.Key);
+		// A subobject moves with its owner, and the diff lists the owner only when the subobject has no other change.
+		auto IsMovedOut = [&MovedOut](const UObject* Object)
+		{
+			for (; Object && !Object->IsA<UPackage>(); Object = Object->GetOuter())
+				if (MovedOut.Contains(FName(*Object->GetPathName()))) return true;
+			return false;
+		};
 		for (UObject* Object : Objects)
 		{
 			if (!Object) continue;
 			UPackage* Owner = Object->GetOutermost();
 			if (Owner == BP->GetOutermost()) Found=true;
+			else if (Owner == GetTransientPackage() && IsMovedOut(Object)) continue;
 			// Transient objects can carry unrelated editor state too. Global undo
 			// replays the entire transaction; it cannot undo just this package.
 			else return TEXT("error: latest transaction touches another package or unrelated transient state; unchanged");
@@ -158,7 +173,7 @@ FString UTurboMCPEditToolset::EditTurboMCPAssetUndo(const FString& Asset,const F
 #include "PackageTools.h"
 #include "Misc/PackageName.h"
 #include "HAL/PlatformTime.h"
-#include "Misc/SecureHash.h"
+#include "TurboMCPHash.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -191,14 +206,17 @@ namespace
     + TEXT("|") + FString::FromInt(static_cast<int32>(Object->GetFlags()))
     + TEXT("|") + FMD5::HashBytes(Bytes.GetData(), Bytes.Num()) + TEXT("\n");
   }
-  FTCHARToUTF8 Utf8(*State);
-  MemoryHash = FMD5::HashBytes(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+  MemoryHash = TurboMCPHash::Md5(State);
   return true;
  }
  struct FRevertApproval { FString Token; FString MemoryHash; FString DiskHash; double Expires = 0; };
  TMap<FString, FRevertApproval> RevertApprovals;
  FString AssetRevert(const FString& Asset, const FString& Confirm, bool Edit)
  {
+  // The reload resets GEditor->Trans, which is the host buffer in a capture. The undo records of the editor
+  // would stay, and a later undo could write old data into the reloaded asset.
+  if (TurboMCPTransactionGuard::IsCallInHostCapture())
+   return TEXT("error: this call runs inside the undo capture of the host, and a reload would remove that capture; use the undo of the host; no reload was attempted");
   if (!IsInGameThread() || !GEditor || GEditor->IsPlaySessionInProgress() || TurboMCPTransactionGuard::IsForeignTransactionActive())
    return TEXT("error: recovery requires an idle editor outside PIE and active transactions; no reload was attempted");
   FTurboMCPAssetResolver::FResolved R;
@@ -347,7 +365,7 @@ namespace
   if(!DestinationBox.IsEmpty())
   {
    FString BoxError;
-   Destination=TurboMCPNodeId::SelectNode(Graph,DestinationBox,BoxError);
+   Destination=TurboMCPNodeId::SelectCommentBox(Graph,DestinationBox,BoxError);
    if(!Destination) return TEXT("error: destination box: ")+BoxError+TEXT(" Unchanged.");
    if(!Destination->IsA<UEdGraphNode_Comment>()) return TEXT("error: destination box ID names a node that is not a comment box; unchanged");
    if(!AllUnboxed) return TEXT("error: destination-box transfer requires unboxed nodes only; unchanged");

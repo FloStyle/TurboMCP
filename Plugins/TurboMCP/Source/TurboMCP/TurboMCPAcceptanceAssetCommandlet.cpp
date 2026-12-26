@@ -31,17 +31,15 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Components/TextBlock.h"
 #include "Misc/PackageName.h"
-#include "HAL/PlatformFileManager.h"
 #include "Misc/Paths.h"
-#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 // `FTurboMCPComment::TitleBarHeight` is used to decide nesting, and it is REFERENCED RATHER THAN
 // COPIED: the box rectangle starts that far below the node position because the title bar strip sits
 // above it, and a second copy of the constant would agree with this one until one of them changed.
 #include "TurboMCPComment.h"
+#include "TurboMCPFixturePackage.h"
 #include "TurboMCPModule.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "Logging.h"
@@ -53,29 +51,9 @@ namespace
 	const FString PackagePath = TEXT("/Game/Tests/TurboMCPAcceptance");
 	const FString GraphReaderChildPackagePath = TEXT("/Game/Tests/TurboMCPGraphReaderChild");
 
-	/**
-	 * NOTHING HERE FORCES THE MODULE TO LOAD, AND THAT IS A MEASURED CONCLUSION RATHER THAN AN
-	 * OMISSION.
-	 *
-	 * The engine's commandlet lookup infers a module name from the commandlet name
-	 * (`TurboMCPAcceptanceAsset`), calls `LoadModule` for it, finds nothing, and reports
-	 * "looked like a commandlet, but we could not find the class" — it does not know to load THIS
-	 * plugin, and the `.uplugin`'s `PostEngineInit` phase is later than the lookup.
-	 *
-	 * A STATIC INITIALISER THAT CALLS `LoadModule` CRASHES:
-	 *
-	 *     Fatal error! Unhandled Exception: EXCEPTION_ACCESS_VIOLATION
-	 *     FModuleManager::LoadModuleWithFailureReason() ModuleManager.cpp:1222
-	 *
-	 * A static initialiser inside a module that is being loaded runs DURING that load, so asking the
-	 * manager to load the same module again re-enters it before it is on the list. The manager does
-	 * not detect the in-progress load here.
-	 *
-	 * So the commandlet is built and reachable by `-run=` once the module is loaded by other means —
-	 * the same `-ExecCmds` route the engine's own hash-mapping commandlet uses — and the acceptance
-	 * asset is produced by a Python commandlet script instead, which is the route phase 2 already
-	 * proved works for `make-test-blueprint.py`.
-	 */
+	// No static initializer loads this module. It would run during the load of the same module and crash in
+	// `FModuleManager`. `Tools/make-acceptance-asset.ps1` runs `-run=TurboMCP.TurboMCPAcceptanceAssetCommandlet`,
+	// and the engine loads the module that is before the period.
 
 	/**
 	 * Puts a node in a graph at a position, with a fresh GUID and ITS PINS ALLOCATED.
@@ -1622,6 +1600,10 @@ UTurboMCPAcceptanceAssetCommandlet::UTurboMCPAcceptanceAssetCommandlet()
 
 int32 UTurboMCPAcceptanceAssetCommandlet::Main(const FString& Params)
 {
+	if (!TurboMCPFixturePackage::IsTestProject())
+	{
+		return 1;
+	}
 	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: building the acceptance asset"));
 
 	// THE OLD OBJECT IS RENAMED OUT OF ITS PACKAGE, AND THE PACKAGE IS MADE AFTERWARDS.
@@ -1753,146 +1735,21 @@ int32 UTurboMCPAcceptanceAssetCommandlet::Main(const FString& Params)
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	Package->MarkPackageDirty();
 
-	// THE ABSOLUTE PATH IS BUILT BY HAND, BECAUSE THE ENGINE'S CONVERSION GOES RELATIVE HERE.
-	//
-	// `FPackageName::LongPackageNameToFilename` ANSWERS
-	// `../../../../(repo)/TestProject/Content/Tests/TurboMCPAcceptance.uasset`,
-	// a path RELATIVE TO THE ENGINE DIRECTORY, and `UPackage::SavePackage` then reports
-	// "could not save". The package is in memory and every probe graph has built — the write is the
-	// only thing that fails, which is the shape of failure this project keeps having to look for.
-	//
-	// The package path is a compile-time constant and the engine remaps `/Game` to the PROJECT content
-	// directory, so the absolute path is that constant without its `/Game` prefix, under
-	// `FPaths::ProjectContentDir()`.
-	const FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-	const FString FileName = ContentDir
-		+ PackagePath.RightChop(FCString::Strlen(TEXT("/Game")))
-		+ FPackageName::GetAssetPackageExtension();
-
-	UE_LOG(LogTurboMCP, Display, TEXT("TurboMCP: saving to %s"), *FileName);
-
-	// *** THE SAVE GOES TO A TEMPORARY FILE, AND THE ORIGINAL IS REPLACED ONLY ONCE IT SUCCEEDED. ***
-	//
-	// MEASURED: building into a package that still held an object of the same name made
-	// `UPackage::SavePackage` answer "could not save" while every probe graph had built, and moving the old
-	// object to the transient package did NOT settle it. So the file must not be there when the save runs.
-	//
-	// WRITING STRAIGHT TO `FileName` MEANT DELETING IT FIRST, WHICH LEFT A WINDOW: a failed save returned 3
-	// with the original file already gone and nothing to restore it. The temporary file removes the window -
-	// the original is untouched until a complete new file exists, so a failure anywhere before the move
-	// leaves the asset exactly as it was.
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	const FString TempFileName = FileName + TEXT(".writing");
-	if (PlatformFile.FileExists(*TempFileName) && !PlatformFile.DeleteFile(*TempFileName))
+	FString FileName;
+	FString Why;
+	if (!TurboMCPFixturePackage::Save(*Package, Blueprint, FileName, Why))
 	{
-		UE_LOG(LogTurboMCP, Error, TEXT("a stale %s could not be removed"), *TempFileName);
+		UE_LOG(LogTurboMCP, Error, TEXT("%s"), *Why);
 		return 3;
 	}
-
-	// *** THE PACKAGE MUST BE MARKED FULLY LOADED, OR A RE-RUN IS REFUSED BEFORE A BYTE IS WRITTEN. ***
-	//
-	// `SavePackage2.cpp:239` returns `ESavePackageResult::Error` when `!Package->IsFullyLoaded()`, and
-	// `Package.cpp:359-363` answers false for a package that HAS A FILE ON DISK while its `bHasBeenFullyLoaded`
-	// is false - which is exactly the state `CreatePackage` produces at :1090 once the asset exists from an
-	// earlier run. So the FIRST run finds no file and succeeds, and EVERY RE-RUN IS REFUSED.
-	//
-	// `MarkAsFullyLoaded` is the engine's own API for this (`Package.h:685`), and it is accurate here: this
-	// commandlet built the whole package in memory, so the process holds everything the file must contain.
-	Package->MarkAsFullyLoaded();
-
-	// *** THE REASON A SAVE FAILS IS CAPTURED RATHER THAN SUPPRESSED. ***
-	//
-	// `SAVE_NoError` means "Don't generate errors on save" (`ObjectMacros.h:101`), and every message the engine
-	// would produce is gated on it (`SaveContext.h:833-836`, `IsGenerateSaveError`). With that flag set,
-	// `UPackage::SavePackage` answers `false` and the log holds nothing but this file's own sentence - which is
-	// how a save that could not state its cause came to be explained here by a collision theory.
-	//
-	// The flag is therefore DROPPED, and the engine's message is routed to a collector instead of `GError`, its
-	// default (`SavePackage.h:90`), because `GError` raises `appError` and takes the editor down - which is not
-	// how a commandlet reports a failed save.
-	FStringOutputDevice SaveErrors;
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-	SaveArgs.Error = &SaveErrors;
-	if (!UPackage::SavePackage(Package, Blueprint, *TempFileName, SaveArgs))
-	{
-		// The original is STILL THERE, so the failure costs nothing but the attempt.
-		UE_LOG(LogTurboMCP, Error,
-			TEXT("could not save %s, so the existing asset was left untouched"), *TempFileName);
-		if (!SaveErrors.IsEmpty())
-		{
-			// THE ENGINE'S OWN SENTENCE, WHICH THE FLAG ABOVE USED TO THROW AWAY.
-			UE_LOG(LogTurboMCP, Error, TEXT("the engine's reason: %s"), *SaveErrors);
-		}
-		return 3;
-	}
-
-	// THE ONLY DESTRUCTIVE STEP, AND IT RUNS ON A COMPLETE NEW FILE. A failure here leaves the temporary
-	// file behind and the original still in place, which the message says.
-	if (PlatformFile.FileExists(*FileName) && !PlatformFile.DeleteFile(*FileName))
-	{
-		UE_LOG(LogTurboMCP, Error,
-			TEXT("wrote %s but could not replace the existing asset at %s, so BOTH files are now on disk"),
-			*TempFileName, *FileName);
-		return 3;
-	}
-	// *** `MoveFile` TAKES `(To, From)` AND THAT ORDER IS THE WHOLE POINT HERE. *** The declaration reads
-	// `virtual bool MoveFile(const TCHAR* To, const TCHAR* From)` (verified in the engine's platform
-	// headers). So the FIRST argument is the destination the new asset must end up at, and the SECOND is
-	// the temporary file just written. WRITING THEM THE OTHER WAY ROUND WOULD MOVE THE ORIGINAL ONTO THE
-	// `.writing` NAME, DESTROYING THE NEW FILE AND LEAVING THE OLD ASSET IN PLACE - the exact opposite of
-	// the intent, and silent.
-	if (!PlatformFile.MoveFile(*FileName, *TempFileName))
-	{
-		UE_LOG(LogTurboMCP, Error,
-			TEXT("wrote %s but could not move it onto %s, so BOTH files are now on disk"),
-			*TempFileName, *FileName);
-		return 3;
-	}
-
 	FAssetRegistryModule::AssetCreated(Blueprint);
 
 	// Save the derived fixture separately: a child Blueprint is a separate package,
 	// so saving the parent cannot persist its graph by accident.
-	UPackage* GraphReaderPackage = GraphReaderChild->GetOutermost();
-	GraphReaderPackage->MarkPackageDirty();
-	GraphReaderPackage->MarkAsFullyLoaded();
-	const FString GraphReaderFileName = ContentDir
-		+ GraphReaderChildPackagePath.RightChop(FCString::Strlen(TEXT("/Game")))
-		+ FPackageName::GetAssetPackageExtension();
-	const FString GraphReaderTempFileName = GraphReaderFileName + TEXT(".writing");
-	if (PlatformFile.FileExists(*GraphReaderTempFileName)
-		&& !PlatformFile.DeleteFile(*GraphReaderTempFileName))
+	FString GraphReaderFileName;
+	if (!TurboMCPFixturePackage::Save(*GraphReaderChild->GetOutermost(), GraphReaderChild, GraphReaderFileName, Why))
 	{
-		UE_LOG(LogTurboMCP, Error, TEXT("a stale %s could not be removed"), *GraphReaderTempFileName);
-		return 3;
-	}
-	FStringOutputDevice GraphReaderSaveErrors;
-	FSavePackageArgs GraphReaderSaveArgs;
-	GraphReaderSaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-	GraphReaderSaveArgs.Error = &GraphReaderSaveErrors;
-	if (!UPackage::SavePackage(GraphReaderPackage, GraphReaderChild, *GraphReaderTempFileName,
-		GraphReaderSaveArgs))
-	{
-		UE_LOG(LogTurboMCP, Error, TEXT("could not save graph-reader fixture %s"),
-			*GraphReaderTempFileName);
-		if (!GraphReaderSaveErrors.IsEmpty())
-		{
-			UE_LOG(LogTurboMCP, Error, TEXT("the engine's reason: %s"), *GraphReaderSaveErrors);
-		}
-		return 3;
-	}
-	if (PlatformFile.FileExists(*GraphReaderFileName)
-		&& !PlatformFile.DeleteFile(*GraphReaderFileName))
-	{
-		UE_LOG(LogTurboMCP, Error, TEXT("could not replace graph-reader fixture at %s"),
-			*GraphReaderFileName);
-		return 3;
-	}
-	if (!PlatformFile.MoveFile(*GraphReaderFileName, *GraphReaderTempFileName))
-	{
-		UE_LOG(LogTurboMCP, Error, TEXT("could not move graph-reader fixture onto %s"),
-			*GraphReaderFileName);
+		UE_LOG(LogTurboMCP, Error, TEXT("the graph-reader fixture: %s"), *Why);
 		return 3;
 	}
 	FAssetRegistryModule::AssetCreated(GraphReaderChild);

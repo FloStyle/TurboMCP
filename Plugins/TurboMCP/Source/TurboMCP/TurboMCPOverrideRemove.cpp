@@ -7,6 +7,9 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPTransactionGuard.h"
+#include "TurboMCPRollback.h"
+#include "TurboMCPSourceSnapshot.h"
+#include "TurboMCPResult.h"
 
 #include "BlueprintEditorLibrary.h"
 #include "Editor.h"
@@ -37,7 +40,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 {
 	if (!IsInGameThread() || !GEditor || !GEditor->CanTransact()
 		|| TurboMCPTransactionGuard::IsForeignTransactionActive() || GEditor->IsPlaySessionInProgress())
-		return TEXT("unchanged: override removal requires an idle editor with undo available");
+		return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: override removal requires an idle editor with undo available"));
 	const FString Wanted = FunctionOrEvent.TrimStartAndEnd();
 	if (Wanted.IsEmpty())
 	{
@@ -68,7 +71,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 	for (UEdGraph* Graph : Blueprint->FunctionGraphs)
 		if (Graph && NameMatches(Graph->GetFName(), Wanted)) ++MatchingTargets;
 	if (MatchingTargets > 1)
-		return TEXT("unchanged: override name matches multiple implementations; resolve the ambiguity before removal");
+		return TurboMCPRefuse(ETurboMCPRefusal::AmbiguousId, TEXT("unchanged: override name matches multiple implementations; resolve the ambiguity before removal"));
 
 	// An event override is a NODE in the ubergraph, and a function override is a GRAPH of its
 	// own. Both are looked for, because a caller does not know which one they made.
@@ -88,6 +91,7 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			}
 
 			// Delete only the event node, preserving the graph and its other nodes.
+			const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 			const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveEventOverride", "TurboMCP remove event override"), nullptr);
 			Blueprint->Modify();
 			Graph->Modify();
@@ -104,8 +108,10 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 			const FString FromGraph = Graph->GetName();
 			Event->DestroyNode();
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-			if (Graph->Nodes.Contains(Event))
-				return TEXT("partial: event override remains after removal; inspect the asset or undo before retrying");
+			FString Failure;
+			if (Graph->Nodes.Contains(Event)) Failure = TEXT("the event override remains after the removal.");
+			if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+				return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 
 			FString Out = FString::Printf(
 				TEXT("changed: removed the override of '%s' from %s"),
@@ -144,15 +150,18 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 		{
 			UFunction* OverrideFunction = nullptr;
 			if (!FBlueprintEditorUtils::GetOverrideFunctionClass(Blueprint, Graph->GetFName(), &OverrideFunction) || !OverrideFunction)
-				return TEXT("unchanged: the named function is not a parent/interface override; use EditTurboMCPFunctionRemove for local functions");
+				return TurboMCPRefuse(ETurboMCPRefusal::UnsupportedKind, TEXT("unchanged: the named function is not a parent/interface override; use EditTurboMCPFunctionRemove for local functions"));
 			if (!Graph->bAllowDeletion)
-				return TEXT("unchanged: the override graph does not allow deletion");
+				return TurboMCPRefuse(ETurboMCPRefusal::UnsafeScope, TEXT("unchanged: the override graph does not allow deletion"));
+			const FTurboMCPSourceSnapshot Snapshot(Blueprint);
 			const FScopedTransaction Transaction(TurboMCPTransactionGuard::TransactionContext, NSLOCTEXT("TurboMCP", "RemoveFunctionOverride", "TurboMCP remove function override"), nullptr);
 			Blueprint->Modify();
 			Graph->Modify();
 			UBlueprintEditorLibrary::RemoveFunctionGraph(Blueprint, Graph->GetFName());
-			if (Blueprint->FunctionGraphs.Contains(Graph))
-				return TEXT("partial: override graph remains after removal; inspect the asset or undo before retrying");
+			FString Failure;
+			if (Blueprint->FunctionGraphs.Contains(Graph)) Failure = TEXT("the override graph remains after the removal.");
+			if (!Failure.IsEmpty() || FTurboMCPSourceSnapshot::TakeTestFailure(Failure))
+				return Snapshot.FailureAnswer(ETurboMCPRefusal::VerifyFailed, Failure, FTurboMCPRollback::EndAndUndo());
 
 			FString Out = FString::Printf(
 				TEXT("changed: removed the function override '%s' from %s"),
@@ -198,9 +207,9 @@ FString UTurboMCPEditToolset::EditTurboMCPOverrideRemove(
 	}
 	Overridden.Sort();
 
-	return FString::Printf(
+	return TurboMCPRefuse(ETurboMCPRefusal::NotFound, FString::Printf(
 		TEXT("unchanged: %s has no override named '%s', so nothing was removed. Its ")
 		TEXT("overrides are: %s"),
 		*Resolved.ObjectPath, *Wanted,
-		Overridden.Num() > 0 ? *FString::Join(Overridden, TEXT(", ")) : TEXT("(none)"));
+		Overridden.Num() > 0 ? *FString::Join(Overridden, TEXT(", ")) : TEXT("(none)")));
 }

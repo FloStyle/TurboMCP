@@ -11,9 +11,11 @@ for toolset, prefix in ((PREVIEW_TOOLSET, "Preview"), (EDIT_TOOLSET, "Edit")):
         text = session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolset": toolset, "tool": tool})
         print(text)
         assert "save" in text.lower() and "required" in text.lower(), tool
-name = "TurboMCP.Struct.Quality"
 session.call(support["AUTO_TOOLSET"], "DiscoverTests", {})
-raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
-print(raw)
-support["parse_run_tests_report"](raw, name)
+for name in ("TurboMCP.Struct.Quality", "TurboMCP.Struct.FieldTypes", "TurboMCP.Struct.UndoLayout",
+             "TurboMCP.Struct.RollbackDependents", "TurboMCP.Struct.OuterTables", "TurboMCP.Struct.StoredValues",
+             "TurboMCP.Struct.LongTextToName"):
+    raw = session.call(support["AUTO_TOOLSET"], "RunTests", {"testNames": [name]})
+    print(raw)
+    support["parse_run_tests_report"](raw, name)
 print("RESULT: PASS")

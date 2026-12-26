@@ -8,7 +8,6 @@
 // The tool declarations live with the rest of the toolsets, so that one header
 // describes the whole tool surface and UnrealHeaderTool sees them together.
 #include "Tools/TurboMCPToolsets.h"
-#include "TurboMCPEngineCompat.h"
 
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
@@ -486,7 +485,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 		return Error + TEXT(" ReadTurboMCPToolIndex lists registered toolsets.");
 	}
 
-    // schema:<tool> returns the registry object of one tool. The engine meta-tool of Unreal 5.8
+    // schema:<tool> returns the registry object of one tool. The engine meta-tool
     // describes a whole toolset only, which is about 130000 characters for the Edit toolset.
     if (WantedTool.StartsWith(TEXT("schema:")))
     {
@@ -565,7 +564,7 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
             if (Result.Len() + Row.Len() + FooterReserve > HelpBudgetChars)
             {
                 if (End == Offset)
-                    return TEXT("error: a tool name exceeds the search budget; inspect ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT(" directly");
+                    return TEXT("error: a tool name exceeds the search budget; inspect describe_toolsets directly");
                 break;
             }
             Result += Row;
@@ -827,12 +826,12 @@ FString UTurboMCPReadToolset::ReadTurboMCPToolHelp(
 				}
 				else
 				{
-					Help += TEXT("\nparameters: unavailable (schema has no properties object). Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("; do not assume this tool takes no arguments.");
+					Help += TEXT("\nparameters: unavailable (schema has no properties object). Use describe_toolsets; do not assume this tool takes no arguments.");
 				}
             }
             else
             {
-                Help += TEXT("\nparameters: unavailable (schema has no inputSchema object). Use ") TURBOMCP_DESCRIBE_TOOLSET_TOOL TEXT("; do not guess arguments.");
+                Help += TEXT("\nparameters: unavailable (schema has no inputSchema object). Use describe_toolsets; do not guess arguments.");
             }
 
 			if (Bare == TEXT("ReadTurboMCPRefsBatch") && KindOf(Entry.Name) == TEXT("Read"))

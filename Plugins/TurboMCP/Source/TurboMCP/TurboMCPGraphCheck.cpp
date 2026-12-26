@@ -8,6 +8,7 @@
 #include "TurboMCPGraphCheck.h"
 #include "UObject/UnrealType.h"
 
+#include "TurboMCPGraphText.h"
 #include "TurboMCPGraphTextLex.h"
 
 #include "TurboMCPAssetResolver.h"
@@ -39,6 +40,7 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Char.h"
+#include "Misc/ScopeExit.h"
 
 namespace
 {
@@ -66,6 +68,34 @@ namespace
 	bool LooksBoolean(const FString& InValue)
 	{
 		return InValue == TEXT("true") || InValue == TEXT("false");
+	}
+
+	/**
+	 * The node ID of each form, by the line of its head. The ID is on the head line or in a later comment line of
+	 * the form. The check of the first pin line needs it. Append reads the ID by the same rule.
+	 */
+	TMap<int32, FString> NodeIdsByHeadLine(const TArray<FLine>& InLines)
+	{
+		TMap<int32, FString> Ids;
+		int32 HeadLine = INDEX_NONE;
+		for (const FLine& Line : InLines)
+		{
+			FString Unused;
+			int32 Column = 0;
+			int32 After = 0;
+			FString Id;
+			if (IsCommentLine(Line))
+			{
+				Id = TurboMCPGraphTextLex::NodeIdFromComment(Line.Text);
+			}
+			else if (ExtractHeadTypeId(Line.Text, Unused, Column, After))
+			{
+				HeadLine = Line.Number;
+				Id = TurboMCPGraphTextLex::NodeIdFromComment(Line.Text.Mid(After));
+			}
+			if (HeadLine != INDEX_NONE && !Id.IsEmpty()) Ids.Add(HeadLine, Id);
+		}
+		return Ids;
 	}
 
 	/** Parenthesis balance for a multiline inline value node. */
@@ -306,6 +336,12 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 		return false;
 	}
 
+	if (InText.Len() > MaxTextChars)
+	{
+		OutError = FString::Printf(TEXT("the graph text exceeds the %d character limit: it has %d. Send it in smaller parts."), MaxTextChars, InText.Len());
+		return false;
+	}
+
 	// Validate the whole document before resolving assets or interpreting node forms.
 	// Reader diagnostics and truncated forms must never become partial writes.
 	int32 FormDepth = 0;
@@ -451,9 +487,21 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 	// ---------------------------------------------------------------------------------------------
 	const UEdGraph* ReadOnlyGraph = Graph;
 
-	// A reverse index from a type ID to a node that has it, so each form is resolved ONCE rather than
-	// scanning the graph per line. It is built from the live graph, so it cannot drift from the format.
+	// One node per type ID. The check uses it only for a form without a node ID whose type cannot be created here.
 	TMap<FString, const UEdGraphNode*> NodeByTypeId;
+	// The pin checks of a form read its probe, so each probe lives until the check ends. A type that has no probe
+	// keeps a null entry and its note, because the search reads the complete action list.
+	struct FProbe { UEdGraphNode* Node = nullptr; FString Note; };
+	TMap<FString, FProbe> ProbeByTypeId;
+	TSharedPtr<FTurboMCPNodeType::FActions> Actions;
+	ON_SCOPE_EXIT { for (const TPair<FString, FProbe>& Probe : ProbeByTypeId) FTurboMCPNodeType::RetireProbe(Probe.Value.Node); };
+	auto ProbeFor = [&](const FString& TypeId) -> const FProbe&
+	{
+		if (const FProbe* Known = ProbeByTypeId.Find(TypeId)) return *Known;
+		FProbe Probe;
+		Probe.Node = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, TypeId, Probe.Note, &Actions);
+		return ProbeByTypeId.Add(TypeId, MoveTemp(Probe));
+	};
 	for (const UEdGraphNode* Node : ReadOnlyGraph->Nodes)
 	{
 		if (Node == nullptr)
@@ -472,6 +520,7 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 	const bool bInsideFunction = Blueprint->FunctionGraphs.Contains(Graph);
 
 	const TArray<FLine> Lines = SplitLines(InText);
+	const TMap<int32, FString> NodeIds = NodeIdsByHeadLine(Lines);
 
 	// The node form the pin lines below belong to, so a pin is checked against the RIGHT node.
 	const UEdGraphNode* CurrentNode = nullptr;
@@ -526,20 +575,53 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 			// second `Resolved` in the same scope reads as the same thing to a reader and is not.
 			const UEdGraphNode* NodeForType = nullptr;
 			FString ProbeNote;
-			if (const UEdGraphNode* const* Found = NodeByTypeId.Find(TypeId))
+
+			// A form with a node ID describes that node. Another node of the same type can have other pins, for
+			// example a Sequence with more outputs. The planner refuses an ID that selects no node.
+			if (const FString* NodeId = NodeIds.Find(Line.Number))
 			{
-				NodeForType = *Found;
+				FString IdError;
+				if (const UEdGraphNode* Named = TurboMCPNodeId::SelectNode(Graph, *NodeId, IdError))
+				{
+					const FString NamedType = TurboMCPNodeId::GetNodeTypeId(Named);
+					// The writers accept a creation ID that differs from the ID that the reader prints, so compare
+					// what the type creates before the refusal.
+					// A cast type without its owner is ambiguous for a new node only. Here the node ID selects the node.
+					const bool bSameType = TypeId == NamedType || NamedType.StartsWith(TypeId + TEXT("@/"), ESearchCase::CaseSensitive)
+						|| TypeId == FTurboMCPGraphText::EditType(*Named)
+						|| (ProbeFor(TypeId).Node != nullptr && TurboMCPNodeId::GetNodeTypeId(ProbeFor(TypeId).Node) == NamedType);
+					if (!bSameType)
+					{
+						FFinding Finding;
+						Finding.Kind = EFindingKind::NodeType;
+						Finding.KindWord = WordFor(Finding.Kind);
+						Finding.Line = Line.Number;
+						Finding.Column = Column;
+						Finding.Written = TypeId;
+						Finding.Suggestions.Add(NamedType);
+						Finding.Message = FString::Printf(TEXT("The form names the node '%s', which has the type '%s', but the form gives the type '%s'. ")
+							TEXT("Read the node again and use its own type ID."), **NodeId, *NamedType, *TypeId);
+						OutPlan.Findings.Add(MoveTemp(Finding));
+						CurrentNode = nullptr;
+						bLastHeadUnresolved = true;
+						continue;
+					}
+					NodeForType = Named;
+				}
 			}
 
 			if (NodeForType == nullptr)
 			{
-				// The finder and writers resolve creation ids through FTurboMCPNodeType. The checker must
-				// ask that same resolver before it declares a type absent: a type can be valid for this
-				// graph without an instance already being present in it.
-				if (UEdGraphNode* Probe = FTurboMCPNodeType::BuildProbeNode(Blueprint, Graph, TypeId, ProbeNote))
-				{
-					NodeForType = Probe;
-				}
+				// A form without a node ID creates a node, so the pins of a new node decide. The writers use the
+				// same resolver.
+				const FProbe& Probe = ProbeFor(TypeId);
+				NodeForType = Probe.Node;
+				ProbeNote = Probe.Note;
+			}
+
+			if (NodeForType == nullptr)
+			{
+				if (const UEdGraphNode* const* Found = NodeByTypeId.Find(TypeId)) NodeForType = *Found;
 			}
 
 			if (NodeForType == nullptr)
@@ -573,13 +655,8 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 			CurrentNode = NodeForType;
 			bLastHeadUnresolved = (NodeForType == nullptr);
 
-			// A LATENT NODE INSIDE A FUNCTION IS REFUSED, and this is the example `03_TOOLS.md` names.
-			//
-			// A latent action is one that spans frames - a delay, a timeline, an async load. It is only
-			// legal where the engine can resume it later, and a function graph is inlined into its
-			// callers with no such place, so the engine's own compiler rejects it. Refusing here means
-			// the caller learns before a writer has touched the asset, which is the whole point of a
-			// checker that runs first.
+			// A function returns in the same frame, so a latent node cannot resume in it, and the compiler refuses
+			// the node. The refusal here comes before a writer changes the asset.
 			//
 			// THE TEST IS `IsLatentForMacros()`, WHICH IS THE ENGINE'S OWN ANSWER and not a class list
 			// written here. See the include comment: a class list here would name a class that does
@@ -594,9 +671,9 @@ bool FTurboMCPGraphCheck::Plan(const FString& InAsset, const FString& InGraphNam
 				Finding.Column = Column;
 				Finding.Written = TypeId;
 				Finding.Message = FString::Printf(
-					TEXT("'%s' is a LATENT node and %s is a FUNCTION graph. A latent action spans frames ")
-					TEXT("and a function is inlined into its callers, so the engine cannot compile it ")
-					TEXT("here. Put it in an event graph, or make the call from one."),
+					TEXT("'%s' is a LATENT node and %s is a FUNCTION graph. A function returns in the same frame, ")
+					TEXT("so a latent node cannot resume in it. ")
+					TEXT("Put it in an event graph, or make the call from one."),
 					*TypeId, *OutPlan.GraphName);
 				OutPlan.Findings.Add(Finding);
 			}

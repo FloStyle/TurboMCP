@@ -8,6 +8,7 @@
 #include "TurboMCPModule.h"
 #include "TurboMCPSettings.h"
 #include "TurboMCPToolPolicy.h"
+#include "TurboMCPTransactionGuard.h"
 #include "TurboMCPToolsetsInternal.h"
 #include "UObject/FieldIterator.h"
 #include "TurboMCPPlayInput.h"
@@ -44,6 +45,7 @@ void FTurboMCPModule::StartupModule()
     }
 
     FTurboMCPEditorLog::Get().Start();
+    TurboMCPTransactionGuard::RegisterHostUndoParticipant();
 
 	// The registry is not ready yet, so wait for every loading phase to finish.
 	// Registering in StartupModule would leave the class unregistered with no
@@ -84,6 +86,7 @@ void FTurboMCPModule::ShutdownModule()
     TurboMCPDiagnosticConsole::Shutdown();
     // A live trace subscription would call into unloaded module code.
     TurboMCPTrace::Shutdown();
+    TurboMCPTransactionGuard::UnregisterHostUndoParticipant();
     FTurboMCPEditorLog::Get().Stop();
 	if (LoadingPhasesCompleteHandle.IsValid())
 	{
@@ -104,9 +107,8 @@ void FTurboMCPModule::ShutdownModule()
 void FTurboMCPModule::RegisterToolsets()
 {
     if (!bEnabledForSession) return;
-	// A toolset can only be registered once the registry exists. IsAvailable is
-	// the engine's own check for that, and it returns false when there is no
-	// editor (for example in a commandlet), which is not an error here.
+	// A toolset can only be registered when the registry exists. IsAvailable checks only that the
+	// registry object exists, so it also returns true in a commandlet.
 	if (!UToolsetRegistry::IsAvailable())
 	{
 		UE_LOG(LogTurboMCP, Warning,
@@ -138,13 +140,7 @@ void FTurboMCPModule::RegisterToolsets()
                 InstalledPolicyFilters.Add(Pattern);
             }
         }
-        // Unreal 5.8 names first. Unreal 5.9 moves the data table and Blueprint tools from
-        // Python to C++ toolsets with new names, so the 5.9 names are also blocked. A pattern
-        // that matches no tool has no effect, so both sets are safe on both engines.
         const TArray<FString> Patterns = {
-            TEXT("/(^|\\.)DataTableTools\\.(add_rows|set_rows|rename_rows)$/"),
-            TEXT("/(^|\\.)BlueprintTools\\.(set_pin_value|compile_blueprint)$/"),
-            TEXT("/(^|\\.)ProgrammaticToolset\\.execute_tool_script$/"),
             TEXT("/(^|\\.)DataTableToolset\\.(AddRows|SetRows|RenameRows)$/"),
             TEXT("/(^|\\.)BlueprintToolset\\.(SetPinValue|CompileBlueprint)$/")
         };
@@ -156,7 +152,7 @@ void FTurboMCPModule::RegisterToolsets()
                 InstalledSafetyFilters.Add(Pattern);
             }
         }
-        UE_LOG(LogTurboMCP, Warning, TEXT("Native DataTable JSON writes, pin setters, compile and script batches are filtered. Use TurboMCP DataTableRows, PinDefault, Compile/Save and bounded BatchEdit. Direct Python/editor code is not intercepted."));
+        UE_LOG(LogTurboMCP, Warning, TEXT("Native DataTable JSON writes, pin setters and compile are filtered. Use TurboMCP DataTableRows, PinDefault, Compile/Save and bounded BatchEdit. Direct Python/editor code is not intercepted."));
     }
 
 

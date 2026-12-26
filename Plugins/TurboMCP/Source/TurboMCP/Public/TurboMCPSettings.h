@@ -42,7 +42,7 @@ public:
 		meta = (DisplayName = "Record every tool call"))
 	bool bEnableCallLog = true;
 
-	/** The number of capture and preview images that TurboMCP keeps in Saved/TurboMCP/Captures. After each write, TurboMCP deletes its oldest images above this number. It deletes only files that it named (<name>_<32 hex digits>.png). 0 means no limit. */
+	/** The number of capture and preview images that TurboMCP keeps in Saved/TurboMCP/Captures. After each write, TurboMCP deletes its oldest images above this number. It never deletes an image of the current call. It deletes only files that it named (<name>_<32 hex digits>.png). 0 means no limit. */
 	UPROPERTY(EditAnywhere, config, Category = "Captures",
 		meta = (DisplayName = "Capture files to keep", ClampMin = "0"))
 	int32 MaxCaptureFiles = 200;
@@ -53,7 +53,7 @@ public:
 	/** The settings, or null. */
 	static const UTurboMCPSettings* Get();
 
-	/** The config section name, so `SaveConfig` writes where the loader reads. */
+	/** The place of the settings page: Editor Preferences > Plugins. */
 	virtual FName GetContainerName() const override { return TEXT("Editor"); }
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 };

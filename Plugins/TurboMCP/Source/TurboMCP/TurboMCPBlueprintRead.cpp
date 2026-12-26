@@ -41,32 +41,65 @@
 
 namespace
 {
-    FString CallerRoots(UEdGraphNode* Start)
+    /**
+     * The entry nodes that lead to each node of one graph, sorted and separated by commas.
+     *
+     * One walk for each entry node replaces one walk for each call node. The walk follows the execution flow, and from
+     * a node to the pure nodes that give it a value.
+     */
+    TMap<const UEdGraphNode*, FString> FindCallerRoots(const UEdGraph& Graph)
     {
-        TArray<UEdGraphNode*> Pending; Pending.Add(Start);
-        TSet<UEdGraphNode*> Seen;
-        TArray<FString> Roots;
-        for (int32 Index = 0; Index < Pending.Num(); ++Index)
+        TArray<TPair<FString, const UEdGraphNode*>> Entries;
+        for (const UEdGraphNode* Node : Graph.Nodes)
+            if (Node && (Node->IsA<UK2Node_Event>() || Node->IsA<UK2Node_FunctionEntry>()))
+                Entries.Emplace(TurboMCPNodeId::MakeForNode(Node, true), Node);
+        Entries.Sort([](const TPair<FString, const UEdGraphNode*>& A, const TPair<FString, const UEdGraphNode*>& B) { return A.Key < B.Key; });
+
+        TMap<const UEdGraphNode*, FString> Roots;
+        TArray<const UEdGraphNode*> Pending;
+        TSet<const UEdGraphNode*> Seen;
+        for (const TPair<FString, const UEdGraphNode*>& Entry : Entries)
         {
-            UEdGraphNode* Node = Pending[Index];
-            if (!Node || Seen.Contains(Node)) continue;
-            Seen.Add(Node);
-            if (Node->IsA<UK2Node_Event>() || Node->IsA<UK2Node_FunctionEntry>())
-                Roots.AddUnique(TurboMCPNodeId::MakeForNode(Node, true));
-            for (UEdGraphPin* Pin : Node->Pins)
+            Seen.Reset();
+            Seen.Add(Entry.Value);
+            Pending.Add(Entry.Value);
+            while (!Pending.IsEmpty())
             {
-                if (!Pin) continue;
-                // Walk exec predecessors; for a pure call first follow its value consumers.
-                const UK2Node* K2 = Cast<UK2Node>(Node);
-                const bool bPure = K2 && K2->IsNodePure();
-                if ((Pin->Direction == EGPD_Input && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
-                    || (bPure && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec))
-                    for (UEdGraphPin* Other : Pin->LinkedTo) if (Other) Pending.Add(Other->GetOwningNode());
+                const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+                FString& Names = Roots.FindOrAdd(Node);
+                if (!Names.IsEmpty()) Names += TEXT(", ");
+                Names += Entry.Key;
+                for (const UEdGraphPin* Pin : Node->Pins)
+                {
+                    if (!Pin) continue;
+                    const bool bExec = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+                    if (bExec != (Pin->Direction == EGPD_Output)) continue;
+                    for (const UEdGraphPin* Linked : Pin->LinkedTo)
+                    {
+                        const UEdGraphNode* Other = Linked ? Linked->GetOwningNodeUnchecked() : nullptr;
+                        const UK2Node* Source = bExec ? nullptr : Cast<UK2Node>(Other);
+                        if (!Other || (!bExec && !(Source && Source->IsNodePure()))) continue;
+                        bool bSeen = false;
+                        Seen.Add(Other, &bSeen);
+                        if (!bSeen) Pending.Add(Other);
+                    }
+                }
             }
         }
-        Roots.Sort();
-        return Roots.IsEmpty() ? TEXT("no static entry path found") : FString::Join(Roots, TEXT(", "));
+        return Roots;
     }
+
+	/**
+	 * The implemented interface that owns this function graph, or null.
+	 *
+	 * A function graph is in `FunctionGraphs` or in one of these interfaces. A function entry node is not a
+	 * test for one: the event graph also has an entry node, for the ubergraph function of the engine.
+	 */
+	const FBPInterfaceDescription* InterfaceOf(const UBlueprint& InBlueprint, const UEdGraph* InGraph)
+	{
+		return InBlueprint.ImplementedInterfaces.FindByPredicate([InGraph](const FBPInterfaceDescription& Interface)
+			{ return Interface.Graphs.Contains(InGraph); });
+	}
 
 	/** How many graph names are listed before the manifest caps. */
 	constexpr int32 MaxManifestNames = 60;
@@ -290,7 +323,7 @@ FString FTurboMCPBlueprintRead::RenderManifest(const UBlueprint* InBlueprint, co
 	}
 	if (Graphs.Num() > MaxManifestNames)
 	{
-		Out += FString::Printf(TEXT("\n    (%d more, at detail signatures or above)"),
+		Out += FString::Printf(TEXT("\n    (%d more; pass part of a graph name in GraphFilter to select them)"),
 			Graphs.Num() - MaxManifestNames);
 	}
 
@@ -340,32 +373,67 @@ FTurboMCPBlueprintRead::FVariableDefault FTurboMCPBlueprintRead::DescribeVariabl
 	const UBlueprint* InBlueprint, const FBPVariableDescription& InVariable)
 {
 	const FName& Category = InVariable.VarType.PinCategory;
-	const bool bSoft = Category == UEdGraphSchema_K2::PC_SoftObject
-		|| Category == UEdGraphSchema_K2::PC_SoftClass;
-	if (!bSoft)
+	if (Category == UEdGraphSchema_K2::PC_MCDelegate)
 	{
-		return {InVariable.DefaultValue,
-			InVariable.DefaultValue.IsEmpty() ? TEXT("type default (declaration)") : TEXT("declaration")};
+		return {FString(), TEXT("event dispatcher; no default")};
 	}
 
-	// Read the existing generated default only. Creating a CDO or compiling a Blueprint
-	// during inspection would change editor state and could hide the reported value.
-	UClass* Class = InBlueprint ? InBlueprint->GeneratedClass : nullptr;
+	// A full compile moves each default to the class default object and empties the declaration, so the
+	// class is the first source. Creating a CDO or compiling a Blueprint during inspection would change
+	// editor state and could hide the reported value.
+	const UClass* Class = InBlueprint ? InBlueprint->GeneratedClass : nullptr;
 	const UObject* Defaults = Class ? Class->GetDefaultObject(false) : nullptr;
-	const FSoftObjectProperty* Property = Class
-		? FindFProperty<FSoftObjectProperty>(Class, InVariable.VarName) : nullptr;
-	if (Defaults && Property)
+	const FProperty* Property = Defaults ? FindFProperty<FProperty>(Class, InVariable.VarName) : nullptr;
+	const TCHAR* Gap = !Defaults ? TEXT("the Blueprint has no compiled class")
+		: !Property ? TEXT("the compiled class does not have this variable") : nullptr;
+	FEdGraphPinType CompiledType;
+	if (Property && GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Property, CompiledType))
 	{
-		const void* Address = Property->ContainerPtrToValuePtr<void>(Defaults);
-		const FString Path = Property->GetPropertyValue(Address).ToSoftObjectPath().ToString();
-		return {Path,
-			Path.IsEmpty() ? TEXT("unset class default") : TEXT("current class default")};
+		const bool bValueType = Category == UEdGraphSchema_K2::PC_Struct || Category == UEdGraphSchema_K2::PC_Byte;
+		if (CompiledType.PinCategory != Category || CompiledType.ContainerType != InVariable.VarType.ContainerType
+			|| (bValueType && CompiledType.PinSubCategoryObject != InVariable.VarType.PinSubCategoryObject))
+		{
+			Gap = TEXT("the compiled class has another type for this variable");
+		}
 	}
-	if (!InVariable.DefaultValue.IsEmpty())
+	if (Gap)
 	{
-		return {InVariable.DefaultValue, TEXT("declaration only; class default unavailable")};
+		return {InVariable.DefaultValue, FString::Printf(TEXT("%sclass default unavailable; %s"),
+			InVariable.DefaultValue.IsEmpty() ? TEXT("") : TEXT("declaration only; "), Gap)};
 	}
-	return {FString(), TEXT("class default unavailable")};
+
+	FVariableDefault Result;
+	Result.bFromClass = true;
+	const void* Address = Property->ContainerPtrToValuePtr<void>(Defaults);
+	const FSoftObjectProperty* Soft = CastField<FSoftObjectProperty>(Property);
+	if (Soft)
+	{
+		Result.Value = Soft->GetPropertyValue(Address).ToSoftObjectPath().ToString();
+	}
+	else
+	{
+		// The export omits a struct member that equals the given default, and an import keeps the struct default for it.
+		// Without a default, the export omits each member with a zero value, so a copied text can give another struct.
+		const FDefaultConstructedPropertyElement TypeDefault(Property);
+		Property->ExportTextItem_Direct(Result.Value, Address, TypeDefault.GetObjAddress(), nullptr, PPF_None);
+	}
+	Result.Status = Soft && Result.Value.IsEmpty() ? TEXT("unset class default")
+		: InBlueprint->IsUpToDate() ? TEXT("current class default")
+		: InBlueprint->Status == BS_Dirty ? TEXT("class default of the last compile; the Blueprint changed after it")
+		: InBlueprint->Status == BS_Error ? TEXT("class default; the last compile failed")
+		: TEXT("class default; the compile state is not known");
+	const FStructProperty* Struct = CastField<FStructProperty>(Property);
+	if (Struct && Struct->Struct && !(Struct->Struct->StructFlags & STRUCT_Atomic))
+	{
+		Result.Status += TEXT("; a member that is not shown has the struct default");
+	}
+	constexpr int32 MaxValueChars = 512;
+	if (Result.Value.Len() > MaxValueChars)
+	{
+		Result.Status += FString::Printf(TEXT("; first %d of %d characters"), MaxValueChars, Result.Value.Len());
+		Result.Value.LeftInline(MaxValueChars);
+	}
+	return Result;
 }
 
 FString FTurboMCPBlueprintRead::RenderVariables(const UBlueprint* InBlueprint, const TArray<UEdGraph*>* InGraphs)
@@ -408,12 +476,12 @@ FString FTurboMCPBlueprintRead::RenderVariables(const UBlueprint* InBlueprint, c
 		Out += FString::Printf(TEXT("\n      category: %s"), *Category);
 
 		const FVariableDefault Default = DescribeVariableDefault(InBlueprint, Variable);
-		const FString DisplayValue = Default.Value.IsEmpty()
-			? (Default.Status == TEXT("unset class default") ? TEXT("(unset)")
-				: (Default.Status == TEXT("class default unavailable") ? TEXT("(unavailable)") : TEXT("(type default)")))
-			: Default.Value;
+		const FString DisplayValue = !Default.Value.IsEmpty() ? Default.Value
+			: Default.Status == TEXT("unset class default") ? TEXT("(unset)")
+			: Default.bFromClass ? TEXT("(empty)")
+			: Variable.VarType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate ? TEXT("(none)") : TEXT("(unavailable)");
 		Out += FString::Printf(TEXT("\n      default: %s (%s)"), *DisplayValue, *Default.Status);
-		if (Default.Status == TEXT("current class default")
+		if (Default.bFromClass
 			&& !Variable.DefaultValue.IsEmpty() && Variable.DefaultValue != Default.Value)
 		{
 			Out += FString::Printf(TEXT("\n      declaration default: %s"), *Variable.DefaultValue);
@@ -457,28 +525,20 @@ void FTurboMCPBlueprintRead::CollectEventsAndFunctions(const UBlueprint* InBluep
 	const UClass* SkeletonClass = InBlueprint->SkeletonGeneratedClass != nullptr
 		? InBlueprint->SkeletonGeneratedClass : InBlueprint->GeneratedClass;
 
-	// A real function graph is one the Blueprint holds in `FunctionGraphs`. It is NOT
-	// enough to look for a `UK2Node_FunctionEntry` node: the event graph has one too, for
-	// the ubergraph function the engine generates, and `ReceiveBeginPlay` is also the name
-	// of a function graph. USING THE NODE ALONE LISTS EVERY EVENT as both an event and a
-	// function, and then reports it as a function nothing calls.
-	TSet<const UEdGraph*> RealFunctionGraphs;
-	for (const TObjectPtr<UEdGraph>& Graph : InBlueprint->FunctionGraphs)
-	{
-		if (Graph != nullptr)
-		{
-			RealFunctionGraphs.Add(Graph);
-		}
-	}
-
 	for (UEdGraph* Graph : Graphs)
 	{
 		// A function exists even when its entry node is missing or its body is empty.
-		if (RealFunctionGraphs.Contains(Graph))
+		const FBPInterfaceDescription* const Interface = InterfaceOf(*InBlueprint, Graph);
+		if (Interface != nullptr || InBlueprint->FunctionGraphs.Contains(Graph))
 		{
 			const UFunction* Function = SkeletonClass != nullptr
 				? SkeletonClass->FindFunctionByName(Graph->GetFName()) : nullptr;
-			OutFunctions.Add(FString::Printf(TEXT("%s%s"), *Graph->GetName(), Function ? *FunctionParameters(Function) : TEXT(" [signature unavailable]")));
+			FString Line = Graph->GetName() + (Function ? FunctionParameters(Function) : FString(TEXT(" [signature unavailable]")));
+			if (Interface != nullptr)
+			{
+				Line += FString::Printf(TEXT(" [interface: %s]"), *GetNameSafe(Interface->Interface.Get()));
+			}
+			OutFunctions.Add(MoveTemp(Line));
 		}
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
@@ -624,17 +684,6 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 	/** every function called anywhere in this Blueprint */
 	TSet<FString> CalledFunctions;
 
-	// The Blueprint's own function graphs, so the dead-code check looks at
-	// functions and not at the event graph. See the note in RenderSignatures.
-	TSet<const UEdGraph*> RealFunctionGraphs;
-	for (const TObjectPtr<UEdGraph>& Graph : InBlueprint->FunctionGraphs)
-	{
-		if (Graph != nullptr)
-		{
-			RealFunctionGraphs.Add(Graph);
-		}
-	}
-
 	// A local or another class's same-named member is not a use of our
 	// declaration. Explicit references to this Blueprint's class do count.
 	const auto IsOwnMemberReference = [InBlueprint](const FMemberReference& Reference)
@@ -656,6 +705,13 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 	for (UEdGraph* Graph : InGraphs)
 	{
 		const FString GraphName = Graph->GetName();
+
+		const TMap<const UEdGraphNode*, FString> RootsByNode = FindCallerRoots(*Graph);
+		const auto CallerRoots = [&RootsByNode](const UEdGraphNode* InNode)
+		{
+			const FString* Names = RootsByNode.Find(InNode);
+			return Names ? *Names : FString(TEXT("no static entry path found"));
+		};
 
 		for (UEdGraphNode* Node : Graph->Nodes)
 		{
@@ -816,11 +872,20 @@ FString FTurboMCPBlueprintRead::RenderRelations(const UBlueprint* InBlueprint,
 				// graph also holds a function entry, for the ubergraph function the
 				// engine generates, and counting it made every event appear as a
 				// function that nothing calls.
-				if (RealFunctionGraphs.Contains(Graph))
+				if (InBlueprint->FunctionGraphs.Contains(Graph) || InterfaceOf(*InBlueprint, Graph) != nullptr)
 				{
 					OwnFunctionNames.Add(GraphName);
 				}
 			}
+		}
+	}
+
+	// Replication calls a RepNotify function, so no node shows this reference.
+	for (const FBPVariableDescription& Variable : InBlueprint->NewVariables)
+	{
+		if (!Variable.RepNotifyFunc.IsNone())
+		{
+			CalledFunctions.Add(Variable.RepNotifyFunc.ToString());
 		}
 	}
 

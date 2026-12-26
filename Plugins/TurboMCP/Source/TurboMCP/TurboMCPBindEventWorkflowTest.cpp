@@ -23,15 +23,17 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "TurboMCPWidgetOps.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPGraphTidy.h"
+#include "TurboMCPTestAssets.h"
 
 // Parent widget setup is a test prerequisite, not evidence for widget creation tools.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTurboMCPBindEventWorkflowTest,
     "TurboMCP.Workflow.BindEvent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTurboMCPBindEventWorkflowTest::RunTest(const FString& Parameters)
 {
+    const FTurboMCPTestAssets TestAssets;
     for (const FString Tool : {TEXT("PreviewTurboMCPGraphConnect"), TEXT("EditTurboMCPGraphConnect"),
         TEXT("PreviewTurboMCPBindNewEvent"), TEXT("EditTurboMCPBindNewEvent"),
         TEXT("PreviewTurboMCPBindFunction"), TEXT("EditTurboMCPBindFunction")})
@@ -54,10 +56,10 @@ bool FTurboMCPBindEventWorkflowTest::RunTest(const FString& Parameters)
         Package->SetDirtyFlag(false); // Only this unique, never-saved fixture package.
     };
     auto Record=[&](const TCHAR* Tool,const FString& Value){Transcript+=FString::Printf(TEXT("\n=== %s ===\n%s\n"),Tool,*Value);return Value;};
-    UWidgetBlueprint* Child=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_ChildButton"),BPTYPE_Normal,ButtonClass,UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
+    UWidgetBlueprint* Child=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_ChildButton"),BPTYPE_Normal,ButtonClass,UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
     if(!TestNotNull(TEXT("Child created"),Child))return false;
     FKismetEditorUtilities::CompileBlueprint(Child);
-    UWidgetBlueprint* BP=TurboMCPWidgetOps::CreateWidgetBlueprint(Package,TEXT("WBP_Parent"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
+    UWidgetBlueprint* BP=UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package,TEXT("WBP_Parent"),BPTYPE_Normal,UUserWidget::StaticClass(),UCanvasPanel::StaticClass(),TEXT("BindEventReview"),false);
     if(!TestNotNull(TEXT("Parent created"),BP))return false;
     UWidget* Button=BP->WidgetTree->ConstructWidget<UWidget>(Child->GeneratedClass.Get(),TEXT("PurchaseButton"));
     Button->bIsVariable=true;BP->WidgetVariableNameToGuidMap.Add(Button->GetFName(),FGuid::NewGuid());
