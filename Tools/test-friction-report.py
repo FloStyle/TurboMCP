@@ -247,6 +247,7 @@ NO_OP_TEXTS = (
     "all expressions and required comment boxes already match",
     "all requested defaults already match",
     "box %s already has those values.",
+    "each moved field already has the requested place",
     "edit export already matches",
     "no comment box in %s needed fitting.",
     "no shorter collision-free placement found",

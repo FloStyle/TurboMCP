@@ -19,6 +19,9 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/DataTable.h"
 #include "Sound/SoundBase.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructView.h"
 #include "UObject/StructOnScope.h"
 #include "TurboMCPStruct.h"
 #include "TurboMCPTypeParser.h"
@@ -278,7 +281,13 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
         return Out;
     };
     struct FListCase { const TCHAR* Changes; const TCHAR* Order; const TCHAR* Text; };
-    for (const FListCase& Case : {FListCase{TEXT("move:B, above=C"), TEXT("ABC"), TEXT("already in place: B")},
+    // A list without an effect must keep the package clean and the redo of the user.
+    Small->GetPackage()->SetDirtyFlag(false);
+    const int32 UndoCount = GEditor->Trans->GetQueueLength();
+    TestTrue(TEXT("A move in place answers unchanged"), UTurboMCPEditToolset::EditTurboMCPStructFields(SmallPath, TEXT("move:B, above=C, move:A, above=B")).StartsWith(TEXT("unchanged:")));
+    TestFalse(TEXT("A move in place keeps the package clean"), Small->GetPackage()->IsDirty());
+    TestEqual(TEXT("A move in place records no undo"), GEditor->Trans->GetQueueLength(), UndoCount);
+    for (const FListCase& Case : {FListCase{TEXT("move:B, above=C"), TEXT("ABC"), TEXT("already has the requested place")},
         FListCase{TEXT("move:B, above=C, D: int"), TEXT("ABCD"), TEXT("already in place: B")},
         FListCase{TEXT("remove:D, move:A, below=D"), TEXT("ABCD"), TEXT("because this list removes 'D'")},
         FListCase{TEXT("remove:A, remove:B, remove:C, remove:D"), TEXT("ABCD"), TEXT("removing 'D' leaves")},
@@ -287,7 +296,7 @@ bool FTurboMCPStructFieldTypeTest::RunTest(const FString&)
     {
         const FString Listed = UTurboMCPPreviewToolset::PreviewTurboMCPStructFields(SmallPath, Case.Changes); AddInfo(Listed);
         const FString Done = UTurboMCPEditToolset::EditTurboMCPStructFields(SmallPath, Case.Changes); AddInfo(Done);
-        TestEqual(FString::Printf(TEXT("Preview and edit agree on the list: %s"), Case.Changes), Listed.StartsWith(TEXT("preview:")), Done.StartsWith(TEXT("changed:")));
+        TestEqual(FString::Printf(TEXT("Preview and edit agree on the list: %s"), Case.Changes), Listed.StartsWith(TEXT("preview:")) && !Listed.Contains(TEXT("answers unchanged")), Done.StartsWith(TEXT("changed:")));
         TestTrue(FString::Printf(TEXT("The answer gives the reason: %s"), Case.Text), Done.Contains(Case.Text));
         TestEqual(FString::Printf(TEXT("Fields after: %s"), Case.Changes), Order(), FString(Case.Order));
     }
@@ -439,7 +448,31 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
         TestNotNull(TEXT("Row text is read"), Struct->ImportText(*Stored, Row.GetStructMemory(), nullptr, PPF_None, GWarn, Struct->GetName()));
         Table->AddRow(TEXT("Own"), Row.GetStructMemory(), Struct);
     }
-    UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Blueprint->GetPackage(), Table->GetPackage()};
+    // The defaults of this Blueprint hold the struct in an instanced struct and in a property bag.
+    UBlueprint* Instanced = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), CreatePackage(*(Path + TEXT("_Instanced"))),
+        TEXT("BP_Instanced"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    StructType.PinSubCategoryObject = FInstancedStruct::StaticStruct();
+    FBlueprintEditorUtils::AddMemberVariable(Instanced, TEXT("Slot"), StructType);
+    StructType.PinSubCategoryObject = FInstancedPropertyBag::StaticStruct();
+    FBlueprintEditorUtils::AddMemberVariable(Instanced, TEXT("Bag"), StructType);
+    FKismetEditorUtilities::CompileBlueprint(Instanced);
+    UObject* Holder = Instanced->GeneratedClass->GetDefaultObject();
+    const FStructProperty* SlotProperty = FindFProperty<FStructProperty>(Holder->GetClass(), TEXT("Slot"));
+    const FStructProperty* BagProperty = FindFProperty<FStructProperty>(Holder->GetClass(), TEXT("Bag"));
+    if (!TestNotNull(TEXT("Instanced struct variable"), SlotProperty) || !TestNotNull(TEXT("Property bag variable"), BagProperty)) return false;
+    FInstancedStruct& Slot = *SlotProperty->ContainerPtrToValuePtr<FInstancedStruct>(Holder);
+    FInstancedPropertyBag& Bag = *BagProperty->ContainerPtrToValuePtr<FInstancedPropertyBag>(Holder);
+    Slot.InitializeAs(Struct, Table->FindRowUnchecked(TEXT("Own")));
+    Bag.AddProperty(TEXT("Held"), EPropertyBagPropertyType::Struct, Struct);
+    Bag.SetValueStruct(TEXT("Held"), FConstStructView(Struct, Table->FindRowUnchecked(TEXT("Own"))));
+    auto OuterState = [Outer]()
+    {
+        FString Out;
+        FBlueprintEditorUtils::PropertyValueToString(*TFieldIterator<FProperty>(Outer), Outer->GetDefaultInstance(), Out, nullptr);
+        return FStructureEditorUtils::GetVarDesc(Outer)[0].DefaultValue + TEXT(" | ") + Out;
+    };
+    const FString OuterBefore = OuterState();
+    UPackage* const Packages[] = {Struct->GetPackage(), Outer->GetPackage(), Blueprint->GetPackage(), Table->GetPackage(), Instanced->GetPackage()};
     ON_SCOPE_EXIT { for (UPackage* Package : Packages) Package->SetDirtyFlag(false); };
     for (UPackage* Package : Packages) Package->SetDirtyFlag(false);
 
@@ -453,6 +486,7 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
 
     // The edit makes the engine report the values that it cannot read.
     AddExpectedMessage(TEXT("Cannot parse value. Property: Inner"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+    AddExpectedMessage(TEXT("Potential data loss during conversion"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
     AddExpectedMessage(TEXT("Type mismatch"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
     const FString Edited = UTurboMCPEditToolset::EditTurboMCPStructFields(Path, Changes); AddInfo(Edited);
     TestTrue(TEXT("The edit runs"), Edited.StartsWith(TEXT("changed:")));
@@ -484,6 +518,35 @@ bool FTurboMCPStructStoredValuesTest::RunTest(const FString&)
         TestEqual(TEXT("The second integer stays") + Where, Field(Values[Index], TEXT("Level")), FString(TEXT("8.000000")));
     }
     TestEqual(TEXT("The zero follows the new default"), Field(Table->FindRowUnchecked(TEXT("Zero")), TEXT("Level")), FString(TEXT("6.000000")));
+
+    // The compile converts a value in an instanced struct or a property bag without a record, so no undo restores it.
+    TestTrue(TEXT("The answer names the instanced struct"), Preview.Contains(TEXT(" Slot.Mark: '9' is lost")));
+    TestTrue(TEXT("The answer names the property bag"), Preview.Contains(TEXT("Bag.Value.Held.Mark: '9' is lost")));
+
+    // The undo gives the stored defaults of the outer struct back each time, and the redo converts them again.
+    for (int32 Round = 0; Round < 2; ++Round)
+    {
+        TestTrue(TEXT("Undo runs"), GEditor->UndoTransaction());
+        TestEqual(TEXT("The undo restores the default of the outer struct"), OuterState(), OuterBefore);
+        if (Round > 0) break;
+        // The engine records the rows only for the first undo.
+        TestEqual(TEXT("The undo restores the rows"), Table->GetTableAsCSV(), RowsBefore);
+        TestTrue(TEXT("Redo runs"), GEditor->RedoTransaction());
+        TestNotEqual(TEXT("The redo converts the default again"), OuterState(), OuterBefore);
+    }
+
+    // A rollback after the first compile of a removal cannot give the value of the field back, and it must say so.
+    TestNotNull(TEXT("The instanced value is set again"), Struct->ImportText(*Stored, Slot.GetMutableMemory(), nullptr, PPF_None, GWarn, Struct->GetName()));
+    FTurboMCPStruct::FPlanFields Plan;
+    FString Error;
+    TestTrue(TEXT("Plan"), FTurboMCPStruct::PlanFieldEdits(Path, TEXT("Whole: tooltip=x, Mark: string"), Plan, Error));
+    AddInfo(Error);
+    Plan.Changes.Swap(0, 1);
+    Plan.Changes.Last().Field.Name = TEXT("NoField");
+    ETurboMCPRefusal Failure = ETurboMCPRefusal::None;
+    ETurboMCPResultRollback Rollback = ETurboMCPResultRollback::NotNeeded;
+    const FString Failed = FTurboMCPStruct::ApplyFields(Plan, Failure, Rollback); AddInfo(Failed);
+    TestTrue(TEXT("The rollback names the instanced struct"), Failed.StartsWith(TEXT("partial:")) && Failed.Contains(Holder->GetPathName()) && Rollback == ETurboMCPResultRollback::Failed);
     return true;
 }
 
