@@ -688,14 +688,32 @@ namespace
 		return InPin != nullptr && InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
 	}
 
+	bool CanMoveToFunction(const UEdGraphNode& InNode, const UEdGraph* InFunctionGraph)
+	{
+		// The paste test of a plain call also refuses a deprecated function, which works in each graph.
+		return InNode.GetClass() == UK2Node_CallFunction::StaticClass() ? InNode.IsCompatibleWithGraph(InFunctionGraph) : InNode.CanPasteHere(InFunctionGraph);
+	}
+
 	/**
-	 * The unselected node that gives the selection its own result, or null.
+	 * True when the node completes before the next node starts, so that its outputs come from its inputs.
 	 *
-	 * The walk stops at a node with an execution pin, because its outputs are stored values. This is why
-	 * `FBlueprintEditorUtils::CheckIfSelectionIsCycling` does not fit: it follows these nodes too, and it never
-	 * returns when two of them feed each other.
+	 * A latent node, an async task and a Timeline continue later, from an event. A function graph refuses them.
+	 * The result is false for a macro and a collapsed graph, because their content is not examined.
 	 */
-	const UEdGraphNode* FindCycleNode(const TSet<UEdGraphNode*>& InSelected)
+	bool CompletesAtOnce(const UEdGraphNode& InNode, const UEdGraph* InFunctionGraph)
+	{
+		return !InNode.IsA<UK2Node_Tunnel>() && CanMoveToFunction(InNode, InFunctionGraph);
+	}
+
+	/**
+	 * The input of an unselected node that closes a cycle, or null. The node takes a value from the selection there,
+	 * and it gives a value back to the selection.
+	 *
+	 * The compiler puts the nodes in the order of their data links, also the execution nodes, so such a cycle does
+	 * not compile. `FBlueprintEditorUtils::CheckIfSelectionIsCycling` does not fit, because it never returns when two
+	 * unselected nodes feed each other.
+	 */
+	const UEdGraphPin* FindCyclePin(const TSet<UEdGraphNode*>& InSelected, const UEdGraph* InFunctionGraph)
 	{
 		TArray<const UEdGraphNode*> Pending(InSelected.Array());
 		TSet<const UEdGraphNode*> Visited;
@@ -703,20 +721,24 @@ namespace
 		{
 			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
 			const bool bOutside = !InSelected.Contains(Node);
+			// The compiler replaces the output of a Set node with a separate Get node, which has only the target input.
+			const bool bOnlyTarget = bOutside && Node->IsA<UK2Node_VariableSet>();
 			for (const UEdGraphPin* Pin : Node->Pins)
 			{
-				if (Pin == nullptr || Pin->Direction != EGPD_Input) continue;
+				if (Pin == nullptr || Pin->Direction != EGPD_Input || IsExecPin(Pin)
+					|| (bOnlyTarget && Pin->PinName != UEdGraphSchema_K2::PN_Self)) continue;
 				for (const UEdGraphPin* Linked : Pin->LinkedTo)
 				{
 					const UEdGraphNode* Source = Linked ? Linked->GetOwningNode() : nullptr;
 					if (Source == nullptr) continue;
 					if (InSelected.Contains(Source))
 					{
-						if (bOutside) return Node;
+						if (bOutside) return Pin;
 						continue;
 					}
-					bool bVisited = TurboMCPGraphReachability::HasExecPin(Source);
-					if (!bVisited) Visited.Add(Source, &bVisited);
+					bool bVisited = false;
+					Visited.Add(Source, &bVisited);
+					if (!bVisited) bVisited = TurboMCPGraphReachability::HasExecPin(Source) && !CompletesAtOnce(*Source, InFunctionGraph);
 					if (!bVisited) Pending.Add(Source);
 				}
 			}
@@ -749,6 +771,122 @@ namespace
 		return FString::Printf(TEXT("'%s' of node '%s'"), *InPin->PinName.ToString(), *KeyOf(InPin->GetOwningNode()));
 	}
 
+	/** The node that gives the value of an output, behind each reroute, or null. */
+	const UEdGraphNode* FindValueSource(const UEdGraphPin* InOutput)
+	{
+		TSet<const UEdGraphNode*> Reroutes;
+		while (InOutput)
+		{
+			const UEdGraphNode* Node = InOutput->GetOwningNodeUnchecked();
+			const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node);
+			if (!Knot) return Node;
+			bool bRing = false;
+			Reroutes.Add(Knot, &bRing);
+			const UEdGraphPin* Input = Knot->GetInputPin();
+			InOutput = !bRing && Input && Input->LinkedTo.Num() == 1 ? Input->LinkedTo[0] : nullptr;
+		}
+		return nullptr;
+	}
+
+	/** Null for a stored value: the output of an execution node, `self`, or a reroute without a source. */
+	const UEdGraphNode* FindPureSource(const UEdGraphPin* InOutput)
+	{
+		const UEdGraphNode* Node = FindValueSource(InOutput);
+		return Node && !TurboMCPGraphReachability::HasExecPin(Node) && !Node->IsA<UK2Node_Self>() ? Node : nullptr;
+	}
+
+	/**
+	 * Refuses a collapse that takes a value away from an unselected node that executes before the call.
+	 *
+	 * A pure node, and the output of a Set node, give their value when a node reads them. After the collapse, the
+	 * value exists only when the call returned. Another execution node stores its output, so its readers do not change.
+	 */
+	void CheckEarlyReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphPin* InEntry, const UEdGraph* InFunctionGraph, TArray<FString>& Refusals)
+	{
+		// The unselected nodes from which a path leads to the call. The walk forward starts at those that start a flow.
+		TSet<const UEdGraphNode*> Leading;
+		TArray<const UEdGraphNode*> Pending;
+		TArray<const UEdGraphPin*> Backward{InEntry};
+		while (!Backward.IsEmpty())
+		{
+			for (const UEdGraphPin* Linked : Backward.Pop(EAllowShrinking::No)->LinkedTo)
+			{
+				const UEdGraphNode* Source = Linked ? Linked->GetOwningNodeUnchecked() : nullptr;
+				bool bKnown = !Source || InSelected.Contains(Source);
+				if (!bKnown) Leading.Add(Source, &bKnown);
+				if (bKnown) continue;
+				bool bStarts = true;
+				for (const UEdGraphPin* Pin : Source->Pins)
+				{
+					if (!IsExecPin(Pin) || Pin->Direction != EGPD_Input || Pin->LinkedTo.IsEmpty()) continue;
+					Backward.Add(Pin);
+					bStarts = false;
+				}
+				if (bStarts) Pending.Add(Source);
+			}
+		}
+
+		// The walk does not go through the selection, so a node that only follows the call is not early.
+		TSet<const UEdGraphNode*> Early(Pending);
+		while (!Pending.IsEmpty())
+		{
+			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+			const bool bLeads = Leading.Contains(Node);
+			if (!bLeads && !CompletesAtOnce(*Node, InFunctionGraph)) continue;
+			// These nodes complete one output before they start the next one. A MultiGate starts one output only.
+			const bool bInOrder = (Node->IsA<UK2Node_ExecutionSequence>() && !Node->IsA<UK2Node_MultiGate>()) || Node->IsA<UK2Node_ForEachElementInEnum>();
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (!IsExecPin(Pin) || Pin->Direction != EGPD_Output) continue;
+				const bool bPinLeads = Pin->LinkedTo.ContainsByPredicate([&](const UEdGraphPin* Linked)
+				{
+					const UEdGraphNode* Target = Linked ? Linked->GetOwningNodeUnchecked() : nullptr;
+					return Target && (InSelected.Contains(Target) || Leading.Contains(Target));
+				});
+				const bool bEachPath = !bLeads || (bInOrder && !bPinLeads);
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					const UEdGraphNode* Target = Linked ? Linked->GetOwningNodeUnchecked() : nullptr;
+					bool bKnown = !Target || InSelected.Contains(Target) || !(bEachPath || Leading.Contains(Target));
+					if (!bKnown) Early.Add(Target, &bKnown);
+					if (!bKnown) Pending.Add(Target);
+				}
+				if (bInOrder && bPinLeads) break;
+			}
+		}
+
+		TArray<const UEdGraphPin*> Readers;
+		TSet<const UEdGraphNode*> Visited;
+		for (const UEdGraphNode* Node : InSelected)
+		{
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (!Pin || Pin->Direction != EGPD_Output || IsExecPin(Pin) || Pin->LinkedTo.IsEmpty()) continue;
+				if (const UEdGraphNode* Source = FindValueSource(Pin); !FindPureSource(Pin) && !(Source && Source->IsA<UK2Node_VariableSet>())) continue;
+				Readers.Reset();
+				Readers.Append(Pin->LinkedTo);
+				Visited.Reset();
+				for (int32 Index = 0; Index < Readers.Num(); ++Index)
+				{
+					const UEdGraphPin* Reader = Readers[Index];
+					const UEdGraphNode* Consumer = Reader ? Reader->GetOwningNodeUnchecked() : nullptr;
+					if (!Consumer || InSelected.Contains(Consumer)) continue;
+					if (TurboMCPGraphReachability::HasExecPin(Consumer))
+					{
+						if (Early.Contains(Consumer))
+							Refusals.Add(FString::Printf(TEXT("Pin %s gets its value from %s, and it reads the value before the selection executes. After the collapse, only the call gives the value. This would change the pin to an old value or a default value. Leave node '%s' out of the selection, or link the pin to a node that is not selected."), *DescribePin(Reader), *DescribePin(Pin), *KeyOf(Node)));
+						continue;
+					}
+					bool bVisited = false;
+					Visited.Add(Consumer, &bVisited);
+					if (bVisited) continue;
+					for (const UEdGraphPin* Output : Consumer->Pins)
+						if (Output && Output->Direction == EGPD_Output) Readers.Append(Output->LinkedTo);
+				}
+			}
+		}
+	}
+
 	/**
 	 * Lists the values that a collapse reads at another time.
 	 *
@@ -758,22 +896,6 @@ namespace
 	 */
 	void FindMovedReads(const TSet<UEdGraphNode*>& InSelected, const UEdGraphNode* InFirst, TArray<FString>& OutWarnings)
 	{
-		// Null for a stored value: the output of an execution node, `self`, or a reroute without a source.
-		const auto FindPureSource = [](const UEdGraphPin* Output) -> const UEdGraphNode*
-		{
-			TSet<const UEdGraphNode*> Reroutes;
-			while (Output)
-			{
-				const UEdGraphNode* Node = Output->GetOwningNodeUnchecked();
-				const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node);
-				if (!Knot) return Node && !TurboMCPGraphReachability::HasExecPin(Node) && !Node->IsA<UK2Node_Self>() ? Node : nullptr;
-				bool bRing = false;
-				Reroutes.Add(Knot, &bRing);
-				const UEdGraphPin* Input = Knot->GetInputPin();
-				Output = !bRing && Input && Input->LinkedTo.Num() == 1 ? Input->LinkedTo[0] : nullptr;
-			}
-			return nullptr;
-		};
 		for (const UEdGraphNode* Consumer : InSelected)
 		{
 			if (!TurboMCPGraphReachability::HasExecPin(Consumer))
@@ -784,7 +906,7 @@ namespace
 					for (const UEdGraphPin* Linked : Pin->LinkedTo)
 					{
 						if (!Linked || InSelected.Contains(Linked->GetOwningNode())) continue;
-						OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the call."), *DescribePin(Linked), *DescribePin(Pin)));
+						OutWarnings.Add(FString::Printf(TEXT("%s takes its value from %s. Now it reads the value when it executes. After the collapse, it gets the value from the end of the last call, or a default value if no call executed before it."), *DescribePin(Linked), *DescribePin(Pin)));
 					}
 				}
 				continue;
@@ -975,6 +1097,18 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		return false;
 	}
 
+	// The engine stops the editor when a macro library gets a function graph.
+	if (Blueprint->BlueprintType == BPTYPE_MacroLibrary)
+	{
+		OutPlan.Refusals.Add(FString::Printf(TEXT("'%s' is a macro library, which does not support functions. Copy the nodes to a graph of another Blueprint with EditTurboMCPGraphCopy, and collapse them there."), *Resolved.PackagePath));
+		return true;
+	}
+	if (Blueprint->BlueprintType == BPTYPE_Interface)
+	{
+		OutPlan.Refusals.Add(FString::Printf(TEXT("'%s' is a Blueprint interface, which does not support functions with a body. Collapse the nodes in a Blueprint that implements the interface."), *Resolved.PackagePath));
+		return true;
+	}
+
 	// Pose pins are not execution pins, so the nodes of an animation graph would look like pure nodes.
 	const UEdGraphSchema* SourceSchema = Graph->GetSchema();
 	const EGraphType SourceType = SourceSchema && SourceSchema->IsA<UEdGraphSchema_K2>() ? SourceSchema->GetGraphType(Graph) : GT_MAX;
@@ -1058,8 +1192,9 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 		OutPlan.Nodes.Add(Copied);
 	}
 
-	if (const UEdGraphNode* Between = FindCycleNode(SelectedSet))
-		OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection and gives a value back to it. The replacement call would need its own result. Select that node too, or select only the nodes on one side of it."), *KeyOf(Between)));
+	const FFunctionProbe Probe(*Blueprint);
+	if (const UEdGraphPin* Between = FindCyclePin(SelectedSet, Probe.Graph))
+		OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' is outside the selection, but it takes a value from the selection at pin '%s' and gives a value back to it. The replacement call would need its own result. Select that node too, or select only the nodes on one side of it."), *KeyOf(Between->GetOwningNode()), *Between->PinName.ToString()));
 
 	// ---- THE BOUNDARY, WHICH FOR A COLLAPSE IS WHAT BECOMES THE MEMBER'S SIGNATURE ----------------------
 	for (UEdGraphNode* Node : Selected)
@@ -1109,7 +1244,6 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	TSet<UEdGraphPin*> ExecutionInputs;
 	TSet<UEdGraphPin*> ExecutionContinuations;
 	bool HasExecution = false;
-	const FFunctionProbe Probe(*Blueprint);
 	for (UEdGraphNode* Node : Selected)
 	{
 		const int32 RefusalsBefore = OutPlan.Refusals.Num();
@@ -1129,9 +1263,7 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 				OutPlan.Refusals.Add(TEXT("The selection contains an unresolved or latent function call."));
 		}
 		FString Known;
-		// The paste test of a plain call also refuses a deprecated function, which works in each graph.
-		const bool bCanMove = Node->GetClass() == UK2Node_CallFunction::StaticClass() ? Node->IsCompatibleWithGraph(Probe.Graph) : Node->CanPasteHere(Probe.Graph);
-		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !bCanMove)
+		if (OutPlan.Refusals.Num() == RefusalsBefore && !IsBoundaryNode(Node, Known) && !CanMoveToFunction(*Node, Probe.Graph))
 			OutPlan.Refusals.Add(FString::Printf(TEXT("Node '%s' (%s) is not supported in a function graph. Leave it out of the selection."), *KeyOf(Node), *Node->GetClass()->GetName()));
 		for (UEdGraphPin* Pin : Node->Pins)
 		{
@@ -1151,7 +1283,11 @@ bool FTurboMCPGraphStructure::PlanCollapse(const FString& InAsset, const FString
 	else if (ExecutionContinuations.Num() == 1)
 		CheckCollapseFlow(SelectedSet, (*ExecutionInputs.CreateConstIterator())->GetOwningNode(), *ExecutionContinuations.CreateConstIterator(), OutPlan.Refusals);
 	if (ExecutionInputs.Num() == 1)
-		FindMovedReads(SelectedSet, (*ExecutionInputs.CreateConstIterator())->GetOwningNode(), OutPlan.Warnings);
+	{
+		const UEdGraphPin* EntryPin = *ExecutionInputs.CreateConstIterator();
+		CheckEarlyReads(SelectedSet, EntryPin, Probe.Graph, OutPlan.Refusals);
+		FindMovedReads(SelectedSet, EntryPin->GetOwningNode(), OutPlan.Warnings);
+	}
 	TMap<UEdGraphPin*, FName> SignatureNames;
 	int32 SignatureIndex = 0;
 	for (UEdGraphNode* Node : Selected) for (UEdGraphPin* Pin : Node->Pins) if (Pin)
@@ -1280,8 +1416,16 @@ bool ApplyFunctionCollapse(const FTurboMCPGraphStructure::FPlan& Plan, FString& 
         return false;
     };
     if (!Entry) return Fail();
-    // A thread-safe graph can call only thread-safe functions.
-    Entry->MetaData.bThreadSafe=GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(Source);
+    // A thread-safe graph can call only thread-safe functions, and a const function only const functions. A collapsed
+    // graph has the rules of its function.
+    const UEdGraph* SourceFunction=FBlueprintEditorUtils::GetTopLevelGraph(Source);
+    Entry->MetaData.bThreadSafe=GetDefault<UEdGraphSchema_K2>()->IsGraphMarkedThreadSafe(SourceFunction);
+    bool bEnforceConst=false;
+    if (GetDefault<UEdGraphSchema_K2>()->IsConstFunctionGraph(SourceFunction,&bEnforceConst))
+    {
+        Entry->AddExtraFlags(FUNC_Const);
+        Entry->bEnforceConstCorrectness=bEnforceConst;
+    }
     if (Pure) Entry->SetExtraFlags(Entry->GetExtraFlags()|FUNC_BlueprintPure);
     UK2Node_FunctionResult* Result=NewObject<UK2Node_FunctionResult>(Destination,NAME_None,RF_Transactional);
     Destination->AddNode(Result,false,false);Result->CreateNewGuid();Result->AllocateDefaultPins();

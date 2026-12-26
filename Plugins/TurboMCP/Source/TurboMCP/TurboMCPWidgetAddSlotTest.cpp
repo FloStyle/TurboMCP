@@ -60,6 +60,10 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         TEXT("{\"Padding\":\"(Left=1)\",\"Padding.Left\":\"2\"}")).Contains(TEXT("overlap")));
     TestTrue(TEXT("Non-object slot input refuses"), UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Asset, Root, Text, TEXT("FilledText"),
         TEXT("[\"HAlign_Fill\"]")).StartsWith(TEXT("error:")));
+    // Without a length check, a long field name or reference path stops the editor.
+    const FString Long = FString::ChrN(1100, TEXT('a'));
+    TestTrue(TEXT("Long slot field name refuses"), UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Asset, Root, Text, TEXT("FilledText"),
+        FString::Printf(TEXT("{\"%s\":\"1\"}"), *Long)).StartsWith(TEXT("error:")));
     TestNull(TEXT("Refusals add no widget"), Blueprint->WidgetTree->FindWidget(TEXT("FilledText")));
 
     const FString Added = UTurboMCPEditToolset::EditTurboMCPWidgetAdd(Asset, Root, Text, TEXT("FilledText"), Fields);
@@ -74,6 +78,9 @@ bool FTurboMCPWidgetAddSlotTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Vertical alignment stored"), FilledSlot->GetVerticalAlignment() == VAlign_Fill);
         TestTrue(TEXT("Padding stored"), FilledSlot->GetPadding() == FMargin(4, 8, 12, 16));
     }
+    const FString LongPath = UTurboMCPEditToolset::EditTurboMCPWidgetProperty(Asset, TEXT("FilledText"), TEXT("widget"),
+        TEXT("Font.FontObject"), FString::Printf(TEXT("/Game/%s.%s"), *Long, *Long));
+    TestTrue(TEXT("Long reference path refuses: ") + LongPath.Left(300), LongPath.Contains(TEXT("too long")));
     GEditor->UndoTransaction();
     TestNull(TEXT("One undo removes the widget and its slot"), Blueprint->WidgetTree->FindWidget(TEXT("FilledText")));
 

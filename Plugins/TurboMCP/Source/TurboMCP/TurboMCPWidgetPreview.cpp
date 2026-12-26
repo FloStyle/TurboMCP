@@ -7,6 +7,7 @@
 
 #include "Tools/TurboMCPToolsets.h"
 #include "TurboMCPCaptureFiles.h"
+#include "TurboMCPNameLength.h"
 
 #include "Blueprint/UserWidget.h"
 #include "BaseWidgetBlueprint.h"
@@ -113,6 +114,8 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
     {
         for (const auto& Pair : SampleValues->Values)
         {
+            if (!TurboMCPNameLength::Fits(FString(*Pair.Key)))
+                return TEXT("error: the name of a sample value is too long: ") + TurboMCPNameLength::Limit() + TEXT("; no widget was loaded or constructed.");
             FString ValueText;
             if (!Pair.Value.IsValid() || !Pair.Value->TryGetString(ValueText))
                 return FString::Printf(TEXT("error: sample value '%s' must be a JSON string, number or boolean. For structs or arrays, use an engine text-import string. Null and nested JSON values are not supported; no widget was loaded or constructed."), *Pair.Key);
@@ -206,6 +209,14 @@ FString UTurboMCPLookToolset::LookTurboMCPWidgetPreview(
 			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(Instance);
 			const FString ValueText = Pair.Value.IsValid()
 				? Pair.Value->AsString() : FString();
+
+			if (!TurboMCPNameLength::FitsImport(*Property, ValueText))
+			{
+				ValueErrors += FString::Printf(TEXT("\n  could not set '%s' (%s): the text is too long, %s."),
+					*Pair.Key, *Property->GetCPPType(), *TurboMCPNameLength::Limit());
+				++ValuesRefused;
+				continue;
+			}
 
 			// ImportText is what the details panel uses, so the accepted spellings are
 			// the engine's own and not a format invented here.

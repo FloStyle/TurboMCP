@@ -159,6 +159,12 @@ bool FTurboMCPWidgetPreviewExecutionTest::RunTest(const FString& Parameters)
 		}
 		AddLogCall(Graph, Entries[0]->FindPinChecked(UEdGraphSchema_K2::PN_Then), Marker + TEXT("_Callback"));
 	}
+	for (const TPair<FName, FName>& Variable : {TPair<FName, FName>(TEXT("ProbeTag"), UEdGraphSchema_K2::PC_Name), TPair<FName, FName>(TEXT("ProbeNote"), UEdGraphSchema_K2::PC_String)})
+	{
+		FEdGraphPinType Type;
+		Type.PinCategory = Variable.Value;
+		FBlueprintEditorUtils::AddMemberVariable(Widget, Variable.Key, Type);
+	}
 	FKismetEditorUtilities::CompileBlueprint(Widget, EBlueprintCompileOptions::SkipGarbageCollection);
 	if (!TestEqual(TEXT("fixture compiles"), int32(Widget->Status), int32(BS_UpToDate)))
 	{
@@ -196,6 +202,15 @@ bool FTurboMCPWidgetPreviewExecutionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a function with an argument is not called"), Counter.Called, 0);
 	TestTrue(TEXT("the refusal is explicit"), WithArgument.StartsWith(TEXT("partial:"))
 		&& WithArgument.Contains(TEXT("'ProbeWithArgument' takes 1 parameter(s)")));
+
+	// Without a length check, a long name stops the editor.
+	const FString Long = FString::ChrN(1100, TEXT('a'));
+	const auto Sample = [&](const FString& Json) { return UTurboMCPLookToolset::LookTurboMCPWidgetPreview(Asset, Json, FString(), TEXT("64x64"), TEXT("allow")); };
+	const FString LongKey = Sample(FString::Printf(TEXT("{\"%s\":\"1\"}"), *Long));
+	TestTrue(TEXT("a long variable name is refused: ") + LongKey.Left(300), LongKey.StartsWith(TEXT("error:")) && LongKey.Contains(TEXT("too long")));
+	const FString LongValue = Sample(FString::Printf(TEXT("{\"ProbeTag\":\"%s\",\"ProbeNote\":\"%s\"}"), *Long, *Long));
+	TestTrue(TEXT("a long name value is refused and a long string is set: ") + LongValue.Left(600), LongValue.Contains(TEXT("sample values: 1 set, 1 refused"))
+		&& LongValue.Contains(TEXT("could not set 'ProbeTag'")));
 	return !HasAnyErrors();
 }
 

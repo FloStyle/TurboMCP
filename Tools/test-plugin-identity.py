@@ -37,10 +37,10 @@ class IdentityTests(unittest.TestCase):
                 (source.parents[1]/(name+'.uplugin')).touch()
             owners = checker.engine_plugin_modules(temp)
         self.assertEqual(checker.dependency_problems(rules, descriptor, owners)[1], [])
-        kept = [entry for entry in descriptor['Plugins'] if entry['Name'] != 'PythonScriptPlugin']
+        kept = [entry for entry in descriptor['Plugins'] if entry['Name'] != 'SlateInspectorToolset']
         problems = checker.dependency_problems(rules, {**descriptor, 'Plugins': kept}, owners)[1]
         self.assertEqual(len(problems), 1)
-        self.assertIn('module PythonScriptPlugin', problems[0])
+        self.assertIn('module SlateInspectorToolset', problems[0])
         unknown = {**descriptor, 'Plugins': descriptor['Plugins']+[{'Name': 'NoSuchPlugin'}]}
         self.assertIn('NoSuchPlugin', checker.dependency_problems(rules, unknown, owners)[1][0])
 
