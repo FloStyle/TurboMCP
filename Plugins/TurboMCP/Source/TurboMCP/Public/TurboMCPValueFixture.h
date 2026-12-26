@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #pragma once
+#include "Containers/Utf8String.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
 #include "Misc/Optional.h"
@@ -83,6 +84,10 @@ struct FTurboMCPNameValues
     FText Title;
     UPROPERTY(EditAnywhere, Category="Test")
     FString Label;
+    UPROPERTY(EditAnywhere, Category="Test")
+    FUtf8String Narrow;
+    UPROPERTY(EditAnywhere, Category="Test")
+    TArray<FString> Lines;
     UPROPERTY(EditAnywhere, Category="Test")
     FSoftObjectPath Path;
     UPROPERTY(EditAnywhere, Category="Test")

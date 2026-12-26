@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "TurboMCPAssetResolver.h"
+#include "TurboMCPDataAssetValues.h"
 #include "TurboMCPNameLength.h"
 #include "TurboMCPNodeId.h"
 #include "TurboMCPToolsetsInternal.h"
@@ -308,14 +309,15 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
     const FProperty* TextValue = Description->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBPVariableDescription, Category));
     const FProperty* ArrayValue = Description->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBPVariableDescription, MetaDataArray));
     if (!TestTrue(TEXT("Import properties"), NameValue && StringValue && TextValue && ArrayValue)) return false;
-    TestFalse(TEXT("Long name value"), TurboMCPNameLength::FitsImport(*NameValue, Long));
-    TestTrue(TEXT("Long string value"), TurboMCPNameLength::FitsImport(*StringValue, Long));
-    TestTrue(TEXT("Long text value"), TurboMCPNameLength::FitsImport(*TextValue, Long));
-    TestFalse(TEXT("Long string table name"), TurboMCPNameLength::FitsImport(*TextValue, TEXT("LOCTABLE(\"") + Long + TEXT("\",\"Key\")")));
-    TestFalse(TEXT("Long name in a struct"), TurboMCPNameLength::FitsImport(*ArrayValue, TEXT("((DataKey=\"") + Long + TEXT("\"))")));
+    auto Imports = [](const FProperty* Property, const FString& Text) { return TurboMCPDataAssetValues::LongTextIssue(Property, Text, nullptr).IsEmpty(); };
+    TestFalse(TEXT("Long name value"), Imports(NameValue, Long));
+    TestTrue(TEXT("Long string value"), Imports(StringValue, Long));
+    TestTrue(TEXT("Long text value"), Imports(TextValue, Long));
+    TestFalse(TEXT("Long string table name"), Imports(TextValue, TEXT("LOCTABLE(\"") + Long + TEXT("\",\"Key\")")));
+    TestFalse(TEXT("Long name in a struct"), Imports(ArrayValue, TEXT("((DataKey=\"") + Long + TEXT("\"))")));
     FString Elements;
     for (int32 Index = 0; Index < 100; ++Index) Elements += FString::Printf(TEXT("%s(DataKey=\"Key%d\",DataValue=\"A, B\")"), Index ? TEXT(",") : TEXT(""), Index);
-    TestTrue(TEXT("Long list of short names"), TurboMCPNameLength::FitsImport(*ArrayValue, TEXT("(") + Elements + TEXT(")")));
+    TestTrue(TEXT("Long list of short names"), Imports(ArrayValue, TEXT("(") + Elements + TEXT(")")));
 
     // Defaults of containers and structs. Strings and texts inside them have no limit.
     auto DefaultError = [](FEdGraphPinType PinType, EPinContainerType Container, FString Value)
@@ -338,7 +340,15 @@ bool FTurboMCPMemberNameLengthTest::RunTest(const FString&)
     MapType.PinValueType.TerminalCategory = UEdGraphSchema_K2::PC_String;
     TestTrue(TEXT("Long key in a map default"), DefaultError(MapType, EPinContainerType::Map, TEXT("((\"") + Long + TEXT("\", \"A\"))")).Contains(TEXT("at most")));
     TestEqual(TEXT("Long string in a map default"), DefaultError(MapType, EPinContainerType::Map, TEXT("((\"A\", \"") + Long + TEXT("\"))")), FString());
-    TestFalse(TEXT("A long name with commas"), TurboMCPNameLength::FitsImport(*NameValue, List));
+    // The engine reads all text up to an equal sign as one field name, with the commas.
+    FString Fields = TEXT("(");
+    for (int32 Index = 0; Index < 600; ++Index) Fields += TEXT("1,");
+    Fields += TEXT("X=1)");
+    TestFalse(TEXT("Many parts without a field name"), DefaultError(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Struct, TBaseStructure<FIntPoint>::Get()), EPinContainerType::None, Fields).IsEmpty());
+    UScriptStruct* Tags = FindObject<UScriptStruct>(nullptr, TEXT("/Script/GameplayTags.GameplayTagContainer"));
+    if (TestNotNull(TEXT("Tag container"), Tags))
+        TestFalse(TEXT("Many tags without a field name"), DefaultError(TurboMCPMemberReview::Type(UEdGraphSchema_K2::PC_Struct, Tags), EPinContainerType::None, Fields).IsEmpty());
+    TestFalse(TEXT("A long name with commas"), Imports(NameValue, List));
 
     // Long names in other text arguments get a refusal, not an engine name.
     TestTrue(TEXT("Bulk export refuses a long folder"), UTurboMCPReadToolset::ReadTurboMCPBulkExport(TEXT("ReadTurboMCPNodeFind"),
