@@ -25,6 +25,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "Framework/Application/SlateApplication.h"
@@ -87,7 +88,9 @@ public:
     ~FCommonPlayLoop() {if (RestoreFocusGuard) FTurboMCPFocusGuard::Install();if (SimulatedInactive && FSlateApplication::IsInitialized()) FSlateApplication::Get().OnApplicationActivationChanged(true);if (FocusWindow.IsValid()) FocusWindow->RequestDestroyWindow();}
     virtual bool Update() override
     {
-        double Now=FPlatformTime::Seconds();if (Now<Next) return false;Next=Now+1;
+        const double Now=FPlatformTime::Seconds();if (Now<Next) return false;
+        // A slow capture must not use the wait that the hold at the end of the step needs.
+        ON_SCOPE_EXIT {Next=FPlatformTime::Seconds()+1;};
         if (Now>Deadline) {Test->AddError(TEXT("CommonUI workflow timed out."));if (Fixture.IsValid()) Fixture->Destroy();return true;}
         if (Step==1 && RestoreFocusGuard)
         {
