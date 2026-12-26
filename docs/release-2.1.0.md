@@ -27,7 +27,7 @@ The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` 
 | [#6](https://github.com/FloStyle/TurboMCP/issues/6), [#7](https://github.com/FloStyle/TurboMCP/issues/7) | Blocks tidy routes the cascade handoff wires, keeps fan-out wires clear of sibling boxes, reserves comment box space and proposes a local variable. The fix-backward preview lists the wires that the edit leaves. | `fb4af2ed`, `f44f9cfc`, `559e7652`, `81ead735`, `dcfbe060`, `64e193ed` |
 | [#8](https://github.com/FloStyle/TurboMCP/issues/8) | A console answer names each other live world that a process-wide change reaches. A two-client probe covers gamepad input. Input, captures and Slate text accept a player or a client as the target. | `80af4e10`, `5cdc3a54`, `052cc5cf` |
 | [#9](https://github.com/FloStyle/TurboMCP/issues/9) | New tools: `PreviewTurboMCPWidgetClassReplace` and `EditTurboMCPWidgetClassReplace`. The replacement keeps animations, named slots and the variable flag, and checks the bindings. | `515cb041`, `ed0af166` |
-| [#12](https://github.com/FloStyle/TurboMCP/issues/12) | Design record only, see [the saved index review](audit/nov13-03-saved-index-ue59.md). | `e5ba0218` |
+| [#12](https://github.com/FloStyle/TurboMCP/issues/12) | The node search reads the saved search tag of each Blueprint that it does not load, and lists the matches as candidates. See [the saved index review](audit/nov13-03-saved-index-ue59.md). | `e5ba0218`, `01b2de4b` |
 | [#33](https://github.com/FloStyle/TurboMCP/issues/33) | GraphPatch makes and breaks links between existing nodes. DataTable row operations run in the given order. Edits are one undo step, and a failed edit undoes itself. | `98048400`, `812ef0e7`, `be52f5e1`, `4c553a33` |
 | [#64](https://github.com/FloStyle/TurboMCP/issues/64) | One node ID rule and one member name rule for every graph tool, the tidy tools and the captures. | `567ad262`, `c1484d05`, `b2ebc810`, `a80e353d` |
 | [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. A capture restores the editor layout. | `bc54baf1`, `0cec1bd0`, `96bcabfb`, `2231804d`, `9922dc94` |
@@ -220,7 +220,7 @@ Earlier runs on this branch found these defects. The runs above are complete run
 - #6, #7: the owner has not accepted the layout of the full cascade by eye.
 - #8: each console effect is process-wide. No tool limits a console change to one client.
 - #9: the migration of entries and selection from a ListView to a DynamicEntryBox is not part of the class replacement.
-- #12: a reader of the saved Find-in-Blueprints index needs the owner decisions of its design record.
+- #12: a candidate from the saved search tag is not a confirmed match. The tag holds no variable names and no raw pin names, so a skipped Blueprint with no candidate can hold a match.
 - test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - The S7 Live Coding probe has evidence on the 2.0.0 plugin tree only.
 - The Win64 archive for the Launcher 5.9.0 install is still deferred.
