@@ -775,19 +775,12 @@ bool FTurboMCPGraphKnots::Plan(const FString& InAsset, const FString& InGraphNam
 			const FString SharedWhy = SharedRefusal.Contains(Group.Key)
 				? SharedRefusal[Group.Key] : FString();
 
-			if (ReasonWithTarget.IsEmpty())
+			if (ReasonWithTarget.IsEmpty() || ReasonWithSource.IsEmpty())
 			{
+				const FCandidate& Free = ReasonWithTarget.IsEmpty() ? WithTarget : WithSource;
 				FWire Described = DescribeWire(Wire);
-				Described.KnotX = WithTarget.X;
-				Described.KnotY = WithTarget.Y;
-				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
-				OutPlan.Wires.Add(MoveTemp(Described));
-			}
-			else if (ReasonWithSource.IsEmpty())
-			{
-				FWire Described = DescribeWire(Wire);
-				Described.KnotX = WithSource.X;
-				Described.KnotY = WithSource.Y;
+				Described.KnotX = Free.X;
+				Described.KnotY = Free.Y;
 				OutPlan.AcceptedIndices.Add(OutPlan.Wires.Num());
 				OutPlan.Wires.Add(MoveTemp(Described));
 			}
