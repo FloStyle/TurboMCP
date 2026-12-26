@@ -57,7 +57,4 @@ public:
 	 * TELL APART FROM ONE THAT SILENTLY FAILED TO INSTALL.
 	 */
 	static bool IsActive();
-
-	/** The native handle of the window that gets the foreground back, or null. A test can set a closed window. */
-	static void*& RememberedWindowForTest();
 };
