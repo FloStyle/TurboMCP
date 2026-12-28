@@ -17,7 +17,7 @@ active, so each log line pays for it. This document records the cost (issue #65,
 
 ## The two devices
 
-| Part | 1.0.0 | Current (commit `584a6f10`) |
+| Part | 1.0.0 | Current (commit `aa85af57`) |
 | --- | --- | --- |
 | Category | A new string for each line | An `FName`, no conversion |
 | Record in the ring | By value | A shared pointer |

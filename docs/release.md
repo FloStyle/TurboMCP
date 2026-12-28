@@ -22,7 +22,7 @@ The repository and its published source releases are public. The workflow does n
 
 ## Released: 2.0.0
 
-`v2.0.0` is released at commit `106b2bb2`, built and tested against the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0; 1.0.0 stays the release for 5.8.4. The release is source only: the Win64 archive for the Launcher 5.9.0 install is deferred, as the next section requires. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence.
+`v2.0.0` is released at commit `ee2d32fd`, built and tested against the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0; 1.0.0 stays the release for 5.8.4. The release is source only: the Win64 archive for the Launcher 5.9.0 install is deferred, as the next section requires. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence.
 
 ## Released: 1.0.0
 

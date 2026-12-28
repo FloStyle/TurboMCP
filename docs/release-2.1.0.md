@@ -27,17 +27,17 @@ The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` 
 
 | Issue | Change | Main commits |
 | --- | --- | --- |
-| Refusals | Free refusal texts map to the refusal codes. The help and the tool reference name the required parameters. | `7827199a`, `1f3a8b27`, `66c359fa` |
-| Optional parameters | Each parameter that the help calls optional has a default, because Unreal 5.9 requires a parameter without one. | `eab96b9c`, `f73cd3e1`, `5fa48501` |
-| [#4](https://github.com/FloStyle/TurboMCP/issues/4), [#5](https://github.com/FloStyle/TurboMCP/issues/5) | The 5.9.0 results of the PIE stop and of the native asset lookup are recorded and tested. | `e5ba0218`, `caf1b06d`, `7167d985` |
-| [#6](https://github.com/FloStyle/TurboMCP/issues/6), [#7](https://github.com/FloStyle/TurboMCP/issues/7) | Blocks tidy routes the cascade handoff wires, keeps fan-out wires clear of sibling boxes, reserves comment box space and proposes a local variable. The fix-backward preview lists the wires that the edit leaves. | `fb4af2ed`, `f44f9cfc`, `559e7652`, `81ead735`, `dcfbe060`, `64e193ed` |
-| [#8](https://github.com/FloStyle/TurboMCP/issues/8) | A console answer names each other live world that a process-wide change reaches. A two-client probe covers gamepad input. Input, captures and Slate text accept a player or a client as the target. | `80af4e10`, `5cdc3a54`, `052cc5cf` |
-| [#9](https://github.com/FloStyle/TurboMCP/issues/9) | New tools: `PreviewTurboMCPWidgetClassReplace` and `EditTurboMCPWidgetClassReplace`. The replacement keeps animations, named slots and the variable flag, and checks the bindings. | `515cb041`, `ed0af166` |
-| [#12](https://github.com/FloStyle/TurboMCP/issues/12) | The node search reads the saved search tag of each Blueprint that it does not load, and lists the matches as candidates. See [the saved index review](audit/nov13-03-saved-index-ue59.md). | `e5ba0218`, `01b2de4b` |
-| [#33](https://github.com/FloStyle/TurboMCP/issues/33) | GraphPatch makes and breaks links between existing nodes. DataTable row operations run in the given order. Edits are one undo step, and a failed edit undoes itself. | `98048400`, `812ef0e7`, `be52f5e1`, `4c553a33` |
-| [#64](https://github.com/FloStyle/TurboMCP/issues/64) | One node ID rule and one member name rule for every graph tool, the tidy tools and the captures. | `567ad262`, `c1484d05`, `b2ebc810`, `a80e353d` |
-| [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. A capture restores the editor layout. | `bc54baf1`, `0cec1bd0`, `96bcabfb`, `2231804d`, `9922dc94` |
-| [#69](https://github.com/FloStyle/TurboMCP/issues/69) | The variable remove and rename scans no longer refuse a widely used Blueprint that has no reader. | `89a20491`, `040cdb69` |
+| Refusals | Free refusal texts map to the refusal codes. The help and the tool reference name the required parameters. | `7f9639ab`, `bc241e62`, `a6b880b4` |
+| Optional parameters | Each parameter that the help calls optional has a default, because Unreal 5.9 requires a parameter without one. | `265249ed`, `1c62789f`, `fcc47226` |
+| [#4](https://github.com/FloStyle/TurboMCP/issues/4), [#5](https://github.com/FloStyle/TurboMCP/issues/5) | The 5.9.0 results of the PIE stop and of the native asset lookup are recorded and tested. | `e4a46ea6`, `cfac92bd`, `14846b68` |
+| [#6](https://github.com/FloStyle/TurboMCP/issues/6), [#7](https://github.com/FloStyle/TurboMCP/issues/7) | Blocks tidy routes the cascade handoff wires, keeps fan-out wires clear of sibling boxes, reserves comment box space and proposes a local variable. The fix-backward preview lists the wires that the edit leaves. | `5f523d65`, `9d40d0a4`, `5ca53316`, `f9c08580`, `ac0449ee`, `bfd42362` |
+| [#8](https://github.com/FloStyle/TurboMCP/issues/8) | A console answer names each other live world that a process-wide change reaches. A two-client probe covers gamepad input. Input, captures and Slate text accept a player or a client as the target. | `276e8c8d`, `f9fe5891`, `38030cd3` |
+| [#9](https://github.com/FloStyle/TurboMCP/issues/9) | New tools: `PreviewTurboMCPWidgetClassReplace` and `EditTurboMCPWidgetClassReplace`. The replacement keeps animations, named slots and the variable flag, and checks the bindings. | `46661e13`, `7977bb02` |
+| [#12](https://github.com/FloStyle/TurboMCP/issues/12) | The node search reads the saved search tag of each Blueprint that it does not load, and lists the matches as candidates. See [the saved index review](audit/nov13-03-saved-index-ue59.md). | `e4a46ea6`, `d21f7d9d` |
+| [#33](https://github.com/FloStyle/TurboMCP/issues/33) | GraphPatch makes and breaks links between existing nodes. DataTable row operations run in the given order. Edits are one undo step, and a failed edit undoes itself. | `5f9143a1`, `daf6954a`, `7e729643`, `3102ec3d` |
+| [#64](https://github.com/FloStyle/TurboMCP/issues/64) | One node ID rule and one member name rule for every graph tool, the tidy tools and the captures. | `a2efafbc`, `31579247`, `cb2c521e`, `4cf5b02a` |
+| [#65](https://github.com/FloStyle/TurboMCP/issues/65) | Diagnostic console restore, capture file retention, and a graph capture that does not dispatch user input. A capture restores the editor layout. | `638463f7`, `b5314623`, `d1c406eb`, `b766a32a`, `4223b274` |
+| [#69](https://github.com/FloStyle/TurboMCP/issues/69) | The variable remove and rename scans no longer refuse a widely used Blueprint that has no reader. | `9d222619`, `bddde62b` |
 
 ### Simplifications
 
@@ -181,7 +181,7 @@ The option `category=` of `EditTurboMCPStructNew` and `EditTurboMCPStructFields`
 
 ## Evidence
 
-The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-26, on commit `1f7b698c` (plugin tree `95e0c7b6`) and engine commit `3eff67728f3a`. One later code commit, `6df02c11`, corrects compiler warnings with a cast and empty initializers. E1 and E3 are on that commit, and four node search suites ran again on it (run `75a3eecc`, 4 of 4). The commit that adds this section changes documents only.
+The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence). The evidence is of 2026-12-26, on commit `458c2af1` (plugin tree `95e0c7b6`) and engine commit `3eff67728f3a`. One later code commit, `e0210aad`, corrects compiler warnings with a cast and empty initializers. E1 and E3 are on that commit, and four node search suites ran again on it (run `75a3eecc`, 4 of 4). The commit that adds this section changes documents only.
 
 | # | Item | Evidence |
 | --- | --- | --- |
@@ -218,14 +218,14 @@ Earlier runs on the branches found these defects. The runs above are complete ru
 
 | Defect | Found by | Result |
 | --- | --- | --- |
-| The help of BlueprintReparent no longer named the reinstancing. | test-graph-append, run `b46507b6` | Fixed in `9a066131`. |
-| test-read-budget-floor required a sentence that the review removed, because it was false. | Run `2f9237a7` | Test corrected in `fc561f42`. |
-| A new check of GraphTransfer refused an event after each compile of the target. | test-undo, run `92aff3bc` | Fixed in `e2656f8c`. |
-| test-graph-append expected a local rename to the name of a child variable. The tool now refuses it. | Run `92aff3bc` | Test corrected in `e2656f8c`. |
-| Seven warnings of clang-cl. | Compile matrix `cc614a46` | Fixed in `a78c3f85`. |
-| The new test of the saved search index marked two objects as garbage. | test-garbage-marks, validation `5d399ad4` | Test corrected in `aebf17c3`. |
-| 14 warnings of clang-cl in the saved search index. | Compile matrix `5a6853c3` | Fixed in `a3e3d5f4`. |
-| A simplified condition was not readable for the lookup guard. | test-lookup-guards, validation `c36bbb20` | Fixed in `bc7bb108`. |
+| The help of BlueprintReparent no longer named the reinstancing. | test-graph-append, run `b46507b6` | Fixed in `6fb8a73e`. |
+| test-read-budget-floor required a sentence that the review removed, because it was false. | Run `2f9237a7` | Test corrected in `3df3748a`. |
+| A new check of GraphTransfer refused an event after each compile of the target. | test-undo, run `92aff3bc` | Fixed in `cb589b4f`. |
+| test-graph-append expected a local rename to the name of a child variable. The tool now refuses it. | Run `92aff3bc` | Test corrected in `cb589b4f`. |
+| Seven warnings of clang-cl. | Compile matrix `cc614a46` | Fixed in `6d5a5dde`. |
+| The new test of the saved search index marked two objects as garbage. | test-garbage-marks, validation `5d399ad4` | Test corrected in `59bed149`. |
+| 14 warnings of clang-cl in the saved search index. | Compile matrix `5a6853c3` | Fixed in `ae27201f`. |
+| A simplified condition was not readable for the lookup guard. | test-lookup-guards, validation `c36bbb20` | Fixed in `8c1f680b`. |
 
 ## Open items
 

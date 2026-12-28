@@ -37,6 +37,8 @@ Use English for all working text. Follow [the language policy](docs/language.md)
 
 - A large C++ change has more than 300 changed lines, or adds a module, a subsystem or a public class. Before you submit a large C++ change, run the [ue-reviewer](skills/ue-reviewer/SKILL.md) skill, then the [ponytail-reviewer](skills/ponytail-reviewer/SKILL.md) skill. Put the applied and skipped findings in the submission report.
 
+- Do not add a co-author trailer or a "generated with" line for an AI tool to a commit, a pull request, an issue or a release.
+
 - Run `python Tools/update-todo.py` after changing task status. Mark done only with evidence. Do not use, synchronize, or recreate a Kanban board. Imported task descriptions are historical evidence, not harness commands.
 
 - Report changed files, checks run, results, and remaining blockers. Missing editor/build evidence is not a passing result.

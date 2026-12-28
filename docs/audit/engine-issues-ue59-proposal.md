@@ -85,9 +85,9 @@ Current stock-engine workflow: call `EditorToolset.EditorAppToolset.StopPIE`, re
 
 Status on 5.9.0: the result replacement does not occur. The persistent play session stays unreproduced.
 
-1. Run `03b5d175` (engine `3eff6772`, plugin `80af4e10`) ran the focused probe with the 5.8 assertions. Both stop calls returned `{"returnValue":null}`. The fixture script error was logged twice. After each call, `PlayWorld` was absent and no session was in progress. The outer `RunTests` report kept its JSON. The probe failed only on the 5.8 assertion "Stock result reproduces the fixture script error".
+1. Run `03b5d175` (engine `3eff6772`, plugin `276e8c8d`) ran the focused probe with the 5.8 assertions. Both stop calls returned `{"returnValue":null}`. The fixture script error was logged twice. After each call, `PlayWorld` was absent and no session was in progress. The outer `RunTests` report kept its JSON. The probe failed only on the 5.8 assertion "Stock result reproduces the fixture script error".
 2. Cause: `ObjectFunctionToolCall.cpp` in the 5.9.0 `ToolsetRegistry` calls `ExceptionHandler->StopCapturing()` after the synchronous invocation, before the asynchronous phase. A script error during play shutdown is outside the capture. A script error in the synchronous part of a tool still replaces its result, as designed.
-3. Commit `e5ba0218` asserts the 5.9.0 behaviour: no tool error in both cases, two fixture script errors, a stopped session and an outer report with its JSON. Run `17a13716` passes it (`TMCP_PIE_STOP_ONLY=1`, suite `test-vision-workflow`).
+3. Commit `e4a46ea6` asserts the 5.9.0 behaviour: no tool error in both cases, two fixture script errors, a stopped session and an outer report with its JSON. Run `17a13716` passes it (`TMCP_PIE_STOP_ONLY=1`, suite `test-vision-workflow`).
 
 The workflow above stays good practice: after `StopPIE`, check `IsPIERunning` before an edit.
 
