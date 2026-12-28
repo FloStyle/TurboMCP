@@ -4,11 +4,11 @@ More context and more tools for Unreal Editor MCP workflows.
 
 TurboMCP is an addon to stock Unreal MCP. It helps an AI assistant inspect complex Blueprints, understand project data, make focused edits and investigate failures. It keeps Unreal's native toolset structure and uses the editor's APIs.
 
-**2.0.0 stable:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. See the [2.0.0 record](docs/release-2.0.0.md). Version 2.1.0 is in development; see the [2.1.0 plan](docs/release-2.1.0.md).
+**2.1.0 stable:** Windows with the pinned Unreal Engine 5.9.0 source build (`3eff6772`). From 2.0.0, Unreal 5.9.0 is the only supported engine, and Unreal 5.8.4 is not verified. See the [2.1.0 record](docs/release-2.1.0.md). Update from 2.0.0: that version has [defects that can damage an asset](docs/release-2.1.0.md#defects-of-200-that-210-corrects).
 
 **1.0.0 stable:** Windows with the Unreal Engine 5.8.4 source build (`f45729c0`). Launcher builds are not certified. See the [1.0.0 release](https://github.com/FloStyle/TurboMCP/releases/tag/v1.0.0).
 
-**[Website and getting started](https://flostyle.github.io/TurboMCP/)** | [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Open issues](https://github.com/FloStyle/TurboMCP/issues) | [2.0.0 record](docs/release-2.0.0.md) | [1.0.0 plan](docs/release-1.0.0.md) | [User wiki](https://github.com/FloStyle/TurboMCP/wiki) | [Documentation](docs/README.md)
+**[Website and getting started](https://flostyle.github.io/TurboMCP/)** | [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Open issues](https://github.com/FloStyle/TurboMCP/issues) | [2.1.0 record](docs/release-2.1.0.md) | [2.0.0 record](docs/release-2.0.0.md) | [1.0.0 plan](docs/release-1.0.0.md) | [User wiki](https://github.com/FloStyle/TurboMCP/wiki) | [Documentation](docs/README.md)
 
 ## What it adds
 

@@ -6,7 +6,7 @@
 
 Use Windows and the Unreal Engine 5.9.0 source revision pinned in [engine.lock.json](../../engine.lock.json). From TurboMCP 2.0.0, Unreal 5.9.0 is the only supported engine. Unreal 5.8.4 is not verified from 2.0.0; for 5.8.4, use TurboMCP 1.0.0. The plugin requires the engine's ModelContextProtocol, ToolsetRegistry and the other dependencies listed in [TurboMCP.uplugin](../../Plugins/TurboMCP/TurboMCP.uplugin).
 
-Installed-engine packages are not validated. The 2.0.0 evidence on 5.9.0 is pending. See [project status](../status.md).
+Installed-engine packages are not validated. The [2.1.0 record](../release-2.1.0.md) has the evidence for the source build. See [project status](../status.md).
 
 ## Install in a project
 

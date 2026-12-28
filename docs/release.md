@@ -1,6 +1,6 @@
 # Release process
 
-[2.1.0 plan](release-2.1.0.md) | [2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
+[2.1.0 record](release-2.1.0.md) | [2.0.0 record](release-2.0.0.md) | [1.0.0 plan](release-1.0.0.md) | [Release manager](release-manager.md) | [Git workflow](git-workflow.md)
 
 ## Daily source snapshots
 
@@ -16,13 +16,13 @@ Several successful pushes on one day update the same daily tag and page. A day w
 
 The repository and its published source releases are public. The workflow does not change repository visibility.
 
-## In preparation: 2.1.0
+## Released: 2.1.0
 
-2.1.0 is in development on branch `dev/v2.1.0` for the same Unreal Engine 5.9.0 source build. `release/status.json` says `not_ready`, so a package of this tree is a development preview. The [2.1.0 plan](release-2.1.0.md) gives the scope, the behavior changes, the evidence and the open items.
+`v2.1.0` is the current stable release, for the same Unreal Engine 5.9.0 source build as 2.0.0. The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch is at the commit of this tag. The release is source only: the Win64 archive for the Launcher 5.9.0 install stays deferred. The [2.1.0 record](release-2.1.0.md) gives the scope, the defects of 2.0.0 that it corrects, the behavior changes and the evidence.
 
 ## Released: 2.0.0
 
-`v2.0.0` is released at commit `106b2bb2`, built and tested against the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0; 1.0.0 stays the release for 5.8.4. The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch is at that commit. The release is source only: the Win64 archive for the Launcher 5.9.0 install is deferred, as the next section requires. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence.
+`v2.0.0` is released at commit `106b2bb2`, built and tested against the Unreal Engine 5.9.0 source build pinned in `engine.lock.json` (tag `5.9.0-release`, commit `3eff6772`). Unreal 5.8.4 is not verified from 2.0.0; 1.0.0 stays the release for 5.8.4. The release is source only: the Win64 archive for the Launcher 5.9.0 install is deferred, as the next section requires. The [2.0.0 record](release-2.0.0.md) gives the scope, the behavior changes and the evidence.
 
 ## Released: 1.0.0
 

@@ -1,10 +1,16 @@
-# 2.1.0 release plan
+# 2.1.0 release record
 
-Status: complete on `main`. The release is not approved, and `release/status.json` says `not_ready`.
+Status: approved by the owner on 29 December 2026. `release/status.json` records `readiness: ready`, `public_export_approved: true` and the validated plugin tree `2310e20f`. The package, the clean consumers and the release gate run on the approval commit, which is the commit of the tag `v2.1.0`.
 
 [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Milestone 2.1.0](https://github.com/FloStyle/TurboMCP/milestone/3) | [2.0.0 record](release-2.0.0.md) | [Engine compatibility](engine-compatibility.md)
 
 The only supported engine stays the Unreal Engine 5.9.0 source build of `engine.lock.json` (commit `3eff67728f3af055923319b71972e86b39cc77bd`). 2.1.0 is a minor version: it adds two tools (204 in total) and fixes the open field reports of 2.0.0.
+
+## Owner decision: 29 December 2026
+
+- Publish 2.1.0 when the package and both clean consumers pass.
+- The release is source only. The Win64 archive for the Launcher 5.9.0 install stays deferred.
+- The open issues are fixed after the release.
 
 ## Decisions
 
@@ -185,10 +191,10 @@ The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence)
 | E5 | Engine suites: all 163 catalogued engine suites. | 161 pass, 2 are blocked. See [the engine suites](#engine-suites). |
 | E6 | The eight V1 gate suites in one request. | Pass, run `7f0548ea`: 8 of 8. |
 | E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `eaacd028`: 2 of 2. S7 did not run again. |
-| E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Pending: part of the release. |
-| E10 | Clean consumers on that exact archive. | Pending: part of the release. |
-| E11 | Owner approval in `release/status.json`. | Pending: part of the release. |
-| E12 | Release gate: `python Tools/release-check.py`. | Pending: part of the release. |
+| E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Collected from the commit of the tag `v2.1.0`, before the publication. |
+| E10 | Clean consumers on that exact archive. | Collected from the commit of the tag `v2.1.0`, before the publication. |
+| E11 | Owner approval in `release/status.json`. | Done: the owner approved 2.1.0 on 2026-12-29. `validated_tree` is `2310e20f`. |
+| E12 | Release gate: `python Tools/release-check.py`. | Collected from the commit of the tag `v2.1.0`, before the publication. |
 
 ### Engine suites
 
@@ -231,4 +237,3 @@ Earlier runs on the branches found these defects. The runs above are complete ru
 - test-widget-persistence stays blocked by design until R04-FOLLOWUP-PERSISTENCE.
 - The S7 Live Coding probe has evidence on the 2.0.0 plugin tree only.
 - The Win64 archive for the Launcher 5.9.0 install is still deferred.
-- `Tests/acceptance.json` still records the 2.0.0 release scope.
