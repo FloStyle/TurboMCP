@@ -18,7 +18,7 @@ The repository and its published source releases are public. The workflow does n
 
 ## Released: 2.1.0
 
-`v2.1.0` is the current stable release, for the same Unreal Engine 5.9.0 source build as 2.0.0. The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch is at the commit of this tag. The release is source only: the Win64 archive for the Launcher 5.9.0 install stays deferred. The [2.1.0 record](release-2.1.0.md) gives the scope, the defects of 2.0.0 that it corrects, the behavior changes and the evidence.
+`v2.1.0` is the current stable release. It is at commit `05a1a73a`, for the same Unreal Engine 5.9.0 source build as 2.0.0. The [`stable`](https://github.com/FloStyle/TurboMCP/tree/stable) branch is at the commit of this tag. The release is source only: the Win64 archive for the Launcher 5.9.0 install stays deferred. The [2.1.0 record](release-2.1.0.md) gives the scope, the defects of 2.0.0 that it corrects, the behavior changes and the evidence.
 
 ## Released: 2.0.0
 

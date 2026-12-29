@@ -1,6 +1,6 @@
 # 2.1.0 release record
 
-Status: approved by the owner on 29 December 2026. `release/status.json` records `readiness: ready`, `public_export_approved: true` and the validated plugin tree `2310e20f`. The package, the clean consumers and the release gate run on the approval commit, which is the commit of the tag `v2.1.0`.
+Status: [released](https://github.com/FloStyle/TurboMCP/releases/tag/v2.1.0) on 29 December 2026 at commit `05a1a73a`, after the approval of the owner. The plugin tree is `2310e20f`. The release is source only.
 
 [Releases](https://github.com/FloStyle/TurboMCP/releases) | [Milestone 2.1.0](https://github.com/FloStyle/TurboMCP/milestone/3) | [2.0.0 record](release-2.0.0.md) | [Engine compatibility](engine-compatibility.md)
 
@@ -23,7 +23,7 @@ The only supported engine stays the Unreal Engine 5.9.0 source build of `engine.
 
 ## Scope
 
-The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` closed #8 and #9. The merge of `fix/v21b-index` closed #12. Each other issue stays open, because a part of its acceptance list is open.
+The first merge to `main` closed #4, #64 and #69. The merge of `dev/v2.1-fixes` closed #8 and #9. The merge of `fix/v21b-index` closed #12. After the release, #5 is closed because it was not reproduced on 5.9.0, and #65 is closed because its acceptance list is complete. #6, #7 and #33 moved to milestone 2.2.0.
 
 | Issue | Change | Main commits |
 | --- | --- | --- |
@@ -191,10 +191,10 @@ The row numbers are the numbers of [the 2.0.0 record](release-2.0.0.md#evidence)
 | E5 | Engine suites: all 163 catalogued engine suites. | 161 pass, 2 are blocked. See [the engine suites](#engine-suites). |
 | E6 | The eight V1 gate suites in one request. | Pass, run `7f0548ea`: 8 of 8. |
 | E7 | 5.9 runtime checks: test-host-capture (S1) and test-mcp-media-runtime (B2, B3). | Pass, run `eaacd028`: 2 of 2. S7 did not run again. |
-| E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Collected from the commit of the tag `v2.1.0`, before the publication. |
-| E10 | Clean consumers on that exact archive. | Collected from the commit of the tag `v2.1.0`, before the publication. |
+| E9 | Package: `Tools/package-plugin.ps1` on the final commit. | Pass, run `3778b6e0` on `05a1a73a`: `TurboMCP-2.1.0-Win64-UE5.9.0-05a1a73a194d-3778b6e01e57490f9c38465cc297a699.zip`, SHA-256 `7374ead5f0f8ad13258cd7e09486e72056465f1ee1fd8e472633d20e9fc6f70a`. The archive is not attached to the release, because it loads only in the engine build that made it. |
+| E10 | Clean consumers on that exact archive. | Pass, run `3475b03e` on `05a1a73a`: the Blueprint-only consumer (304 s) and the C++ consumer (306 s). |
 | E11 | Owner approval in `release/status.json`. | Done: the owner approved 2.1.0 on 2026-12-29. `validated_tree` is `2310e20f`. |
-| E12 | Release gate: `python Tools/release-check.py`. | Collected from the commit of the tag `v2.1.0`, before the publication. |
+| E12 | Release gate: `python Tools/release-check.py`. | Pass on `05a1a73a`: 10 required acceptance records (validation `5e8ea359`, engine gate `06fa0976`, package `3778b6e0`, consumers `3475b03e`). `export-public.py` copies all 1256 tracked files. |
 
 ### Engine suites
 
