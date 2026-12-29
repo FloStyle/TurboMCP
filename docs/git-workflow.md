@@ -25,6 +25,12 @@ Use FloStyle/TurboMCP for new cleaned-history work. Never merge or push unsaniti
 
 Each implementation assignment needs an approved base, exact file scope and task claim. Keep engine runs serialized through the existing supervisor. Follow [AGENTS.md](../AGENTS.md) and the [contributor workflow](contributing.md).
 
+## History correction of 29 December 2026
+
+The owner removed the co-author trailers of AI tools from the commit messages. The commits from 19 December 2026 on have new IDs, and the tag `v2.0.0` names the new ID of the same release. The files, the authors and the dates of each commit are the same. The documents name the new IDs. The names of the packages and the old run reports keep the old IDs.
+
+A clone or a branch from before this date holds the old commits. Make a new clone. Do not merge or push an old branch.
+
 ## Protection
 
 Require PR validation on `main`. Protect `stable` and immutable version tags before using them. Restrict publication credentials and do not run untrusted PR code on privileged engine runners. The hosting plan may require public visibility before these controls are available; verify the actual settings.

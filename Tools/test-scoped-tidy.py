@@ -14,7 +14,7 @@ for toolset, tool in ((PREVIEW_TOOLSET, "PreviewTurboMCPGraphGroupMove"), (PREVI
     # The compact help can omit a long parameter description; the schema help keeps every one.
     help_text = session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolset": toolset, "tool": tool})
     help_text += "\n" + session.call(READ_TOOLSET, "ReadTurboMCPToolHelp", {"toolset": toolset, "tool": "schema:" + tool})
-    # Since 567ad262 the node IDs follow the shared selection rule, which accepts a bare key.
+    # Since a2efafbc the node IDs follow the shared selection rule, which accepts a bare key.
     for phrase in ("graphName", "nodeIds", "bare keys", "fully contained"):
         if phrase not in help_text:
             raise RuntimeError(f"{tool} help lacks {phrase}: {help_text}")

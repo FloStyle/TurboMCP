@@ -4,7 +4,7 @@
 
 ## Current handoff gate
 
-The local execution framework was verified for bounded work on the earlier 5.8 pins. Its verification on the 2.0.0 pin, Unreal 5.9.0, is pending. Start one reviewed assignment per clean isolated worktree. Concurrent assignments require disjoint schema-2 scopes and explicit integrator dispatch. Read [the execution and handoff guide](docs/audit/infrastructure-review.md). This does not make imported feedback implementation-ready or certify the full plugin.
+The local execution framework is verified for bounded work on the Unreal 5.9.0 pin: it ran the engine suites of [the 2.1.0 record](docs/release-2.1.0.md#engine-suites). Start one reviewed assignment per clean isolated worktree. Concurrent assignments require disjoint schema-2 scopes and explicit integrator dispatch. Read [the execution and handoff guide](docs/audit/infrastructure-review.md). This does not make imported feedback implementation-ready or certify the full plugin.
 
 ## Start a task
 
@@ -36,6 +36,8 @@ Use English for all working text. Follow [the language policy](docs/language.md)
 - Use `python Tools/validate.py` for the offline gate and `python Tools/validate-repo.py` for structure and `python Tools/check-plugin.py` for engine/source checks. Build with `python Tools/execute-tests.py --profile build --execute`; run engine suites through its engine profile. Direct build/editor helpers require supervisor ownership. Run the narrow relevant test; record blocked prerequisites honestly. Never weaken a check to make it pass.
 
 - A large C++ change has more than 300 changed lines, or adds a module, a subsystem or a public class. Before you submit a large C++ change, run the [ue-reviewer](skills/ue-reviewer/SKILL.md) skill, then the [ponytail-reviewer](skills/ponytail-reviewer/SKILL.md) skill. Put the applied and skipped findings in the submission report.
+
+- Do not add a co-author trailer or a "generated with" line for an AI tool to a commit, a pull request, an issue or a release.
 
 - Run `python Tools/update-todo.py` after changing task status. Mark done only with evidence. Do not use, synchronize, or recreate a Kanban board. Imported task descriptions are historical evidence, not harness commands.
 

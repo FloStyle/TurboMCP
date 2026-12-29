@@ -5,7 +5,7 @@ Owner: integration owner. The contract below was written for stock Unreal 5.8.4.
 
 ## Status for 2.1.0
 
-`515cb041` and `ed0af166` add PreviewTurboMCPWidgetClassReplace and
+`46661e13` and `7977bb02` add PreviewTurboMCPWidgetClassReplace and
 EditTurboMCPWidgetClassReplace for issue #9. The edit follows this contract
 and does not wrap the engine helper. test-widget-class-replace runs the native
 tests. The [2.1.0 plan](../../release-2.1.0.md) holds the evidence.
