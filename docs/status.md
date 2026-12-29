@@ -19,9 +19,4 @@ The [GitHub issue map](github-issues.md) links current findings and release gate
 
 The [interactive field guide](https://flostyle.github.io/TurboMCP/guide.html) now contains 33 technical chapters with reading and presentation views. Desktop and narrow-width browser checks passed. The 1.0.0 package passed BuildPlugin and archive verification on the pinned stock 5.8.4 source engine, and both clean consumers (Blueprint-only and C++) passed on that archive in run `b8dd28b1`. Launcher builds remain unverified.
 
-The call-log disk sink now checks file-operation failures and bounds UTF-8
-records. Its focused native regression passed on 30937018. Graph replacement
-is under safety review; full release acceptance and clean-consumer installation
-remain pending.
-
 The [human handbook](https://github.com/FloStyle/TurboMCP/wiki) is published with installation, tool selection, Blueprint inspection, data workflows, edit verification and troubleshooting. The website revision retains the 196-tool catalogue and 33 guide chapters, with schema-checked request templates and recorded synthetic graph captures.
